@@ -571,10 +571,10 @@ class RegistrationServiceTest {
     void getDoctorList_ShouldReturnPage_WhenAllParamsProvided() {
         Page<Registration> page = new PageImpl<>(List.of(new Registration()));
         PageRequest pageRequest = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createTime"));
-        when(registrationRepository.searchDoctorHistory(eq(10L), eq("张三"), eq("待就诊"), eq(pageRequest)))
+        when(registrationRepository.searchDoctorHistory(eq(10L), eq("张三"), eq("待就诊"), isNull(), any(LocalDate.class), eq(pageRequest)))
                 .thenReturn(page);
 
-        Page<Registration> result = registrationService.getDoctorList(10L, "张三", "待就诊", 1, 10);
+        Page<Registration> result = registrationService.getDoctorList(10L, "张三", "待就诊", null, 1, 10);
         assertEquals(1, result.getContent().size());
     }
 
@@ -582,10 +582,10 @@ class RegistrationServiceTest {
     void getDoctorList_ShouldReturnPage_WhenKeywordAndStatusAreNull() {
         Page<Registration> page = new PageImpl<>(List.of());
         PageRequest pageRequest = PageRequest.of(1, 10, Sort.by(Sort.Direction.DESC, "createTime"));
-        when(registrationRepository.searchDoctorHistory(eq(10L), isNull(), isNull(), eq(pageRequest)))
+        when(registrationRepository.searchDoctorHistory(eq(10L), isNull(), isNull(), isNull(), any(LocalDate.class), eq(pageRequest)))
                 .thenReturn(page);
 
-        Page<Registration> result = registrationService.getDoctorList(10L, null, null, 2, 10);
+        Page<Registration> result = registrationService.getDoctorList(10L, null, null, null, 2, 10);
         assertEquals(0, result.getContent().size());
     }
 
@@ -593,10 +593,10 @@ class RegistrationServiceTest {
     void getDoctorList_ShouldReturnPage_WhenStatusIsEmptyString() {
         Page<Registration> page = new PageImpl<>(List.of(new Registration()));
         PageRequest pageRequest = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createTime"));
-        when(registrationRepository.searchDoctorHistory(eq(10L), any(), eq(""), eq(pageRequest)))
+        when(registrationRepository.searchDoctorHistory(eq(10L), any(), eq(""), isNull(), any(LocalDate.class), eq(pageRequest)))
                 .thenReturn(page);
 
-        Page<Registration> result = registrationService.getDoctorList(10L, "张三", "", 1, 10);
+        Page<Registration> result = registrationService.getDoctorList(10L, "张三", "", null, 1, 10);
         assertEquals(1, result.getContent().size());
     }
 
@@ -605,10 +605,10 @@ class RegistrationServiceTest {
         // null doctorId 不会抛 BusinessException，Spring Data 查询返回空结果
         Page<Registration> page = new PageImpl<>(List.of());
         PageRequest pageRequest = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createTime"));
-        when(registrationRepository.searchDoctorHistory(isNull(), isNull(), isNull(), eq(pageRequest)))
+        when(registrationRepository.searchDoctorHistory(isNull(), isNull(), isNull(), isNull(), any(LocalDate.class), eq(pageRequest)))
                 .thenReturn(page);
 
-        Page<Registration> result = registrationService.getDoctorList(null, null, null, 1, 10);
+        Page<Registration> result = registrationService.getDoctorList(null, null, null, null, 1, 10);
         assertEquals(0, result.getContent().size());
     }
 }

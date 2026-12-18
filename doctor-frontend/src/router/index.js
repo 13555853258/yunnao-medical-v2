@@ -29,7 +29,7 @@ const routes = [
         path: 'history',
         name: 'History',
         component: () => import('../views/doctor/HistoryView.vue'),
-        meta: { title: '历史记录', icon: 'Document' }
+        meta: { title: '预约与诊疗记录', icon: 'Document' }
       },
       {
         path: 'profile',

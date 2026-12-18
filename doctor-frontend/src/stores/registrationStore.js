@@ -12,6 +12,8 @@ export const useRegistrationStore = defineStore('registration', () => {
   const registrations = ref([])
   const isLoading = ref(false)
   const lastLoadTime = ref(null)
+  let pendingLoad = null
+  let queueRevision = 0
 
   // ==================== 过滤条件 ====================
   const keyword = ref('')
@@ -52,20 +54,30 @@ export const useRegistrationStore = defineStore('registration', () => {
   // ==================== Actions ====================
 
   /** 加载今日挂号列表 */
-  async function loadTodayRegistrations() {
-    isLoading.value = true
-    try {
-      const r = await getTodayRegistrations()
-      registrations.value = r.data || []
+  async function loadTodayRegistrations({ background = false } = {}) {
+    if (pendingLoad) return pendingLoad
+    const revision = queueRevision
+    isLoading.value = !background
+    const request = getTodayRegistrations({ quiet: true }).then(response => {
+      if (revision !== queueRevision) return
+      registrations.value = response.data || []
       lastLoadTime.value = new Date()
+    })
+    pendingLoad = request
+    try {
+      await request
     } finally {
-      isLoading.value = false
+      if (pendingLoad === request) {
+        pendingLoad = null
+        isLoading.value = false
+      }
     }
   }
 
   /** 开始就诊（更新本地状态，减少不必要的重新请求） */
   async function startRegistration(registrationId) {
     await startConsultation(registrationId)
+    queueRevision++
     // 乐观更新本地状态
     const item = registrations.value.find(r => r.id === registrationId)
     if (item) item.status = '就诊中'
@@ -74,6 +86,7 @@ export const useRegistrationStore = defineStore('registration', () => {
 
   /** 就诊完成后更新状态 */
   function markDone(registrationId) {
+    queueRevision++
     const item = registrations.value.find(r => r.id === registrationId)
     if (item) item.status = '已就诊'
   }
@@ -101,6 +114,10 @@ export const useRegistrationStore = defineStore('registration', () => {
 
   /** 清除所有数据（退出登录时） */
   function clearAll() {
+    queueRevision++
+    pendingLoad = null
+    isLoading.value = false
+    lastLoadTime.value = null
     registrations.value = []
     currentRegistrationId.value = null
     resetFilter()

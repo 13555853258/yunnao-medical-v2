@@ -34,12 +34,12 @@ request.interceptors.response.use(
       router.push('/login')
       return Promise.reject(new Error(res.msg))
     } else {
-      ElMessage.error(res.msg || '操作失败')
+      if (!response.config?.quiet) ElMessage.error(res.msg || '操作失败')
       return Promise.reject(new Error(res.msg))
     }
   },
   error => {
-    ElMessage.error('网络错误，请检查后端是否启动')
+    if (!error.config?.quiet) ElMessage.error('网络错误，请检查后端是否启动')
     return Promise.reject(error)
   }
 )

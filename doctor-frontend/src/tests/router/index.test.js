@@ -42,7 +42,7 @@ describe('Router Configuration (doctor)', () => {
     it('should have history route', () => {
       const rootRoute = router.getRoutes().find(r => r.path === '/')
       const historyRoute = rootRoute?.children?.find(r => r.path === 'history')
-      expect(historyRoute?.meta.title).toBe('历史记录')
+      expect(historyRoute?.meta.title).toBe('预约与诊疗记录')
     })
 
     it('should have profile route', () => {

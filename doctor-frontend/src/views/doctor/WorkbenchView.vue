@@ -1,6 +1,6 @@
-<template><div class="workbench-page"><section class="welcome-banner"><div><span class="eyebrow">TODAY'S CLINIC</span><h1>{{greeting}}，{{doctorStore.doctorName}}</h1><p>{{fullDate}} · 今日诊疗工作已为您准备就绪</p></div><div class="banner-time"><span>当前时间</span><strong>{{currentTime}}</strong><small>门诊服务进行中</small></div></section><section class="stats-grid"><article class="stat-card teal"><div class="stat-icon"><el-icon><UserFilled /></el-icon></div><div><span>今日患者</span><strong>{{regStore.totalCount}}</strong><small>今日挂号总人数</small></div><i></i></article><article class="stat-card amber"><div class="stat-icon"><el-icon><Clock /></el-icon></div><div><span>待就诊</span><strong>{{regStore.waitingCount}}</strong><small>等待叫号与接诊</small></div><i></i></article><article class="stat-card blue"><div class="stat-icon"><el-icon><FirstAidKit /></el-icon></div><div><span>就诊中</span><strong>{{regStore.activeCount}}</strong><small>正在进行诊疗</small></div><i></i></article><article class="stat-card green"><div class="stat-icon"><el-icon><CircleCheckFilled /></el-icon></div><div><span>已完成</span><strong>{{regStore.doneCount}}</strong><small>今日完成诊疗</small></div><i></i></article></section><section class="queue-card"><div class="queue-header"><div><span class="section-kicker">PATIENT QUEUE</span><h2>今日患者队列</h2><p>按挂号时间查看并处理今日诊疗任务</p></div><div class="queue-actions"><el-input v-model="keyword" placeholder="搜索患者姓名" clearable :prefix-icon="Search" @input="regStore.setKeyword(keyword)"/><el-select v-model="statusFilter" placeholder="全部状态" clearable @change="regStore.setStatusFilter(statusFilter)"><el-option v-for="s in regStore.STATUSES" :key="s" :label="s" :value="s"/></el-select><el-button class="refresh-btn" :icon="Refresh" @click="loadData" :loading="regStore.isLoading">刷新</el-button></div></div><div class="queue-summary"><div><span class="live-dot"></span> 实时诊疗队列</div><span>共 {{regStore.filteredList.length}} 位患者</span></div><el-table :data="regStore.filteredList" v-loading="regStore.isLoading" class="patient-table" :header-cell-style="tableHeaderStyle"><el-table-column label="患者信息" min-width="190"><template #default="{row}"><div class="patient-cell"><div class="patient-avatar">{{row.patientName?.slice(0,1)}}</div><div><strong>{{row.patientName}}</strong><span>预约号 YN{{String(row.id).padStart(6,'0')}}</span></div></div></template></el-table-column><el-table-column label="就诊安排" min-width="170"><template #default="{row}"><div class="schedule-cell"><strong>{{row.registrationDate}}</strong><span><el-icon><Clock /></el-icon>{{row.timeSlot}}门诊</span></div></template></el-table-column><el-table-column prop="departmentName" label="科室" min-width="130"/><el-table-column label="当前状态" width="120"><template #default="{row}"><span class="status-pill" :class="statusClass(row.status)"><i></i>{{row.status}}</span></template></el-table-column><el-table-column label="挂号时间" min-width="165"><template #default="{row}"><span class="muted-time">{{formatTime(row.createTime)}}</span></template></el-table-column><el-table-column label="诊疗操作" width="160" fixed="right"><template #default="{row}"><el-button v-if="row.status==='待就诊'" class="action-primary" size="small" :loading="row._loading" @click="handleStart(row)">开始看诊 <el-icon><ArrowRight /></el-icon></el-button><el-button v-else-if="row.status==='就诊中'" class="action-success" size="small" @click="goConsultation(row)">继续看诊 <el-icon><ArrowRight /></el-icon></el-button><el-button v-else-if="row.status==='已就诊'" class="action-ghost" size="small" @click="goConsultation(row)">查看详情</el-button><span v-else class="cancel-text">已取消</span></template></el-table-column><template #empty><div class="custom-empty"><div><el-icon><User /></el-icon></div><strong>暂无匹配患者</strong><span>当前筛选条件下没有诊疗任务</span></div></template></el-table></section></div></template>
+<template><div class="workbench-page"><section class="welcome-banner"><div><span class="eyebrow">TODAY'S CLINIC</span><h1>{{greeting}}，{{doctorStore.doctorName}}</h1><p>{{fullDate}} · 今日诊疗工作已为您准备就绪</p></div><div class="banner-time"><span>当前时间</span><strong>{{currentTime}}</strong><small>门诊服务进行中</small></div></section><section class="stats-grid"><article class="stat-card teal"><div class="stat-icon"><el-icon><UserFilled /></el-icon></div><div><span>今日患者</span><strong>{{regStore.totalCount}}</strong><small>今日挂号总人数</small></div><i></i></article><article class="stat-card amber"><div class="stat-icon"><el-icon><Clock /></el-icon></div><div><span>待就诊</span><strong>{{regStore.waitingCount}}</strong><small>等待叫号与接诊</small></div><i></i></article><article class="stat-card blue"><div class="stat-icon"><el-icon><FirstAidKit /></el-icon></div><div><span>就诊中</span><strong>{{regStore.activeCount}}</strong><small>正在进行诊疗</small></div><i></i></article><article class="stat-card green"><div class="stat-icon"><el-icon><CircleCheckFilled /></el-icon></div><div><span>已完成</span><strong>{{regStore.doneCount}}</strong><small>今日完成诊疗</small></div><i></i></article></section><section class="queue-card"><div class="queue-header"><div><span class="section-kicker">PATIENT QUEUE</span><h2>今日患者队列</h2><p>按挂号时间查看并处理今日诊疗任务</p></div><div class="queue-actions"><el-input v-model="keyword" placeholder="搜索患者姓名" clearable :prefix-icon="Search" @input="regStore.setKeyword(keyword)"/><el-select v-model="statusFilter" placeholder="全部状态" clearable @change="regStore.setStatusFilter(statusFilter)"><el-option v-for="s in regStore.STATUSES" :key="s" :label="s" :value="s"/></el-select><el-button class="refresh-btn" :icon="Refresh" @click="loadData()" :loading="regStore.isLoading">刷新</el-button></div></div><div class="queue-summary"><div><span v-if="!refreshFailed" class="live-dot"></span>{{ refreshFailed ? '更新失败，可点击刷新重试' : '队列每 30 秒更新' }}</div><span>共 {{regStore.filteredList.length}} 位患者</span></div><el-table :data="regStore.filteredList" v-loading="regStore.isLoading" class="patient-table" :header-cell-style="tableHeaderStyle"><el-table-column label="患者信息" min-width="190"><template #default="{row}"><div class="patient-cell"><div class="patient-avatar">{{row.patientName?.slice(0,1)}}</div><div><strong>{{row.patientName}}</strong><span>预约号 YN{{String(row.id).padStart(6,'0')}}</span></div></div></template></el-table-column><el-table-column label="就诊安排" min-width="170"><template #default="{row}"><div class="schedule-cell"><strong>{{row.registrationDate}}</strong><span><el-icon><Clock /></el-icon>{{row.timeSlot}}门诊</span></div></template></el-table-column><el-table-column prop="departmentName" label="科室" min-width="130"/><el-table-column label="当前状态" width="120"><template #default="{row}"><span class="status-pill" :class="statusClass(row.status)"><i></i>{{row.status}}</span></template></el-table-column><el-table-column label="挂号时间" min-width="165"><template #default="{row}"><span class="muted-time">{{formatTime(row.createTime)}}</span></template></el-table-column><el-table-column label="诊疗操作" width="160" fixed="right"><template #default="{row}"><el-button v-if="row.status==='待就诊'" class="action-primary" size="small" :loading="startingId === row.id" :disabled="startingId !== null" @click="handleStart(row)">开始看诊 <el-icon><ArrowRight /></el-icon></el-button><el-button v-else-if="row.status==='就诊中'" class="action-success" size="small" @click="goConsultation(row)">继续看诊 <el-icon><ArrowRight /></el-icon></el-button><el-button v-else-if="row.status==='已就诊'" class="action-ghost" size="small" @click="goConsultation(row)">查看详情</el-button><span v-else class="cancel-text">已取消</span></template></el-table-column><template #empty><div class="custom-empty"><div><el-icon><User /></el-icon></div><strong>暂无匹配患者</strong><span>当前筛选条件下没有诊疗任务</span></div></template></el-table></section></div></template>
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
@@ -14,36 +14,62 @@ const regStore = useRegistrationStore()
 const keyword = ref(regStore.keyword)
 const statusFilter = ref(regStore.statusFilter)
 
-const hour = new Date().getHours()
-const greeting = hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
-const fullDate = new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
+const now = ref(new Date())
+const greeting = computed(() => {
+  const hour = now.value.getHours()
+  if (hour < 11) return '早上好'
+  if (hour < 14) return '中午好'
+  return hour < 18 ? '下午好' : '晚上好'
+})
+const fullDate = computed(() => now.value.toLocaleDateString('zh-CN', {
+  year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'
+}))
+const currentTime = computed(() => now.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))
 
-const currentTime = ref('')
+const refreshFailed = ref(false)
+const startingId = ref(null)
 let timer
-
-const updateTime = () => currentTime.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 
 onMounted(() => {
   loadData()
-  updateTime()
-  timer = setInterval(updateTime, 30000)
+  timer = setInterval(refreshVisibleQueue, 30000)
+  document.addEventListener('visibilitychange', refreshVisibleQueue)
 })
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => {
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', refreshVisibleQueue)
+})
 
 const statusClass = s => ({ '待就诊': 'waiting', '就诊中': 'active', '已就诊': 'done', '已取消': 'cancelled' }[s] || '')
 const formatTime = t => t ? new Date(t).toLocaleString('zh-CN') : '--'
 const tableHeaderStyle = { background: '#f7fafb', color: '#6f858d', fontSize: '12px', fontWeight: '650', height: '48px' }
 
-const loadData = () => regStore.loadTodayRegistrations()
+const loadData = async (background = false) => {
+  try {
+    await regStore.loadTodayRegistrations({ background })
+    refreshFailed.value = false
+  } catch {
+    refreshFailed.value = true
+  }
+}
+
+const refreshVisibleQueue = () => {
+  if (document.hidden) return
+  now.value = new Date()
+  if (startingId.value === null) void loadData(true)
+}
 
 const handleStart = async (row) => {
-  row._loading = true
+  if (startingId.value !== null) return
+  startingId.value = row.id
   try {
     await regStore.startRegistration(row.id)
     ElMessage.success('已开始看诊')
-    router.push(`/consultation/${row.id}`)
+    await router.push(`/consultation/${row.id}`)
+  } catch {
+    // 请求层已提示接诊失败。
   } finally {
-    row._loading = false
+    startingId.value = null
   }
 }
 

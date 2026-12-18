@@ -6,10 +6,14 @@
         <h1>{{ isReadonly ? '诊疗详情回顾' : '患者看诊工作区' }}</h1>
         <p>{{ isReadonly ? '查看本次诊疗的病历、检查与处方信息' : '请依次完成病历记录、检查开立与处方处理' }}</p>
       </div>
-      <div class="hero-number"><span>预约编号</span><strong>YN{{ String(registration?.id || '').padStart(6, '0') }}</strong></div>
+      <div class="hero-number"><span>预约编号</span><strong>YN{{ String(registration?.id ?? regId).padStart(6, '0') }}</strong></div>
     </section>
-    <!-- 患者信息卡片 -->
-    <el-card class="patient-card">
+    <el-alert v-if="detailError" class="load-error" type="error" :closable="false">
+      {{ detailError }}
+      <el-button link type="primary" @click="loadPage">重试</el-button>
+    </el-alert>
+
+    <el-card v-if="registration" class="patient-card">
       <template #header>
         <div class="card-header">
           <span>患者信息</span>
@@ -31,7 +35,7 @@
     </el-card>
 
     <!-- 操作区：Tabs -->
-    <el-card class="workspace-card" style="margin-top: 16px;">
+    <el-card v-if="registration" class="workspace-card" style="margin-top: 16px;">
       <el-tabs v-model="activeTab">
         <!-- 病历 -->
         <el-tab-pane label="📝 病历记录" name="record">
@@ -108,6 +112,11 @@
         <!-- 开检查 -->
         <el-tab-pane :label="`🔬 开立检查${completedExamCount ? `（${completedExamCount}项已完成）` : ''}`" name="exam">
           <div class="exam-section">
+            <el-alert
+              v-if="isReadonly && existingExams.some(exam => exam.status === '待检查')"
+              class="load-error" type="info" :closable="false"
+              description="仍可撤销待检查的项目，检验科可在报告记录中筛选已撤销。"
+            />
             <!-- 已开检查列表 -->
             <div v-if="existingExams.length > 0" class="existing-section">
               <div class="section-heading"><div class="section-title">已开检查记录</div><el-button :icon="Refresh" size="small" @click="refreshExams">刷新结果</el-button></div>
@@ -146,7 +155,10 @@
                   </el-select>
                 </el-col>
               </el-row>
-              <el-table :data="examItems" border stripe style="width:100%">
+              <el-alert v-if="examCatalogFailed" class="load-error" type="error" :closable="false">
+                检查项目加载失败。<el-button link type="primary" @click="loadExamItems">重试</el-button>
+              </el-alert>
+              <el-table v-else v-loading="examCatalogLoading" :data="examItems" border stripe style="width:100%">
                 <el-table-column prop="name" label="项目名称" />
                 <el-table-column prop="type" label="类型" width="90">
                   <template #default="{ row }">
@@ -169,6 +181,11 @@
         <!-- 开处方 -->
         <el-tab-pane label="💊 开具处方" name="prescription">
           <div class="prescription-section">
+            <el-alert
+              v-if="isReadonly && existingPrescriptions.some(rx => rx.status === '待发药')"
+              class="load-error" type="info" :closable="false"
+              description="仍可撤销待发药的处方，药房可在发药记录中筛选已撤销。"
+            />
             <!-- 已开处方展示 -->
             <div v-if="existingPrescriptions.length > 0" class="existing-section">
               <div v-for="(rx, idx) in existingPrescriptions" :key="idx" class="rx-block">
@@ -198,7 +215,10 @@
                   <el-input v-model="medicineKeyword" placeholder="搜索药品名称" :prefix-icon="Search" @input="searchMedicine" clearable />
                 </el-col>
               </el-row>
-              <el-table :data="medicineList" border stripe max-height="240" style="width:100%;margin-bottom:16px">
+              <el-alert v-if="medicineCatalogFailed" class="load-error" type="error" :closable="false">
+                药品目录加载失败。<el-button link type="primary" @click="searchMedicine">重试</el-button>
+              </el-alert>
+              <el-table v-else v-loading="medicineCatalogLoading" :data="medicineList" border stripe max-height="240" style="width:100%;margin-bottom:16px">
                 <el-table-column prop="name" label="药品名称" />
                 <el-table-column prop="specification" label="规格" />
                 <el-table-column prop="unit" label="单位" width="70" />
@@ -219,7 +239,7 @@
                   <el-table-column prop="specification" label="规格" />
                   <el-table-column label="数量" width="145" align="center">
                     <template #default="{ row }">
-                      <el-input-number v-model="row.quantity" :min="1" :max="row.stock" size="small" controls-position="right" class="quantity-input" @change="calcTotal" />
+                      <el-input-number v-model="row.quantity" :min="1" :max="row.stock" size="small" controls-position="right" class="quantity-input" />
                     </template>
                   </el-table-column>
                   <el-table-column label="用法用量" min-width="160">
@@ -237,8 +257,8 @@
                   </el-table-column>
                 </el-table>
                 <div class="total-amount">合计：<b>¥{{ totalAmount }}</b></div>
-                <el-button type="primary" @click="submitPrescriptionWithAiReview" :loading="savingPrescription" style="margin-top:12px">
-                  提交处方
+                <el-button type="primary" @click="submitPrescriptionWithAiReview" :loading="aiReviewing || savingPrescription" style="margin-top:12px">
+                  审核处方
                 </el-button>
               </div>
               <el-empty v-else description="请从上方搜索并添加药品" />
@@ -250,9 +270,14 @@
     </el-card>
 
     <!-- AI 处方审核弹窗 -->
-    <el-dialog v-model="aiReviewDialogVisible" title="🤖 AI 处方审核" width="600px" :close-on-click-modal="false">
+    <el-dialog
+      v-model="aiReviewDialogVisible" title="AI 处方审核" width="600px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!aiReviewing && !savingPrescription"
+      :show-close="!aiReviewing && !savingPrescription"
+    >
       <div v-if="aiReviewResult">
-        <div class="review-score">
+        <div v-if="aiReviewResult.reviewScore != null" class="review-score">
           <span>AI 审核评分：</span>
           <span class="score-value" :class="aiReviewResult.reviewScore >= 80 ? 'score-pass' : 'score-fail'">
             {{ aiReviewResult.reviewScore }} / 100
@@ -260,7 +285,7 @@
         </div>
         <div class="review-status">
           <el-tag :type="isAiReviewPassed(aiReviewResult) ? 'success' : 'warning'" size="large">
-            {{ isAiReviewPassed(aiReviewResult) ? '✅ 审核通过，处方合理' : '⚠️ 存在风险，建议复核' }}
+            {{ isAiReviewPassed(aiReviewResult) ? 'AI 审核通过' : '需要医生人工复核' }}
           </el-tag>
         </div>
         <div v-if="aiReviewResult.warnings && aiReviewResult.warnings.length > 0" class="review-warnings">
@@ -288,18 +313,32 @@
           </ul>
         </div>
         <div v-if="aiReviewResult.suggestions" class="review-suggestions">
-          <h4>💡 修改建议</h4>
+          <h4>修改建议</h4>
           <p>{{ aiReviewResult.suggestions }}</p>
         </div>
+        <el-checkbox
+          v-if="!isAiReviewPassed(aiReviewResult)"
+          v-model="manualReviewConfirmed"
+          :disabled="savingPrescription"
+          class="manual-review"
+        >
+          我已核对用药剂量、相互作用和患者过敏史，确认可以提交。
+        </el-checkbox>
       </div>
       <div v-else class="review-loading">
-        <el-icon class="is-loading"><component is="Loading" /></el-icon>
+        <el-icon class="is-loading"><Loading /></el-icon>
         <span>AI 正在审核处方中...</span>
       </div>
       <template #footer>
-        <el-button @click="aiReviewDialogVisible = false">返回修改处方</el-button>
-        <el-button type="warning" @click="confirmPrescriptionAfterReview('skip')">忽略风险，继续提交</el-button>
-        <el-button type="primary" @click="confirmPrescriptionAfterReview('ok')">确认提交处方</el-button>
+        <el-button :disabled="aiReviewing || savingPrescription" @click="aiReviewDialogVisible = false">返回修改处方</el-button>
+        <el-button
+          :type="aiReviewResult && !isAiReviewPassed(aiReviewResult) ? 'warning' : 'primary'"
+          :disabled="!canSubmitReviewedPrescription"
+          :loading="savingPrescription"
+          @click="confirmPrescriptionAfterReview"
+        >
+          {{ aiReviewResult && !isAiReviewPassed(aiReviewResult) ? '复核后提交' : '确认提交处方' }}
+        </el-button>
       </template>
     </el-dialog>
 
@@ -317,7 +356,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Delete, Refresh, Printer } from '@element-plus/icons-vue'
+import { Search, Delete, Refresh, Printer, Loading } from '@element-plus/icons-vue'
 import {
   getRegistrationDetail,
   getMedicalRecordByReg,
@@ -341,14 +380,15 @@ const router = useRouter()
 const regId = route.params.regId
 
 const pageLoading = ref(false)
+const detailError = ref('')
 const activeTab = ref('record')
 const registration = ref(null)
 
 const canEdit = computed(() => registration.value?.status === '就诊中')
 const isReadonly = computed(() => !canEdit.value)
 const readonlyMessage = computed(() => registration.value?.status === '待就诊'
-  ? '请从工作台点击“开始看诊”后再编辑病历、检查和处方'
-  : '该挂号已结束，诊疗资料为只读模式')
+  ? '请在就诊当天从工作台点击“开始看诊”。'
+  : '该挂号已结束，病历为只读，无法新开检查或处方。')
 const hasAllergy = computed(() => {
   const value = registration.value?.patientAllergyHistory?.trim()
   return value && !['无', '无过敏史', '无已知过敏史'].includes(value)
@@ -369,6 +409,9 @@ const savingRecord = ref(false)
 
 // 检查
 const examItems = ref([])
+const examCatalogFailed = ref(false)
+const examCatalogLoading = ref(false)
+let examCatalogRequest = 0
 const examTypeFilter = ref('')
 const existingExams = ref([])
 const completedExamCount = computed(() => existingExams.value.filter(item => item.status === '已完成').length)
@@ -376,6 +419,9 @@ const completedExamCount = computed(() => existingExams.value.filter(item => ite
 // 处方
 const medicineKeyword = ref('')
 const medicineList = ref([])
+const medicineCatalogFailed = ref(false)
+const medicineCatalogLoading = ref(false)
+let medicineCatalogRequest = 0
 const prescriptionDrugs = ref([])
 const savingPrescription = ref(false)
 const completing = ref(false)
@@ -388,6 +434,8 @@ const aiGeneratedRecord = ref(null)
 const aiReviewDialogVisible = ref(false)
 const aiReviewResult = ref(null)
 const aiReviewing = ref(false)
+const manualReviewConfirmed = ref(false)
+let reviewedPrescription = null
 
 const totalAmount = computed(() => {
   return prescriptionDrugs.value.reduce((sum, d) => sum + d.price * d.quantity, 0).toFixed(2)
@@ -403,7 +451,15 @@ const formatTime = (time) => {
   return new Date(time).toLocaleString('zh-CN')
 }
 const examStatusType = status => ({ '已完成': 'success', '待检查': 'warning', '已撤销': 'info' }[status] || 'info')
-const isAiReviewPassed = result => ['safe', 'pass', 'passed', '通过', '审核通过'].includes(result?.reviewResult)
+const isAiReviewPassed = result =>
+  ['safe', 'pass', 'passed', '通过', '审核通过'].includes(result?.reviewResult) &&
+  Number(result.reviewScore) >= 80 &&
+  !['warnings', 'drugInteractions', 'dosageIssues', 'allergyRisks'].some(field => result[field]?.length)
+
+const canSubmitReviewedPrescription = computed(() =>
+  canEdit.value && aiReviewDialogVisible.value && !aiReviewing.value && !savingPrescription.value &&
+  !!aiReviewResult.value && (isAiReviewPassed(aiReviewResult.value) || manualReviewConfirmed.value)
+)
 const formatReviewIssue = item => {
   if (!item) return ''
   if (typeof item === 'string') return item
@@ -441,32 +497,32 @@ const loadExistingPrescriptions = async () => {
   }
 }
 
-// 加载页面数据
+// 先确认挂号可以查看，开单目录由各自区域独立加载。
 const loadPage = async () => {
   pageLoading.value = true
+  detailError.value = ''
   try {
-    const [regRes, examRes, medRes] = await Promise.all([
-      getRegistrationDetail(regId),
-      getExaminationItems(),
-      getMedicineList({ page: 1, size: 50 })
-    ])
-    registration.value = regRes.data
-    examItems.value = examRes.data || []
-    medicineList.value = medRes.data?.content || []
-
-    // 并行加载病历、已开检查、已开处方
+    const response = await getRegistrationDetail(regId, { quiet: true })
+    registration.value = response.data
+    if (!registration.value) {
+      detailError.value = '挂号记录不存在'
+      return
+    }
+    if (canEdit.value) {
+      void loadExamItems()
+      void searchMedicine()
+    }
     const [recordRes] = await Promise.allSettled([
       getMedicalRecordByReg(regId),
       loadExistingExams(),
       loadExistingPrescriptions()
     ])
-
     if (recordRes.status === 'fulfilled' && recordRes.value.data) {
       Object.assign(recordForm, recordRes.value.data)
     }
   } catch (error) {
-    ElMessage.error('该患者未挂号给当前医生，无法查看诊疗信息')
-    await router.replace('/workbench')
+    const message = error.message || ''
+    detailError.value = /无权|不存在/.test(message) ? message : '挂号详情加载失败，请重试。'
   } finally {
     pageLoading.value = false
   }
@@ -493,8 +549,17 @@ const saveRecord = async () => {
 
 // 加载检查项目
 const loadExamItems = async () => {
-  const res = await getExaminationItems(examTypeFilter.value || undefined)
-  examItems.value = res.data || []
+  const requestId = ++examCatalogRequest
+  examCatalogFailed.value = false
+  examCatalogLoading.value = true
+  try {
+    const res = await getExaminationItems(examTypeFilter.value || undefined, { quiet: true })
+    if (requestId === examCatalogRequest) examItems.value = res.data || []
+  } catch {
+    if (requestId === examCatalogRequest) examCatalogFailed.value = true
+  } finally {
+    if (requestId === examCatalogRequest) examCatalogLoading.value = false
+  }
 }
 
 // 开立检查
@@ -521,8 +586,17 @@ const handleCancelExam = async row => {
 
 // 搜索药品
 const searchMedicine = async () => {
-  const res = await getMedicineList({ keyword: medicineKeyword.value, page: 1, size: 50 })
-  medicineList.value = res.data?.content || []
+  const requestId = ++medicineCatalogRequest
+  medicineCatalogFailed.value = false
+  medicineCatalogLoading.value = true
+  try {
+    const res = await getMedicineList({ keyword: medicineKeyword.value, page: 1, size: 50 }, { quiet: true })
+    if (requestId === medicineCatalogRequest) medicineList.value = res.data?.content || []
+  } catch {
+    if (requestId === medicineCatalogRequest) medicineCatalogFailed.value = true
+  } finally {
+    if (requestId === medicineCatalogRequest) medicineCatalogLoading.value = false
+  }
 }
 
 // 添加药品
@@ -556,7 +630,6 @@ const removeDrug = (index) => {
   prescriptionDrugs.value.splice(index, 1)
 }
 
-const calcTotal = () => {}
 
 // AI 生成病历（SSE 流式）
 const handleAiGenerate = async () => {
@@ -653,97 +726,60 @@ const applyAiRecord = () => {
   ElMessage.success('AI 生成内容已应用到表单，请核对后保存')
 }
 
-// 带AI审核的处方提交
 const submitPrescriptionWithAiReview = async () => {
-  if (prescriptionDrugs.value.some(d => !d.dosage)) {
-    ElMessage.warning('请填写所有药品的用法用量')
+  if (!canEdit.value || aiReviewDialogVisible.value || aiReviewing.value || savingPrescription.value) return
+  if (!prescriptionDrugs.value.length || prescriptionDrugs.value.some(drug => !drug.dosage.trim())) {
+    ElMessage.warning('请添加药品并填写所有用法用量')
     return
   }
-  if (prescriptionDrugs.value.some(d => d.quantity < 1 || d.quantity > d.stock)) {
-    ElMessage.warning('处方数量不能超过当前药品库存')
+  if (prescriptionDrugs.value.some(drug => !Number.isInteger(drug.quantity) || drug.quantity < 1 || drug.quantity > drug.stock)) {
+    ElMessage.warning('请填写有效的药品数量，且不能超过当前库存')
     return
   }
-  // 打开 AI 审核弹窗
-  aiReviewDialogVisible.value = true
+
+  const drugs = prescriptionDrugs.value.map(({ price, stock, ...drug }) => ({
+    ...drug, dosage: drug.dosage.trim()
+  }))
+  reviewedPrescription = {
+    registrationId: Number(regId),
+    drugs: JSON.stringify(drugs),
+    totalAmount: Number(totalAmount.value)
+  }
+  manualReviewConfirmed.value = false
   aiReviewResult.value = null
   aiReviewing.value = true
+  aiReviewDialogVisible.value = true
   try {
-    const drugs = prescriptionDrugs.value.map(d => ({
-      medicineName: d.medicineName,
-      specification: d.specification,
-      quantity: d.quantity,
-      unit: d.unit,
-      dosage: d.dosage
-    }))
     const res = await aiCheckPrescription({
-      patientId: registration.value?.patientId,
-      patientAge: registration.value?.patientAge,
-      patientGender: registration.value?.patientGender,
-      drugs
+      patientId: registration.value.patientId,
+      patientAge: registration.value.patientAge,
+      patientGender: registration.value.patientGender,
+      drugs: drugs.map(({ medicineId, ...drug }) => drug)
     })
+    if (!res.data?.reviewResult) throw new Error('AI 审核未返回有效结果')
     aiReviewResult.value = res.data
-  } catch (e) {
+  } catch {
     aiReviewResult.value = {
       reviewResult: 'manual',
-      reviewScore: 0,
-      warnings: [{ content: 'AI审核接口异常：' + (e.message || '未知错误') }],
-      suggestions: '请人工审核处方'
+      suggestions: 'AI 审核暂不可用，请核对处方和患者情况后进行人工复核。'
     }
   } finally {
     aiReviewing.value = false
   }
 }
 
-// AI审核后确认提交
-const confirmPrescriptionAfterReview = async (action) => {
-  aiReviewDialogVisible.value = false
-  if (action === 'skip') {
-    // 忽略风险直接提交
-    await doSubmitPrescription()
-  } else {
-    await doSubmitPrescription()
-  }
-}
-
-// 实际提交处方
-const doSubmitPrescription = async () => {
+const confirmPrescriptionAfterReview = async () => {
+  if (!canSubmitReviewedPrescription.value || !reviewedPrescription) return
   savingPrescription.value = true
   try {
-    const drugs = prescriptionDrugs.value.map(({ price, stock, ...rest }) => rest)
-    await createPrescription({
-      registrationId: Number(regId),
-      drugs: JSON.stringify(drugs),
-      totalAmount: parseFloat(totalAmount.value)
-    })
+    await createPrescription(reviewedPrescription)
     ElMessage.success('处方开具成功')
+    aiReviewDialogVisible.value = false
+    reviewedPrescription = null
     prescriptionDrugs.value = []
     await loadExistingPrescriptions()
-  } finally {
-    savingPrescription.value = false
-  }
-}
-
-// 提交处方（原始方法，保留兼容）
-const submitPrescription = async () => {
-  if (prescriptionDrugs.value.some(d => !d.dosage)) {
-    ElMessage.warning('请填写所有药品的用法用量')
-    return
-  }
-  if (prescriptionDrugs.value.some(d => d.quantity < 1 || d.quantity > d.stock)) {
-    ElMessage.warning('处方数量不能超过当前药品库存')
-    return
-  }
-  savingPrescription.value = true
-  try {
-    const drugs = prescriptionDrugs.value.map(({ price, stock, ...rest }) => rest)
-    await createPrescription({
-      registrationId: Number(regId),
-      drugs: JSON.stringify(drugs),
-      totalAmount: parseFloat(totalAmount.value)
-    })
-    ElMessage.success('处方开具成功')
-    prescriptionDrugs.value = []
-    await loadExistingPrescriptions()
+  } catch {
+    // 请求层已提示错误，保留本次审核结果和处方供医生检查。
   } finally {
     savingPrescription.value = false
   }
@@ -753,7 +789,8 @@ const handleCancelPrescription = async rx => {
   await ElMessageBox.confirm('确认撤销该处方吗？撤销后药品库存将自动返还。', '撤销处方', { type: 'warning' })
   await cancelPrescription(rx.id)
   ElMessage.success('处方已撤销，库存已返还')
-  await Promise.all([loadExistingPrescriptions(), searchMedicine()])
+  await loadExistingPrescriptions()
+  if (canEdit.value) await searchMedicine()
 }
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
@@ -773,7 +810,7 @@ const completeConsult = async () => {
     ElMessage.warning('请先保存完整病历，再完成看诊')
     return
   }
-  await ElMessageBox.confirm('确认完成本次看诊？完成后将无法继续修改。', '提示', { type: 'warning' })
+  await ElMessageBox.confirm('确认完成本次看诊？结束后无法修改病历或新开单据，待处理单据仍可撤销。', '提示', { type: 'warning' })
   completing.value = true
   try {
     await completeConsultation(regId)
@@ -788,6 +825,9 @@ onMounted(loadPage)
 </script>
 
 <style scoped>
+.load-error { margin: 12px 0; }
+.manual-review { margin-top: 12px; white-space: normal; height: auto; }
+.manual-review :deep(.el-checkbox__label) { white-space: normal; }
 .consultation-page{padding:2px}.consultation-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:126px;padding:25px 31px;border-radius:20px;background:linear-gradient(125deg,#073b5c,#087b7b 65%,#18a18e);color:#fff;box-shadow:0 15px 36px rgba(10,76,90,.15)}.consultation-hero:after{content:'';position:absolute;width:260px;height:260px;right:-75px;top:-155px;border:1px solid rgba(255,255,255,.12);border-radius:50%;box-shadow:0 0 0 45px rgba(255,255,255,.03)}.consultation-hero>div{position:relative;z-index:1}.hero-kicker{font-size:10px;font-weight:750;letter-spacing:2px;opacity:.64}.consultation-hero h1{margin:7px 0 6px;font-size:25px}.consultation-hero p{color:rgba(255,255,255,.65);font-size:11px}.hero-number{min-width:140px;padding:13px 16px;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(255,255,255,.1)}.hero-number span,.hero-number strong{display:block}.hero-number span{color:rgba(255,255,255,.56);font-size:9px}.hero-number strong{margin-top:4px;font-size:16px;letter-spacing:1px}.patient-card,.workspace-card{border:1px solid #e1ebed;border-radius:19px;box-shadow:0 9px 28px rgba(26,67,81,.06)}.patient-card{margin-top:17px}.patient-card :deep(.el-card__header){padding:16px 22px;border-bottom:1px solid #eaf0f1}.patient-card :deep(.el-card__body){padding:18px 22px}.workspace-card :deep(.el-card__body){padding:0}.workspace-card :deep(.el-tabs__header){margin:0;padding:0 24px;border-bottom:1px solid #e7eef0;background:#fbfcfc}.workspace-card :deep(.el-tabs__nav-wrap:after){display:none}.workspace-card :deep(.el-tabs__item){height:58px;padding:0 25px;color:#7d9299;font-size:13px}.workspace-card :deep(.el-tabs__item.is-active){color:#087f84;font-weight:700}.workspace-card :deep(.el-tabs__active-bar){height:3px;border-radius:3px;background:#17a18f}.workspace-card :deep(.el-tab-pane){padding:25px 27px 28px}.record-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;max-width:none}.record-form :deep(.el-form-item){margin-bottom:19px}.record-form :deep(.el-form-item:nth-child(2)),.record-form :deep(.el-form-item:nth-child(6)),.record-form :deep(.el-form-item:nth-child(7)){grid-column:1/-1}.record-form :deep(.el-form-item__label){padding-bottom:7px;color:#526d77;font-size:12px;font-weight:650}.record-form :deep(.el-input__wrapper){min-height:43px;border-radius:10px;box-shadow:0 0 0 1px #dfe9eb inset}.record-form :deep(.el-textarea__inner){border:1px solid #dfe9eb;border-radius:11px;box-shadow:none;line-height:1.65}.record-form .el-button--primary{border:0;border-radius:10px;background:linear-gradient(135deg,#087f84,#16a393)}
 .card-header {
   display: flex;

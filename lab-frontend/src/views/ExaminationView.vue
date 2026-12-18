@@ -4,10 +4,10 @@
       <div>
         <span class="eyebrow">{{ mode === '待检查' ? 'PENDING TESTS' : 'REPORT ARCHIVE' }}</span>
         <h1>{{ mode === '待检查' ? '待检查队列' : '检验报告记录' }}</h1>
-        <p>{{ mode === '待检查' ? '核对申请信息，审核仪器结果并发布报告' : '查询已完成报告，查看结果与附件' }}</p>
+        <p>{{ mode === '待检查' ? '核对申请信息，审核仪器结果并发布报告' : '查询已完成报告和已撤销的申请' }}</p>
       </div>
       <div class="hero-metric">
-        <span>{{ mode === '待检查' ? '等待处理' : '累计报告' }}</span>
+        <span>{{ mode === '待检查' ? '等待处理' : '记录数量' }}</span>
         <strong>{{ total }}</strong>
         <small>项</small>
       </div>
@@ -20,6 +20,10 @@
           <el-select v-model="typeFilter" placeholder="全部类型" clearable>
             <el-option label="检验" value="检验" />
             <el-option label="检查" value="检查" />
+          </el-select>
+          <el-select v-if="mode === '已完成'" v-model="historyStatus" aria-label="记录状态">
+            <el-option label="已完成" value="已完成" />
+            <el-option label="已撤销" value="已撤销" />
           </el-select>
           <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" placeholder="申请日期" clearable />
         </div>
@@ -56,10 +60,10 @@
         </el-table-column>
         <el-table-column label="状态" min-width="110" align="center" header-align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === '待检查' ? 'warning' : 'success'" round effect="light">{{ row.status }}</el-tag>
+            <el-tag :type="row.status === '待检查' ? 'warning' : row.status === '已撤销' ? 'info' : 'success'" round effect="light">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="mode === '已完成'" label="完成时间" min-width="170">
+        <el-table-column v-if="mode === '已完成' && historyStatus === '已完成'" label="完成时间" min-width="170">
           <template #default="{ row }">{{ formatDate(row.completeTime) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="190" fixed="right" align="center" header-align="center">
@@ -82,7 +86,7 @@
           <span class="rx-logo"><el-icon><DataAnalysis /></el-icon></span>
           <div>
             <small>LABORATORY REPORT</small>
-            <h2>{{ current.status === '待检查' ? '审核检验结果' : '检验报告详情' }}</h2>
+            <h2>{{ current.status === '待检查' ? '审核检验结果' : '检查申请详情' }}</h2>
             <p>EX{{ String(current.id).padStart(6, '0') }}</p>
           </div>
           <button @click="drawer = false"><el-icon><Close /></el-icon></button>
@@ -128,6 +132,7 @@
           </div>
         </template>
 
+        <el-alert v-else-if="current.status === '已撤销'" type="info" :closable="false" title="该申请已撤销" />
         <template v-else>
           <h3 class="result-title">检查结果</h3>
           <div v-if="resultRows.length" class="result-sheet">
@@ -175,6 +180,8 @@ import { useLabStore } from '@/stores/lab'
 import type { Examination } from '@/types'
 
 const props = defineProps<{ mode: string }>()
+const historyStatus = ref('已完成')
+let latestRequest = 0
 const labStore = useLabStore()
 const loading = ref(false)
 const saving = ref(false)
@@ -288,13 +295,16 @@ const filtered = computed(() => list.value.filter(x =>
 ))
 
 const loadData = async () => {
+  const requestId = ++latestRequest
+  const status = props.mode === '已完成' ? historyStatus.value : props.mode
   loading.value = true
   try {
-    const pageData = await labStore.loadExaminations(props.mode, page.value, size.value)
-    list.value = props.mode === '待检查' ? labStore.pendingExaminations : labStore.completedReports
+    const pageData = await labStore.loadExaminations(status, page.value, size.value)
+    if (requestId !== latestRequest) return
+    list.value = pageData.content || []
     total.value = pageData.totalElements
   } finally {
-    loading.value = false
+    if (requestId === latestRequest) loading.value = false
   }
 }
 
@@ -329,8 +339,11 @@ const rejectMachineResult = async () => {
   })
 }
 
-watch(() => props.mode, () => {
+watch([() => props.mode, historyStatus], () => {
   page.value = 1
+  list.value = []
+  total.value = 0
+  drawer.value = false
   loadData()
 }, { immediate: true })
 </script>

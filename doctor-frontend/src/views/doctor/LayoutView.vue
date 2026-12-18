@@ -16,7 +16,7 @@
         </el-menu-item>
         <el-menu-item index="/history">
           <el-icon><Document /></el-icon>
-          <span>历史诊疗记录</span>
+          <span>预约与诊疗记录</span>
         </el-menu-item>
         <el-menu-item index="/profile">
           <el-icon><User /></el-icon>
@@ -65,10 +65,7 @@
             <button class="more-button"><el-icon><ArrowDown /></el-icon></button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item @click="router.push('/profile')">
-                  <el-icon><User /></el-icon>个人资料
-                </el-dropdown-item>
-                <el-dropdown-item divided @click="handleLogout">
+                <el-dropdown-item @click="handleLogout">
                   <el-icon><SwitchButton /></el-icon>退出登录
                 </el-dropdown-item>
               </el-dropdown-menu>
@@ -122,12 +119,13 @@ import {
   Bell, FirstAidKit, Monitor, Document, User, Lock,
   Calendar, ArrowDown, SwitchButton
 } from '@element-plus/icons-vue'
-import { useDoctorStore } from '../../stores'
+import { useDoctorStore, useRegistrationStore } from '../../stores'
 import { API_BASE_URL } from '../../utils/api-base'
 
 const route = useRoute()
 const router = useRouter()
 const doctorStore = useDoctorStore()
+const regStore = useRegistrationStore()
 
 const activeMenu = computed(() => route.path)
 const currentTitle = computed(() => route.meta?.title || '工作台')
@@ -158,6 +156,7 @@ const handleLogout = async () => {
     cancelButtonText: '暂不退出'
   })
   doctorStore.clearDoctorInfo()
+  regStore.clearAll()
   ElMessage.success('已安全退出')
   router.push('/login')
 }

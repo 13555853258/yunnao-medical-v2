@@ -213,12 +213,20 @@ public class RegistrationServiceImpl implements RegistrationService {
     }
 
     /**
-     * 医生-历史挂号列表（分页）
+     * 医生-预约与诊疗记录（分页）
      */
     @Override
-    public Page<Registration> getDoctorList(Long doctorId, String keyword, String status, Integer page, Integer size) {
-        PageRequest pageRequest = PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "createTime"));
-        return registrationRepository.searchDoctorHistory(doctorId, keyword, status, pageRequest).map(this::enrichPatientInfo);
+    public Page<Registration> getDoctorList(Long doctorId, String keyword, String status, DateGroup dateGroup,
+                                            Integer page, Integer size) {
+        Sort sort = Sort.by(Sort.Direction.DESC, "createTime");
+        if (dateGroup != null) {
+            Sort.Direction direction = dateGroup == DateGroup.FUTURE ? Sort.Direction.ASC : Sort.Direction.DESC;
+            sort = Sort.by(direction, "registrationDate").and(sort).and(Sort.by(Sort.Direction.DESC, "id"));
+        }
+        PageRequest pageRequest = PageRequest.of(page - 1, size, sort);
+        return registrationRepository.searchDoctorHistory(
+                doctorId, keyword, status, dateGroup == null ? null : dateGroup.name(), LocalDate.now(), pageRequest
+        ).map(this::enrichPatientInfo);
     }
 
     /**

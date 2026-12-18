@@ -30,6 +30,11 @@ public interface RegistrationRepository extends JpaRepository<Registration, Long
             where (:doctorId is null or r.doctorId = :doctorId)
               and (:status is null or :status = '' or r.status = :status)
               and (
+                    :dateGroup is null
+                    or (:dateGroup = 'FUTURE' and r.registrationDate > :today)
+                    or (:dateGroup = 'HISTORY' and r.registrationDate < :today)
+              )
+              and (
                     :keyword is null or :keyword = ''
                     or r.patientName like concat('%', :keyword, '%')
                     or r.doctorName like concat('%', :keyword, '%')
@@ -40,6 +45,8 @@ public interface RegistrationRepository extends JpaRepository<Registration, Long
             @Param("doctorId") Long doctorId,
             @Param("keyword") String keyword,
             @Param("status") String status,
+            @Param("dateGroup") String dateGroup,
+            @Param("today") LocalDate today,
             Pageable pageable);
     long countByDoctorIdAndRegistrationDateAndTimeSlot(Long doctorId, LocalDate date, String timeSlot);
     long countByDoctorIdAndRegistrationDateAndTimeSlotAndStatusNot(

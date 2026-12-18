@@ -27,16 +27,16 @@ export const uploadDoctorAvatar = (file) => {
 }
 
 // 今日挂号患者列表
-export const getTodayRegistrations = () =>
-  request.get('/api/registration/doctor/today')
+export const getTodayRegistrations = (options) =>
+  request.get('/api/registration/doctor/today', options)
 
-// 历史挂号列表
-export const getHistoryRegistrations = (params = {}) =>
-  request.get('/api/registration/doctor/list', { params })
+// 预约与诊疗记录
+export const getHistoryRegistrations = (params = {}, options) =>
+  request.get('/api/registration/doctor/list', { ...options, params })
 
 // 挂号详情
-export const getRegistrationDetail = (id) =>
-  request.get(`/api/registration/detail/${id}`)
+export const getRegistrationDetail = (id, options) =>
+  request.get(`/api/registration/detail/${id}`, options)
 
 // 开始看诊
 export const startConsultation = (id) =>
@@ -63,8 +63,8 @@ export const getDoctorMedicalRecords = (page = 1, size = 10) =>
   request.get('/api/medical-record/doctor/list', { params: { page, size } })
 
 // 检查项目列表
-export const getExaminationItems = (type) =>
-  request.get('/api/examination/item/list', { params: { type } })
+export const getExaminationItems = (type, options) =>
+  request.get('/api/examination/item/list', { ...options, params: { type } })
 
 // 开立检查
 export const createExamination = (data) =>
@@ -85,8 +85,8 @@ export const getExaminationDetail = (id) =>
   request.get(`/api/examination/detail/${id}`)
 
 // 药品列表
-export const getMedicineList = (params) =>
-  request.get('/api/medicine/list', { params })
+export const getMedicineList = (params, options) =>
+  request.get('/api/medicine/list', { ...options, params })
 
 // 开具处方
 export const createPrescription = (data) =>

@@ -140,7 +140,7 @@ class RegistrationControllerTest {
         when(jwtUtil.getRoleFromToken(anyString())).thenReturn(RoleEnum.DOCTOR.getCode());
         when(jwtUtil.getUserIdFromToken(anyString())).thenReturn(10L);
 
-        when(registrationService.getDoctorList(eq(10L), isNull(), isNull(), eq(1), eq(10)))
+        when(registrationService.getDoctorList(eq(10L), isNull(), isNull(), isNull(), eq(1), eq(10)))
                 .thenReturn(new PageImpl<>(List.of(new Registration())));
 
         mockMvc.perform(get("/api/registration/doctor/list")
@@ -154,7 +154,7 @@ class RegistrationControllerTest {
         when(jwtUtil.getRoleFromToken(anyString())).thenReturn(RoleEnum.DOCTOR.getCode());
         when(jwtUtil.getUserIdFromToken(anyString())).thenReturn(10L);
 
-        when(registrationService.getDoctorList(eq(10L), eq("张三"), eq("待就诊"), eq(1), eq(10)))
+        when(registrationService.getDoctorList(eq(10L), eq("张三"), eq("待就诊"), isNull(), eq(1), eq(10)))
                 .thenReturn(new PageImpl<>(List.of(new Registration())));
 
         mockMvc.perform(get("/api/registration/doctor/list")
@@ -170,7 +170,7 @@ class RegistrationControllerTest {
         when(jwtUtil.getRoleFromToken(anyString())).thenReturn(RoleEnum.DOCTOR.getCode());
         when(jwtUtil.getUserIdFromToken(anyString())).thenReturn(10L);
 
-        when(registrationService.getDoctorList(eq(10L), isNull(), isNull(), eq(2), eq(10)))
+        when(registrationService.getDoctorList(eq(10L), isNull(), isNull(), isNull(), eq(2), eq(10)))
                 .thenReturn(new PageImpl<>(List.of()));
 
         mockMvc.perform(get("/api/registration/doctor/list")

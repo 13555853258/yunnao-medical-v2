@@ -6,6 +6,7 @@ import com.neusoft.cloud_brain_diagnosis.common.enums.RoleEnum;
 import com.neusoft.cloud_brain_diagnosis.common.result.Result;
 import com.neusoft.cloud_brain_diagnosis.entity.Registration;
 import com.neusoft.cloud_brain_diagnosis.service.RegistrationService;
+import com.neusoft.cloud_brain_diagnosis.service.RegistrationService.DateGroup;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -104,19 +105,19 @@ public class RegistrationController {
     }
 
     /**
-     * 医生-历史挂号列表
-     * 分页
+     * 医生-预约与诊疗记录（分页）
      */
     @GetMapping("/doctor/list")
     @RequireLogin(RoleEnum.DOCTOR)
-    @Operation(summary = "历史挂号列表", description = "医生查看历史就诊记录，分页")
+    @Operation(summary = "预约与诊疗记录", description = "医生按就诊日期和状态查询自己的预约")
     public Result<Page<Registration>> getDoctorList(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) DateGroup dateGroup,
             @RequestParam(defaultValue = "1") Integer page,
             @RequestParam(defaultValue = "10") Integer size) {
         Long doctorId = UserContext.getUserId();
-        return Result.success(registrationService.getDoctorList(doctorId, keyword, status, page, size));
+        return Result.success(registrationService.getDoctorList(doctorId, keyword, status, dateGroup, page, size));
     }
 
     /**
