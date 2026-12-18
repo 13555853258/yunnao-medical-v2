@@ -24,7 +24,7 @@
   "globalStyle": {
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "云脑诊疗",
-    "navigationBarBackgroundColor": "#ffffff",
-    "backgroundColor": "#f4f8fb"
+    "navigationBarBackgroundColor": "#FFFEFA",
+    "backgroundColor": "#EEEDE8"
   }
 }

@@ -265,9 +265,9 @@ onMounted(load)
 </script>
 
 <style scoped>
-.stream-panel{margin-bottom:18px;border:1px solid #bfe9e4;background:#fff;box-shadow:0 14px 34px rgba(8,92,104,.08)}
-.stream-output{min-height:220px;max-height:420px;overflow:auto;margin:0 22px 24px;padding:20px 22px;border-radius:16px;border:1px solid rgba(4,107,112,.18);background:linear-gradient(180deg,#073449,#092f3c);color:#e9fffb;font-size:16px;font-family:"Microsoft YaHei", "PingFang SC", Consolas, monospace;line-height:1.9;white-space:pre-wrap;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 10px 22px rgba(5,45,58,.12)}
-.item-name{font-weight:700;color:#073f4d}
+.stream-panel{margin-bottom:18px;border:1px solid var(--yn-teal-border);background:var(--yn-paper);box-shadow:none}
+.stream-output{min-height:220px;max-height:420px;overflow:auto;margin:0 22px 24px;padding:20px 22px;border-radius:16px;border:1px solid var(--yn-teal-mark);background:linear-gradient(180deg,var(--yn-teal-strong),var(--yn-teal-strong));color:var(--yn-teal-ink);font-size:16px;font-family:"Microsoft YaHei", "PingFang SC", Consolas, monospace;line-height:1.9;white-space:pre-wrap;box-shadow:var(--yn-edge)}
+.item-name{font-weight:700;color:var(--yn-teal-ink)}
 .review-op{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-start}
 .review-op .el-button{margin-left:0!important;white-space:nowrap}
 .review-op .el-button--small{padding:6px 14px;min-width:76px}

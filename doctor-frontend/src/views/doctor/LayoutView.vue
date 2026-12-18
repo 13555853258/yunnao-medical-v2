@@ -242,54 +242,54 @@ const handleNotification = (msg) => {
 </script>
 
 <style scoped>
-.layout-container{height:100vh;background:#f3f7f9}
-.layout-aside{position:relative;display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(180deg,#073b5c 0%,#075866 58%,#087b78 100%);box-shadow:10px 0 35px rgba(17,58,75,.12)}
-.layout-aside:after{content:'';position:absolute;right:-110px;bottom:90px;width:240px;height:240px;border:1px solid rgba(255,255,255,.08);border-radius:50%;box-shadow:0 0 0 45px rgba(255,255,255,.025)}
-.brand{position:relative;z-index:1;display:flex;align-items:center;gap:13px;padding:27px 24px 24px;border-bottom:1px solid rgba(255,255,255,.11)}
-.brand-mark{width:43px;height:43px;display:flex;align-items:center;justify-content:center;border-radius:14px;background:linear-gradient(145deg,#31c0ad,#e9fffb);color:#08636b;font-size:22px;box-shadow:0 8px 20px rgba(0,0,0,.13)}
+.layout-container{height:100vh;background:var(--yn-canvas)}
+.layout-aside{position:relative;display:flex;flex-direction:column;overflow:hidden;background:var(--yn-rail);box-shadow:inset -1px 0 var(--yn-line);color:var(--yn-teal-ink)}
+.layout-aside:after{content:'';position:absolute;right:-110px;bottom:90px;width:240px;height:240px;border:1px solid var(--yn-line);border-radius:50%;box-shadow:none;visibility:hidden}
+.brand{position:relative;z-index:1;display:flex;align-items:center;gap:13px;padding:27px 24px 24px;border-bottom:1px solid var(--yn-line)}
+.brand-mark{width:43px;height:43px;display:flex;align-items:center;justify-content:center;border-radius:14px;background:var(--yn-accent);color:var(--yn-accent-ink);font-size:22px;box-shadow:none}
 .brand strong,.brand span{display:block}
-.brand strong{color:#fff;font-size:19px;letter-spacing:1px}
-.brand span{margin-top:3px;color:rgba(255,255,255,.5);font-size:8px;letter-spacing:1.4px}
-.workspace-label{padding:23px 25px 10px;color:rgba(255,255,255,.42);font-size:10px;font-weight:700;letter-spacing:2px}
+.brand strong{color:var(--yn-teal-ink);font-size:19px;letter-spacing:1px}
+.brand span{margin-top:3px;color:var(--yn-muted);font-size:8px;letter-spacing:1.4px}
+.workspace-label{padding:23px 25px 10px;color:var(--yn-teal-ink);font-size:10px;font-weight:700;letter-spacing:2px}
 .el-menu{position:relative;z-index:1;border:0;background:transparent}
-.el-menu-item{height:50px;margin:5px 14px;padding:0 16px!important;border-radius:13px;color:rgba(255,255,255,.67);transition:.25s}
-.el-menu-item:hover{background:rgba(255,255,255,.08);color:#fff}
-.el-menu-item.is-active{background:linear-gradient(100deg,rgba(51,205,181,.28),rgba(255,255,255,.10));color:#fff;font-weight:650;box-shadow:inset 3px 0 #53dac5}
+.el-menu-item{height:50px;margin:5px 14px;padding:0 16px!important;border-radius:13px;color:var(--yn-teal-ink);transition:.25s}
+.el-menu-item:hover{background:var(--yn-teal-light);color:var(--yn-teal-ink)}
+.el-menu-item.is-active{background:var(--yn-teal-strong);color:var(--yn-teal-ink);font-weight:650;box-shadow:inset 3px 0 var(--yn-teal-mark)}
 .el-menu-item .el-icon{font-size:19px}
-.aside-footer{position:relative;z-index:1;display:flex;align-items:center;gap:10px;margin:auto 16px 20px;padding:14px;border:1px solid rgba(255,255,255,.11);border-radius:15px;background:rgba(255,255,255,.07);color:#fff}
-.secure-icon{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(74,219,190,.16);color:#61dbc5}
+.aside-footer{position:relative;z-index:1;display:flex;align-items:center;gap:10px;margin:auto 16px 20px;padding:14px;border:1px solid var(--yn-line);border-radius:15px;background:var(--yn-hover);color:var(--yn-teal-ink);border-color:var(--yn-teal-border)}
+.secure-icon{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--yn-teal-strong);color:var(--yn-teal-text)}
 .aside-footer strong,.aside-footer span{display:block}
 .aside-footer strong{font-size:11px}
-.aside-footer span{font-size:9px;color:rgba(255,255,255,.55)}
-.layout-header{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 28px;border-bottom:1px solid #e8eef0;background:#fff}
+.aside-footer span{font-size:9px;color:var(--yn-teal-ink)}
+.layout-header{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 28px;border-bottom:1px solid var(--yn-line);background:var(--yn-paper)}
 .header-left{display:flex;flex-direction:column;gap:2px}
-.page-title{font-size:16px;font-weight:700;color:#1a3a4a}
-.breadcrumb{font-size:11px;color:#8faab5}
+.page-title{font-size:16px;font-weight:700;color:var(--yn-teal-ink)}
+.breadcrumb{font-size:11px;color:var(--yn-muted)}
 .breadcrumb span{margin:0 6px}
 .header-right{display:flex;align-items:center;gap:16px}
-.date-box{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:10px;background:#f5f9fa;color:#5a7a85;font-size:12px}
+.date-box{display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:10px;background:var(--yn-hover);color:var(--yn-teal-text);font-size:12px}
 .date-box span{display:block;font-size:10px}
-.date-box strong{font-size:13px;color:#2a4a5a}
-.header-divider{width:1px;height:24px;background:#dfe8ec}
+.date-box strong{font-size:13px;color:var(--yn-teal-ink)}
+.header-divider{width:1px;height:24px;background:var(--yn-teal)}
 .doctor-mini{display:flex;align-items:center;gap:10px}
-.mini-avatar{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:linear-gradient(135deg,#087f84,#16a393);color:#fff;font-size:13px;font-weight:700}
-.doctor-mini strong{display:block;font-size:13px;color:#1a3a4a}
-.doctor-mini span{display:block;font-size:10px;color:#7a9aa5}
-.more-button{width:28px;height:28px;border:0;border-radius:8px;background:#f0f5f7;color:#5a7a85;cursor:pointer;transition:.2s}
-.more-button:hover{background:#e0e9ec}
+.mini-avatar{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--yn-teal);color:var(--yn-teal-ink);font-size:13px;font-weight:700}
+.doctor-mini strong{display:block;font-size:13px;color:var(--yn-teal-ink)}
+.doctor-mini span{display:block;font-size:10px;color:var(--yn-muted)}
+.more-button{width:28px;height:28px;border:0;border-radius:8px;background:var(--yn-neutral);color:var(--yn-teal-text);cursor:pointer;transition:.2s}
+.more-button:hover{background:var(--yn-teal-light)}
 
 /* 通知样式 */
-.notification-bell{cursor:pointer;padding:6px;border-radius:8px;transition:.2s;display:flex;align-items:center;color:#5a7a85}
-.notification-bell:hover{background:#f0f5f7;color:#087f84}
+.notification-bell{cursor:pointer;padding:6px;border-radius:8px;transition:.2s;display:flex;align-items:center;color:var(--yn-teal-text)}
+.notification-bell:hover{background:var(--yn-neutral);color:var(--yn-teal-ink)}
 .notification-badge :deep(.el-badge__content){border:0}
 .notification-list{padding:0 8px}
-.notification-item{padding:14px 12px;border-radius:10px;margin-bottom:10px;border:1px solid #e8eef0;transition:.2s;cursor:pointer}
-.notification-item:hover{background:#f5f9fa}
-.notification-item.unread{background:#fff8f0;border-color:#ffd4a3}
+.notification-item{padding:14px 12px;border-radius:10px;margin-bottom:10px;border:1px solid var(--yn-line);transition:.2s;cursor:pointer}
+.notification-item:hover{background:var(--yn-hover)}
+.notification-item.unread{background:var(--yn-hover);border-color:var(--yn-teal-border)}
 .notification-item-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-.notification-time{font-size:11px;color:#9ab}
-.notification-title{font-weight:600;font-size:13px;color:#2a4a5a;margin-bottom:4px}
-.notification-content{font-size:12px;color:#5a7a85;line-height:1.5}
-.notification-suggestions{margin-top:6px;padding:6px 10px;border-radius:6px;background:#e8f4ff;font-size:11px;color:#2a6a9a}
+.notification-time{font-size:11px;color:var(--yn-muted)}
+.notification-title{font-weight:600;font-size:13px;color:var(--yn-teal-ink);margin-bottom:4px}
+.notification-content{font-size:12px;color:var(--yn-teal-text);line-height:1.5}
+.notification-suggestions{margin-top:6px;padding:6px 10px;border-radius:6px;background:var(--yn-teal-light);font-size:11px;color:var(--yn-teal-text)}
 .notification-empty{padding:40px 0}
 </style>

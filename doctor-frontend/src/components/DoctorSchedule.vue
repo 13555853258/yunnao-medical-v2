@@ -80,8 +80,8 @@ onMounted(load)
 </script>
 
 <style scoped>
-.schedule{margin-top:28px;padding:24px;border-radius:18px;background:#fff;color:#214150}
-.schedule h2{margin:0 0 8px}.schedule p{margin:0 0 16px;color:#557079}
+.schedule{margin-top:28px;padding:24px;border-radius:var(--yn-radius-card);background:var(--yn-paper);color:var(--yn-teal-ink);box-shadow:var(--yn-edge)}
+.schedule h2{margin:0 0 8px}.schedule p{margin:0 0 16px;color:var(--yn-teal-text)}
 .schedule-form{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px}
 .schedule-form .el-select{width:110px}
 </style>

@@ -97,6 +97,7 @@ async function confirm() {
   busy.value = true
   if (!pendingConfirmation.value) {
     const accepted = await new Promise<boolean>(resolve => uni.showModal({
+      confirmColor: '#8D452F',
       title: '确认挂号',
       content: `${slot.doctorName} · ${slot.date} ${slot.timeSlot}`,
       confirmText: '确认预约',
@@ -139,24 +140,28 @@ function manualBooking() {
 </script>
 
 <style scoped>
-.page{max-width:760px;margin:0 auto;padding:28rpx 28rpx calc(36rpx + env(safe-area-inset-bottom));color:#163b43}
-.intro,.receipt,.options,.composer{margin-bottom:24rpx;padding:24rpx;background:#fff;border:1px solid #deecec;border-radius:24rpx}
-.intro{display:flex;align-items:flex-start;justify-content:space-between;gap:18rpx;background:#e2f5ef}
+.page{max-width:760px;margin:0 auto;padding:28rpx 28rpx calc(36rpx + env(safe-area-inset-bottom));color:var(--yn-teal-ink);background:var(--yn-canvas)}
+.intro,.receipt,.options,.composer{margin-bottom:24rpx;padding:24rpx;background:var(--yn-paper);border:1px solid var(--yn-teal-border);border-radius:24rpx}
+.intro{display:flex;align-items:flex-start;justify-content:space-between;gap:18rpx;background:var(--yn-teal)}
 .heading,.section-title,.slot-name,.speaker,.message,.muted,.subheading,.working{display:block}
 .heading{font-size:40rpx;font-weight:800}.section-title{font-size:30rpx;font-weight:750;margin-bottom:16rpx}
-.subheading,.muted{font-size:23rpx;color:#526d73;line-height:1.55;margin-top:8rpx}
-.bubble{margin:16rpx 48rpx 16rpx 0;padding:22rpx;border-radius:24rpx;background:#fff}
-.bubble.patient{margin:16rpx 0 16rpx 48rpx;background:#e0f3ed}
-.speaker{font-size:21rpx;font-weight:700;color:#38716f;margin-bottom:8rpx}
+.subheading,.muted{font-size:23rpx;color:var(--yn-muted);line-height:1.55;margin-top:8rpx}
+.bubble{margin:16rpx 48rpx 16rpx 0;padding:22rpx;border-radius:24rpx;background:var(--yn-paper)}
+.bubble.patient{margin:16rpx 0 16rpx 48rpx;background:var(--yn-teal-light)}
+.speaker{font-size:21rpx;font-weight:700;color:var(--yn-teal-ink);margin-bottom:8rpx}
 .message{white-space:pre-wrap;line-height:1.65;font-size:28rpx;overflow-wrap:anywhere}
 .options,.receipt,.composer{margin-top:22rpx}
-.slot{display:flex;align-items:center;justify-content:space-between;gap:12rpx;margin:12rpx 0;padding:18rpx;border:2rpx solid #deecec;border-radius:16rpx}
-.slot.selected{border-color:#087c71;background:#e5f5ef}
-.slot-name{font-size:27rpx;font-weight:700}.remaining{color:#11665f;font-size:23rpx;white-space:nowrap}
+.slot{display:flex;align-items:center;justify-content:space-between;gap:12rpx;margin:12rpx 0;padding:18rpx;border:2rpx solid var(--yn-teal-border);border-radius:16rpx}
+.slot.selected{border-color:var(--yn-teal-mark);background:var(--yn-neutral)}
+.slot-name{font-size:27rpx;font-weight:700}.remaining{color:var(--yn-teal-ink);font-size:23rpx;white-space:nowrap}
 .composer textarea{width:100%;min-height:75rpx;line-height:1.5;font-size:28rpx}
 .primary,.secondary,.manual{border-radius:16rpx;font-size:25rpx}
-.primary{background:#086f67;color:white;margin-top:16rpx}.primary[disabled]{background:#dce8e7;color:#526d73}
-.secondary,.manual{background:#f4f9f8;color:#145e57}.secondary{margin:0;flex:none}
+.primary{background:var(--yn-accent);color:var(--yn-accent-ink);margin-top:16rpx}.primary[disabled]{background:var(--yn-teal);color:var(--yn-teal-text)}
+.secondary,.manual{background:var(--yn-hover);color:var(--yn-teal-ink)}.secondary{margin:0;flex:none}
 .error{margin:14rpx 0;padding:18rpx;background:#ffefea;color:#9a3a30;border-radius:15rpx}
-.working{margin:18rpx 0;color:#3e6867}
+.working{margin:18rpx 0;color:var(--yn-teal-ink)}
+
+.primary:active:not([disabled]) {
+  background: var(--yn-accent-hover);
+}
 </style>

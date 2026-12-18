@@ -1,0 +1,117 @@
+@import "./tokens.css";
+
+:root {
+  --el-bg-color: var(--yn-paper);
+  --el-bg-color-page: var(--yn-canvas);
+  --el-bg-color-overlay: var(--yn-paper);
+  --el-text-color-primary: var(--yn-ink);
+  --el-text-color-regular: var(--yn-muted);
+  --el-text-color-secondary: var(--yn-subtle);
+  --el-text-color-placeholder: var(--yn-subtle);
+  --el-border-color: var(--yn-line);
+  --el-border-color-light: var(--yn-line);
+  --el-border-color-lighter: var(--yn-line);
+  --el-border-color-extra-light: var(--yn-line);
+  --el-fill-color-blank: var(--yn-paper);
+  --el-fill-color: var(--yn-neutral);
+  --el-fill-color-light: var(--yn-hover);
+  --el-fill-color-lighter: var(--yn-hover);
+  --el-fill-color-extra-light: var(--yn-hover);
+  --el-fill-color-dark: var(--yn-rail);
+  --el-fill-color-darker: var(--yn-teal);
+  --el-color-primary: var(--yn-focus);
+  --el-color-primary-dark-2: var(--yn-teal-ink);
+  --el-color-primary-light-3: var(--yn-teal-mark);
+  --el-color-primary-light-5: var(--yn-teal-border);
+  --el-color-primary-light-7: var(--yn-teal-strong);
+  --el-color-primary-light-8: var(--yn-teal);
+  --el-color-primary-light-9: var(--yn-teal-light);
+  --el-mask-color: rgba(255, 254, 250, .78);
+  --el-overlay-color-lighter: var(--yn-overlay);
+  --el-box-shadow-light: var(--yn-floating-shadow);
+}
+
+.el-button--primary:not(.is-plain):not(.is-link):not(.is-text) {
+  --el-button-bg-color: var(--yn-accent);
+  --el-button-border-color: var(--yn-accent);
+  --el-button-text-color: var(--yn-accent-ink);
+  --el-button-hover-bg-color: var(--yn-accent-hover);
+  --el-button-hover-border-color: var(--yn-accent-hover);
+  --el-button-hover-text-color: var(--yn-accent-ink);
+  --el-button-active-bg-color: var(--yn-accent-hover);
+  --el-button-active-border-color: var(--yn-accent-hover);
+  --el-button-active-text-color: var(--yn-accent-ink);
+  --el-button-disabled-bg-color: var(--yn-neutral);
+  --el-button-disabled-border-color: var(--yn-line);
+  --el-button-disabled-text-color: var(--yn-muted);
+}
+
+.el-button--primary.is-plain {
+  --el-button-bg-color: var(--yn-hover);
+  --el-button-border-color: var(--yn-teal-border);
+  --el-button-text-color: var(--yn-teal-ink);
+  --el-button-hover-bg-color: var(--yn-teal);
+  --el-button-hover-border-color: var(--yn-teal-border);
+  --el-button-hover-text-color: var(--yn-teal-ink);
+  --el-button-active-bg-color: var(--yn-teal-strong);
+  --el-button-active-border-color: var(--yn-teal-border);
+  --el-button-active-text-color: var(--yn-teal-ink);
+}
+
+.el-card {
+  --el-card-bg-color: var(--yn-paper);
+  --el-card-border-color: var(--yn-line);
+}
+
+.el-dialog {
+  --el-dialog-bg-color: var(--yn-paper);
+  --el-dialog-border-radius: var(--yn-radius-dialog);
+  box-shadow: var(--yn-floating-shadow);
+}
+
+.el-message-box {
+  --el-messagebox-border-radius: var(--yn-radius-dialog);
+  --el-messagebox-border-color: var(--yn-line);
+  box-shadow: var(--yn-floating-shadow);
+}
+
+.el-drawer {
+  --el-drawer-bg-color: var(--yn-paper);
+  box-shadow: var(--yn-floating-shadow);
+}
+
+.el-table {
+  --el-table-border-color: var(--yn-line);
+  --el-table-header-bg-color: var(--yn-hover);
+  --el-table-row-hover-bg-color: var(--yn-teal-light);
+}
+
+.el-tag--primary.el-tag--light {
+  --el-tag-bg-color: #EAF1ED;
+  --el-tag-text-color: #355A51;
+  --el-tag-border-color: #CCDED4;
+}
+
+.el-tag--success.el-tag--light {
+  --el-tag-bg-color: #EFF3E9;
+  --el-tag-text-color: #496044;
+  --el-tag-border-color: #D6E3CE;
+}
+
+.el-empty {
+  --el-empty-fill-color-0: var(--yn-paper);
+  --el-empty-fill-color-1: var(--yn-hover);
+  --el-empty-fill-color-2: var(--yn-neutral);
+  --el-empty-fill-color-3: var(--yn-line);
+  --el-empty-fill-color-4: var(--yn-rail);
+  --el-empty-fill-color-5: var(--yn-teal-light);
+  --el-empty-fill-color-6: var(--yn-teal);
+  --el-empty-fill-color-7: var(--yn-teal-strong);
+  --el-empty-fill-color-8: var(--yn-teal-border);
+  --el-empty-fill-color-9: var(--yn-teal-mark);
+}
+
+:where(a, button, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--yn-focus);
+  outline-offset: 3px;
+}

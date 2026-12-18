@@ -22,8 +22,8 @@ function open(url: string) {
 </script>
 
 <style scoped>
-.page{max-width:760px;margin:0 auto;padding:28rpx;color:#153b44}
-.topic{padding:26rpx;margin-bottom:18rpx;border-radius:22rpx;background:#fff;border:1px solid #e0ebed}
-.title,.answer{display:block}.title{font-size:30rpx;font-weight:750}.answer{margin-top:12rpx;color:#4b6570;font-size:25rpx;line-height:1.65}
-.action{margin-top:18rpx;border-radius:15rpx;background:#e4f3ee;color:#13695f;font-size:24rpx}
+.page{max-width:760px;margin:0 auto;padding:28rpx;color:var(--yn-teal-ink);background:var(--yn-canvas)}
+.topic{padding:26rpx;margin-bottom:18rpx;border-radius:22rpx;background:var(--yn-paper);border:1px solid var(--yn-teal-border)}
+.title,.answer{display:block}.title{font-size:30rpx;font-weight:750}.answer{margin-top:12rpx;color:var(--yn-teal-text);font-size:25rpx;line-height:1.65}
+.action{margin-top:18rpx;border-radius:15rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);font-size:24rpx}
 </style>

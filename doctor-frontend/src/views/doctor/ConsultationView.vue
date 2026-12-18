@@ -799,7 +799,7 @@ const printPrescription = rx => {
   const rows = drugs.map(d => `<tr><td>${escapeHtml(d.medicineName)}</td><td>${escapeHtml(d.specification)}</td><td>${escapeHtml(d.quantity)}${escapeHtml(d.unit)}</td><td>${escapeHtml(d.dosage)}</td></tr>`).join('')
   const win = window.open('', '_blank', 'width=860,height=720')
   if (!win) return ElMessage.warning('浏览器阻止了打印窗口，请允许弹窗后重试')
-  win.document.write(`<!doctype html><html><head><title>处方单</title><style>body{font-family:Arial,"Microsoft YaHei";padding:40px;color:#223}h1{text-align:center}table{width:100%;border-collapse:collapse;margin:24px 0}th,td{border:1px solid #bbb;padding:10px;text-align:left}.meta{display:flex;justify-content:space-between;line-height:2}.total{text-align:right;font-size:18px}.sign{margin-top:55px;text-align:right}</style></head><body><h1>云脑诊疗平台处方单</h1><div class="meta"><span>患者：${escapeHtml(registration.value?.patientName)}</span><span>科室：${escapeHtml(registration.value?.departmentName)}</span><span>医生：${escapeHtml(registration.value?.doctorName)}</span></div><div class="meta"><span>处方编号：RX${String(rx.id).padStart(6,'0')}</span><span>开方时间：${escapeHtml(formatTime(rx.createTime))}</span></div><table><thead><tr><th>药品</th><th>规格</th><th>数量</th><th>用法用量</th></tr></thead><tbody>${rows}</tbody></table><div class="total">合计：¥${escapeHtml(rx.totalAmount)}</div><div class="sign">医师签名：________________</div></body></html>`)
+  win.document.write(`<!doctype html><html><head><title>处方单</title><style>body{font-family:Arial,"Microsoft YaHei";padding:40px;color:var(--yn-ink)}h1{text-align:center}table{width:100%;border-collapse:collapse;margin:24px 0}th,td{border:1px solid var(--yn-teal-mark);padding:10px;text-align:left}.meta{display:flex;justify-content:space-between;line-height:2}.total{text-align:right;font-size:18px}.sign{margin-top:55px;text-align:right}</style></head><body><h1>云脑诊疗平台处方单</h1><div class="meta"><span>患者：${escapeHtml(registration.value?.patientName)}</span><span>科室：${escapeHtml(registration.value?.departmentName)}</span><span>医生：${escapeHtml(registration.value?.doctorName)}</span></div><div class="meta"><span>处方编号：RX${String(rx.id).padStart(6,'0')}</span><span>开方时间：${escapeHtml(formatTime(rx.createTime))}</span></div><table><thead><tr><th>药品</th><th>规格</th><th>数量</th><th>用法用量</th></tr></thead><tbody>${rows}</tbody></table><div class="total">合计：¥${escapeHtml(rx.totalAmount)}</div><div class="sign">医师签名：________________</div></body></html>`)
   win.document.close(); win.focus(); setTimeout(() => win.print(), 250)
 }
 
@@ -828,32 +828,32 @@ onMounted(loadPage)
 .load-error { margin: 12px 0; }
 .manual-review { margin-top: 12px; white-space: normal; height: auto; }
 .manual-review :deep(.el-checkbox__label) { white-space: normal; }
-.consultation-page{padding:2px}.consultation-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:126px;padding:25px 31px;border-radius:20px;background:linear-gradient(125deg,#073b5c,#087b7b 65%,#18a18e);color:#fff;box-shadow:0 15px 36px rgba(10,76,90,.15)}.consultation-hero:after{content:'';position:absolute;width:260px;height:260px;right:-75px;top:-155px;border:1px solid rgba(255,255,255,.12);border-radius:50%;box-shadow:0 0 0 45px rgba(255,255,255,.03)}.consultation-hero>div{position:relative;z-index:1}.hero-kicker{font-size:10px;font-weight:750;letter-spacing:2px;opacity:.64}.consultation-hero h1{margin:7px 0 6px;font-size:25px}.consultation-hero p{color:rgba(255,255,255,.65);font-size:11px}.hero-number{min-width:140px;padding:13px 16px;border:1px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(255,255,255,.1)}.hero-number span,.hero-number strong{display:block}.hero-number span{color:rgba(255,255,255,.56);font-size:9px}.hero-number strong{margin-top:4px;font-size:16px;letter-spacing:1px}.patient-card,.workspace-card{border:1px solid #e1ebed;border-radius:19px;box-shadow:0 9px 28px rgba(26,67,81,.06)}.patient-card{margin-top:17px}.patient-card :deep(.el-card__header){padding:16px 22px;border-bottom:1px solid #eaf0f1}.patient-card :deep(.el-card__body){padding:18px 22px}.workspace-card :deep(.el-card__body){padding:0}.workspace-card :deep(.el-tabs__header){margin:0;padding:0 24px;border-bottom:1px solid #e7eef0;background:#fbfcfc}.workspace-card :deep(.el-tabs__nav-wrap:after){display:none}.workspace-card :deep(.el-tabs__item){height:58px;padding:0 25px;color:#7d9299;font-size:13px}.workspace-card :deep(.el-tabs__item.is-active){color:#087f84;font-weight:700}.workspace-card :deep(.el-tabs__active-bar){height:3px;border-radius:3px;background:#17a18f}.workspace-card :deep(.el-tab-pane){padding:25px 27px 28px}.record-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;max-width:none}.record-form :deep(.el-form-item){margin-bottom:19px}.record-form :deep(.el-form-item:nth-child(2)),.record-form :deep(.el-form-item:nth-child(6)),.record-form :deep(.el-form-item:nth-child(7)){grid-column:1/-1}.record-form :deep(.el-form-item__label){padding-bottom:7px;color:#526d77;font-size:12px;font-weight:650}.record-form :deep(.el-input__wrapper){min-height:43px;border-radius:10px;box-shadow:0 0 0 1px #dfe9eb inset}.record-form :deep(.el-textarea__inner){border:1px solid #dfe9eb;border-radius:11px;box-shadow:none;line-height:1.65}.record-form .el-button--primary{border:0;border-radius:10px;background:linear-gradient(135deg,#087f84,#16a393)}
+.consultation-page{padding:2px}.consultation-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:126px;padding:25px 31px;border-radius:var(--yn-radius-card);background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}.consultation-hero:after{content:'';position:absolute;width:260px;height:260px;right:-75px;top:-155px;border:1px solid var(--yn-line);border-radius:50%;box-shadow:none;visibility: hidden}.consultation-hero>div{position:relative;z-index:1}.hero-kicker{font-size:10px;font-weight:750;letter-spacing:2px;opacity:.64}.consultation-hero h1{margin:7px 0 6px;font-size:25px}.consultation-hero p{color:var(--yn-muted);font-size:11px}.hero-number{min-width:140px;padding:13px 16px;border:1px solid var(--yn-line);border-radius:14px;background:var(--yn-teal-light)}.hero-number span,.hero-number strong{display:block}.hero-number span{color:var(--yn-teal-ink);font-size:9px}.hero-number strong{margin-top:4px;font-size:16px;letter-spacing:1px}.patient-card,.workspace-card{border:1px solid var(--yn-teal-border);border-radius:var(--yn-radius-card);box-shadow:none}.patient-card{margin-top:17px}.patient-card :deep(.el-card__header){padding:16px 22px;border-bottom:1px solid var(--yn-line)}.patient-card :deep(.el-card__body){padding:18px 22px}.workspace-card :deep(.el-card__body){padding:0}.workspace-card :deep(.el-tabs__header){margin:0;padding:0 24px;border-bottom:1px solid var(--yn-line);background:var(--yn-paper)}.workspace-card :deep(.el-tabs__nav-wrap:after){display:none}.workspace-card :deep(.el-tabs__item){height:58px;padding:0 25px;color:var(--yn-muted);font-size:13px}.workspace-card :deep(.el-tabs__item.is-active){color:var(--yn-teal-ink);font-weight:700}.workspace-card :deep(.el-tabs__active-bar){height:3px;border-radius:3px;background:var(--yn-teal-strong)}.workspace-card :deep(.el-tab-pane){padding:25px 27px 28px}.record-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;max-width:none}.record-form :deep(.el-form-item){margin-bottom:19px}.record-form :deep(.el-form-item:nth-child(2)),.record-form :deep(.el-form-item:nth-child(6)),.record-form :deep(.el-form-item:nth-child(7)){grid-column:1/-1}.record-form :deep(.el-form-item__label){padding-bottom:7px;color:var(--yn-teal-text);font-size:12px;font-weight:650}.record-form :deep(.el-input__wrapper){min-height:43px;border-radius:10px;box-shadow:0 0 0 1px var(--yn-teal-border) inset}.record-form :deep(.el-textarea__inner){border:1px solid var(--yn-teal-border);border-radius:11px;box-shadow:none;line-height:1.65}.record-form .el-button--primary{border:0;border-radius:10px}
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-weight: 700;color:#294854;
+  font-weight: 700;color:var(--yn-ink);
 }
 .patient-card :deep(.el-descriptions__label) {
   width: 90px;
-  font-weight: 650;color:#647d85;background:#f7fafb!important;
+  font-weight: 650;color:var(--yn-muted);background:var(--yn-hover)!important;
 }
-.patient-card :deep(.el-descriptions__content){color:#294852;font-weight:600}.patient-card :deep(.el-descriptions__cell){padding:13px 15px!important;border-color:#e6edef!important}
+.patient-card :deep(.el-descriptions__content){color:var(--yn-ink);font-weight:600}.patient-card :deep(.el-descriptions__cell){padding:13px 15px!important;border-color:var(--yn-line)!important}
 .section-title {
   font-weight: 600;
   font-size: 15px;
-  color:#294852;
+  color:var(--yn-ink);
   margin-bottom: 10px;
   padding-left: 8px;
-  border-left:3px solid #16a293;
+  border-left:3px solid var(--yn-teal-mark);
 }
 .existing-section {
   margin-bottom: 20px;
 }
 .rx-block {
-  background:#f8fbfb;
-  border:1px solid #dfeaec;
+  background:var(--yn-hover);
+  border:1px solid var(--yn-teal-border);
   border-radius:14px;
   padding:18px;
   margin-bottom: 16px;
@@ -868,44 +868,44 @@ onMounted(loadPage)
   margin-bottom: 0;
 }
 .rx-time {
-  color: #909399;
+  color: var(--yn-muted);
   font-size: 13px;
   margin-left: auto;
 }
 .rx-total {
   text-align: right;
   font-size: 15px;
-  color: #606266;
+  color: var(--yn-muted);
 }
 .rx-total b {
-  color: #e6a23c;
+  color: var(--yn-teal-text);
   font-size: 18px;
 }
 .drugs-title {
   font-weight: 600;
   margin-bottom: 8px;
-  color: #303133;
+  color: var(--yn-ink);
 }
 .total-amount {
   text-align: right;
   font-size: 16px;
-  color: #606266;
+  color: var(--yn-muted);
   margin-top: 8px;
 }
 .total-amount b {
-  color: #e6a23c;
+  color: var(--yn-teal-text);
   font-size: 20px;
 }
-.exam-section :deep(.el-table),.prescription-section :deep(.el-table){border-radius:12px;overflow:hidden}.exam-section :deep(.el-table th.el-table__cell),.prescription-section :deep(.el-table th.el-table__cell){background:#f6f9fa;color:#687f87;font-size:12px}.exam-section :deep(.el-button--primary),.prescription-section :deep(.el-button--primary){border:0;border-radius:9px;background:linear-gradient(135deg,#087f84,#16a393)}.drugs-title{padding-left:10px;border-left:3px solid #16a293}.complete-bar{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:17px 20px;border:1px solid #d9e9e7;border-radius:16px;background:linear-gradient(100deg,#eff9f6,#f8fcfb);box-shadow:0 7px 20px rgba(26,67,81,.05)}.complete-bar>div{display:flex;align-items:center;gap:8px;color:#71878e;font-size:11px}.complete-bar>div .el-icon{color:#138f80;font-size:17px}.complete-bar .el-button{border:0;border-radius:11px;background:linear-gradient(135deg,#087f84,#16a393);box-shadow:0 8px 18px rgba(8,127,132,.18)}@media(max-width:800px){.hero-number{display:none}.record-form{grid-template-columns:1fr}.record-form :deep(.el-form-item:nth-child(n)){grid-column:auto}.complete-bar{align-items:stretch;flex-direction:column;gap:14px}}
+.exam-section :deep(.el-table),.prescription-section :deep(.el-table){border-radius:12px;overflow:hidden}.exam-section :deep(.el-table th.el-table__cell),.prescription-section :deep(.el-table th.el-table__cell){background:var(--yn-hover);color:var(--yn-muted);font-size:12px}.exam-section :deep(.el-button--primary),.prescription-section :deep(.el-button--primary){border:0;border-radius:9px}.drugs-title{padding-left:10px;border-left:3px solid var(--yn-teal-mark)}.complete-bar{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:17px 20px;border:1px solid var(--yn-teal-border);border-radius:16px;background:var(--yn-teal-light);box-shadow:none}.complete-bar>div{display:flex;align-items:center;gap:8px;color:var(--yn-muted);font-size:11px}.complete-bar>div .el-icon{color:var(--yn-teal-ink);font-size:17px}.complete-bar .el-button{border:0;border-radius:11px;box-shadow:none}@media(max-width:800px){.hero-number{display:none}.record-form{grid-template-columns:1fr}.record-form :deep(.el-form-item:nth-child(n)){grid-column:auto}.complete-bar{align-items:stretch;flex-direction:column;gap:14px}}
 .consultation-page{min-width:0;max-width:100%;overflow-x:hidden}.patient-card,.workspace-card{min-width:0}.exam-section,.prescription-section{min-width:0;max-width:100%;overflow:hidden}.exam-section :deep(.el-table),.prescription-section :deep(.el-table){max-width:100%}.quantity-input{width:105px}.quantity-input :deep(.el-input__wrapper){padding-left:8px;padding-right:30px}
-.section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.section-heading .section-title{margin-bottom:0}.section-heading .el-button{border-radius:9px;color:#087f84}.print-btn{height:32px!important;padding:0 14px!important;border:1px solid #0c938d!important;border-radius:9px!important;background:#e9f8f5!important;color:#087f84!important;font-weight:700!important;box-shadow:0 4px 10px rgba(8,127,132,.12)}.print-btn:hover{background:#0b928b!important;color:#fff!important;transform:translateY(-1px)}
+.section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.section-heading .section-title{margin-bottom:0}.section-heading .el-button{border-radius:9px;color:var(--yn-teal-ink)}.print-btn{height:32px!important;padding:0 14px!important;border:1px solid var(--yn-teal-mark)!important;border-radius:9px!important;background:var(--yn-neutral)!important;color:var(--yn-teal-ink)!important;font-weight:700!important;box-shadow:none}.print-btn:hover{background:var(--yn-teal-strong)!important;color:var(--yn-teal-ink)!important;transform:translateY(-1px)}
 
 /* AI 面板样式 */
 .ai-panel {
   margin-top: 20px;
-  border: 1px solid #d5edeb;
+  border: 1px solid var(--yn-teal-border);
   border-radius: 14px;
-  background: linear-gradient(135deg, #f6fdfc, #edf8f6);
+  background: var(--yn-teal-light);
   overflow: hidden;
 }
 .ai-panel-header {
@@ -913,8 +913,8 @@ onMounted(loadPage)
   align-items: center;
   gap: 8px;
   padding: 14px 18px;
-  background: linear-gradient(135deg, #087f84, #16a393);
-  color: #fff;
+  background: var(--yn-teal);
+  color: var(--yn-teal-ink);
   font-weight: 700;
   font-size: 15px;
 }
@@ -935,14 +935,14 @@ onMounted(loadPage)
 .ai-generate-btn {
   border: 0 !important;
   border-radius: 9px !important;
-  background: linear-gradient(135deg, #087f84, #16a393) !important;
-  box-shadow: 0 6px 16px rgba(8,127,132,.2) !important;
+  background: var(--yn-accent) !important;
+  box-shadow: none !important;
 }
 .ai-result-card {
   margin-top: 16px;
-  border: 1px solid #c8e6e1;
+  border: 1px solid var(--yn-teal-border);
   border-radius: 12px;
-  background: #fff;
+  background: var(--yn-paper);
   overflow: hidden;
 }
 .ai-result-header {
@@ -950,10 +950,10 @@ onMounted(loadPage)
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  background: #eaf8f5;
+  background: var(--yn-neutral);
   font-weight: 600;
-  color: #087f84;
-  border-bottom: 1px solid #d5edeb;
+  color: var(--yn-teal-ink);
+  border-bottom: 1px solid var(--yn-teal-border);
 }
 
 /* AI 审核弹窗样式 */
@@ -968,7 +968,7 @@ onMounted(loadPage)
 .score-value {
   font-size: 28px;
 }
-.score-pass { color: #67c23a; }
+.score-pass { color: var(--yn-teal-text); }
 .score-fail { color: #f56c6c; }
 .review-status {
   margin-bottom: 16px;
@@ -994,22 +994,22 @@ onMounted(loadPage)
 }
 .review-warnings li {
   line-height: 1.8;
-  color: #606266;
+  color: var(--yn-muted);
 }
 .review-suggestions {
   margin-top: 16px;
   padding: 12px 16px;
-  background: #ecf5ff;
+  background: var(--yn-hover);
   border-radius: 8px;
-  border-left: 4px solid #409eff;
+  border-left: 4px solid var(--yn-teal-mark);
 }
 .review-suggestions h4 {
   margin: 0 0 8px 0;
-  color: #409eff;
+  color: var(--yn-teal-text);
 }
 .review-suggestions p {
   margin: 0;
-  color: #606266;
+  color: var(--yn-muted);
   white-space: pre-wrap;
 }
 .review-loading {
@@ -1018,7 +1018,7 @@ onMounted(loadPage)
   justify-content: center;
   gap: 10px;
   padding: 40px;
-  color: #909399;
+  color: var(--yn-muted);
   font-size: 15px;
 }
 </style>
