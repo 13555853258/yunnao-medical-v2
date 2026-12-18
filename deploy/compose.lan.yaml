@@ -1,0 +1,14 @@
+name: yunnao-lan
+
+services:
+  web:
+    image: nginx:alpine
+    ports:
+      - "${YUNNAO_LAN_IP:?Set YUNNAO_LAN_IP to the host LAN IPv4 address}:18090:8080"
+    volumes:
+      - ./nginx.lan.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./lan-index.html:/usr/share/nginx/html/index.html:ro
+      - ../patient-frontend/dist/build/h5:/usr/share/nginx/html/patient:ro
+      - ../doctor-frontend/dist:/usr/share/nginx/html/doctor:ro
+      - ../pharmacy-frontend/dist:/usr/share/nginx/html/pharmacy:ro
+      - ../lab-frontend/dist:/usr/share/nginx/html/lab:ro

@@ -1,0 +1,67 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### JaCoCo ###
+jacoco.exec
+src/test/resources/
+
+### Node ###
+node_modules/
+dist/
+*.tsbuildinfo
+
+### Coverage ###
+*/coverage/
+
+### Logs ###
+*.log
+*.err.log
+*.out.log
+
+/database/.env.postgresql.local
+/.local/
+
+### Local configuration and generated deliverables ###
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.bak
+*.bak_*
+*.dpapi
+*.private.config.json
+*.dump
+*.backup
+/.atomcode/
+/deliverables/
