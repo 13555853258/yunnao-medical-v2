@@ -26,10 +26,22 @@ const routes = [
         meta: { title: '看诊' }
       },
       {
+        path: 'patient/:regId',
+        name: 'PatientSummary',
+        component: () => import('../views/doctor/PatientSummaryView.vue'),
+        meta: { title: '患者信息' }
+      },
+      {
         path: 'history',
         name: 'History',
         component: () => import('../views/doctor/HistoryView.vue'),
         meta: { title: '预约与诊疗记录', icon: 'Document' }
+      },
+      {
+        path: 'schedule',
+        name: 'Schedule',
+        component: () => import('../views/doctor/WorkbenchView.vue'),
+        meta: { title: '出诊排班', icon: 'Calendar' }
       },
       {
         path: 'profile',

@@ -51,8 +51,8 @@ export const saveMedicalRecord = (data) =>
   request.post('/api/medical-record/save', data)
 
 // 根据挂号ID查询病历
-export const getMedicalRecordByReg = (regId) =>
-  request.get(`/api/medical-record/registration/${regId}`)
+export const getMedicalRecordByReg = (regId, options) =>
+  request.get(`/api/medical-record/registration/${regId}`, options)
 
 // 病历详情
 export const getMedicalRecordDetail = (id) =>
@@ -77,8 +77,8 @@ export const cancelExamination = (id) =>
 export const getDoctorExaminations = (page = 1, size = 10) =>
   request.get('/api/examination/doctor/list', { params: { page, size } })
 
-export const getExaminationsByRegistration = (regId) =>
-  request.get(`/api/examination/registration/${regId}`)
+export const getExaminationsByRegistration = (regId, options) =>
+  request.get(`/api/examination/registration/${regId}`, options)
 
 // 检查详情
 export const getExaminationDetail = (id) =>
@@ -99,8 +99,8 @@ export const cancelPrescription = (id) =>
 export const getDoctorPrescriptions = (page = 1, size = 10) =>
   request.get('/api/prescription/doctor/list', { params: { page, size } })
 
-export const getPrescriptionsByRegistration = (regId) =>
-  request.get(`/api/prescription/registration/${regId}`)
+export const getPrescriptionsByRegistration = (regId, options) =>
+  request.get(`/api/prescription/registration/${regId}`, options)
 
 // 处方详情
 export const getPrescriptionDetail = (id) =>

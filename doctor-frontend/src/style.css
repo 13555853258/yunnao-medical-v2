@@ -1,2 +1,214 @@
 @import "../../frontend-theme/element.css";
 *{margin:0;padding:0;box-sizing:border-box}html,body,#app{width:100%;min-width:320px;min-height:100%;color:var(--yn-teal-ink);background:var(--yn-canvas);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}button,input,textarea{font-family:inherit}.el-message{border-radius:12px!important;box-shadow:var(--yn-floating-shadow)!important}.el-loading-mask{background:var(--el-mask-color)!important;backdrop-filter:blur(2px)}::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-thumb{border-radius:10px;background:var(--yn-teal-strong)}::-webkit-scrollbar-track{background:transparent}
+
+:root {
+  --yn-canvas: #fff;
+  --yn-paper: #fff;
+  --yn-ink: #242724;
+  --yn-muted: #626b65;
+  --yn-line: #dedfdd;
+  --yn-neutral: #f5f6f4;
+  --yn-hover: #f8f9f8;
+  --yn-teal-light: #f3f6f4;
+  --yn-teal: #fff;
+  --yn-teal-strong: #e9efeb;
+  --yn-teal-border: #cbd3ce;
+  --yn-teal-mark: #167346;
+  --yn-teal-ink: #005b32;
+  --yn-teal-text: #167346;
+  --yn-focus: #167346;
+  --yn-accent: #01763a;
+  --yn-accent-hover: #005128;
+  --yn-accent-ink: #fff;
+}
+
+/* PUMCH-inspired portal skin for every doctor page */
+.pumch-workbench-shell {
+  --yn-canvas: #fff;
+  --yn-paper: #fff;
+  --yn-ink: #242724;
+  --yn-muted: #68716b;
+  --yn-line: #dfe3df;
+  --yn-teal-ink: #005b32;
+  --yn-teal-text: #167346;
+  --yn-teal-light: #f3f6f4;
+  --yn-teal-border: #cbd3ce;
+  --yn-teal-mark: #197a49;
+  --yn-accent: #01763a;
+  --yn-accent-hover: #005128;
+  --yn-accent-ink: #fff;
+  --yn-radius-card: 3px;
+  --yn-radius-dialog: 3px;
+  --yn-floating-shadow: 0 8px 24px rgba(0, 73, 41, .08);
+}
+
+.pumch-workbench-shell .workbench-page,
+.pumch-workbench-shell .history-page,
+.pumch-workbench-shell .consultation-page,
+.pumch-workbench-shell .profile-page,
+.pumch-workbench-shell .schedule-page {
+  max-width: 1380px;
+  margin-inline: auto;
+  color: var(--yn-ink);
+  font-size: 16px;
+}
+
+.pumch-workbench-shell :is(h1, h2, h3, strong) { color: var(--yn-ink); }
+.pumch-workbench-shell :is(.welcome-banner, .queue-card, .patient-card, .workspace-card, .profile-hero, .identity-card, .completion-card, .password-card, .form-panel, .schedule) {
+  border: 1px solid var(--yn-line);
+  border-radius: 3px;
+  background: var(--yn-paper);
+  box-shadow: none;
+}
+
+.pumch-workbench-shell .welcome-banner {
+  border-radius: 0;
+  background: #f8f9f8;
+  box-shadow: inset 0 0 0 1px var(--yn-line);
+}
+
+.pumch-workbench-shell .profile-hero,
+.pumch-workbench-shell .consultation-hero {
+  border-radius: 0;
+  background: var(--yn-paper);
+  box-shadow: inset 4px 0 var(--yn-teal-ink);
+}
+
+.pumch-workbench-shell .welcome-banner { min-height: 155px; padding: 32px 36px; }
+.pumch-workbench-shell .welcome-banner h1 { font-size: 30px; font-weight: 400; }
+.pumch-workbench-shell .welcome-banner p { color: var(--yn-muted); }
+.pumch-workbench-shell .stats-grid { gap: 14px; margin-block: 18px 22px; }
+.pumch-workbench-shell .stat-card { min-height: 112px; border: 1px solid var(--yn-line); border-radius: 0; box-shadow: none; }
+.pumch-workbench-shell .stat-blue { --stat-fill: #4f88aa; --stat-ink: #fff; }
+.pumch-workbench-shell .stat-teal { --stat-fill: #458b8d; --stat-ink: #fff; }
+.pumch-workbench-shell .stat-neutral { --stat-fill: #a98545; --stat-ink: #fff; }
+.pumch-workbench-shell .stat-gray { --stat-fill: #7a7a7a; --stat-ink: #fff; }
+.pumch-workbench-shell .stat-card { border-color: var(--yn-line); color: var(--stat-ink); }
+.pumch-workbench-shell .stat-card .stat-icon { color: #fff; }
+.pumch-workbench-shell .stat-card :is(span, strong) { color: var(--stat-ink); text-shadow: 0 1px 2px rgba(0, 0, 0, .22); -webkit-text-stroke: 0; }
+.pumch-workbench-shell .stat-card .stat-icon { filter: none; }
+.pumch-workbench-shell .queue-header { padding: 23px 26px 18px; }
+.pumch-workbench-shell .queue-header h2 { margin: 0; font-size: 25px; font-weight: 400; }
+.pumch-workbench-shell .patient-table { --el-table-header-bg-color: var(--yn-teal-ink); font-size: 16px; }
+.pumch-workbench-shell .patient-table { --el-table-border-color: #b9d1be; --el-table-border: 1.5px solid #b9d1be; }
+.pumch-workbench-shell .patient-table th.el-table__cell { height: 52px; }
+
+.pumch-workbench-shell .page-intro { padding-block: 25px 28px; }
+.pumch-workbench-shell .page-intro h1 { border-left-color: var(--yn-teal-text); font-size: 28px; }
+.pumch-workbench-shell .history-tabs .el-tabs__item.is-active { color: var(--yn-teal-ink); }
+.pumch-workbench-shell .history-tabs .el-tabs__active-bar { display: block; height: 3px; background: var(--yn-teal-text); }
+.pumch-workbench-shell .history-table { border: 1px solid var(--yn-line); font-size: 16px; }
+.pumch-workbench-shell .history-table th.el-table__cell { color: #fff; background: var(--yn-teal-ink); font-weight: 400; }
+.pumch-workbench-shell .filter-header { padding: 16px 0; border-block: 1px solid var(--yn-line); }
+.pumch-workbench-shell .filters .el-input__wrapper,
+.pumch-workbench-shell .filters .el-select__wrapper { min-height: 40px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--yn-teal-border); }
+
+.pumch-workbench-shell .consultation-hero { padding: 28px 32px; }
+.pumch-workbench-shell .consultation-hero h1 { font-size: 28px; font-weight: 400; }
+.pumch-workbench-shell .patient-card, .pumch-workbench-shell .workspace-card { margin-top: 18px; }
+.pumch-workbench-shell .el-card__header { border-bottom-color: var(--yn-line); }
+.pumch-workbench-shell .el-tabs__item { font-size: 16px; }
+.pumch-workbench-shell .el-tabs__item.is-active { color: var(--yn-teal-ink); }
+.pumch-workbench-shell .el-tabs__active-bar { background: var(--yn-teal-text); }
+.pumch-workbench-shell .consultation-page .workspace-card .el-tabs__item,
+.pumch-workbench-shell .consultation-page .workspace-card .el-tabs__item.is-active { color: var(--yn-ink); }
+.pumch-workbench-shell .el-input__wrapper, .pumch-workbench-shell .el-textarea__inner, .pumch-workbench-shell .el-select__wrapper { border-radius: 2px; }
+.pumch-workbench-shell .el-button { border-radius: 2px; font-size: 16px; }
+.pumch-workbench-shell .profile-hero { border-radius: 0; }
+.pumch-workbench-shell .profile-hero h1 { font-weight: 400; }
+.pumch-workbench-shell .section-kicker, .pumch-workbench-shell .eyebrow { color: var(--yn-teal-text); letter-spacing: .1em; }
+.pumch-workbench-shell .schedule { margin-top: 18px; padding: 24px; }
+.pumch-workbench-shell .schedule h2 { margin-bottom: 8px; font-size: 23px; font-weight: 400; }
+.pumch-workbench-shell .schedule p { color: var(--yn-muted); }
+.pumch-workbench-shell .schedule .el-table { margin-top: 16px; }
+.pumch-workbench-shell .schedule .el-table th.el-table__cell { color: #fff; background: var(--yn-teal-ink); font-weight: 400; }
+
+.pumch-workbench-shell .profile-page .profile-hero {
+  min-height: 150px;
+  padding: 28px 32px;
+  border: 1px solid var(--yn-line);
+  border-radius: 0;
+  background: #fff;
+  box-shadow: inset 4px 0 var(--yn-teal-ink);
+}
+
+.pumch-workbench-shell .profile-page .profile-hero h1 { font-size: 28px; }
+.pumch-workbench-shell .profile-page .profile-hero p { font-size: 16px; }
+.pumch-workbench-shell .profile-page .hero-pattern { display: none; }
+.pumch-workbench-shell .profile-page .hero-badge { right: 28px; bottom: 24px; border-radius: 3px; }
+.pumch-workbench-shell .profile-page .identity-card,
+.pumch-workbench-shell .profile-page .completion-card,
+.pumch-workbench-shell .profile-page .form-panel,
+.pumch-workbench-shell .profile-page .password-card {
+  border-color: var(--yn-line);
+  border-radius: 3px;
+  background: var(--yn-paper);
+  box-shadow: none;
+}
+.pumch-workbench-shell .profile-page .identity-card { text-align: left; }
+.pumch-workbench-shell .profile-page .hero-badge { background: #fff; border-color: var(--yn-teal-border); border-radius: 3px; }
+.pumch-workbench-shell .profile-page .doctor-avatar { border: 1px solid var(--yn-teal-border); border-radius: 50%; background: #fff; }
+.pumch-workbench-shell .profile-page .online-dot { border-color: var(--yn-paper); }
+.pumch-workbench-shell .profile-page .verified { border: 1px solid var(--yn-teal-border); border-radius: 3px; background: #fff; }
+.pumch-workbench-shell .profile-page .section-icon { border: 1px solid var(--yn-line); border-radius: 3px; background: #fff; }
+.pumch-workbench-shell .profile-page .action-bar { background: #fff; }
+.pumch-workbench-shell .profile-page .profile-form .el-input__wrapper,
+.pumch-workbench-shell .profile-page .profile-form .el-select__wrapper,
+.pumch-workbench-shell .profile-page .profile-form .el-textarea__inner,
+.pumch-workbench-shell .profile-page .password-card .el-input__wrapper { border-radius: 2px; }
+.pumch-workbench-shell .profile-page .action-bar { border-radius: 0; }
+.pumch-workbench-shell .profile-page .actions .el-button,
+.pumch-workbench-shell .profile-page .password-card .el-button { border-radius: 2px; }
+
+.pumch-workbench-shell .mini-avatar { border: 1px solid var(--yn-line); background: #fff; color: var(--yn-teal-ink); }
+.pumch-workbench-shell .profile-form .el-form-item__label,
+.pumch-workbench-shell .consultation-page .record-form .el-form-item__label { color: var(--yn-ink); font-size: 14px; }
+.pumch-workbench-shell .profile-form .field-hint { font-size: 12px; }
+.pumch-workbench-shell .profile-form .form-section-title small { font-size: 13px; }
+.pumch-workbench-shell .patient-name-link,
+.pumch-workbench-shell .history-page .patient-name { color: var(--yn-ink); }
+.pumch-workbench-shell .patient-name-link:hover,
+.pumch-workbench-shell .history-page .patient-name:hover { color: var(--yn-ink); }
+.pumch-workbench-shell .consultation-page .patient-card .el-descriptions__label { background: #fff !important; }
+.pumch-workbench-shell .consultation-page .rx-block,
+.pumch-workbench-shell .consultation-page .complete-bar,
+.pumch-workbench-shell .consultation-page .ai-panel,
+.pumch-workbench-shell .consultation-page .ai-result-header,
+.pumch-workbench-shell .consultation-page .review-suggestions { background: #fff; }
+.pumch-workbench-shell .consultation-page .exam-section .el-table th.el-table__cell,
+.pumch-workbench-shell .consultation-page .prescription-section .el-table th.el-table__cell {
+  background: var(--yn-teal-ink);
+  color: #fff;
+}
+.pumch-workbench-shell .consultation-page .ai-panel-header {
+  background: var(--yn-teal-ink);
+  color: #fff;
+}
+.pumch-workbench-shell .consultation-page .ai-result-header { border-bottom-color: var(--yn-line); }
+.pumch-workbench-shell .consultation-page .review-suggestions { border-color: var(--yn-line); }
+.pumch-workbench-shell .consultation-page .review-suggestions h4 { color: var(--yn-teal-ink); }
+.pumch-workbench-shell .history-table { --el-table-row-hover-bg-color: #f7f8f7; }
+.pumch-workbench-shell .history-table { --el-table-border-color: #b9d1be; --el-table-border: 1.5px solid #b9d1be; }
+.pumch-workbench-shell .patient-table tbody td.el-table__cell,
+.pumch-workbench-shell .history-table tbody td.el-table__cell { border-bottom-color: #b9d1be; }
+
+.pumch-workbench-shell .el-table {
+  --el-table-border-color: #b9d1be;
+  --el-table-border: 1.5px solid #b9d1be;
+}
+
+.pumch-workbench-shell .el-table--border:before,
+.pumch-workbench-shell .el-table--border:after { width: 1.5px; }
+.pumch-workbench-shell .el-table--border .el-table__inner-wrapper:after { height: 1.5px; }
+.pumch-workbench-shell .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell { background:#fff; }
+
+@media (max-width: 760px) {
+  .pumch-workbench-shell .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pumch-workbench-shell .welcome-banner { padding: 24px; }
+}
+
+@media (max-width: 520px) {
+  .pumch-workbench-shell .profile-page .profile-hero { padding: 24px 20px; }
+  .pumch-workbench-shell .profile-page .profile-layout { margin-inline: 0; }
+  .pumch-workbench-shell .profile-page .identity-card { text-align: center; }
+}

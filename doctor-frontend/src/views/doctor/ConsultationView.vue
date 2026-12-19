@@ -2,9 +2,8 @@
   <div class="consultation-page" v-loading="pageLoading">
     <section class="consultation-hero">
       <div>
-        <span class="hero-kicker">CLINICAL WORKSPACE</span>
-        <h1>{{ isReadonly ? '诊疗详情回顾' : '患者看诊工作区' }}</h1>
-        <p>{{ isReadonly ? '查看本次诊疗的病历、检查与处方信息' : '请依次完成病历记录、检查开立与处方处理' }}</p>
+        <h1>{{ isSampleData ? '患者看诊工作区' : isReadonly ? '诊疗详情回顾' : '患者看诊工作区' }}</h1>
+        <p>{{ isSampleData ? '查看患者病历、检查与处方信息' : isReadonly ? '查看本次诊疗的病历、检查与处方信息' : '请依次完成病历记录、检查开立与处方处理' }}</p>
       </div>
       <div class="hero-number"><span>预约编号</span><strong>YN{{ String(registration?.id ?? regId).padStart(6, '0') }}</strong></div>
     </section>
@@ -17,10 +16,13 @@
       <template #header>
         <div class="card-header">
           <span>患者信息</span>
-          <el-tag :type="statusTagType(registration?.status)">{{ registration?.status }}</el-tag>
+          <div class="patient-card-actions">
+            <el-button link type="primary" @click="openPatientSummary">患者信息页</el-button>
+            <el-tag :type="statusTagType(registration?.status)">{{ registration?.status }}</el-tag>
+          </div>
         </div>
       </template>
-      <el-descriptions :column="4" border>
+      <el-descriptions :column="patientInfoColumns" border>
         <el-descriptions-item label="患者姓名">{{ registration?.patientName || '-' }}</el-descriptions-item>
         <el-descriptions-item label="性别">{{ registration?.patientGender || '-' }}</el-descriptions-item>
         <el-descriptions-item label="年龄">{{ registration?.patientAge ? `${registration.patientAge}岁` : '-' }}</el-descriptions-item>
@@ -36,9 +38,10 @@
 
     <!-- 操作区：Tabs -->
     <el-card v-if="registration" class="workspace-card" style="margin-top: 16px;">
-      <el-tabs v-model="activeTab">
+      <el-tabs v-model="activeTab" class="clinical-tabs">
         <!-- 病历 -->
-        <el-tab-pane label="📝 病历记录" name="record">
+        <el-tab-pane label="电子病历单" name="record" class="record-pane">
+          <div class="clinical-pane-heading"><small>记录主诉、病史、体格检查和诊断</small></div>
           <el-form :model="recordForm" ref="recordFormRef" label-position="top" class="record-form">
             <el-form-item label="主诉" prop="chiefComplaint">
               <el-input v-model="recordForm.chiefComplaint" placeholder="患者主要症状及持续时间" maxlength="500" show-word-limit :disabled="isReadonly" />
@@ -69,7 +72,7 @@
             <div class="ai-panel-header">
               <span class="ai-icon">🤖</span>
               <span>AI 辅助诊疗</span>
-              <el-tag size="small" type="success">DeepSeek</el-tag>
+              <el-tag size="small" type="success" effect="plain">DeepSeek</el-tag>
             </div>
             <div class="ai-panel-body">
               <el-input
@@ -110,7 +113,8 @@
         </el-tab-pane>
 
         <!-- 开检查 -->
-        <el-tab-pane :label="`🔬 开立检查${completedExamCount ? `（${completedExamCount}项已完成）` : ''}`" name="exam">
+        <el-tab-pane :label="`开立检查${completedExamCount ? `（${completedExamCount}项已完成）` : ''}`" name="exam" class="exam-pane">
+          <div class="clinical-pane-heading"><div><small>选择检查或检验项目发送至执行科室</small></div><el-button size="small" type="primary" @click="openExamCatalog">＋ 添加检查项目</el-button></div>
           <div class="exam-section">
             <el-alert
               v-if="isReadonly && existingExams.some(exam => exam.status === '待检查')"
@@ -145,11 +149,11 @@
             </div>
 
             <!-- 检查项目选择（仅就诊中可操作） -->
-            <div v-if="!isReadonly">
+            <div v-if="!isReadonly || isSampleData">
               <div class="section-title">开立新检查</div>
               <el-row :gutter="12" style="margin-bottom: 12px;">
                 <el-col :span="6">
-                  <el-select v-model="examTypeFilter" placeholder="全部类型" clearable @change="loadExamItems" style="width:100%">
+                  <el-select v-model="examTypeFilter" placeholder="全部类型" clearable :disabled="isSampleData" @change="loadExamItems" style="width:100%">
                     <el-option label="检查" value="检查" />
                     <el-option label="检验" value="检验" />
                   </el-select>
@@ -169,7 +173,7 @@
                 <el-table-column prop="description" label="说明" />
                 <el-table-column label="操作" width="100">
                   <template #default="{ row }">
-                    <el-button type="primary" size="small" @click="createExam(row)">开立</el-button>
+                    <el-button class="catalog-action" type="primary" size="small" :disabled="isSampleData" :title="isSampleData ? '示例预约为只读，不能开立真实医嘱' : '开立检查项目'" @click="createExam(row)">开立</el-button>
                   </template>
                 </el-table-column>
               </el-table>
@@ -179,7 +183,8 @@
         </el-tab-pane>
 
         <!-- 开处方 -->
-        <el-tab-pane label="💊 开具处方" name="prescription">
+        <el-tab-pane label="开具电子处方" name="prescription" class="prescription-pane">
+          <div class="clinical-pane-heading"><div><small>核对过敏史后添加药品和用法用量</small></div><el-button size="small" type="primary" @click="openDrugCatalog">＋ 添加药品</el-button></div>
           <div class="prescription-section">
             <el-alert
               v-if="isReadonly && existingPrescriptions.some(rx => rx.status === '待发药')"
@@ -208,11 +213,11 @@
             </div>
 
             <!-- 开新处方（仅就诊中可操作） -->
-            <div v-if="!isReadonly">
+            <div v-if="!isReadonly || isSampleData">
               <div class="section-title" style="margin-top:20px">开立新处方</div>
               <el-row :gutter="12" style="margin-bottom: 16px;">
                 <el-col :span="10">
-                  <el-input v-model="medicineKeyword" placeholder="搜索药品名称" :prefix-icon="Search" @input="searchMedicine" clearable />
+                  <el-input v-model="medicineKeyword" placeholder="搜索药品名称" :prefix-icon="Search" :disabled="isSampleData" @input="searchMedicine" clearable />
                 </el-col>
               </el-row>
               <el-alert v-if="medicineCatalogFailed" class="load-error" type="error" :closable="false">
@@ -226,7 +231,7 @@
                 <el-table-column prop="stock" label="库存" width="70" />
                 <el-table-column label="添加" width="80">
                   <template #default="{ row }">
-                    <el-button type="primary" size="small" :disabled="row.stock <= 0" @click="addDrug(row)">{{ row.stock > 0 ? '添加' : '无库存' }}</el-button>
+                    <el-button type="primary" size="small" :disabled="isSampleData || row.stock <= 0" @click="addDrug(row)">{{ row.stock > 0 ? '添加' : '无库存' }}</el-button>
                   </template>
                 </el-table-column>
               </el-table>
@@ -239,12 +244,12 @@
                   <el-table-column prop="specification" label="规格" />
                   <el-table-column label="数量" width="145" align="center">
                     <template #default="{ row }">
-                      <el-input-number v-model="row.quantity" :min="1" :max="row.stock" size="small" controls-position="right" class="quantity-input" />
+                      <el-input-number v-model="row.quantity" :min="1" :max="row.stock" size="small" controls-position="right" class="quantity-input" :disabled="isSampleData" />
                     </template>
                   </el-table-column>
                   <el-table-column label="用法用量" min-width="160">
                     <template #default="{ row }">
-                      <el-input v-model="row.dosage" placeholder="如：每次1粒，每日3次" size="small" />
+                      <el-input v-model="row.dosage" placeholder="如：每次1粒，每日3次" size="small" :disabled="isSampleData" />
                     </template>
                   </el-table-column>
                   <el-table-column label="小计(元)" width="90">
@@ -252,12 +257,12 @@
                   </el-table-column>
                   <el-table-column label="删除" width="70">
                     <template #default="{ row, $index }">
-                      <el-button type="danger" size="small" :icon="Delete" circle @click="removeDrug($index)" />
+                      <el-button type="danger" size="small" :icon="Delete" circle :disabled="isSampleData" @click="removeDrug($index)" />
                     </template>
                   </el-table-column>
                 </el-table>
                 <div class="total-amount">合计：<b>¥{{ totalAmount }}</b></div>
-                <el-button type="primary" @click="submitPrescriptionWithAiReview" :loading="aiReviewing || savingPrescription" style="margin-top:12px">
+                <el-button type="primary" :disabled="isSampleData" @click="submitPrescriptionWithAiReview" :loading="aiReviewing || savingPrescription" style="margin-top:12px">
                   审核处方
                 </el-button>
               </div>
@@ -271,7 +276,7 @@
 
     <!-- AI 处方审核弹窗 -->
     <el-dialog
-      v-model="aiReviewDialogVisible" title="AI 处方审核" width="600px"
+      v-model="aiReviewDialogVisible" title="AI 处方审核" width="min(600px, calc(100vw - 24px))"
       :close-on-click-modal="false"
       :close-on-press-escape="!aiReviewing && !savingPrescription"
       :show-close="!aiReviewing && !savingPrescription"
@@ -342,8 +347,33 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="examCatalogDialogVisible" title="添加检查与检验项目" width="min(820px, calc(100vw - 24px))">
+      <el-input v-model="examDialogKeyword" placeholder="搜索项目名称、编码或类型" clearable style="margin-bottom:12px" />
+      <el-table :data="dialogExamItems" border stripe max-height="430px" @selection-change="selectedExamItems = $event">
+        <el-table-column type="selection" width="48" />
+        <el-table-column prop="name" label="项目名称" min-width="180" />
+        <el-table-column prop="type" label="类型" width="90" />
+        <el-table-column prop="price" label="价格(元)" width="100" />
+        <el-table-column prop="description" label="说明" min-width="220" />
+      </el-table>
+      <template #footer><span class="dialog-selection">已选择 {{ selectedExamItems.length }} 项</span><el-button @click="examCatalogDialogVisible = false">取消</el-button><el-button type="primary" :disabled="isSampleData || selectedExamItems.length === 0" @click="confirmExamCatalog">确认添加</el-button></template>
+    </el-dialog>
+
+    <el-dialog v-model="drugCatalogDialogVisible" title="添加处方药品" width="min(860px, calc(100vw - 24px))">
+      <el-input v-model="drugDialogKeyword" placeholder="搜索通用名、商品名或拼音码" clearable style="margin-bottom:12px" />
+      <el-table :data="dialogDrugItems" border stripe max-height="430px" @selection-change="selectedDrugItems = $event">
+        <el-table-column type="selection" width="48" />
+        <el-table-column prop="name" label="药品通用名" min-width="180" />
+        <el-table-column prop="specification" label="规格" width="140" />
+        <el-table-column prop="unit" label="单位" width="70" />
+        <el-table-column prop="stock" label="库存" width="80" />
+        <el-table-column prop="price" label="单价(元)" width="95" />
+      </el-table>
+      <template #footer><span class="dialog-selection">已选择 {{ selectedDrugItems.length }} 项</span><el-button @click="drugCatalogDialogVisible = false">取消</el-button><el-button type="primary" :disabled="isSampleData || selectedDrugItems.length === 0" @click="confirmDrugCatalog">确认添加</el-button></template>
+    </el-dialog>
+
     <!-- 完成看诊按钮 -->
-    <div class="complete-bar" v-if="registration?.status === '就诊中'">
+    <div class="complete-bar" v-if="canEdit">
       <div><el-icon><InfoFilled /></el-icon><span>完成前请确认病历、检查和处方均已处理完毕</span></div>
       <el-button type="primary" size="large" @click="completeConsult" :loading="completing">
         ✅ 完成看诊
@@ -353,7 +383,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Delete, Refresh, Printer, Loading } from '@element-plus/icons-vue'
@@ -374,6 +404,16 @@ import {
   aiCheckPrescription,
   aiGenerateRecordStream
 } from '../../api/doctor'
+import {
+  getSampleExaminations,
+  getSampleMedicalRecord,
+  getSamplePrescriptions,
+  getSampleRegistration,
+  isLocalSampleDataEnabled,
+  normalizeRegistration,
+  sampleExaminationCatalog,
+  sampleMedicineCatalog
+} from '../../data/doctorSampleData'
 
 const route = useRoute()
 const router = useRouter()
@@ -381,14 +421,19 @@ const regId = route.params.regId
 
 const pageLoading = ref(false)
 const detailError = ref('')
-const activeTab = ref('record')
+const requestedTab = ['record', 'exam', 'prescription'].includes(route.query.tab) ? route.query.tab : 'record'
+const activeTab = ref(requestedTab)
 const registration = ref(null)
+const patientInfoColumns = ref(window.innerWidth < 900 ? 2 : 4)
 
-const canEdit = computed(() => registration.value?.status === '就诊中')
+const isSampleData = computed(() => Boolean(registration.value?.sampleData))
+const canEdit = computed(() => registration.value?.status === '就诊中' && !isSampleData.value)
 const isReadonly = computed(() => !canEdit.value)
-const readonlyMessage = computed(() => registration.value?.status === '待就诊'
-  ? '请在就诊当天从工作台点击“开始看诊”。'
-  : '该挂号已结束，病历为只读，无法新开检查或处方。')
+const readonlyMessage = computed(() => isSampleData.value
+  ? '当前记录为只读，无法新开检查或处方。'
+  : registration.value?.status === '待就诊'
+    ? '请在就诊当天从工作台点击“开始看诊”。'
+    : '该挂号已结束，病历为只读，无法新开检查或处方。')
 const hasAllergy = computed(() => {
   const value = registration.value?.patientAllergyHistory?.trim()
   return value && !['无', '无过敏史', '无已知过敏史'].includes(value)
@@ -415,6 +460,9 @@ let examCatalogRequest = 0
 const examTypeFilter = ref('')
 const existingExams = ref([])
 const completedExamCount = computed(() => existingExams.value.filter(item => item.status === '已完成').length)
+const examCatalogDialogVisible = ref(false)
+const examDialogKeyword = ref('')
+const selectedExamItems = ref([])
 
 // 处方
 const medicineKeyword = ref('')
@@ -426,6 +474,9 @@ const prescriptionDrugs = ref([])
 const savingPrescription = ref(false)
 const completing = ref(false)
 const existingPrescriptions = ref([])
+const drugCatalogDialogVisible = ref(false)
+const drugDialogKeyword = ref('')
+const selectedDrugItems = ref([])
 
 // AI 相关状态
 const aiInputText = ref('')
@@ -440,6 +491,14 @@ let reviewedPrescription = null
 const totalAmount = computed(() => {
   return prescriptionDrugs.value.reduce((sum, d) => sum + d.price * d.quantity, 0).toFixed(2)
 })
+const dialogExamItems = computed(() => {
+  const keyword = examDialogKeyword.value.trim().toLowerCase()
+  return examItems.value.filter(item => !keyword || [item.name, item.type, item.description, item.id].join(' ').toLowerCase().includes(keyword))
+})
+const dialogDrugItems = computed(() => {
+  const keyword = drugDialogKeyword.value.trim().toLowerCase()
+  return medicineList.value.filter(item => !keyword || [item.name, item.specification, item.categoryName, item.id].join(' ').toLowerCase().includes(keyword))
+})
 
 const statusTagType = (status) => {
   const map = { '待就诊': 'warning', '就诊中': 'primary', '已就诊': 'success', '已取消': 'danger' }
@@ -450,6 +509,7 @@ const formatTime = (time) => {
   if (!time) return '-'
   return new Date(time).toLocaleString('zh-CN')
 }
+const openPatientSummary = () => router.push({ name: 'PatientSummary', params: { regId } })
 const examStatusType = status => ({ '已完成': 'success', '待检查': 'warning', '已撤销': 'info' }[status] || 'info')
 const isAiReviewPassed = result =>
   ['safe', 'pass', 'passed', '通过', '审核通过'].includes(result?.reviewResult) &&
@@ -479,21 +539,34 @@ const parseDrugs = (drugsStr) => {
 
 // 加载该挂号下的已开检查
 const loadExistingExams = async () => {
+  if (isLocalSampleDataEnabled && isSampleData.value) {
+    existingExams.value = getSampleExaminations(regId)
+    return
+  }
   try {
-    const res = await getExaminationsByRegistration(regId)
-    existingExams.value = res.data || []
+    const res = await getExaminationsByRegistration(regId, { quiet: true })
+    existingExams.value = res.data?.length || !isSampleData.value
+      ? res.data || []
+      : getSampleExaminations(regId)
   } catch (e) {
-    existingExams.value = []
+    existingExams.value = isLocalSampleDataEnabled && isSampleData.value ? getSampleExaminations(regId) : []
   }
 }
 
 // 加载该挂号下的已开处方
 const loadExistingPrescriptions = async () => {
+  if (isLocalSampleDataEnabled && isSampleData.value) {
+    existingPrescriptions.value = getSamplePrescriptions(regId)
+    return
+  }
   try {
-    const res = await getPrescriptionsByRegistration(regId)
-    existingPrescriptions.value = (res.data || []).filter(item => item.status !== '已撤销')
+    const res = await getPrescriptionsByRegistration(regId, { quiet: true })
+    const records = (res.data || []).filter(item => item.status !== '已撤销')
+    existingPrescriptions.value = records.length || !isSampleData.value
+      ? records
+      : getSamplePrescriptions(regId)
   } catch (e) {
-    existingPrescriptions.value = []
+    existingPrescriptions.value = isLocalSampleDataEnabled && isSampleData.value ? getSamplePrescriptions(regId) : []
   }
 }
 
@@ -502,27 +575,53 @@ const loadPage = async () => {
   pageLoading.value = true
   detailError.value = ''
   try {
-    const response = await getRegistrationDetail(regId, { quiet: true })
-    registration.value = response.data
+    let response
+    try {
+      response = await getRegistrationDetail(regId, { quiet: true })
+    } catch (error) {
+      const sampleRegistration = isLocalSampleDataEnabled ? getSampleRegistration(regId) : null
+      if (!sampleRegistration) throw error
+      registration.value = sampleRegistration
+    }
+    if (!registration.value && response?.data) registration.value = normalizeRegistration(response.data)
+    if (!registration.value && isLocalSampleDataEnabled) registration.value = getSampleRegistration(regId)
     if (!registration.value) {
       detailError.value = '挂号记录不存在'
       return
     }
-    if (canEdit.value) {
+    // 本地演示数据也需要把检查和药品目录加载出来，页面才能完整展示开单内容。
+    // 演示数据仍保持只读，目录按钮不会向后端提交虚构单据。
+    if (isSampleData.value || registration.value.status === '就诊中') {
       void loadExamItems()
       void searchMedicine()
     }
+    if (isLocalSampleDataEnabled && isSampleData.value) {
+      Object.assign(recordForm, getSampleMedicalRecord(regId) || {})
+      await Promise.all([loadExistingExams(), loadExistingPrescriptions()])
+      return
+    }
     const [recordRes] = await Promise.allSettled([
-      getMedicalRecordByReg(regId),
+      getMedicalRecordByReg(regId, { quiet: true }),
       loadExistingExams(),
       loadExistingPrescriptions()
     ])
     if (recordRes.status === 'fulfilled' && recordRes.value.data) {
       Object.assign(recordForm, recordRes.value.data)
+    } else if (isSampleData.value) {
+      Object.assign(recordForm, getSampleMedicalRecord(regId) || {})
     }
   } catch (error) {
-    const message = error.message || ''
-    detailError.value = /无权|不存在/.test(message) ? message : '挂号详情加载失败，请重试。'
+    const sampleRegistration = isLocalSampleDataEnabled ? getSampleRegistration(regId) : null
+    if (sampleRegistration) {
+      registration.value = sampleRegistration
+      Object.assign(recordForm, getSampleMedicalRecord(regId) || {})
+      existingExams.value = getSampleExaminations(regId)
+      existingPrescriptions.value = getSamplePrescriptions(regId)
+      detailError.value = ''
+    } else {
+      const message = error.message || ''
+      detailError.value = /无权|不存在/.test(message) ? message : '挂号详情加载失败，请重试。'
+    }
   } finally {
     pageLoading.value = false
   }
@@ -554,9 +653,17 @@ const loadExamItems = async () => {
   examCatalogLoading.value = true
   try {
     const res = await getExaminationItems(examTypeFilter.value || undefined, { quiet: true })
-    if (requestId === examCatalogRequest) examItems.value = res.data || []
+    if (requestId === examCatalogRequest) {
+      const items = res.data || []
+      examItems.value = items.length || !isSampleData.value
+        ? items
+        : sampleExaminationCatalog.filter(item => !examTypeFilter.value || item.type === examTypeFilter.value)
+    }
   } catch {
-    if (requestId === examCatalogRequest) examCatalogFailed.value = true
+    if (requestId === examCatalogRequest) {
+      if (isSampleData.value) examItems.value = sampleExaminationCatalog.filter(item => !examTypeFilter.value || item.type === examTypeFilter.value)
+      else examCatalogFailed.value = true
+    }
   } finally {
     if (requestId === examCatalogRequest) examCatalogLoading.value = false
   }
@@ -567,6 +674,16 @@ const createExam = async (item) => {
   await createExamination({ registrationId: Number(regId), itemId: item.id })
   ElMessage.success(`已开立检查：${item.name}`)
   await loadExistingExams()
+}
+const openExamCatalog = () => {
+  examDialogKeyword.value = ''
+  selectedExamItems.value = []
+  examCatalogDialogVisible.value = true
+  if (!examItems.value.length) loadExamItems()
+}
+const confirmExamCatalog = async () => {
+  for (const item of selectedExamItems.value) await createExam(item)
+  examCatalogDialogVisible.value = false
 }
 
 const refreshExams = async () => {
@@ -591,9 +708,16 @@ const searchMedicine = async () => {
   medicineCatalogLoading.value = true
   try {
     const res = await getMedicineList({ keyword: medicineKeyword.value, page: 1, size: 50 }, { quiet: true })
-    if (requestId === medicineCatalogRequest) medicineList.value = res.data?.content || []
+    if (requestId === medicineCatalogRequest) {
+      const items = res.data?.content || []
+      const fallback = sampleMedicineCatalog.filter(item => !medicineKeyword.value || item.name.includes(medicineKeyword.value.trim()))
+      medicineList.value = items.length || !isSampleData.value ? items : fallback
+    }
   } catch {
-    if (requestId === medicineCatalogRequest) medicineCatalogFailed.value = true
+    if (requestId === medicineCatalogRequest) {
+      if (isSampleData.value) medicineList.value = sampleMedicineCatalog.filter(item => !medicineKeyword.value || item.name.includes(medicineKeyword.value.trim()))
+      else medicineCatalogFailed.value = true
+    }
   } finally {
     if (requestId === medicineCatalogRequest) medicineCatalogLoading.value = false
   }
@@ -624,6 +748,16 @@ const addDrug = (medicine) => {
     price: medicine.price,
     stock: medicine.stock
   })
+}
+const openDrugCatalog = () => {
+  drugDialogKeyword.value = ''
+  selectedDrugItems.value = []
+  drugCatalogDialogVisible.value = true
+  if (!medicineList.value.length) searchMedicine()
+}
+const confirmDrugCatalog = () => {
+  selectedDrugItems.value.forEach(item => addDrug(item))
+  drugCatalogDialogVisible.value = false
 }
 
 const removeDrug = (index) => {
@@ -821,28 +955,38 @@ const completeConsult = async () => {
   }
 }
 
-onMounted(loadPage)
+const updatePatientInfoColumns = () => {
+  patientInfoColumns.value = window.innerWidth < 900 ? 2 : 4
+}
+
+onMounted(() => {
+  window.addEventListener('resize', updatePatientInfoColumns)
+  loadPage()
+})
+
+onUnmounted(() => window.removeEventListener('resize', updatePatientInfoColumns))
 </script>
 
 <style scoped>
 .load-error { margin: 12px 0; }
 .manual-review { margin-top: 12px; white-space: normal; height: auto; }
 .manual-review :deep(.el-checkbox__label) { white-space: normal; }
-.consultation-page{padding:2px}.consultation-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:126px;padding:25px 31px;border-radius:var(--yn-radius-card);background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}.consultation-hero:after{content:'';position:absolute;width:260px;height:260px;right:-75px;top:-155px;border:1px solid var(--yn-line);border-radius:50%;box-shadow:none;visibility: hidden}.consultation-hero>div{position:relative;z-index:1}.hero-kicker{font-size:10px;font-weight:750;letter-spacing:2px;opacity:.64}.consultation-hero h1{margin:7px 0 6px;font-size:25px}.consultation-hero p{color:var(--yn-muted);font-size:11px}.hero-number{min-width:140px;padding:13px 16px;border:1px solid var(--yn-line);border-radius:14px;background:var(--yn-teal-light)}.hero-number span,.hero-number strong{display:block}.hero-number span{color:var(--yn-teal-ink);font-size:9px}.hero-number strong{margin-top:4px;font-size:16px;letter-spacing:1px}.patient-card,.workspace-card{border:1px solid var(--yn-teal-border);border-radius:var(--yn-radius-card);box-shadow:none}.patient-card{margin-top:17px}.patient-card :deep(.el-card__header){padding:16px 22px;border-bottom:1px solid var(--yn-line)}.patient-card :deep(.el-card__body){padding:18px 22px}.workspace-card :deep(.el-card__body){padding:0}.workspace-card :deep(.el-tabs__header){margin:0;padding:0 24px;border-bottom:1px solid var(--yn-line);background:var(--yn-paper)}.workspace-card :deep(.el-tabs__nav-wrap:after){display:none}.workspace-card :deep(.el-tabs__item){height:58px;padding:0 25px;color:var(--yn-muted);font-size:13px}.workspace-card :deep(.el-tabs__item.is-active){color:var(--yn-teal-ink);font-weight:700}.workspace-card :deep(.el-tabs__active-bar){height:3px;border-radius:3px;background:var(--yn-teal-strong)}.workspace-card :deep(.el-tab-pane){padding:25px 27px 28px}.record-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;max-width:none}.record-form :deep(.el-form-item){margin-bottom:19px}.record-form :deep(.el-form-item:nth-child(2)),.record-form :deep(.el-form-item:nth-child(6)),.record-form :deep(.el-form-item:nth-child(7)){grid-column:1/-1}.record-form :deep(.el-form-item__label){padding-bottom:7px;color:var(--yn-teal-text);font-size:12px;font-weight:650}.record-form :deep(.el-input__wrapper){min-height:43px;border-radius:10px;box-shadow:0 0 0 1px var(--yn-teal-border) inset}.record-form :deep(.el-textarea__inner){border:1px solid var(--yn-teal-border);border-radius:11px;box-shadow:none;line-height:1.65}.record-form .el-button--primary{border:0;border-radius:10px}
+.consultation-page{padding:2px}.consultation-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:126px;padding:25px 31px;border-radius:var(--yn-radius-card);background:#fff;color:var(--yn-teal-ink);box-shadow:inset 4px 0 var(--yn-teal-ink)}.consultation-hero:after{content:'';position:absolute;width:260px;height:260px;right:-75px;top:-155px;border:1px solid var(--yn-line);border-radius:50%;box-shadow:none;visibility: hidden}.consultation-hero>div{position:relative;z-index:1}.hero-kicker{font-size:12px;font-weight:650;letter-spacing:2px;opacity:.64}.consultation-hero h1{margin:7px 0 6px;font-size:25px}.consultation-hero p{color:var(--yn-muted);font-size:15px}.hero-number{min-width:140px;padding:13px 16px;border:1px solid var(--yn-line);border-radius:3px;background:#fff}.hero-number span,.hero-number strong{display:block}.hero-number span{color:var(--yn-teal-ink);font-size:12px}.hero-number strong{margin-top:4px;font-size:16px;letter-spacing:1px}.patient-card,.workspace-card{border:1px solid var(--yn-teal-border);border-radius:var(--yn-radius-card);box-shadow:none}.patient-card{margin-top:17px}.patient-card :deep(.el-card__header){padding:16px 22px;border-bottom:1px solid var(--yn-line)}.patient-card :deep(.el-card__body){padding:18px 22px}.workspace-card :deep(.el-card__body){padding:0}.workspace-card :deep(.el-tabs__header){margin:0;padding:0 24px;border-bottom:1px solid var(--yn-line);background:var(--yn-paper)}.workspace-card :deep(.el-tabs__nav-wrap:after){display:none}.workspace-card :deep(.el-tabs__item){height:58px;padding:0 25px;color:var(--yn-muted);font-size:16px}.workspace-card :deep(.el-tabs__item.is-active){color:var(--yn-ink);font-weight:700}.workspace-card :deep(.el-tabs__active-bar){height:3px;border-radius:0;background:var(--yn-teal-ink)}.workspace-card :deep(.el-tab-pane){padding:25px 27px 28px}.record-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;max-width:none}.record-form :deep(.el-form-item){margin-bottom:19px}.record-form :deep(.el-form-item:nth-child(2)),.record-form :deep(.el-form-item:nth-child(6)),.record-form :deep(.el-form-item:nth-child(7)){grid-column:1/-1}.record-form :deep(.el-form-item__label){padding-bottom:7px;color:var(--yn-ink);font-size:14px;font-weight:600}.record-form :deep(.el-input__wrapper){min-height:43px;border-radius:2px;box-shadow:0 0 0 1px var(--yn-teal-border) inset}.record-form :deep(.el-textarea__inner){border:1px solid var(--yn-teal-border);border-radius:2px;box-shadow:none;line-height:1.65}.record-form .el-button--primary{border:0;border-radius:3px}
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   font-weight: 700;color:var(--yn-ink);
 }
+.patient-card-actions { display: flex; align-items: center; gap: 12px; }
 .patient-card :deep(.el-descriptions__label) {
   width: 90px;
-  font-weight: 650;color:var(--yn-muted);background:var(--yn-hover)!important;
+  font-weight: 650;color:var(--yn-muted);background:#fff!important;
 }
 .patient-card :deep(.el-descriptions__content){color:var(--yn-ink);font-weight:600}.patient-card :deep(.el-descriptions__cell){padding:13px 15px!important;border-color:var(--yn-line)!important}
 .section-title {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 16px;
   color:var(--yn-ink);
   margin-bottom: 10px;
   padding-left: 8px;
@@ -852,9 +996,9 @@ onMounted(loadPage)
   margin-bottom: 20px;
 }
 .rx-block {
-  background:var(--yn-hover);
-  border:1px solid var(--yn-teal-border);
-  border-radius:14px;
+  background:#fff;
+  border:1px solid var(--yn-line);
+  border-radius:3px;
   padding:18px;
   margin-bottom: 16px;
 }
@@ -896,16 +1040,16 @@ onMounted(loadPage)
   color: var(--yn-teal-text);
   font-size: 20px;
 }
-.exam-section :deep(.el-table),.prescription-section :deep(.el-table){border-radius:12px;overflow:hidden}.exam-section :deep(.el-table th.el-table__cell),.prescription-section :deep(.el-table th.el-table__cell){background:var(--yn-hover);color:var(--yn-muted);font-size:12px}.exam-section :deep(.el-button--primary),.prescription-section :deep(.el-button--primary){border:0;border-radius:9px}.drugs-title{padding-left:10px;border-left:3px solid var(--yn-teal-mark)}.complete-bar{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:17px 20px;border:1px solid var(--yn-teal-border);border-radius:16px;background:var(--yn-teal-light);box-shadow:none}.complete-bar>div{display:flex;align-items:center;gap:8px;color:var(--yn-muted);font-size:11px}.complete-bar>div .el-icon{color:var(--yn-teal-ink);font-size:17px}.complete-bar .el-button{border:0;border-radius:11px;box-shadow:none}@media(max-width:800px){.hero-number{display:none}.record-form{grid-template-columns:1fr}.record-form :deep(.el-form-item:nth-child(n)){grid-column:auto}.complete-bar{align-items:stretch;flex-direction:column;gap:14px}}
+.exam-section :deep(.el-table),.prescription-section :deep(.el-table){border-radius:3px;overflow:hidden;--el-table-border-color:#b9d1be;--el-table-border:1.5px solid #b9d1be;--el-table-row-hover-bg-color:#f7faf7}.exam-section :deep(.el-table th.el-table__cell),.prescription-section :deep(.el-table th.el-table__cell){background:var(--yn-teal-ink);color:#fff;font-size:14px}.exam-section :deep(.el-table td.el-table__cell .cell),.prescription-section :deep(.el-table td.el-table__cell .cell){color:var(--yn-ink)}.exam-section :deep(.el-button--primary),.prescription-section :deep(.el-button--primary){border-radius:3px}.exam-section :deep(.catalog-action){min-width:76px;min-height:34px;font-size:15px;font-weight:600}.exam-section :deep(.catalog-action.is-disabled),.exam-section :deep(.catalog-action.is-disabled:hover){color:#1d6635!important;background:#e7f1e9!important;border:1px solid #81ad8b!important;opacity:1;cursor:not-allowed}.drugs-title{padding-left:10px;border-left:3px solid var(--yn-teal-mark)}.complete-bar{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:17px 20px;border:1px solid var(--yn-teal-border);border-radius:3px;background:#fff;box-shadow:none}.complete-bar>div{display:flex;align-items:center;gap:8px;color:var(--yn-muted);font-size:13px}.complete-bar>div .el-icon{color:var(--yn-teal-ink);font-size:17px}.complete-bar .el-button{border:0;border-radius:3px;box-shadow:none}@media(max-width:800px){.hero-number{display:none}.record-form{grid-template-columns:1fr}.record-form :deep(.el-form-item:nth-child(n)){grid-column:auto}.complete-bar{align-items:stretch;flex-direction:column;gap:14px}}
 .consultation-page{min-width:0;max-width:100%;overflow-x:hidden}.patient-card,.workspace-card{min-width:0}.exam-section,.prescription-section{min-width:0;max-width:100%;overflow:hidden}.exam-section :deep(.el-table),.prescription-section :deep(.el-table){max-width:100%}.quantity-input{width:105px}.quantity-input :deep(.el-input__wrapper){padding-left:8px;padding-right:30px}
-.section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.section-heading .section-title{margin-bottom:0}.section-heading .el-button{border-radius:9px;color:var(--yn-teal-ink)}.print-btn{height:32px!important;padding:0 14px!important;border:1px solid var(--yn-teal-mark)!important;border-radius:9px!important;background:var(--yn-neutral)!important;color:var(--yn-teal-ink)!important;font-weight:700!important;box-shadow:none}.print-btn:hover{background:var(--yn-teal-strong)!important;color:var(--yn-teal-ink)!important;transform:translateY(-1px)}
+.section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.section-heading .section-title{margin-bottom:0}.section-heading .el-button{border-radius:3px;color:var(--yn-ink)}.print-btn{height:32px!important;padding:0 14px!important;border:1px solid var(--yn-teal-mark)!important;border-radius:3px!important;background:#fff!important;color:var(--yn-ink)!important;font-weight:700!important;box-shadow:none}.print-btn:hover{background:var(--yn-teal-strong)!important;color:var(--yn-teal-ink)!important;transform:translateY(-1px)}
 
 /* AI 面板样式 */
 .ai-panel {
   margin-top: 20px;
-  border: 1px solid var(--yn-teal-border);
-  border-radius: 14px;
-  background: var(--yn-teal-light);
+  border: 1px solid var(--yn-line);
+  border-radius: 3px;
+  background: #fff;
   overflow: hidden;
 }
 .ai-panel-header {
@@ -913,8 +1057,8 @@ onMounted(loadPage)
   align-items: center;
   gap: 8px;
   padding: 14px 18px;
-  background: var(--yn-teal);
-  color: var(--yn-teal-ink);
+  background: var(--yn-teal-ink);
+  color: #fff;
   font-weight: 700;
   font-size: 15px;
 }
@@ -934,14 +1078,14 @@ onMounted(loadPage)
 }
 .ai-generate-btn {
   border: 0 !important;
-  border-radius: 9px !important;
+  border-radius: 3px !important;
   background: var(--yn-accent) !important;
   box-shadow: none !important;
 }
 .ai-result-card {
   margin-top: 16px;
   border: 1px solid var(--yn-teal-border);
-  border-radius: 12px;
+  border-radius: 3px;
   background: var(--yn-paper);
   overflow: hidden;
 }
@@ -950,10 +1094,10 @@ onMounted(loadPage)
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  background: var(--yn-neutral);
+  background: #fff;
   font-weight: 600;
   color: var(--yn-teal-ink);
-  border-bottom: 1px solid var(--yn-teal-border);
+  border-bottom: 1px solid var(--yn-line);
 }
 
 /* AI 审核弹窗样式 */
@@ -977,7 +1121,7 @@ onMounted(loadPage)
   margin-top: 16px;
   padding: 12px 16px;
   background: #fef0f0;
-  border-radius: 8px;
+  border-radius: 3px;
   border-left: 4px solid #f56c6c;
 }
 .review-warnings--orange {
@@ -999,8 +1143,8 @@ onMounted(loadPage)
 .review-suggestions {
   margin-top: 16px;
   padding: 12px 16px;
-  background: var(--yn-hover);
-  border-radius: 8px;
+  background: #fff;
+  border-radius: 3px;
   border-left: 4px solid var(--yn-teal-mark);
 }
 .review-suggestions h4 {
@@ -1021,8 +1165,37 @@ onMounted(loadPage)
   color: var(--yn-muted);
   font-size: 15px;
 }
-</style>
 
-
-
-
+/* 病历、检查和处方由医生点击标签切换，页面只显示当前工作区。 */
+.workspace-card :deep(.clinical-tabs > .el-tabs__header) { display: block; }
+.workspace-card :deep(.clinical-tabs > .el-tabs__content) { padding: 0; background: #fff; }
+.workspace-card :deep(.clinical-tabs .el-tab-pane) { min-width: 0; background: #fff; }
+.clinical-pane-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 17px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--yn-line);
+}
+.clinical-pane-heading > div { min-width: 0; }.clinical-pane-heading > div small { display: block; }
+.clinical-pane-heading small { color: var(--yn-muted); font-size: 13px; }
+.dialog-selection { margin-right: auto; color: var(--yn-muted); font-size: 13px; }
+/* 病历、检查及处方区域保持白底和明确分隔，状态色仅用于风险提示。 */
+.consultation-page .patient-card,
+.consultation-page .workspace-card,
+.consultation-page .rx-block,
+.consultation-page .ai-result-card,
+.consultation-page .complete-bar,
+.consultation-page .hero-number { background:#fff; }
+.consultation-page .consultation-hero { background:#fff; box-shadow:inset 4px 0 #287c39; }
+.consultation-page .consultation-hero h1,
+.consultation-page .section-title { color:#242724; }
+.consultation-page .total-amount b,
+.consultation-page .rx-total b { color:#005b32; }
+.consultation-page .print-btn:hover { background:#f5f8f5 !important; }
+.consultation-page .review-warnings { background:#fff; }
+.consultation-page .review-warnings--orange { background:#fff; }
+.consultation-page .workspace-card :deep(.clinical-tabs > .el-tabs__content) { background:#fff; }
+.consultation-page .workspace-card :deep(.clinical-tabs .el-tab-pane) { background:#fff; border-color:#cbd3ce; }</style>

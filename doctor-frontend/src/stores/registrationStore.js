@@ -1,6 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { getTodayRegistrations, startConsultation } from '../api/doctor'
+import {
+  getSampleTodayRegistrations,
+  isLocalSampleDataEnabled,
+  normalizeRegistrations
+} from '../data/doctorSampleData'
 
 /**
  * 挂号记录 Store
@@ -10,6 +15,7 @@ import { getTodayRegistrations, startConsultation } from '../api/doctor'
  */
 export const useRegistrationStore = defineStore('registration', () => {
   const registrations = ref([])
+  const isSampleData = ref(false)
   const isLoading = ref(false)
   const lastLoadTime = ref(null)
   let pendingLoad = null
@@ -60,7 +66,17 @@ export const useRegistrationStore = defineStore('registration', () => {
     isLoading.value = !background
     const request = getTodayRegistrations({ quiet: true }).then(response => {
       if (revision !== queueRevision) return
-      registrations.value = response.data || []
+      const records = normalizeRegistrations(response.data || [])
+      registrations.value = records.length || !isLocalSampleDataEnabled
+        ? records
+        : getSampleTodayRegistrations()
+      isSampleData.value = registrations.value.some(record => record.sampleData)
+      lastLoadTime.value = new Date()
+    }).catch(error => {
+      if (!isLocalSampleDataEnabled) throw error
+      if (revision !== queueRevision) return
+      registrations.value = getSampleTodayRegistrations()
+      isSampleData.value = true
       lastLoadTime.value = new Date()
     })
     pendingLoad = request
@@ -119,13 +135,14 @@ export const useRegistrationStore = defineStore('registration', () => {
     isLoading.value = false
     lastLoadTime.value = null
     registrations.value = []
+    isSampleData.value = false
     currentRegistrationId.value = null
     resetFilter()
   }
 
   return {
     // state
-    registrations, isLoading, lastLoadTime, keyword, statusFilter,
+    registrations, isLoading, lastLoadTime, isSampleData, keyword, statusFilter,
     STATUSES,
     // computed
     filteredList, totalCount, statusCount, waitingCount, activeCount, doneCount,

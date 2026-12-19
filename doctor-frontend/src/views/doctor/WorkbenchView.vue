@@ -1,14 +1,43 @@
-<template><div class="workbench-page"><section class="welcome-banner"><div><span class="eyebrow">TODAY'S CLINIC</span><h1>{{greeting}}，{{doctorStore.doctorName}}</h1><p>{{fullDate}} · 今日诊疗工作已为您准备就绪</p></div><div class="banner-time"><span>当前时间</span><strong>{{currentTime}}</strong><small>门诊服务进行中</small></div></section><section class="stats-grid"><article class="stat-card teal"><div class="stat-icon"><el-icon><UserFilled /></el-icon></div><div><span>今日患者</span><strong>{{regStore.totalCount}}</strong><small>今日挂号总人数</small></div><i></i></article><article class="stat-card amber"><div class="stat-icon"><el-icon><Clock /></el-icon></div><div><span>待就诊</span><strong>{{regStore.waitingCount}}</strong><small>等待叫号与接诊</small></div><i></i></article><article class="stat-card blue"><div class="stat-icon"><el-icon><FirstAidKit /></el-icon></div><div><span>就诊中</span><strong>{{regStore.activeCount}}</strong><small>正在进行诊疗</small></div><i></i></article><article class="stat-card green"><div class="stat-icon"><el-icon><CircleCheckFilled /></el-icon></div><div><span>已完成</span><strong>{{regStore.doneCount}}</strong><small>今日完成诊疗</small></div><i></i></article></section><section class="queue-card"><div class="queue-header"><div><span class="section-kicker">PATIENT QUEUE</span><h2>今日患者队列</h2><p>按挂号时间查看并处理今日诊疗任务</p></div><div class="queue-actions"><el-input v-model="keyword" placeholder="搜索患者姓名" clearable :prefix-icon="Search" @input="regStore.setKeyword(keyword)"/><el-select v-model="statusFilter" placeholder="全部状态" clearable @change="regStore.setStatusFilter(statusFilter)"><el-option v-for="s in regStore.STATUSES" :key="s" :label="s" :value="s"/></el-select><el-button class="refresh-btn" :icon="Refresh" @click="loadData()" :loading="regStore.isLoading">刷新</el-button></div></div><div class="queue-summary"><div><span v-if="!refreshFailed" class="live-dot"></span>{{ refreshFailed ? '更新失败，可点击刷新重试' : '队列每 30 秒更新' }}</div><span>共 {{regStore.filteredList.length}} 位患者</span></div><el-table :data="regStore.filteredList" v-loading="regStore.isLoading" class="patient-table" :header-cell-style="tableHeaderStyle"><el-table-column label="患者信息" min-width="190"><template #default="{row}"><div class="patient-cell"><div class="patient-avatar">{{row.patientName?.slice(0,1)}}</div><div><strong>{{row.patientName}}</strong><span>预约号 YN{{String(row.id).padStart(6,'0')}}</span></div></div></template></el-table-column><el-table-column label="就诊安排" min-width="170"><template #default="{row}"><div class="schedule-cell"><strong>{{row.registrationDate}}</strong><span><el-icon><Clock /></el-icon>{{row.timeSlot}}门诊</span></div></template></el-table-column><el-table-column prop="departmentName" label="科室" min-width="130"/><el-table-column label="当前状态" width="120"><template #default="{row}"><span class="status-pill" :class="statusClass(row.status)"><i></i>{{row.status}}</span></template></el-table-column><el-table-column label="挂号时间" min-width="165"><template #default="{row}"><span class="muted-time">{{formatTime(row.createTime)}}</span></template></el-table-column><el-table-column label="诊疗操作" width="160" fixed="right"><template #default="{row}"><el-button v-if="row.status==='待就诊'" class="action-primary" size="small" :loading="startingId === row.id" :disabled="startingId !== null" @click="handleStart(row)">开始看诊 <el-icon><ArrowRight /></el-icon></el-button><el-button v-else-if="row.status==='就诊中'" class="action-success" size="small" @click="goConsultation(row)">继续看诊 <el-icon><ArrowRight /></el-icon></el-button><el-button v-else-if="row.status==='已就诊'" class="action-ghost" size="small" @click="goConsultation(row)">查看详情</el-button><span v-else class="cancel-text">已取消</span></template></el-table-column><template #empty><div class="custom-empty"><div><el-icon><User /></el-icon></div><strong>暂无匹配患者</strong><span>当前筛选条件下没有诊疗任务</span></div></template></el-table></section></div></template>
+<template>
+  <div class="workbench-page zip-workbench-page">
+    <div class="page-heading"><h1>工作台与排班</h1><span class="heading-meta">{{ fullDate }} · {{ doctorStore.doctorName }}医生</span></div>
+    <div class="content-view">
+      <section class="portal-shortcuts" aria-label="医生快捷入口">
+        <router-link class="portal-tile tile-teal" to="/schedule"><el-icon><Calendar /></el-icon><span>门诊出诊表</span></router-link>
+        <button class="portal-tile tile-sand" type="button" @click="scrollToQueue"><el-icon><User /></el-icon><span>患者接诊</span></button>
+        <button class="portal-tile tile-paper" type="button" @click="openFirstPatient('record')"><el-icon><Document /></el-icon><span>电子病历</span></button>
+        <button class="portal-tile tile-green" type="button" @click="openFirstPatient('orders')"><el-icon><Files /></el-icon><span>检查与处方</span></button>
+      </section>
+
+      <section class="portal-card-grid" aria-label="门诊工作信息">
+        <article class="portal-card"><img class="portal-card-image" src="/images/clinic-garden.png" alt="医院庭院与门诊安排" /><div class="portal-card-body"><div class="portal-card-heading"><h2>今日门诊</h2><router-link to="/schedule">查看排班</router-link></div><button class="portal-list-row" type="button" @click="scrollToQueue">今日预约 <span>{{ regStore.totalCount }} 位</span></button><button class="portal-list-row" type="button" @click="scrollToQueue">今日接诊队列 <span>按预约顺序</span></button><button class="portal-list-row" type="button" @click="scrollToQueue">本周排班安排 <span>查看详情</span></button></div></article>
+        <article class="portal-card"><img class="portal-card-image" src="/images/clinic-atrium.png" alt="医院门诊大厅与候诊患者" /><div class="portal-card-body"><div class="portal-card-heading"><h2>候诊患者</h2><button type="button" @click="scrollToQueue">患者列表 →</button></div><button v-for="patient in queuePreview" :key="patient.id" class="portal-list-row" type="button" @click="goConsultation(patient)">{{ patient.patientName }}　<span>{{ patient.patientGender }} · {{ patient.patientAge }}岁 · {{ patient.status }}</span></button><div v-if="queuePreview.length === 0" class="portal-empty">当前暂无候诊患者</div></div></article>
+        <article class="portal-card"><img class="portal-card-image" src="/images/clinical-team.png" alt="医生团队进行病例讨论" /><div class="portal-card-body"><div class="portal-card-heading"><h2>诊疗工作站</h2><button type="button" @click="openFirstPatient('record')">进入病历 →</button></div><button class="portal-list-row" type="button" @click="openFirstPatient('record')">结构化电子病历 <span>记录主诉与病史</span></button><button class="portal-list-row" type="button" @click="openFirstPatient('exam')">检查申请目录 <span>选择检查项目</span></button><button class="portal-list-row" type="button" @click="openFirstPatient('prescription')">电子处方管理 <span>查询药品目录</span></button></div></article>
+      </section>
+
+      <div class="toolbar-row"><div><strong>今日门诊概况</strong><span class="heading-meta">　{{ doctorStore.departmentName || '心血管内科' }} 1 诊室</span></div><button class="primary-btn" type="button" @click="scrollToQueue">开始接诊</button></div>
+      <div class="metrics"><article class="metric"><div class="metric-head">今日预约</div><div class="metric-value">{{ regStore.totalCount }} 位</div><div class="metric-detail">按预约时段有序接诊</div></article><article class="metric"><div class="metric-head">候诊人数</div><div class="metric-value">{{ regStore.waitingCount }} 位</div><div class="metric-detail">以分诊队列为准</div></article><article class="metric"><div class="metric-head">已完成接诊</div><div class="metric-value">{{ regStore.doneCount }} 位</div><div class="metric-detail">今日门诊记录</div></article><article class="metric"><div class="metric-head">今日班次</div><div class="metric-value">{{ nextShift }}</div><div class="metric-detail">按当前排班显示</div></article></div>
+
+      <div class="schedule-grid" id="scheduleGrid"><section class="panel"><div class="panel-head"><div class="panel-title">本周排班</div><span class="panel-sub">{{ weekDays[0]?.date }} 至 {{ weekDays[6]?.date }}</span></div><div class="panel-body"><div class="day-grid"><div v-for="day in weekDays" :key="day.date" :class="['day', { today: day.isToday }]" ><div class="day-title">{{ day.weekday }}</div><div class="day-date">{{ day.day }}</div><div class="shift">{{ day.shift }}</div></div></div></div></section><section class="panel"><div class="panel-head"><div class="panel-title">今日接诊</div><span class="panel-sub">共 {{ receptionPreview.length }} 位预约 · 选择患者继续接诊</span></div><div class="panel-body appointments-panel"><button v-for="patient in receptionPreview" :key="patient.id" class="appointment" type="button" @click="goConsultation(patient)"><span class="appointment-time">{{ patient.timeSlot || '待定' }}</span><span><b class="appointment-name">{{ patient.patientName }}</b><small class="appointment-complaint">{{ patient.patientGender }} · {{ patient.patientAge }}岁 · {{ patient.departmentName }}</small></span><strong :class="statusClass(patient.status)">{{ patient.status }}</strong></button><div v-if="receptionPreview.length === 0" class="empty-hint">暂无今日接诊记录</div></div></section></div>
+    </div>
+  </div>
+</template>
 <script setup>
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Calendar, CircleCheck, Clock, Document, Files, FirstAidKit, Refresh, Search, User } from '@element-plus/icons-vue'
 import { useDoctorStore, useRegistrationStore } from '../../stores'
 
 const router = useRouter()
 const doctorStore = useDoctorStore()
 const regStore = useRegistrationStore()
+const stats = computed(() => [
+  { label: '今日挂号数', count: regStore.totalCount, icon: User, tone: 'stat-blue' },
+  { label: '待就诊', count: regStore.waitingCount, icon: Clock, tone: 'stat-teal' },
+  { label: '就诊中', count: regStore.activeCount, icon: FirstAidKit, tone: 'stat-neutral' },
+  { label: '已完成', count: regStore.doneCount, icon: CircleCheck, tone: 'stat-gray' }
+])
 
 // 本地绑定 v-model，同步到 store
 const keyword = ref(regStore.keyword)
@@ -26,6 +55,33 @@ const fullDate = computed(() => now.value.toLocaleDateString('zh-CN', {
 }))
 const currentTime = computed(() => now.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))
 
+const queuePreview = computed(() => regStore.filteredList.filter(item => ['待就诊', '就诊中'].includes(item.status)).slice(0, 3))
+const receptionPreview = computed(() => regStore.filteredList.slice(0, 5))
+const nextShift = computed(() => {
+  const active = regStore.filteredList.find(item => item.status === '待就诊' || item.status === '就诊中')
+  return active?.timeSlot ? `${active.timeSlot}门诊` : '今日门诊'
+})
+const weekDays = computed(() => {
+  const base = new Date(now.value)
+  const mondayOffset = (base.getDay() + 6) % 7
+  base.setDate(base.getDate() - mondayOffset)
+  const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+  return labels.map((weekday, index) => {
+    const date = new Date(base)
+    date.setDate(base.getDate() + index)
+    const dateValue = date.toISOString().slice(0, 10)
+    const isToday = dateValue === new Date().toISOString().slice(0, 10)
+    const registrations = regStore.registrations.filter(item => item.registrationDate === dateValue)
+    return {
+      weekday,
+      date: dateValue,
+      day: date.getDate(),
+      isToday,
+      shift: registrations.length ? `${registrations.length}位预约` : (index === 2 || index === 6 ? '休息' : '门诊')
+    }
+  })
+})
+
 const refreshFailed = ref(false)
 const startingId = ref(null)
 let timer
@@ -42,7 +98,6 @@ onUnmounted(() => {
 
 const statusClass = s => ({ '待就诊': 'waiting', '就诊中': 'active', '已就诊': 'done', '已取消': 'cancelled' }[s] || '')
 const formatTime = t => t ? new Date(t).toLocaleString('zh-CN') : '--'
-const tableHeaderStyle = { background: 'var(--yn-hover)', color: 'var(--yn-muted)', fontSize: '12px', fontWeight: '650', height: '48px' }
 
 const loadData = async (background = false) => {
   try {
@@ -64,7 +119,7 @@ const handleStart = async (row) => {
   startingId.value = row.id
   try {
     await regStore.startRegistration(row.id)
-    ElMessage.success('已开始看诊')
+    ElMessage.success({ message: '已开始看诊', customClass: 'pumch-workbench-overlay' })
     await router.push(`/consultation/${row.id}`)
   } catch {
     // 请求层已提示接诊失败。
@@ -74,28 +129,454 @@ const handleStart = async (row) => {
 }
 
 const goConsultation = row => router.push(`/consultation/${row.id}`)
+const openFirstPatient = (target = 'record') => {
+  const row = regStore.filteredList.find(item => item.status === '待就诊' || item.status === '就诊中') || regStore.filteredList[0]
+  if (!row) return scrollToQueue()
+  const suffix = target === 'record' ? '?tab=record' : target === 'exam' ? '?tab=exam' : target === 'prescription' ? '?tab=prescription' : target === 'orders' ? '?tab=exam' : ''
+  router.push(`/consultation/${row.id}${suffix}`)
+}
+const scrollToQueue = () => document.querySelector('.queue-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 </script>
-<style scoped>.workbench-page{padding:2px}.welcome-banner{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;min-height:145px;padding:28px 34px;border-radius:var(--yn-radius-card);background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}.welcome-banner:after{content:'';position:absolute;right:-70px;top:-145px;width:310px;height:310px;border:1px solid var(--yn-line);border-radius:50%;box-shadow:none;visibility:hidden}.welcome-banner>div{position:relative;z-index:1}.eyebrow,.section-kicker{font-size:10px;font-weight:750;letter-spacing:2.2px;opacity:.65}.welcome-banner h1{margin:8px 0 7px;font-size:27px}.welcome-banner p{color:var(--yn-muted);font-size:12px}.banner-time{min-width:155px;padding:15px 19px;border:1px solid var(--yn-line);border-radius:16px;background:var(--yn-teal-light);backdrop-filter:blur(8px)}.banner-time span,.banner-time strong,.banner-time small{display:block}.banner-time span{color:var(--yn-teal-ink);font-size:9px}.banner-time strong{margin:4px 0;font-size:25px}.banner-time small{color:var(--yn-muted);font-size:9px}.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:20px 0}.stat-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;min-height:112px;padding:20px;border:1px solid var(--yn-line);border-radius:var(--yn-radius-card);background:var(--yn-paper);box-shadow:none}.stat-card>i{position:absolute;right:-28px;bottom:-34px;width:85px;height:85px;border-radius:50%;background:var(--soft)}.stat-icon{width:46px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:14px;background:var(--soft);color:var(--accent);font-size:21px}.stat-card span,.stat-card strong,.stat-card small{display:block}.stat-card span{color:var(--yn-muted);font-size:11px}.stat-card strong{margin:4px 0 1px;color:var(--yn-ink);font-size:26px}.stat-card small{color:var(--yn-muted);font-size:9px}.teal{--soft:var(--yn-teal-light);--accent:var(--yn-teal-ink)}.amber{--soft:var(--yn-teal-light);--accent:var(--yn-teal-text)}.blue{--soft:var(--yn-teal-light);--accent:var(--yn-teal-text)}.green{--soft:var(--yn-neutral);--accent:var(--yn-teal-text)}.queue-card{overflow:hidden;border:1px solid var(--yn-teal-border);border-radius:var(--yn-radius-card);background:var(--yn-paper);box-shadow:none}.queue-header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:24px 26px 20px}.section-kicker{color:var(--yn-muted)}.queue-header h2{margin:5px 0 4px;font-size:19px}.queue-header p{color:var(--yn-muted);font-size:10px}.queue-actions{display:flex;gap:9px}.queue-actions .el-input{width:185px}.queue-actions .el-select{width:125px}.queue-actions :deep(.el-input__wrapper),.queue-actions :deep(.el-select__wrapper){border-radius:10px;box-shadow:0 0 0 1px var(--yn-teal-border) inset}.refresh-btn{border-radius:10px;color:var(--yn-teal-ink)}.queue-summary{display:flex;justify-content:space-between;padding:11px 26px;border-top:1px solid var(--yn-line);border-bottom:1px solid var(--yn-line);background:var(--yn-hover);color:var(--yn-muted);font-size:10px}.live-dot{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:var(--yn-teal-mark);box-shadow:none}.patient-table:deep(.el-table__inner-wrapper:before){display:none}.patient-cell{display:flex;align-items:center;gap:11px}.patient-avatar{width:38px;height:38px;display:flex;align-items:center;justify-content:center;border-radius:12px;background:var(--yn-teal);color:var(--yn-teal-ink);font-weight:750}.patient-cell strong,.patient-cell span,.schedule-cell strong,.schedule-cell span{display:block}.patient-cell strong{font-size:13px}.patient-cell span{margin-top:3px;color:var(--yn-muted);font-size:9px}.schedule-cell strong{font-size:12px}.schedule-cell span{display:flex;align-items:center;gap:4px;margin-top:4px;color:var(--yn-muted);font-size:10px}.status-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:15px;font-size:10px;font-weight:650}.status-pill i{width:6px;height:6px;border-radius:50%;background:currentColor}.waiting{background:#fff3df;color:#c97819}.active{background:var(--yn-teal-light);color:var(--yn-teal-text)}.done{background:var(--yn-teal-light);color:var(--yn-teal-ink)}.cancelled{background:#fff0f0;color:#cb5b5b}.muted-time{color:var(--yn-muted);font-size:10px}.action-primary,.action-success,.action-ghost{border-radius:9px}.action-primary{border:0;background:var(--yn-accent);color:var(--yn-accent-ink)}.action-success{border-color:var(--yn-teal-mark);background:var(--yn-neutral);color:var(--yn-teal-ink)}.action-ghost{border-color:var(--yn-teal-border);color:var(--yn-teal-text)}.cancel-text{color:var(--yn-muted);font-size:10px}.custom-empty{display:flex;flex-direction:column;align-items:center;padding:50px}.custom-empty>div{width:52px;height:52px;display:flex;align-items:center;justify-content:center;border-radius:17px;background:var(--yn-neutral);color:var(--yn-muted);font-size:22px}.custom-empty strong{margin-top:12px;color:var(--yn-teal-text)}.custom-empty span{margin-top:5px;color:var(--yn-muted);font-size:10px}@media(max-width:1100px){.stats-grid{grid-template-columns:repeat(2,1fr)}.queue-header{align-items:flex-start;flex-direction:column}.queue-actions{width:100%}}@media(max-width:700px){.welcome-banner{padding:24px}.banner-time{display:none}.stats-grid{grid-template-columns:1fr}.queue-actions{flex-wrap:wrap}.queue-actions .el-input{width:100%}}
-
-.stat-card.teal {
-  background: var(--yn-teal-strong);
-  border-color: var(--yn-teal-border);
+<style scoped>
+.workbench-page {
+  padding: 2px;
+  color: var(--yn-ink);
 }
 
-.stat-card.blue {
-  background: var(--yn-teal-light);
-  border-color: var(--yn-teal-border);
-  --soft: var(--yn-teal);
+.welcome-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  min-height: 145px;
+  padding: 28px 34px;
+  border-radius: 3px;
+  background: #f8f9f8;
+  box-shadow: inset 0 0 0 1px var(--yn-line);
 }
 
-.action-primary:hover,
-.action-primary:active {
-  background: var(--yn-accent-hover);
-  color: var(--yn-accent-ink);
+.welcome-banner h1 {
+  margin: 8px 0 7px;
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.35;
 }
 
-.action-primary.is-disabled {
-  background: var(--yn-neutral);
+.welcome-banner p {
   color: var(--yn-muted);
+  font-size: 16px;
+  line-height: 1.5;
 }
-</style>
+
+.banner-time {
+  flex: none;
+  min-width: 155px;
+  padding: 15px 19px;
+  border: 1px solid var(--yn-line);
+  border-radius: 3px;
+  background: var(--yn-paper);
+  color: var(--yn-muted);
+  font-size: 14px;
+}
+
+.banner-time :is(span, strong, small) {
+  display: block;
+}
+
+.banner-time strong {
+  margin: 4px 0 1px;
+  color: var(--yn-ink);
+  font-size: 27px;
+  font-weight: 400;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.banner-time small {
+  font-size: inherit;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 112px;
+  padding: 19px;
+  border: 1px solid var(--yn-line);
+  background: var(--stat-fill);
+  color: var(--stat-ink);
+  line-height: 1.4;
+}
+
+.stat-blue { --stat-fill: #4f88aa; --stat-ink: #fff; }
+.stat-teal { --stat-fill: #458b8d; --stat-ink: #fff; }
+.stat-neutral { --stat-fill: #a98545; --stat-ink: #fff; }
+.stat-gray { --stat-fill: #7a7a7a; --stat-ink: #fff; }
+
+.stat-icon {
+  flex: 0 0 46px;
+  display: grid;
+  place-items: center;
+  height: 46px;
+  font-size: 32px;
+  color: #fff;
+}
+
+.stat-card :is(span, strong) {
+  display: block;
+  text-shadow: none;
+}
+
+.stat-card span {
+  font-size: 18px;
+}
+
+.stat-card strong {
+  margin: 3px 0 1px;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-card {
+  overflow: hidden;
+  border: 1px solid var(--yn-line);
+  border-radius: 3px;
+  background: var(--yn-paper);
+}
+
+.queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 24px 26px 20px;
+}
+
+.queue-header h2 {
+  margin: 5px 0 4px;
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.queue-actions .el-input { width: 185px; }
+.queue-actions .el-select { width: 125px; }
+
+.queue-actions :deep(.el-input__wrapper),
+.queue-actions :deep(.el-select__wrapper) {
+  min-height: 40px;
+  border-radius: 3px;
+  background: var(--yn-paper);
+  box-shadow: 0 0 0 1px var(--yn-teal-border) inset;
+}
+
+.queue-actions :deep(.el-input__inner),
+.queue-actions :deep(.el-select__wrapper),
+.queue-actions :deep(.el-input__prefix) {
+  font-size: 16px;
+}
+
+.queue-actions :deep(.el-input__wrapper.is-focus),
+.queue-actions :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 1px var(--yn-focus) inset;
+}
+
+.refresh-btn,
+.action-primary,
+.action-success,
+.action-ghost {
+  border-radius: 3px;
+  font-weight: 400;
+  --el-button-text-color: var(--yn-ink);
+  --el-button-bg-color: var(--yn-paper);
+  --el-button-border-color: var(--yn-teal-border);
+  --el-button-hover-text-color: var(--yn-accent);
+  --el-button-hover-bg-color: var(--yn-teal-light);
+  --el-button-hover-border-color: var(--yn-accent);
+  --el-button-active-text-color: var(--yn-accent-hover);
+  --el-button-active-bg-color: var(--yn-teal-light);
+  --el-button-active-border-color: var(--yn-accent-hover);
+}
+
+.refresh-btn,
+.action-primary {
+  --el-button-text-color: #fff;
+  --el-button-bg-color: var(--yn-accent);
+  --el-button-border-color: var(--yn-accent);
+  --el-button-hover-text-color: #fff;
+  --el-button-hover-bg-color: var(--yn-accent-hover);
+  --el-button-hover-border-color: var(--yn-accent-hover);
+  --el-button-active-text-color: #fff;
+  --el-button-active-bg-color: var(--yn-accent-hover);
+  --el-button-active-border-color: var(--yn-accent-hover);
+}
+
+.refresh-btn {
+  height: 40px;
+  font-size: 16px;
+}
+
+.patient-table .el-button {
+  min-height: 32px;
+  font-size: 14px;
+}
+
+.queue-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 26px;
+  border-block: 1px solid var(--yn-line);
+  background: var(--yn-paper);
+  color: var(--yn-muted);
+  font-size: 14px;
+}
+
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--yn-teal-mark);
+}
+
+.patient-table {
+  --el-table-header-bg-color: var(--yn-teal-ink);
+  --el-table-text-color: var(--yn-ink);
+  font-size: 16px;
+}
+
+.patient-table :deep(th.el-table__cell) {
+  height: 48px;
+  color: #fff;
+  font-weight: 400;
+}
+
+.patient-table :deep(thead th.el-table__cell:not(:last-child)) {
+  box-shadow: inset -1px 0 #ffffff30;
+}
+
+.patient-table :deep(.el-table__inner-wrapper::before) {
+  display: none;
+}
+
+.patient-cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.patient-cell strong,
+.schedule-cell strong {
+  display: block;
+}
+
+.patient-name-link {
+  display: block;
+  color: var(--yn-ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.patient-name-link:hover { color: var(--yn-ink); text-decoration: underline; }
+
+.patient-cell strong,
+.schedule-cell strong {
+  font-weight: 500;
+}
+
+.muted-time,
+.cancel-text {
+  color: var(--yn-muted);
+  font-size: 14px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.status-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.waiting   { background: #fff3df; color: #88500d; }
+.active    { background: var(--yn-teal-light); color: var(--yn-teal-text); }
+.done      { background: var(--yn-neutral); color: var(--yn-ink); }
+.cancelled { background: #fff0f0; color: #a64545; }
+
+.custom-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 50px;
+  line-height: 1.5;
+}
+
+.custom-empty > div {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  color: var(--yn-muted);
+  font-size: 32px;
+}
+
+.custom-empty strong {
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.custom-empty span {
+  color: var(--yn-muted);
+  font-size: 14px;
+}
+
+.portal-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 14px;
+}
+
+.portal-tile {
+  display: flex;
+  min-height: 104px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
+  padding: 18px 20px;
+  border: 1px solid var(--yn-line);
+  border-top: 3px solid var(--yn-teal-mark);
+  background: var(--yn-paper);
+  color: var(--yn-ink);
+  cursor: pointer;
+  text-align: left;
+  text-decoration: none;
+}
+
+.portal-tile:hover { border-color: var(--yn-teal-mark); background: #fbfdfb; }
+.portal-tile .el-icon { color: var(--yn-teal-ink); font-size: 25px; }
+.portal-tile span { font-size: 18px; font-weight: 600; }
+.portal-tile small { color: var(--yn-muted); font-size: 14px; }
+
+.portal-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.portal-card,
+.overview-panel {
+  border: 1px solid var(--yn-line);
+  background: var(--yn-paper);
+}
+
+.portal-card { min-height: 220px; padding: 0 20px 12px; }
+.portal-card-image { display: block; width: calc(100% + 40px); height: 82px; margin: 0 -20px 16px; object-fit: cover; border-bottom: 1px solid var(--yn-line); }
+.portal-card-heading,
+.overview-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--yn-line); }
+.portal-card-heading h2,
+.overview-panel-heading h2 { margin: 0; font-size: 20px; font-weight: 500; }
+.portal-card-heading span { display: block; margin-top: 3px; color: var(--yn-muted); font-size: 13px; }
+.portal-card-heading a,
+.portal-card-heading button,
+.overview-panel-heading a { padding: 0; border: 0; background: transparent; color: var(--yn-teal-text); font-size: 14px; text-decoration: none; cursor: pointer; }
+.portal-list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 43px; padding: 9px 0; border: 0; border-bottom: 1px solid var(--yn-line); background: transparent; color: var(--yn-ink); font-size: 15px; text-align: left; cursor: pointer; }
+.portal-list-row:hover { color: var(--yn-teal-ink); }
+.portal-list-row strong { color: var(--yn-muted); font-size: 14px; font-weight: 400; white-space: nowrap; }
+.portal-empty { padding: 28px 0; color: var(--yn-muted); text-align: center; }
+
+.schedule-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+.overview-panel { min-width: 0; padding: 18px 20px 14px; }
+.overview-panel-heading span { color: var(--yn-muted); font-size: 14px; }
+.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 14px; border-top: 1px solid var(--yn-line); border-left: 1px solid var(--yn-line); }
+.week-day { min-height: 92px; padding: 10px 5px; border-right: 1px solid var(--yn-line); border-bottom: 1px solid var(--yn-line); text-align: center; }
+.week-day span { display: block; color: var(--yn-muted); font-size: 13px; }
+.week-day strong { display: block; margin: 7px 0; font-size: 20px; font-weight: 500; }
+.week-day em { display: block; color: var(--yn-teal-text); font-size: 12px; font-style: normal; }
+.week-day.today { background: #f4f8f5; }
+.week-day.today span, .week-day.today strong { color: var(--yn-teal-ink); }
+.reception-list { margin-top: 4px; }
+.reception-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 47px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--yn-line); background: transparent; color: var(--yn-ink); text-align: left; cursor: pointer; }
+.reception-row:hover { color: var(--yn-teal-ink); }
+.reception-row time { color: var(--yn-muted); font-size: 14px; }
+.reception-row strong, .reception-row small { display: block; }
+.reception-row strong { font-size: 15px; font-weight: 500; }
+.reception-row small { margin-top: 2px; color: var(--yn-muted); font-size: 12px; }
+.reception-row b { color: var(--yn-teal-text); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.reception-row b.waiting { color: #80510f; }
+.reception-row b.active { color: var(--yn-teal-text); }
+.reception-row b.done { color: var(--yn-muted); }
+
+@media (max-width: 1100px) {
+  .portal-card-grid { grid-template-columns: 1fr; }
+  .portal-card { min-height: auto; }
+}
+
+@media (max-width: 850px) {
+  .portal-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .schedule-overview { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 1100px) {
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .queue-header { align-items: flex-start; flex-direction: column; }
+  .queue-actions { width: 100%; }
+}
+
+@media (max-width: 700px) {
+  .welcome-banner { padding: 24px; }
+  .banner-time { display: none; }
+  .stats-grid { grid-template-columns: 1fr; }
+  .queue-actions .el-input { width: 100%; }
+}
+
+<style scoped>
+.zip-workbench-page{max-width:100%;padding:0;color:var(--yn-ink)}
+.zip-workbench-page .page-heading{display:flex;align-items:center;gap:14px;height:42px;margin-bottom:10px}.zip-workbench-page .page-heading h1{margin:0;font-size:22px;font-weight:500}.zip-workbench-page .heading-meta{color:var(--yn-muted);font-size:14px}.zip-workbench-page .content-view{overflow:visible}
+.zip-workbench-page .portal-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 24px}.zip-workbench-page .portal-tile{height:132px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border:1px solid rgba(38,51,46,.08);color:#fff;font-size:16px;font-weight:600;text-decoration:none}.zip-workbench-page .portal-tile .el-icon{font-size:38px}.zip-workbench-page .tile-teal{background:#59a3a6}.zip-workbench-page .tile-sand{background:#e6cc91}.zip-workbench-page .tile-paper{background:#f3f4f2;color:#26332e}.zip-workbench-page .tile-green{background:#08783f}
+.zip-workbench-page .portal-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}.zip-workbench-page .portal-card{min-width:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .portal-card-image{display:block;width:100%;height:150px;object-fit:cover;border:0;margin:0}.zip-workbench-page .portal-card-body{padding:0 16px 10px}.zip-workbench-page .portal-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;border-bottom:1px solid #dfe6e2}.zip-workbench-page .portal-card-heading h2{margin:0;font-size:20px;font-weight:500}.zip-workbench-page .portal-card-heading a,.zip-workbench-page .portal-card-heading button{padding:5px 12px;border:1px solid #dfe6e2;background:#fff;color:#68766f;font-size:12px;text-decoration:none;cursor:pointer}.zip-workbench-page .portal-list-row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 0;border:0;border-bottom:1px solid #edf0ee;background:#fff;color:#26332e;text-align:left;font-size:13px;cursor:pointer}.zip-workbench-page .portal-list-row span{color:#68766f;font-size:12px}.zip-workbench-page .portal-empty{padding:22px 0;color:#8b9b92;text-align:center}
+.zip-workbench-page .toolbar-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0}.zip-workbench-page .toolbar-row strong{font-size:16px}.zip-workbench-page .primary-btn{padding:9px 15px;border:1px solid #08783f;background:#08783f;color:#fff;font-weight:700}.zip-workbench-page .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}.zip-workbench-page .metric{border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .metric-head{padding:8px 10px;background:#edf4ef;border-bottom:1px solid #dfe6e2;color:#68766f;font-size:12px}.zip-workbench-page .metric-value{padding:10px;font-size:24px;font-weight:700}.zip-workbench-page .metric-detail{padding:0 10px 9px;color:#68766f;font-size:12px}
+.zip-workbench-page .schedule-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:12px;min-height:0}.zip-workbench-page .panel{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .panel-head{display:flex;align-items:center;justify-content:space-between;min-height:47px;padding:0 14px;background:#edf4ef;border-bottom:1px solid #dfe6e2}.zip-workbench-page .panel-title{font-size:16px;font-weight:700}.zip-workbench-page .panel-sub{color:#68766f;font-size:12px}.zip-workbench-page .panel-body{padding:12px 14px}.zip-workbench-page .day-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid #dfe6e2;border-left:1px solid #dfe6e2}.zip-workbench-page .day{min-height:120px;border-right:1px solid #dfe6e2;border-bottom:1px solid #dfe6e2;text-align:center}.zip-workbench-page .day.today{background:#edf7ef}.zip-workbench-page .day-title{padding:8px 2px;background:#f1f6f3;border-bottom:1px solid #dfe6e2;color:#68766f;font-size:12px}.zip-workbench-page .day-date{padding:8px;font-weight:700}.zip-workbench-page .shift{margin:4px 2px;padding:5px 2px;background:#e8f2ec;color:#08783f;font-size:11px}.zip-workbench-page .appointments-panel{padding:0}.zip-workbench-page .appointment{display:grid;grid-template-columns:62px minmax(0,1fr) 76px;align-items:center;width:100%;padding:10px;border:0;border-bottom:1px solid #e7eeea;background:#fff;color:#26332e;text-align:left;cursor:pointer}.zip-workbench-page .appointment:hover{background:#f7faf8}.zip-workbench-page .appointment-time{color:#68766f;font-size:12px}.zip-workbench-page .appointment-name,.zip-workbench-page .appointment-complaint{display:block}.zip-workbench-page .appointment-name{font-size:14px}.zip-workbench-page .appointment-complaint{margin-top:3px;color:#68766f;font-size:12px}.zip-workbench-page .appointment strong{font-size:12px;text-align:right}.zip-workbench-page .waiting{color:#8b6500}.zip-workbench-page .active{color:#08783f}.zip-workbench-page .done{color:#68766f}.zip-workbench-page .empty-hint{padding:24px;text-align:center;color:#8b9b92}
+@media(max-width:1100px){.zip-workbench-page .portal-card-grid{grid-template-columns:1fr}.zip-workbench-page .schedule-grid{grid-template-columns:1fr}}@media(max-width:760px){.zip-workbench-page .portal-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.zip-workbench-page .portal-tile{height:96px;font-size:14px}.zip-workbench-page .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.zip-workbench-page .day-grid{overflow-x:auto;grid-template-columns:repeat(7,100px)}.zip-workbench-page .appointment{grid-template-columns:48px minmax(0,1fr) 70px}}
+/* 工作台快捷入口保留各自的色块，其他页面仍以白底和绿色结构线为主。 */
+.zip-workbench-page .portal-tile { border-color:transparent; }
+.zip-workbench-page .tile-teal { background:#59a3a6; color:#fff; }
+.zip-workbench-page .tile-teal .el-icon { color:#fff; }
+.zip-workbench-page .tile-sand { background:#e6cc91; color:#25352b; }
+.zip-workbench-page .tile-sand .el-icon { color:#25352b; }
+.zip-workbench-page .tile-paper { background:#f3f4f2; color:#26332e; }
+.zip-workbench-page .tile-paper .el-icon { color:#287c39; }
+.zip-workbench-page .tile-green { background:#08783f; border-color:#08783f; color:#fff; }
+.zip-workbench-page .tile-green .el-icon { color:#fff; }
+.zip-workbench-page .portal-tile:hover { filter:brightness(.96); }
+.zip-workbench-page .metric-head,.zip-workbench-page .panel-head,.zip-workbench-page .day-title { background:#fff; color:#526158; }
+.zip-workbench-page .day.today { background:#f3f8f4; }</style>
