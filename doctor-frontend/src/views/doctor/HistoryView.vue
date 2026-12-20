@@ -1,6 +1,6 @@
 <template>
   <div class="history-page">
-    <header class="page-intro">
+    <header class="business-page-heading">
       <h1>预约与诊疗记录</h1>
     </header>
 
@@ -184,27 +184,8 @@ onUnmounted(() => {
   color: var(--yn-ink);
 }
 
-.page-intro {
-  padding-block: 24px 34px;
-}
 
-.page-intro h1 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-inline-start: 18px;
-  border-inline-start: 8px solid var(--yn-accent);
-  font-size: 24px;
-  font-weight: 400;
-  line-height: 40px;
-}
 
-.page-intro h1 :deep(.el-tag) {
-  border-color: var(--yn-line);
-  color: var(--yn-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
 
 .history-tabs :deep(.el-tabs__header) {
   margin-bottom: 0;

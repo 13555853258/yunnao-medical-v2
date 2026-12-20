@@ -26,7 +26,7 @@ const routes = [
         meta: { title: '看诊' }
       },
       {
-        path: 'patient/:regId',
+        path: 'patient/:regId?',
         name: 'PatientSummary',
         component: () => import('../views/doctor/PatientSummaryView.vue'),
         meta: { title: '患者信息' }

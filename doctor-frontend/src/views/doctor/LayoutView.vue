@@ -3,7 +3,6 @@
     <el-header class="portal-layout-header">
       <div class="portal-strip"><div class="portal-strip-inner"><span>云脑医疗 · 医生工作站</span><div class="portal-links"><span class="portal-active">医生端</span><span>患者端</span><span>药房端</span><span>检验科端</span></div></div></div>
       <div class="portal-main-nav"><router-link to="/workbench" class="portal-brand" aria-label="返回医生工作台"><span class="portal-brand-mark">✚</span><strong>云脑医疗</strong><small>医生工作站</small></router-link><nav class="portal-top-nav" aria-label="医生工作站导航"><router-link to="/workbench" :class="{ active: route.path === '/workbench' || route.path === '/schedule' }">工作台与排班</router-link><router-link :to="patientRoute" :class="{ active: route.path.startsWith('/patient/') || route.path === '/history' }">患者接诊</router-link><router-link :to="recordRoute" :class="{ active: route.path.startsWith('/consultation/') }">病历与处方</router-link><router-link to="/profile" :class="{ active: route.path === '/profile' }">个人中心</router-link></nav><div class="portal-header-right"><button type="button" class="notification-bell" aria-label="打开通知中心" @click="showNotificationDrawer = true"><el-badge :value="doctorStore.unreadCount" :hidden="doctorStore.unreadCount === 0"><el-icon size="20"><Bell /></el-icon></el-badge></button><div class="portal-divider"></div><div class="portal-date"><span>{{ weekday }}</span><strong>{{ today }}</strong></div><div class="portal-divider"></div><div class="portal-doctor"><span class="portal-avatar">{{ doctorStore.doctorInitial }}</span><div><strong>{{ doctorStore.doctorName }}</strong><small>{{ doctorStore.doctorTitle }} · {{ doctorStore.departmentName }}</small></div></div><el-dropdown trigger="click" popper-class="pumch-workbench-overlay"><button type="button" class="more-button" aria-label="账户菜单"><el-icon><ArrowDown /></el-icon></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="handleLogout"><el-icon><SwitchButton /></el-icon>退出登录</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div>
-      <div class="portal-breadcrumb">医生工作站 <span>/</span> {{ currentTitle }}</div>
     </el-header>
     <el-main class="portal-main-content"><router-view /></el-main>
   </el-container>
@@ -27,7 +26,6 @@ const doctorStore = useDoctorStore()
 const regStore = useRegistrationStore()
 
 const usesPumchTheme = computed(() => true)
-const currentTitle = computed(() => route.meta?.title || '工作台')
 const navItems = [
   { path: '/workbench', label: '今日工作台' },
   { path: '/schedule', label: '出诊排班' },
@@ -344,8 +342,7 @@ const handleNotification = (msg) => {
 }
 
 .portal-strip-inner,
-.portal-main-nav,
-.portal-breadcrumb {
+.portal-main-nav {
   width: min(1380px, calc(100% - 64px));
   margin: 0 auto;
 }
@@ -450,14 +447,7 @@ const handleNotification = (msg) => {
 .notification-bell, .more-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--yn-line); border-radius: 50%; background: #fff; color: #64746a; cursor: pointer; }
 .notification-bell:hover, .more-button:hover { border-color: #287c39; color: #287c39; }
 
-.portal-breadcrumb {
-  padding: 10px 0;
-  border-top: 1px solid var(--yn-line);
-  color: #7a887e;
-  font-size: 14px;
-}
 
-.portal-breadcrumb span { margin: 0 8px; color: #c7d0c9; }
 
 .portal-main-content {
   min-width: 0;
@@ -474,7 +464,7 @@ const handleNotification = (msg) => {
 }
 
 @media (max-width: 760px) {
-  .portal-strip-inner, .portal-main-nav, .portal-breadcrumb { width: calc(100% - 32px); }
+  .portal-strip-inner, .portal-main-nav { width: calc(100% - 32px); }
   .portal-strip-inner { font-size: 12px; }
   .portal-links { gap: 10px; }
   .portal-main-nav { flex-wrap: wrap; gap: 10px; padding-top: 12px; }
@@ -490,7 +480,7 @@ const handleNotification = (msg) => {
 <style>
 .pumch-workbench-overlay {
   color: var(--yn-ink);
-  font: 16px/1.5 Arial, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font: var(--yn-type-body)/var(--yn-line-body) var(--yn-font-ui);
 }
 
 .pumch-workbench-overlay.el-drawer {
@@ -539,18 +529,3 @@ const handleNotification = (msg) => {
   border-radius: 5px !important;
 }
 </style>
-
-
-
-<style>
-.zip-clinical-shell{min-height:100vh;background:#f7f8f7;color:var(--yn-ink)}
-.zip-topbar{position:fixed;z-index:30;top:0;right:0;left:0;display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 18px;background:#08783f;color:#fff;border-bottom:1px solid #075b31}
-.zip-brand{display:flex;align-items:center;gap:12px;white-space:nowrap}.zip-brand-mark{display:grid;place-items:center;width:34px;height:34px;border:1px solid rgba(255,255,255,.65);font-size:20px}.zip-brand strong{font-size:18px;letter-spacing:.04em}.zip-brand i{height:20px;border-left:1px solid rgba(255,255,255,.38)}.zip-brand>span:last-child{color:#d8ebe0;font-size:13px}
-.zip-topmeta{display:flex;align-items:center;gap:18px;white-space:nowrap;font-size:13px}.zip-status{display:flex;align-items:center;gap:7px;color:#e3f3e9}.zip-status b{width:7px;height:7px;border-radius:50%;background:#a5e6bb}.zip-logout{padding:7px 12px;border:1px solid rgba(255,255,255,.65);background:transparent;color:#fff;cursor:pointer}.zip-logout:hover{background:rgba(255,255,255,.12)}
-.zip-sidebar{position:fixed;z-index:20;top:64px;bottom:0;left:0;width:246px!important;background:#fff;border-right:1px solid #dfe6e2}.zip-sidebar-caption{padding:18px 18px 10px;color:#8b9b92;font-size:12px;letter-spacing:.2em}.zip-sidebar-nav{display:grid}.zip-sidebar-nav a{display:flex;align-items:center;gap:12px;height:48px;width:100%;padding:0 17px;border-left:3px solid transparent;color:#33463b;text-decoration:none}.zip-sidebar-nav a:hover{background:#f6faf7}.zip-sidebar-nav a.active{background:#e8f2ec;border-left-color:#08783f;color:#08783f;font-weight:700}.zip-nav-icon{width:17px;color:#68766f;font-size:18px;text-align:center}.zip-sidebar-nav a.active .zip-nav-icon{color:#08783f}.zip-side-foot{position:absolute;right:17px;bottom:18px;left:17px;padding-top:14px;border-top:1px solid #dfe6e2;color:#08783f;font-size:13px;line-height:1.85}.zip-side-foot span{color:#75877d;font-size:12px}
-.zip-main{position:fixed;top:64px;right:0;bottom:0;left:246px;min-width:0;overflow:auto;padding:16px 24px 36px;background:#f7f8f7}.zip-main .workbench-page,.zip-main .schedule-page,.zip-main .history-page,.zip-main .patient-summary-page,.zip-main .consultation-page,.zip-main .profile-page{max-width:100%;margin:0}
-@media(max-width:900px){.zip-topmeta .zip-department,.zip-topmeta .zip-time{display:none}.zip-topmeta{gap:9px}.zip-sidebar{width:210px!important}.zip-main{left:210px}}
-@media(max-width:760px){.zip-topbar{height:56px;padding:0 10px}.zip-brand strong{font-size:15px}.zip-brand i,.zip-brand>span:last-child,.zip-doctor{display:none}.zip-topmeta{font-size:11px}.zip-sidebar{display:none}.zip-main{top:56px;left:0;padding:10px}.zip-side-foot{display:none}}
-</style>
-
-

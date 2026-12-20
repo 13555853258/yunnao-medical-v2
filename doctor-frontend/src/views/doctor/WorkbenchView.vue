@@ -1,35 +1,159 @@
 <template>
   <div class="workbench-page zip-workbench-page">
-    <div class="page-heading"><h1>工作台与排班</h1><span class="heading-meta">{{ fullDate }} · {{ doctorStore.doctorName }}医生</span></div>
+    <header class="business-page-heading"><h1>工作台与排班</h1><span>{{ fullDate }} · {{ doctorStore.doctorName }}医生</span></header>
     <div class="content-view">
       <section class="portal-shortcuts" aria-label="医生快捷入口">
-        <router-link class="portal-tile tile-teal" to="/schedule"><el-icon><Calendar /></el-icon><span>门诊出诊表</span></router-link>
-        <button class="portal-tile tile-sand" type="button" @click="scrollToQueue"><el-icon><User /></el-icon><span>患者接诊</span></button>
+        <router-link class="portal-tile tile-teal" :to="scheduleRoute" @click="scrollOnSchedulePage"><el-icon><Calendar /></el-icon><span>门诊出诊表</span></router-link>
+        <button class="portal-tile tile-sand" type="button" @click="openReception()"><el-icon><User /></el-icon><span>患者接诊</span></button>
         <button class="portal-tile tile-paper" type="button" @click="openFirstPatient('record')"><el-icon><Document /></el-icon><span>电子病历</span></button>
         <button class="portal-tile tile-green" type="button" @click="openFirstPatient('orders')"><el-icon><Files /></el-icon><span>检查与处方</span></button>
       </section>
 
       <section class="portal-card-grid" aria-label="门诊工作信息">
-        <article class="portal-card"><img class="portal-card-image" src="/images/clinic-garden.png" alt="医院庭院与门诊安排" /><div class="portal-card-body"><div class="portal-card-heading"><h2>今日门诊</h2><router-link to="/schedule">查看排班</router-link></div><button class="portal-list-row" type="button" @click="scrollToQueue">今日预约 <span>{{ regStore.totalCount }} 位</span></button><button class="portal-list-row" type="button" @click="scrollToQueue">今日接诊队列 <span>按预约顺序</span></button><button class="portal-list-row" type="button" @click="scrollToQueue">本周排班安排 <span>查看详情</span></button></div></article>
-        <article class="portal-card"><img class="portal-card-image" src="/images/clinic-atrium.png" alt="医院门诊大厅与候诊患者" /><div class="portal-card-body"><div class="portal-card-heading"><h2>候诊患者</h2><button type="button" @click="scrollToQueue">患者列表 →</button></div><button v-for="patient in queuePreview" :key="patient.id" class="portal-list-row" type="button" @click="goConsultation(patient)">{{ patient.patientName }}　<span>{{ patient.patientGender }} · {{ patient.patientAge }}岁 · {{ patient.status }}</span></button><div v-if="queuePreview.length === 0" class="portal-empty">当前暂无候诊患者</div></div></article>
-        <article class="portal-card"><img class="portal-card-image" src="/images/clinical-team.png" alt="医生团队进行病例讨论" /><div class="portal-card-body"><div class="portal-card-heading"><h2>诊疗工作站</h2><button type="button" @click="openFirstPatient('record')">进入病历 →</button></div><button class="portal-list-row" type="button" @click="openFirstPatient('record')">结构化电子病历 <span>记录主诉与病史</span></button><button class="portal-list-row" type="button" @click="openFirstPatient('exam')">检查申请目录 <span>选择检查项目</span></button><button class="portal-list-row" type="button" @click="openFirstPatient('prescription')">电子处方管理 <span>查询药品目录</span></button></div></article>
+        <article class="portal-card">
+          <img class="portal-card-image" src="/images/clinic-garden.png" alt="医院庭院" />
+          <div class="portal-card-heading">
+            <h2>今日门诊</h2>
+            <router-link :to="scheduleRoute" @click="scrollOnSchedulePage">查看排班</router-link>
+          </div>
+        </article>
+        <article class="portal-card">
+          <img class="portal-card-image" src="/images/clinic-atrium.png" alt="医院门诊大厅" />
+          <div class="portal-card-heading">
+            <h2>候诊患者</h2>
+            <button type="button" @click="openReception()">患者列表</button>
+          </div>
+        </article>
+        <article class="portal-card">
+          <img class="portal-card-image" src="/images/clinical-team.png" alt="医生团队进行病例讨论" />
+          <div class="portal-card-heading">
+            <h2>诊疗工作站</h2>
+            <button type="button" @click="openFirstPatient('record')">进入病历</button>
+          </div>
+        </article>
       </section>
 
-      <div class="toolbar-row"><div><strong>今日门诊概况</strong><span class="heading-meta">　{{ doctorStore.departmentName || '心血管内科' }} 1 诊室</span></div><button class="primary-btn" type="button" @click="scrollToQueue">开始接诊</button></div>
-      <div class="metrics"><article class="metric"><div class="metric-head">今日预约</div><div class="metric-value">{{ regStore.totalCount }} 位</div><div class="metric-detail">按预约时段有序接诊</div></article><article class="metric"><div class="metric-head">候诊人数</div><div class="metric-value">{{ regStore.waitingCount }} 位</div><div class="metric-detail">以分诊队列为准</div></article><article class="metric"><div class="metric-head">已完成接诊</div><div class="metric-value">{{ regStore.doneCount }} 位</div><div class="metric-detail">今日门诊记录</div></article><article class="metric"><div class="metric-head">今日班次</div><div class="metric-value">{{ nextShift }}</div><div class="metric-detail">按当前排班显示</div></article></div>
+      <div class="toolbar-row">
+        <div>
+          <strong class="workbench-module-title">今日门诊概况</strong>
+          <span v-if="doctorStore.departmentName" class="heading-meta">{{ doctorStore.departmentName }}</span>
+        </div>
+        <button class="primary-btn" type="button" @click="openReception()">开始接诊</button>
+      </div>
+      <div class="metrics">
+        <article class="metric">
+          <div class="metric-head">今日预约</div>
+          <div class="metric-value">{{ regStore.totalCount }} <span>位</span></div>
+        </article>
+        <article class="metric">
+          <div class="metric-head">候诊人数</div>
+          <div class="metric-value">{{ regStore.waitingCount }} <span>位</span></div>
+        </article>
+        <article class="metric">
+          <div class="metric-head">已完成接诊</div>
+          <div class="metric-value">{{ regStore.doneCount }} <span>位</span></div>
+        </article>
+        <article class="metric">
+          <div class="metric-head">今日班次 <small v-if="scheduleStatus === 'sample'">示例</small></div>
+          <div class="metric-value today-shift">{{ todayShiftLabel }}</div>
+        </article>
+      </div>
 
-      <div class="schedule-grid" id="scheduleGrid"><section class="panel"><div class="panel-head"><div class="panel-title">本周排班</div><span class="panel-sub">{{ weekDays[0]?.date }} 至 {{ weekDays[6]?.date }}</span></div><div class="panel-body"><div class="day-grid"><div v-for="day in weekDays" :key="day.date" :class="['day', { today: day.isToday }]" ><div class="day-title">{{ day.weekday }}</div><div class="day-date">{{ day.day }}</div><div class="shift">{{ day.shift }}</div></div></div></div></section><section class="panel"><div class="panel-head"><div class="panel-title">今日接诊</div><span class="panel-sub">共 {{ receptionPreview.length }} 位预约 · 选择患者继续接诊</span></div><div class="panel-body appointments-panel"><button v-for="patient in receptionPreview" :key="patient.id" class="appointment" type="button" @click="goConsultation(patient)"><span class="appointment-time">{{ patient.timeSlot || '待定' }}</span><span><b class="appointment-name">{{ patient.patientName }}</b><small class="appointment-complaint">{{ patient.patientGender }} · {{ patient.patientAge }}岁 · {{ patient.departmentName }}</small></span><strong :class="statusClass(patient.status)">{{ patient.status }}</strong></button><div v-if="receptionPreview.length === 0" class="empty-hint">暂无今日接诊记录</div></div></section></div>
+      <div id="scheduleGrid" ref="scheduleGrid" class="schedule-grid">
+        <section class="panel schedule-panel" aria-labelledby="schedule-title">
+          <header class="panel-head schedule-header">
+            <h2 id="schedule-title" class="workbench-module-title">我的排班</h2>
+            <div class="week-navigation">
+              <button type="button" aria-label="上一周" :disabled="weekOffset === 0" @click="weekOffset--">
+                <el-icon><ArrowLeft /></el-icon>
+              </button>
+              <span aria-live="polite">{{ weekLabel }}</span>
+              <button type="button" aria-label="下一周" :disabled="!canShowNextWeek" @click="weekOffset++">
+                <el-icon><ArrowRight /></el-icon>
+              </button>
+            </div>
+          </header>
+          <div class="week-scroll" tabindex="0" role="region" aria-label="周排班表">
+            <table class="week-schedule" aria-labelledby="schedule-title">
+              <thead>
+                <tr>
+                  <th scope="col">班次</th>
+                  <th v-for="day in weekDays" :key="day.date" scope="col" :aria-current="day.isToday ? 'date' : undefined">
+                    <span class="week-day-name">{{ day.weekday }}</span>
+                    <time :datetime="day.date" :class="['week-date', { 'is-today': day.isToday }]">{{ day.day }}</time>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="shift in shifts" :key="shift.name">
+                  <th scope="row">
+                    {{ shift.name }}
+                    <small class="shift-time">{{ shift.time }}</small>
+                  </th>
+                  <td v-for="day in weekDays" :key="day.date">
+                    <div v-if="day.slots[shift.name]" class="shift-card" :class="{ 'is-stopped': !day.slots[shift.name].enabled }">
+                      <strong>{{ day.slots[shift.name].enabled ? '门诊' : '停诊' }}</strong>
+                      <span v-if="day.slots[shift.name].departmentName" class="shift-department" :title="day.slots[shift.name].departmentName">
+                        {{ day.slots[shift.name].departmentName }}
+                      </span>
+                      <span v-if="day.slots[shift.name].enabled" class="shift-capacity">
+                        余 {{ day.slots[shift.name].remaining }}/{{ day.slots[shift.name].capacity }} 号
+                      </span>
+                    </div>
+                    <div v-else class="shift-empty">
+                      <abbr :title="emptyShiftLabel(day, shift.name)">—</abbr>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <footer class="schedule-note">
+            <template v-if="scheduleStatus === 'error'">
+              <span role="alert">排班读取失败</span>
+              <button type="button" class="reception-link" @click="loadSchedule">重试</button>
+            </template>
+            <span v-else-if="scheduleStatus === 'loading'" role="status">正在读取排班…</span>
+            <span v-else-if="scheduleStatus === 'sample'">示例排班 · 班次时间为参考</span>
+            <span v-else>今天起 60 天内可查 · 班次时间为参考</span>
+          </footer>
+        </section>
+
+        <section class="panel reception-panel" aria-labelledby="reception-title">
+          <header class="panel-head">
+            <h2 id="reception-title" class="workbench-module-title">今日接诊</h2>
+            <span class="panel-sub">共 {{ regStore.totalCount }} 位预约</span>
+            <button class="reception-link" type="button" @click="openReception()">查看全部</button>
+          </header>
+          <div class="panel-body appointments-panel">
+            <button v-for="patient in receptionPreview" :key="patient.id" class="appointment" type="button" @click="openReception(patient)">
+              <span class="appointment-time">{{ patient.timeSlot || '待定' }}</span>
+              <span>
+                <b class="appointment-name">{{ patient.patientName }}</b>
+                <small class="appointment-complaint">{{ patient.patientGender }} · {{ patient.patientAge }}岁 · {{ patient.departmentName }}</small>
+              </span>
+              <strong :class="statusClass(patient.status)">{{ patient.status }}</strong>
+            </button>
+            <div v-if="receptionPreview.length === 0" class="empty-hint">暂无今日接诊记录</div>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 </template>
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Calendar, CircleCheck, Clock, Document, Files, FirstAidKit, Refresh, Search, User } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Calendar, CircleCheck, Clock, Document, Files, FirstAidKit, Refresh, Search, User } from '@element-plus/icons-vue'
 import { useDoctorStore, useRegistrationStore } from '../../stores'
+import request from '../../utils/request'
+import { getSampleScheduleSlots, isLocalSampleDataEnabled } from '../../data/doctorSampleData'
 
+const route = useRoute()
 const router = useRouter()
+const scheduleRoute = { name: 'Schedule', hash: '#scheduleGrid' }
+const scheduleGrid = ref(null)
 const doctorStore = useDoctorStore()
 const regStore = useRegistrationStore()
 const stats = computed(() => [
@@ -55,32 +179,97 @@ const fullDate = computed(() => now.value.toLocaleDateString('zh-CN', {
 }))
 const currentTime = computed(() => now.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))
 
-const queuePreview = computed(() => regStore.filteredList.filter(item => ['待就诊', '就诊中'].includes(item.status)).slice(0, 3))
+const firstWaitingPatient = computed(() => regStore.filteredList.find(item => ['待就诊', '就诊中'].includes(item.status)))
 const receptionPreview = computed(() => regStore.filteredList.slice(0, 5))
-const nextShift = computed(() => {
-  const active = regStore.filteredList.find(item => item.status === '待就诊' || item.status === '就诊中')
-  return active?.timeSlot ? `${active.timeSlot}门诊` : '今日门诊'
+const shifts = [
+  { name: '上午', time: '08:00' },
+  { name: '下午', time: '13:30' },
+  { name: '夜班', time: '18:00' }
+]
+const weekOffset = ref(0)
+const slots = ref([])
+const scheduleStatus = ref('loading')
+const todayDate = computed(() => localDate(now.value))
+const lastScheduleDate = computed(() => {
+  const date = new Date(now.value)
+  date.setDate(date.getDate() + 60)
+  return localDate(date)
+})
+const slotsByDate = computed(() => {
+  const days = new Map()
+  for (const slot of slots.value) {
+    if (!days.has(slot.date)) days.set(slot.date, {})
+    days.get(slot.date)[slot.timeSlot] = slot
+  }
+  return days
+})
+const todayShiftLabel = computed(() => {
+  if (scheduleStatus.value === 'loading') return '读取中'
+  if (scheduleStatus.value === 'error') return '读取失败'
+
+  const todaySlots = slotsByDate.value.get(todayDate.value)
+  if (!todaySlots) return '未排班'
+
+  const activeShifts = shifts.filter(shift => todaySlots[shift.name]?.enabled)
+  return activeShifts.length ? activeShifts.map(shift => `${shift.name}门诊`).join('、') : '停诊'
 })
 const weekDays = computed(() => {
   const base = new Date(now.value)
-  const mondayOffset = (base.getDay() + 6) % 7
-  base.setDate(base.getDate() - mondayOffset)
-  const labels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-  return labels.map((weekday, index) => {
+  base.setDate(base.getDate() - (base.getDay() + 6) % 7 + weekOffset.value * 7)
+  return ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((weekday, index) => {
     const date = new Date(base)
     date.setDate(base.getDate() + index)
-    const dateValue = date.toISOString().slice(0, 10)
-    const isToday = dateValue === new Date().toISOString().slice(0, 10)
-    const registrations = regStore.registrations.filter(item => item.registrationDate === dateValue)
+    const value = localDate(date)
     return {
       weekday,
-      date: dateValue,
+      date: value,
       day: date.getDate(),
-      isToday,
-      shift: registrations.length ? `${registrations.length}位预约` : (index === 2 || index === 6 ? '休息' : '门诊')
+      isToday: value === todayDate.value,
+      isPast: value < todayDate.value,
+      slots: slotsByDate.value.get(value) || {}
     }
   })
 })
+
+const weekLabel = computed(() => {
+  const [first, last] = [weekDays.value[0], weekDays.value[6]]
+  const [firstYear, firstMonth] = first.date.split('-').map(Number)
+  const [lastYear, lastMonth] = last.date.split('-').map(Number)
+  const showYear = firstYear !== now.value.getFullYear() || firstYear !== lastYear
+  const start = `${showYear ? firstYear + '年' : ''}${firstMonth}月${first.day}日`
+  const end = `${firstYear !== lastYear ? lastYear + '年' : ''}${firstMonth !== lastMonth || firstYear !== lastYear ? lastMonth + '月' : ''}${last.day}日`
+  return `${start} – ${end}`
+})
+const canShowNextWeek = computed(() => weekDays.value[6].date < lastScheduleDate.value)
+
+function emptyShiftLabel(day, shift) {
+  if (shift === '夜班') return '夜班暂无数据'
+  if (scheduleStatus.value === 'loading') return '排班读取中'
+  if (scheduleStatus.value === 'error') return '排班读取失败'
+  if (day.isPast && scheduleStatus.value !== 'sample') return '历史排班不可查'
+  if (day.date > lastScheduleDate.value) return '超出排班可查范围'
+  return '未排班'
+}
+
+function localDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+async function loadSchedule() {
+  scheduleStatus.value = 'loading'
+  try {
+    const response = await request.get('/api/doctor/my-schedule', { quiet: true })
+    slots.value = response.data || []
+    scheduleStatus.value = 'ready'
+  } catch {
+    if (isLocalSampleDataEnabled) {
+      slots.value = getSampleScheduleSlots()
+      scheduleStatus.value = 'sample'
+    } else {
+      slots.value = []
+      scheduleStatus.value = 'error'
+    }
+  }
+}
 
 const refreshFailed = ref(false)
 const startingId = ref(null)
@@ -88,6 +277,8 @@ let timer
 
 onMounted(() => {
   loadData()
+  void loadSchedule()
+  if (route.name === 'Schedule') void scrollToSchedule()
   timer = setInterval(refreshVisibleQueue, 30000)
   document.addEventListener('visibilitychange', refreshVisibleQueue)
 })
@@ -110,7 +301,9 @@ const loadData = async (background = false) => {
 
 const refreshVisibleQueue = () => {
   if (document.hidden) return
+  const previousDay = todayDate.value
   now.value = new Date()
+  if (previousDay !== todayDate.value) void loadSchedule()
   if (startingId.value === null) void loadData(true)
 }
 
@@ -128,14 +321,30 @@ const handleStart = async (row) => {
   }
 }
 
-const goConsultation = row => router.push(`/consultation/${row.id}`)
+function openReception(patient = firstWaitingPatient.value || regStore.registrations[0]) {
+  return router.push({
+    name: 'PatientSummary',
+    params: patient ? { regId: patient.id } : {}
+  })
+}
 const openFirstPatient = (target = 'record') => {
   const row = regStore.filteredList.find(item => item.status === '待就诊' || item.status === '就诊中') || regStore.filteredList[0]
-  if (!row) return scrollToQueue()
+  if (!row) return openReception()
   const suffix = target === 'record' ? '?tab=record' : target === 'exam' ? '?tab=exam' : target === 'prescription' ? '?tab=prescription' : target === 'orders' ? '?tab=exam' : ''
   router.push(`/consultation/${row.id}${suffix}`)
 }
-const scrollToQueue = () => document.querySelector('.queue-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+async function scrollToSchedule() {
+  await nextTick()
+  scheduleGrid.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+}
+
+function scrollOnSchedulePage() {
+  if (route.name === 'Schedule') void scrollToSchedule()
+}
+
+watch(() => route.name, name => {
+  if (name === 'Schedule') void scrollToSchedule()
+})
 </script>
 <style scoped>
 .workbench-page {
@@ -509,10 +718,10 @@ const scrollToQueue = () => document.querySelector('.queue-card')?.scrollIntoVie
 .portal-card-heading a,
 .portal-card-heading button,
 .overview-panel-heading a { padding: 0; border: 0; background: transparent; color: var(--yn-teal-text); font-size: 14px; text-decoration: none; cursor: pointer; }
-.portal-list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 43px; padding: 9px 0; border: 0; border-bottom: 1px solid var(--yn-line); background: transparent; color: var(--yn-ink); font-size: 15px; text-align: left; cursor: pointer; }
-.portal-list-row:hover { color: var(--yn-teal-ink); }
-.portal-list-row strong { color: var(--yn-muted); font-size: 14px; font-weight: 400; white-space: nowrap; }
-.portal-empty { padding: 28px 0; color: var(--yn-muted); text-align: center; }
+
+
+
+
 
 .schedule-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
 .overview-panel { min-width: 0; padding: 18px 20px 14px; }
@@ -561,12 +770,12 @@ const scrollToQueue = () => document.querySelector('.queue-card')?.scrollIntoVie
 
 <style scoped>
 .zip-workbench-page{max-width:100%;padding:0;color:var(--yn-ink)}
-.zip-workbench-page .page-heading{display:flex;align-items:center;gap:14px;height:42px;margin-bottom:10px}.zip-workbench-page .page-heading h1{margin:0;font-size:22px;font-weight:500}.zip-workbench-page .heading-meta{color:var(--yn-muted);font-size:14px}.zip-workbench-page .content-view{overflow:visible}
+.zip-workbench-page .heading-meta{color:var(--yn-muted);font-size:14px}.zip-workbench-page .content-view{overflow:visible}
 .zip-workbench-page .portal-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 24px}.zip-workbench-page .portal-tile{height:132px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border:1px solid rgba(38,51,46,.08);color:#fff;font-size:16px;font-weight:600;text-decoration:none}.zip-workbench-page .portal-tile .el-icon{font-size:38px}.zip-workbench-page .tile-teal{background:#59a3a6}.zip-workbench-page .tile-sand{background:#e6cc91}.zip-workbench-page .tile-paper{background:#f3f4f2;color:#26332e}.zip-workbench-page .tile-green{background:#08783f}
-.zip-workbench-page .portal-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}.zip-workbench-page .portal-card{min-width:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .portal-card-image{display:block;width:100%;height:150px;object-fit:cover;border:0;margin:0}.zip-workbench-page .portal-card-body{padding:0 16px 10px}.zip-workbench-page .portal-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;border-bottom:1px solid #dfe6e2}.zip-workbench-page .portal-card-heading h2{margin:0;font-size:20px;font-weight:500}.zip-workbench-page .portal-card-heading a,.zip-workbench-page .portal-card-heading button{padding:5px 12px;border:1px solid #dfe6e2;background:#fff;color:#68766f;font-size:12px;text-decoration:none;cursor:pointer}.zip-workbench-page .portal-list-row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 0;border:0;border-bottom:1px solid #edf0ee;background:#fff;color:#26332e;text-align:left;font-size:13px;cursor:pointer}.zip-workbench-page .portal-list-row span{color:#68766f;font-size:12px}.zip-workbench-page .portal-empty{padding:22px 0;color:#8b9b92;text-align:center}
-.zip-workbench-page .toolbar-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0}.zip-workbench-page .toolbar-row strong{font-size:16px}.zip-workbench-page .primary-btn{padding:9px 15px;border:1px solid #08783f;background:#08783f;color:#fff;font-weight:700}.zip-workbench-page .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}.zip-workbench-page .metric{border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .metric-head{padding:8px 10px;background:#edf4ef;border-bottom:1px solid #dfe6e2;color:#68766f;font-size:12px}.zip-workbench-page .metric-value{padding:10px;font-size:24px;font-weight:700}.zip-workbench-page .metric-detail{padding:0 10px 9px;color:#68766f;font-size:12px}
-.zip-workbench-page .schedule-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:12px;min-height:0}.zip-workbench-page .panel{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .panel-head{display:flex;align-items:center;justify-content:space-between;min-height:47px;padding:0 14px;background:#edf4ef;border-bottom:1px solid #dfe6e2}.zip-workbench-page .panel-title{font-size:16px;font-weight:700}.zip-workbench-page .panel-sub{color:#68766f;font-size:12px}.zip-workbench-page .panel-body{padding:12px 14px}.zip-workbench-page .day-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid #dfe6e2;border-left:1px solid #dfe6e2}.zip-workbench-page .day{min-height:120px;border-right:1px solid #dfe6e2;border-bottom:1px solid #dfe6e2;text-align:center}.zip-workbench-page .day.today{background:#edf7ef}.zip-workbench-page .day-title{padding:8px 2px;background:#f1f6f3;border-bottom:1px solid #dfe6e2;color:#68766f;font-size:12px}.zip-workbench-page .day-date{padding:8px;font-weight:700}.zip-workbench-page .shift{margin:4px 2px;padding:5px 2px;background:#e8f2ec;color:#08783f;font-size:11px}.zip-workbench-page .appointments-panel{padding:0}.zip-workbench-page .appointment{display:grid;grid-template-columns:62px minmax(0,1fr) 76px;align-items:center;width:100%;padding:10px;border:0;border-bottom:1px solid #e7eeea;background:#fff;color:#26332e;text-align:left;cursor:pointer}.zip-workbench-page .appointment:hover{background:#f7faf8}.zip-workbench-page .appointment-time{color:#68766f;font-size:12px}.zip-workbench-page .appointment-name,.zip-workbench-page .appointment-complaint{display:block}.zip-workbench-page .appointment-name{font-size:14px}.zip-workbench-page .appointment-complaint{margin-top:3px;color:#68766f;font-size:12px}.zip-workbench-page .appointment strong{font-size:12px;text-align:right}.zip-workbench-page .waiting{color:#8b6500}.zip-workbench-page .active{color:#08783f}.zip-workbench-page .done{color:#68766f}.zip-workbench-page .empty-hint{padding:24px;text-align:center;color:#8b9b92}
-@media(max-width:1100px){.zip-workbench-page .portal-card-grid{grid-template-columns:1fr}.zip-workbench-page .schedule-grid{grid-template-columns:1fr}}@media(max-width:760px){.zip-workbench-page .portal-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.zip-workbench-page .portal-tile{height:96px;font-size:14px}.zip-workbench-page .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.zip-workbench-page .day-grid{overflow-x:auto;grid-template-columns:repeat(7,100px)}.zip-workbench-page .appointment{grid-template-columns:48px minmax(0,1fr) 70px}}
+.zip-workbench-page .portal-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}.zip-workbench-page .portal-card{min-width:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .portal-card-image{display:block;width:100%;height:150px;object-fit:cover;border:0;margin:0}.zip-workbench-page .portal-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;border-bottom:1px solid #dfe6e2}.zip-workbench-page .portal-card-heading h2{margin:0;font-size:20px;font-weight:500}.zip-workbench-page .portal-card-heading a,.zip-workbench-page .portal-card-heading button{padding:5px 12px;border:1px solid #dfe6e2;background:#fff;color:#68766f;font-size:12px;text-decoration:none;cursor:pointer}
+.zip-workbench-page .toolbar-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0}.zip-workbench-page .toolbar-row strong{font-size:16px}.zip-workbench-page .primary-btn{padding:9px 15px;border:1px solid #08783f;background:#08783f;color:#fff;font-weight:700}.zip-workbench-page .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}.zip-workbench-page .metric{border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .metric-head{padding:8px 10px;background:#edf4ef;border-bottom:1px solid #dfe6e2;color:#68766f;font-size:12px}.zip-workbench-page .metric-value{padding:10px;font-size:24px;font-weight:700}
+.zip-workbench-page .schedule-grid{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(290px,1fr);gap:12px;min-height:0;align-items:start}.zip-workbench-page .panel{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .panel-head{display:flex;align-items:center;justify-content:space-between;min-height:47px;padding:0 14px;background:#edf4ef;border-bottom:1px solid #dfe6e2}.zip-workbench-page .panel-sub{color:#68766f;font-size:12px}.zip-workbench-page .panel-body{padding:12px 14px}.zip-workbench-page .appointments-panel{padding:0}.zip-workbench-page .appointment{display:grid;grid-template-columns:62px minmax(0,1fr) 76px;align-items:center;width:100%;padding:10px;border:0;border-bottom:1px solid #e7eeea;background:#fff;color:#26332e;text-align:left;cursor:pointer}.zip-workbench-page .appointment:hover{background:#f7faf8}.zip-workbench-page .appointment-time{color:#68766f;font-size:12px}.zip-workbench-page .appointment-name,.zip-workbench-page .appointment-complaint{display:block}.zip-workbench-page .appointment-name{font-size:14px}.zip-workbench-page .appointment-complaint{margin-top:3px;color:#68766f;font-size:12px}.zip-workbench-page .appointment strong{font-size:12px;text-align:right}.zip-workbench-page .waiting{color:#8b6500}.zip-workbench-page .active{color:#08783f}.zip-workbench-page .done{color:#68766f}.zip-workbench-page .empty-hint{padding:24px;text-align:center;color:#8b9b92}
+@media(max-width:1100px){.zip-workbench-page .portal-card-grid{grid-template-columns:1fr}.zip-workbench-page .schedule-grid{grid-template-columns:1fr}}@media(max-width:760px){.zip-workbench-page .portal-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.zip-workbench-page .portal-tile{height:96px;font-size:14px}.zip-workbench-page .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.zip-workbench-page .appointment{grid-template-columns:48px minmax(0,1fr) 70px}}
 /* 工作台快捷入口保留各自的色块，其他页面仍以白底和绿色结构线为主。 */
 .zip-workbench-page .portal-tile { border-color:transparent; }
 .zip-workbench-page .tile-teal { background:#59a3a6; color:#fff; }
@@ -578,7 +787,91 @@ const scrollToQueue = () => document.querySelector('.queue-card')?.scrollIntoVie
 .zip-workbench-page .tile-green { background:#08783f; border-color:#08783f; color:#fff; }
 .zip-workbench-page .tile-green .el-icon { color:#fff; }
 .zip-workbench-page .portal-tile:hover { filter:brightness(.96); }
-.zip-workbench-page .metric-head,.zip-workbench-page .panel-head,.zip-workbench-page .day-title { background:#fff; color:#526158; }
-.zip-workbench-page .day.today { background:#f3f8f4; }</style>
+.zip-workbench-page .metric-head,.zip-workbench-page .panel-head { background:#fff; color:#526158; }
 
+.zip-workbench-page .schedule-grid { scroll-margin-top: 16px; }
+.reception-link { padding: 0; border: 0; background: transparent; color: var(--yn-teal-text); font-size: 14px; cursor: pointer; }
+.reception-link:hover { text-decoration: underline; }
+.zip-workbench-page .toolbar-row .heading-meta { margin-left: 12px; }
+.zip-workbench-page .workbench-module-title { font-size: 16px; font-weight: 700; }
+.zip-workbench-page .metric,
+.zip-workbench-page .schedule-grid > .panel { border-color: var(--yn-line); border-radius: var(--yn-radius-card); }
+.zip-workbench-page .metric-head { padding: 6px 12px; border-color: var(--yn-line); font-size: 13px; }
+.zip-workbench-page .metric-head small { margin-left: 4px; color: var(--yn-muted); }
+.zip-workbench-page .metric-value { padding: 8px 12px; font-size: 20px; font-variant-numeric: tabular-nums; }
+.metric-value span { font-size: 13px; font-weight: 400; }
+.zip-workbench-page .today-shift { min-height: 40px; font-size: 16px; line-height: 24px; }
+.zip-workbench-page .schedule-grid .panel-head { flex-wrap: wrap; gap: 4px 8px; min-height: 44px; padding: 4px 12px; border-color: var(--yn-line); }
+.week-navigation { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+.week-navigation button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--yn-radius-card);
+  background: transparent;
+  color: var(--yn-ink);
+  cursor: pointer;
+}
+.week-navigation button:hover:not(:disabled) { background: var(--yn-teal-light); color: var(--yn-teal-ink); }
+.week-navigation button:disabled { opacity: .35; cursor: default; }
 
+.week-scroll { overflow-x: auto; margin-inline: 8px; }
+.week-schedule { width: 100%; min-width: 555px; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+.week-schedule th, .week-schedule td { padding: 6px 3px; }
+.week-schedule thead th { text-align: center; font-weight: 400; }
+.week-schedule thead th:first-child, .week-schedule tbody th { width: 54px; text-align: left; }
+.week-schedule thead th:first-child, .week-day-name { color: var(--yn-muted); font-size: 13px; }
+.week-day-name { display: block; }
+.week-date {
+  display: inline-grid;
+  place-items: center;
+  min-width: 25px;
+  height: 25px;
+  margin-top: 3px;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.week-date.is-today { border-radius: 50%; background: var(--yn-accent); color: var(--yn-accent-ink); }
+.week-schedule tbody tr { border-top: 1px solid var(--yn-line); }
+.week-schedule tbody th { vertical-align: middle; font-size: 13px; font-weight: 600; }
+.shift-time { display: block; margin-top: 2px; color: var(--yn-muted); font-size: 12px; font-weight: 400; }
+.shift-card, .shift-empty { min-height: 58px; border-radius: 4px; }
+.shift-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 5px;
+  border-left: 3px solid var(--yn-teal-mark);
+  background: #edf4ef;
+  color: var(--yn-teal-ink);
+}
+.shift-card strong { color: inherit; font-weight: 600; }
+.shift-card span { color: var(--yn-muted); font-size: 12px; }
+.shift-department { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shift-capacity { font-variant-numeric: tabular-nums; }
+.shift-card.is-stopped { border-color: #b39250; background: #f6f0e5; color: #76561d; }
+.shift-empty { display: grid; place-items: center; color: #858e88; font-size: 12px; }
+.shift-empty abbr { text-decoration: none; }
+.schedule-note { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--yn-line); color: var(--yn-muted); font-size: 12px; }
+
+.zip-workbench-page .reception-panel .appointment { grid-template-columns: 50px minmax(0, 1fr) 55px; gap: 6px; padding: 8px 12px; }
+.zip-workbench-page .reception-panel .appointment-complaint { overflow-wrap: anywhere; }
+.zip-workbench-page .portal-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+.zip-workbench-page .portal-card { min-height: 0; padding: 0; }
+.zip-workbench-page .portal-card-image { height: 116px; }
+.zip-workbench-page .portal-card-heading { min-height: 46px; padding: 8px 12px; border-bottom: 0; }
+.zip-workbench-page .portal-card-heading h2 { font-size: var(--yn-type-section); font-weight: 600; }
+@media (max-width: 760px) {
+  .zip-workbench-page .portal-card-grid { gap: 8px; }
+  .zip-workbench-page .portal-card-image { height: 82px; }
+  .zip-workbench-page .portal-card-heading { flex-wrap: wrap; padding: 6px 8px; }
+}
+@media (max-width: 520px) {
+  .zip-workbench-page .portal-card-grid { grid-template-columns: 1fr; }
+  .zip-workbench-page .portal-card { display: grid; grid-template-columns: 100px minmax(0, 1fr); }
+  .zip-workbench-page .portal-card-image { height: 62px; }
+}
+</style>
