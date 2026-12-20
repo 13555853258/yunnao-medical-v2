@@ -5,13 +5,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if (-not $env:YUNNAO_DB_URL) {
-    throw 'Set YUNNAO_DB_URL to the PostgreSQL JDBC URL before starting the backends.'
-}
-if (-not $env:JWT_SECRET -or [Text.Encoding]::UTF8.GetByteCount($env:JWT_SECRET) -lt 32) {
-    throw 'Set JWT_SECRET to a private signing key of at least 32 bytes.'
-}
-
 $project = Split-Path -Parent $PSScriptRoot
 $java = 'D:\jdk17\jdk-17.0.19+10\bin\java.exe'
 if (-not $BuildDirectory -and (Test-Path -LiteralPath (Join-Path $project '.local\build\main\cloud-brain-diagnosis-1.0.0.jar'))) {
@@ -66,6 +59,7 @@ if ($password.Length -eq 0) {
     throw 'Enter the RDS database password.'
 }
 
+$env:YUNNAO_DB_URL = 'jdbc:postgresql://rm-cn-cwg53etsv00013yo.rwlb.rds.aliyuncs.com:5432/cloud_brain_diagnosis?sslmode=disable'
 $env:YUNNAO_DB_USER = 'yunnao_app'
 $env:MAIN_SERVICE_URL = 'http://127.0.0.1:18080'
 $env:AI_SERVICE_URL = 'http://127.0.0.1:8081'

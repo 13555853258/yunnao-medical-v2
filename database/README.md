@@ -1,7 +1,5 @@
 # 云脑医疗 PostgreSQL 16
 
-启动主后端和 AI 微服务前，在运行环境中使用同一个 JWT_SECRET，值为至少 32 字节的随机签名密钥。使用云数据库时，在启动环境中提供实际连接地址和数据库凭据。
-
 患者端、医生端、药房端和检验科端通过主后端访问业务数据。主后端和 AI 微服务使用同一个 PostgreSQL 数据库 `cloud_brain_diagnosis`，表位于 `public`。
 
 ## 本地联调
@@ -20,6 +18,8 @@ docker compose --env-file database/.env.postgresql.local -f database/compose.pos
 ```
 
 使用 Java 17，在两个终端分别运行以下命令。每个终端先执行上一段中的密码读取命令。数据库地址和账号默认是 `jdbc:postgresql://127.0.0.1:15432/cloud_brain_diagnosis` 和 `yunnao`。
+
+启动后端前，还需在两个后端进程中设置 `JWT_SECRET`，并保持主后端与 AI 微服务使用相同值。主后端的微信登录需要设置 `WECHAT_SECRET`。如需调用大模型，还需按所选 AI 提供方设置对应 API Key 环境变量。密钥不放入仓库或本地配置文件，请从安全渠道获取后设置到运行环境。
 
 主后端，从项目根目录运行。
 

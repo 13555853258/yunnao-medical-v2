@@ -1,3 +1,217 @@
-<template><view class="page" v-if="doctor"><view class="profile"><view class="avatar">{{doctor.name.slice(0,1)}}</view><text class="name">{{doctor.name}}</text><text class="meta">{{doctor.title||'医师'}} · {{doctor.departmentName||'综合门诊'}}</text><view class="stats"><view><b>8+</b><text>从业年限</text></view><view><b>98%</b><text>患者好评</text></view><view><b>4.9</b><text>综合评分</text></view></view></view><view class="card"><text class="heading">擅长领域</text><text class="copy">{{doctor.specialty||'常见病、多发病的规范化诊疗与健康管理'}}</text></view><view class="card"><text class="heading">医生简介</text><text class="copy">{{doctor.introduction||'秉持专业、耐心、负责的诊疗理念，为患者提供高质量医疗服务。'}}</text></view><view class="bottom"><button @tap="book">立即预约</button></view></view></template>
-<script setup lang="ts">import{ref}from'vue';import{onLoad}from'@dcloudio/uni-app';import{getDoctorDetail}from'@/api/patient';import{showError}from'@/utils/request';import type{Doctor}from'@/types/api';const doctor=ref<Doctor>();onLoad(async q=>{try{doctor.value=await getDoctorDetail(Number(q?.id))}catch(e){showError(e)}});const book=()=>uni.navigateTo({url:`/pages/booking/confirm?doctorId=${doctor.value?.id}`})</script>
-<style scoped>.page{padding:32rpx 30rpx 180rpx;background:var(--yn-canvas)}.profile{background:var(--yn-teal);color:var(--yn-teal-ink);border-radius:36rpx;padding:42rpx 30rpx;text-align:center}.avatar{margin:auto;width:128rpx;height:128rpx;border-radius:42rpx;background:var(--yn-teal);display:flex;align-items:center;justify-content:center;font-size:48rpx}.name{display:block;font-size:38rpx;font-weight:750;margin:22rpx 0 8rpx}.meta{font-size:24rpx;opacity:.8}.stats{display:flex;margin-top:36rpx;padding-top:28rpx;border-top:1rpx solid var(--yn-line)}.stats view{flex:1}.stats b,.stats text{display:block}.stats b{font-size:29rpx}.stats text{font-size:19rpx;opacity:.7;margin-top:7rpx}.card{background:var(--yn-paper);border-radius:28rpx;padding:30rpx;margin-top:24rpx;box-shadow:var(--yn-edge)}.heading{display:block;font-size:29rpx;font-weight:700;margin-bottom:15rpx}.copy{font-size:24rpx;line-height:1.8;color:var(--yn-muted)}.bottom{position:fixed;bottom:0;left:0;right:0;background:var(--yn-paper);padding:20rpx 30rpx calc(20rpx + env(safe-area-inset-bottom));box-shadow:none}button{background:var(--yn-accent);color:var(--yn-accent-ink);border-radius:24rpx;font-size:29rpx}</style>
+<template>
+  <view class="page">
+    <view v-if="loading" class="page-state">正在加载医生信息</view>
+    <view v-else-if="doctor" class="doctor-page">
+      <view class="doctor-profile">
+        <view class="doctor-heading">
+          <image v-if="avatarUrl" class="doctor-avatar" :src="avatarUrl" mode="aspectFill" />
+          <view v-else class="doctor-avatar avatar-fallback">{{ doctor.name.slice(0, 1) }}</view>
+          <view class="doctor-heading-info">
+            <view class="name-row">
+              <text class="doctor-name">{{ doctor.name }}</text>
+              <text v-if="doctor.title" class="doctor-title">{{ doctor.title }}</text>
+            </view>
+            <text class="department-name">{{ doctor.departmentName || '门诊' }}</text>
+          </view>
+        </view>
+        <view v-if="doctor.specialty" class="profile-section">
+          <text class="section-label">擅长领域</text>
+          <text class="profile-copy">{{ doctor.specialty }}</text>
+        </view>
+        <view v-if="doctor.introduction" class="profile-section">
+          <text class="section-label">医生简介</text>
+          <text class="profile-copy">{{ doctor.introduction }}</text>
+        </view>
+      </view>
+
+      <view class="schedule-section">
+        <view class="section-heading">
+          <text class="section-title">门诊出诊表</text>
+          <text class="section-note">以当前号源为准</text>
+        </view>
+        <scroll-view v-if="dates.length" class="date-scroll" scroll-x :show-scrollbar="false">
+          <view class="date-list">
+            <view
+              v-for="item in dates"
+              :key="item"
+              class="date-card"
+              :class="{ selected: selectedDate === item }"
+              @tap="selectedDate = item"
+            >
+              <text class="date-week">{{ week(item) }}</text>
+              <text class="date-value">{{ item.slice(5).replace('-', '/') }}</text>
+              <text class="date-status" :class="{ available: hasAvailableSlot(item) }">{{ dateStatus(item) }}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view v-else class="empty-schedule">暂无出诊排班</view>
+
+        <view v-if="dates.length" class="slot-list">
+          <view
+            v-for="item in selectedAvailability"
+            :key="item.date + item.timeSlot"
+            class="slot-row"
+          >
+            <view class="slot-period">
+              <text class="period-name">{{ item.timeSlot }}门诊</text>
+              <text class="slot-status" :class="{ available: item.remaining > 0 }">
+                {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
+              </text>
+            </view>
+            <button
+              class="book-button"
+              :disabled="item.remaining <= 0"
+              @tap="book(item.timeSlot)"
+            >{{ item.remaining > 0 ? '预约' : '已约满' }}</button>
+          </view>
+          <view v-if="!selectedAvailability.length" class="empty-schedule">
+            该日期暂无出诊时段，请选择其他日期。
+          </view>
+        </view>
+      </view>
+    </view>
+    <view v-else class="page-state">
+      <text>暂时无法获取医生信息</text>
+      <text class="back-link" @tap="goBack">返回医生列表</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { getDoctorDetail, getDoctorSchedule } from '@/api/patient'
+import type { ScheduleAvailability } from '@/api/patient'
+import { API_BASE_URL, showError } from '@/utils/request'
+import type { Doctor } from '@/types/api'
+
+const doctor = ref<Doctor>()
+const dates = ref<string[]>([])
+const availability = ref<ScheduleAvailability[]>([])
+const selectedDate = ref('')
+const loading = ref(true)
+const doctorId = ref(0)
+
+const avatarUrl = computed(() => {
+  const avatar = doctor.value?.avatar
+  if (!avatar) return ''
+  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+})
+const selectedAvailability = computed(() =>
+  availability.value.filter(item => item.date === selectedDate.value)
+)
+
+function week(date: string) {
+  const day = new Date(date + 'T00:00:00').getDay()
+  return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][day]
+}
+
+function dateStatus(date: string) {
+  const daySlots = availability.value.filter(item => item.date === date)
+  if (!daySlots.length) return '无号'
+  return daySlots.some(item => item.remaining > 0) ? '有号' : '约满'
+}
+
+function hasAvailableSlot(date: string) {
+  return availability.value.some(item => item.date === date && item.remaining > 0)
+}
+
+function book(timeSlot: '上午' | '下午') {
+  if (!selectedDate.value || !doctorId.value) return
+  const query = [
+    'doctorId=' + doctorId.value,
+    'registrationDate=' + encodeURIComponent(selectedDate.value),
+    'timeSlot=' + encodeURIComponent(timeSlot),
+  ].join('&')
+  uni.navigateTo({ url: '/pages/booking/confirm?' + query })
+}
+
+function goBack() {
+  uni.navigateBack()
+}
+
+onLoad(async query => {
+  doctorId.value = Number(query?.id)
+  if (!doctorId.value) {
+    loading.value = false
+    return
+  }
+  try {
+    const [profile, schedule] = await Promise.all([
+      getDoctorDetail(doctorId.value),
+      getDoctorSchedule(doctorId.value),
+    ])
+    doctor.value = profile
+    dates.value = schedule.dates || []
+    availability.value = schedule.availability || []
+    selectedDate.value = dates.value[0] || ''
+  } catch (error) {
+    showError(error)
+  } finally {
+    loading.value = false
+  }
+})
+</script>
+
+<style scoped>
+.page { min-height: 100vh; padding: 20rpx 22rpx 40rpx; background: var(--patient-page); color: var(--patient-ink); }
+.doctor-profile, .schedule-section { background: #fff; border: 1rpx solid var(--patient-line); }
+.doctor-profile { padding: 25rpx 22rpx; }
+.doctor-heading { display: flex; align-items: center; min-width: 0; }
+.doctor-avatar { width: 112rpx; height: 112rpx; flex: none; border-radius: 50%; background: #E8F1EC; }
+.avatar-fallback { display: flex; align-items: center; justify-content: center; color: var(--patient-primary); font-size: 41rpx; font-weight: 700; }
+.doctor-heading-info { min-width: 0; margin-left: 20rpx; }
+.name-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12rpx; }
+.doctor-name { color: var(--patient-ink); font-size: 34rpx; font-weight: 750; }
+.doctor-title { color: var(--patient-primary); font-size: 23rpx; }
+.department-name { display: block; margin-top: 9rpx; color: var(--patient-muted); font-size: 23rpx; }
+.profile-section { margin-top: 22rpx; padding-top: 18rpx; border-top: 1rpx solid var(--patient-line); }
+.section-label { display: block; margin-bottom: 9rpx; color: var(--patient-primary); font-size: 24rpx; font-weight: 700; }
+.profile-copy { display: block; color: var(--patient-ink); font-size: 24rpx; line-height: 1.7; }
+.schedule-section { margin-top: 16rpx; padding: 23rpx 18rpx 18rpx; }
+.section-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 19rpx; }
+.section-title { padding-left: 12rpx; border-left: 6rpx solid var(--patient-primary); color: var(--patient-ink); font-size: 28rpx; font-weight: 750; }
+.section-note { color: var(--patient-muted); font-size: 19rpx; }
+.date-scroll { width: 100%; white-space: nowrap; }
+.date-list { display: flex; gap: 12rpx; padding-bottom: 4rpx; }
+.date-card { width: 128rpx; min-height: 138rpx; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7rpx; border: 1rpx solid var(--patient-line); background: #fff; color: var(--patient-ink); }
+.date-card.selected { border-color: var(--patient-primary); background: var(--patient-primary); color: #fff; }
+.date-week { font-size: 20rpx; }
+.date-value { font-size: 27rpx; font-weight: 700; }
+.date-status { color: #8A928E; font-size: 18rpx; }
+.date-card.selected .date-status { color: rgba(255,255,255,.88); }
+.date-status.available { color: var(--patient-primary); }
+.date-card.selected .date-status.available { color: #fff; }
+.slot-list { margin-top: 21rpx; border-top: 1rpx solid var(--patient-line); }
+.slot-row { display: flex; align-items: center; justify-content: space-between; min-height: 91rpx; border-bottom: 1rpx solid var(--patient-line); }
+.slot-period { display: flex; align-items: center; gap: 17rpx; }
+.period-name { color: var(--patient-ink); font-size: 25rpx; font-weight: 650; }
+.slot-status { color: #7A827E; font-size: 21rpx; }
+.slot-status.available { color: var(--patient-primary); }
+.book-button { width: 128rpx; height: 56rpx; margin: 0; padding: 0; border-radius: 5rpx; background: var(--patient-primary); color: #fff; font-size: 22rpx; line-height: 56rpx; }
+.book-button[disabled] { background: #ECEFEC; color: #8A928E; }
+.empty-schedule, .page-state { padding: 60rpx 18rpx; color: var(--patient-muted); text-align: center; font-size: 23rpx; line-height: 1.7; }
+.page-state { display: flex; flex-direction: column; align-items: center; padding-top: 180rpx; }
+.back-link { margin-top: 20rpx; color: var(--patient-primary); }
+
+.page { background: #fff; color: #202621; }
+.doctor-profile, .schedule-section { border-color: #D5DAD6; background: #fff; }
+.doctor-avatar { background: #E7F2EC; }
+.avatar-fallback { color: #477F6B; }
+.doctor-name { color: #202621; font-size: 36rpx; font-weight: 800; }
+.doctor-title, .section-label, .back-link { color: #477F6B; }
+.department-name, .section-note, .empty-schedule, .page-state { color: #4D5751; }
+.profile-section { border-top-color: #D5DAD6; }
+.profile-copy { color: #202621; font-size: 26rpx; }
+.section-title { border-left-color: #477F6B; color: #202621; font-size: 30rpx; }
+.date-card { border-color: #D5DAD6; background: #fff; color: #202621; }
+.date-card.selected { border-color: #477F6B; background: #477F6B; color: #fff; }
+.date-status { color: #4D5751; }
+.date-status.available, .slot-status.available { color: #477F6B; }
+.slot-list { border-top-color: #D5DAD6; }
+.slot-row { border-bottom-color: #D5DAD6; }
+.period-name { color: #202621; font-size: 27rpx; }
+.slot-status { color: #4D5751; }
+.book-button { border-radius: 4rpx; background: #477F6B; font-size: 24rpx; }
+.book-button[disabled] { background: #E5E8E6; color: #4D5751; }
+</style>

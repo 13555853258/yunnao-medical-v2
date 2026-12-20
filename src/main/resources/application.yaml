@@ -35,13 +35,13 @@ spring:
       max-file-size: 10MB
       max-request-size: 10MB
 
-# JWT密钥配置（生产环境请通过环境变量 JWT_SECRET 覆盖）
+# JWT_SECRET 必须由运行环境提供，不要将密钥提交到代码仓库。
 jwt:
-  secret: ${JWT_SECRET}
+  secret: ${JWT_SECRET:}
 
-# 微信小程序配置（生产环境请通过环境变量覆盖）
+# WECHAT_SECRET 必须由运行环境提供，不要将密钥提交到代码仓库。
 wechat:
-  appid: ${WECHAT_APPID:}
+  appid: ${WECHAT_APPID:wx64e4374dc4f3c242}
   secret: ${WECHAT_SECRET:}
 
 # 文件上传路径

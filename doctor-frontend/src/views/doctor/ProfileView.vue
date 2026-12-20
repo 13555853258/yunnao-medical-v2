@@ -230,3 +230,4 @@ onMounted(loadData)
 .profile-page .avatar-edit { background:#287c39; color:#fff; }
 @media(max-width:1100px) { .profile-page .profile-layout { margin:22px 0 0; } }
 @media(max-width:760px) { .profile-page .profile-layout { margin:18px 0 0; } }</style>
+

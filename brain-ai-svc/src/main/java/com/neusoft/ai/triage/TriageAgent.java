@@ -55,15 +55,19 @@ public class TriageAgent {
             if (session.booking != null || session.confirmationSlot != null) {
                 throw new BusinessException("本次导诊已有确认记录，请查看结果或开始新的导诊");
             }
+            if (EmergencySymptomGuard.shouldEscalate(request.text().trim())) {
+                return urgent(session, request.text().trim());
+            }
             var departments = tools.departments();
             String catalog = departments.stream().map(d -> d.id() + "=" + d.name()).reduce((a, b) -> a + "、" + b).orElse("");
             var messages = new ArrayList<Message>();
             messages.add(new SystemMessage("""
-                    你是云脑医疗的就医导诊助手。请用中文简洁回答。第一轮至少提出一个有针对性的澄清问题，
-                    除非描述提示明显紧急情形，此时应优先引导立即线下急诊或呼叫当地急救。
-                    后续按需询问持续时间、严重程度或伴随症状。不要作诊断、开药或声称已预约。
+                    你是云脑医疗的就医导诊助手。请用中文简洁回答。每轮最多询问一个重点，不要在同一轮列出多组问题。
+                    如果描述提示可能存在紧急情况，应优先引导线下急诊或拨打 120，不继续普通预约导诊。
+                    不要作诊断、开药或声称已预约。
                     信息足够、且适宜按常规预约时，从给定医院目录选择科室，调用 query_available_slots，
                     可以按用户明确请求的日期查询（yyyy-MM-dd，没有指定时省略 date）。只能引用工具返回的医生和时段。
+                    查到号源后只用一句简短提示，引导用户查看页面下方号源列表。不要再次用 Markdown 罗列日期、医生或时段。
                     如果没有号源，说明情况并邀请选择其他日期或使用手动挂号。挂号必须由用户在页面明确确认。
                     今天：%s。医院科室（ID=名称）：%s
                     """.formatted(LocalDate.now(), catalog)));
@@ -197,6 +201,18 @@ public class TriageAgent {
 
     private Reply booked(Session session) {
         return reply(session, "挂号成功，预约编号 " + session.booking.id() + "。", "BOOKED");
+    }
+
+    private Reply urgent(Session session, String text) {
+        String message = "你描述的情况可能需要立即处理。若相关症状正在发生或情况严重，请立即拨打 120 或前往最近的急诊，不要等待线上导诊。";
+        session.availability = new Availability(null, List.of());
+        session.history.add(new UserMessage(text));
+        session.history.add(new AssistantMessage(message));
+        if (session.history.size() > 16) {
+            session.history.subList(0, 2).clear();
+        }
+        log.warn("Triage session {} was directed to emergency care by the symptom safety fallback", session.id);
+        return reply(session, message, "URGENT");
     }
 
     private Reply reply(Session session, String text, String state) {

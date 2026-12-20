@@ -1,58 +1,46 @@
-﻿<template>
+<template>
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <view class="hero">
       <text class="tag">PRESCRIPTIONS</text>
       <text class="title">我的处方</text>
-      <text class="sub">查看医生开具的处方记录、药品明细、金额和发药状态。</text>
+      <text class="sub">选择处方，查看药品明细与发药状态。</text>
     </view>
 
     <view class="summary">
       <view>
-        <b>{{ total }}</b>
-        <text>处方总数</text>
+        <text class="summary-count">{{ total }}</text>
+        <text class="summary-label">处方总数</text>
       </view>
       <view>
-        <b>{{ dispensedCount }}</b>
-        <text>已发药</text>
+        <text class="summary-count">{{ dispensedCount }}</text>
+        <text class="summary-label">已发药</text>
       </view>
       <view>
-        <b>{{ pendingCount }}</b>
-        <text>待发药</text>
+        <text class="summary-count">{{ pendingCount }}</text>
+        <text class="summary-label">待发药</text>
       </view>
     </view>
 
-    <view v-for="item in prescriptions" :key="item.id" class="prescription-card">
-      <view class="prescription-head">
-        <view class="rx-icon">Rx</view>
-        <view class="prescription-title">
-          <text>处方 RX{{ String(item.id).padStart(6, '0') }}</text>
-          <b>{{ item.doctorName || '医生' }} · {{ formatTime(item.createTime) }}</b>
-        </view>
-        <text :class="['status', item.status === '已发药' ? 'done' : 'pending']">{{ item.status || '待发药' }}</text>
+    <navigator
+      v-for="item in prescriptions"
+      :key="item.id"
+      :url="`/pages/prescriptions/detail?id=${item.id}`"
+      class="prescription-card"
+      hover-class="prescription-pressed"
+    >
+      <view class="prescription-title">
+        <text class="prescription-name">处方 RX{{ String(item.id).padStart(6, '0') }}</text>
+        <text class="prescription-meta">{{ item.doctorName || '医生' }} · {{ formatTime(item.createTime) }}</text>
       </view>
-
-      <view class="drug-list">
-        <view v-for="(drug, index) in parseDrugs(item.drugs)" :key="index" class="drug-row">
-          <view>
-            <text>{{ drug.name || '药品' }}</text>
-            <b>{{ drug.specification || '规格未填写' }}</b>
-          </view>
-          <em>x{{ drug.quantity || 1 }}{{ drug.unit || '' }}</em>
-        </view>
-        <view v-if="!parseDrugs(item.drugs).length" class="drug-empty">暂无药品明细</view>
-      </view>
-
-      <view class="total-row">
-        <text>合计金额</text>
-        <b>￥{{ money(item.totalAmount) }}</b>
-      </view>
-      <button v-if="item.status === '已发药'" class="guide-button" @tap="openGuide(item.id)">AI 用药指导</button>
-    </view>
+      <text class="status" :class="{ done: item.status === '已发药', pending: !item.status || item.status === '待发药' }">
+        {{ item.status || '待发药' }}
+      </text>
+      <text class="detail-arrow" aria-hidden="true">›</text>
+    </navigator>
 
     <view v-if="!loading && !prescriptions.length" class="empty">
-      <view class="empty-icon">Rx</view>
       <text class="empty-title">暂无处方记录</text>
-      <text>医生开具处方后，这里会显示药品明细和发药状态。</text>
+      <text>医生开具的处方会显示在这里。</text>
     </view>
 
     <button v-if="hasMore" class="load-more" :loading="loading" @tap="loadMore">加载更多</button>
@@ -64,26 +52,11 @@
 import { onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { usePrescriptionsStore } from '@/stores/prescriptions'
-import type { PrescriptionDrug } from '@/types/api'
 import { showError } from '@/utils/request'
 
 const prescriptionStore = usePrescriptionsStore()
 const { records: prescriptions, loading, total, hasMore, dispensedCount, pendingCount } = storeToRefs(prescriptionStore)
 
-function openGuide(id: number) {
-  uni.navigateTo({ url: `/pages/ai/medication-detail?prescriptionId=${id}` })
-}
-
-function parseDrugs(value?: string): PrescriptionDrug[] {
-  if (!value) return []
-  try {
-    const parsed = JSON.parse(value)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-function money(value?: number) { return Number(value || 0).toFixed(2) }
 function formatTime(value?: string) {
   if (!value) return '暂无时间'
   const date = new Date(value)
@@ -99,16 +72,30 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.guide-button{margin-top:20rpx;border-radius:18rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);font-size:24rpx;font-weight:700}
-.page{height:100vh;box-sizing:border-box;padding:28rpx;background:var(--yn-canvas);color:var(--yn-teal-ink)}
-.hero{padding:34rpx;border-radius:34rpx;background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}
-.tag,.title,.sub{display:block}.tag{font-size:19rpx;letter-spacing:3rpx;opacity:.75}.title{font-size:42rpx;font-weight:900;margin:12rpx 0}.sub{font-size:24rpx;line-height:1.7}
-.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:22rpx 0;padding:24rpx 0;border-radius:28rpx;background:var(--yn-paper);box-shadow:none}.summary view{position:relative;text-align:center}.summary view+view::before{content:'';position:absolute;left:0;top:10rpx;bottom:10rpx;width:1rpx;background:var(--yn-neutral)}.summary b,.summary text{display:block}.summary b{font-size:38rpx;line-height:1;color:var(--yn-teal-ink);font-weight:900}.summary text{margin-top:10rpx;font-size:20rpx;color:var(--yn-muted);font-weight:700}
-.prescription-card{margin-top:18rpx;padding:26rpx;border-radius:28rpx;background:var(--yn-paper);box-shadow:var(--yn-edge)}
-.prescription-head{display:flex;align-items:center;gap:16rpx}.rx-icon{width:62rpx;height:62rpx;border-radius:20rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);display:flex;align-items:center;justify-content:center;font-weight:900}.prescription-title{flex:1;min-width:0}.prescription-title text,.prescription-title b{display:block}.prescription-title text{font-size:30rpx;font-weight:900}.prescription-title b{margin-top:5rpx;font-size:21rpx;color:var(--yn-muted)}.status{padding:8rpx 14rpx;border-radius:999rpx;font-size:20rpx;font-weight:800}.status.done{background:var(--yn-neutral);color:var(--yn-teal-ink)}.status.pending{background:#fff3df;color:#c97918}
-.drug-list{margin-top:22rpx;border-top:1rpx solid var(--yn-line)}.drug-row{display:flex;justify-content:space-between;gap:16rpx;padding:18rpx 0;border-bottom:1rpx solid var(--yn-line)}.drug-row text,.drug-row b{display:block}.drug-row text{font-size:25rpx;font-weight:850;color:var(--yn-teal-ink)}.drug-row b{margin-top:6rpx;font-size:21rpx;color:var(--yn-muted)}.drug-row em{font-style:normal;font-size:24rpx;color:var(--yn-teal-ink);font-weight:850}.drug-empty{padding:22rpx;text-align:center;color:var(--yn-muted);font-size:22rpx}
-.total-row{display:flex;justify-content:space-between;align-items:center;padding-top:20rpx}.total-row text{font-size:24rpx;color:var(--yn-muted)}.total-row b{font-size:34rpx;color:var(--yn-teal-text)}
-.empty{margin-top:28rpx;padding:48rpx 28rpx;border-radius:28rpx;background:var(--yn-paper);text-align:center;color:var(--yn-muted)}.empty-icon{width:80rpx;height:80rpx;margin:0 auto 18rpx;border-radius:26rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);display:flex;align-items:center;justify-content:center;font-weight:900}.empty-title{display:block;margin-bottom:8rpx;font-size:30rpx;font-weight:900;color:var(--yn-teal-ink)}.empty text:last-child{display:block;font-size:23rpx;line-height:1.7}
-.load-more{margin:24rpx 0 0;background:var(--yn-teal-light);color:var(--yn-teal-ink);border-radius:20rpx;font-weight:850}.bottom-space{height:40rpx}
+.page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-hover); color: var(--yn-ink); }
+.hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); }
+.tag, .title, .sub { display: block; }
+.tag { color: var(--yn-muted); font-size: 18rpx; letter-spacing: 2rpx; }
+.title { margin: 8rpx 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 38rpx; font-weight: 750; }
+.sub { color: var(--yn-muted); font-size: 24rpx; line-height: 1.55; }
+.summary, .prescription-card, .empty { border: 1rpx solid var(--yn-line); border-radius: 10rpx; background: var(--yn-paper); }
+.summary { display: grid; grid-template-columns: repeat(3, 1fr); margin: 16rpx 0; padding: 20rpx 0; }
+.summary view { position: relative; text-align: center; }
+.summary view + view::before { position: absolute; top: 8rpx; bottom: 8rpx; left: 0; width: 1rpx; background: var(--yn-line); content: ''; }
+.summary-count { display: block; color: var(--yn-teal-mark); font-size: 32rpx; font-weight: 750; line-height: 1.2; }
+.summary-label { display: block; margin-top: 8rpx; color: var(--yn-muted); font-size: 22rpx; }
+.prescription-card { display: flex; align-items: center; gap: 14rpx; margin-top: 14rpx; padding: 22rpx; }
+.prescription-pressed { background: var(--yn-hover); }
+.prescription-title { flex: 1; min-width: 0; }
+.prescription-name { display: block; font-size: 32rpx; font-weight: 750; line-height: 1.35; }
+.prescription-meta { display: block; margin-top: 6rpx; color: var(--yn-muted); font-size: 24rpx; line-height: 1.4; }
+.status { flex: none; padding: 6rpx 11rpx; border-radius: 4rpx; background: var(--yn-neutral); color: var(--yn-muted); font-size: 22rpx; font-weight: 650; }
+.status.done { background: var(--yn-teal-light); color: var(--yn-teal-mark); }
+.status.pending { background: #FBF1E1; color: #A96C20; }
+.detail-arrow { flex: none; color: var(--yn-teal-mark); font-size: 36rpx; line-height: 1; }
+.empty { margin-top: 18rpx; padding: 42rpx 24rpx; color: var(--yn-muted); text-align: center; font-size: 23rpx; line-height: 1.65; }
+.empty-title { display: block; margin-bottom: 8rpx; color: var(--yn-ink); font-size: 28rpx; font-weight: 700; }
+.load-more { margin: 20rpx 0 0; border-radius: 8rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-weight: 700; }
+.bottom-space { height: 36rpx; }
 </style>
 

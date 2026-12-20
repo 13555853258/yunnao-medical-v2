@@ -19,11 +19,14 @@ export interface TriageSlot {
 export interface TriageReply {
   sessionId: string
   text: string
-  state: 'ASKING' | 'SELECT_SLOT' | 'NO_SLOTS' | 'BOOKED'
+  state: 'ASKING' | 'SELECT_SLOT' | 'NO_SLOTS' | 'URGENT' | 'BOOKED'
   department?: { id: number; name: string }
   slots: TriageSlot[]
   booking?: { id: number; doctorName: string; date: string; timeSlot: string; status: string }
 }
+export const triageDisplayText = (reply: TriageReply) => reply.state === 'SELECT_SLOT'
+  ? `已查到${reply.department?.name || '相关科室'}的可预约时段，请查看下方号源列表。`
+  : reply.text
 export const sendTriageMessage = (text: string, sessionId?: string) =>
   request<TriageReply>({ url: '/api/triage-agent/message', method: 'POST', data: { text, sessionId } })
 export const confirmTriageAppointment = (sessionId: string, slotId: number) =>
@@ -61,6 +64,7 @@ export const feedbackAiAnswer = (id: number, feedback: 'good' | 'bad') => reques
 
 export const getMedicationGuide = (prescriptionId: number) => request<MedicationGuide>({ url: `/api/medication/guide/${prescriptionId}`, auth: false })
 export const getPatientPrescriptions = ({ page, size }: { page: number; size: number }) => request<PageData<Prescription>>({ url: '/api/prescription/patient/list', data: { page, size } })
+export const getPrescriptionDetail = (id: number) => request<Prescription>({ url: `/api/prescription/detail/${id}` })
 export const generateMedicationGuide = (prescriptionId: number) => request<MedicationGuide>({ url: '/api/medication/guide/generate', method: 'POST', data: { prescriptionId } })
 export const markMedicationGuidePrinted = (id: number) => request<string>({ url: `/api/medication/guide/print/${id}`, method: 'POST' })
 export const getPatientExaminations = ({ page, size }: { page: number; size: number }) => request<PageData<Examination>>({ url: '/api/examination/patient/list', data: { page, size } })

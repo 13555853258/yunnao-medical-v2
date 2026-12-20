@@ -552,3 +552,5 @@ const handleNotification = (msg) => {
 @media(max-width:900px){.zip-topmeta .zip-department,.zip-topmeta .zip-time{display:none}.zip-topmeta{gap:9px}.zip-sidebar{width:210px!important}.zip-main{left:210px}}
 @media(max-width:760px){.zip-topbar{height:56px;padding:0 10px}.zip-brand strong{font-size:15px}.zip-brand i,.zip-brand>span:last-child,.zip-doctor{display:none}.zip-topmeta{font-size:11px}.zip-sidebar{display:none}.zip-main{top:56px;left:0;padding:10px}.zip-side-foot{display:none}}
 </style>
+
+

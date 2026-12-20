@@ -4,13 +4,6 @@
 
 ## 启动
 
-启动前在同一个 PowerShell 终端设置以下环境变量，再运行两个后端。配置仅保存在本机或部署环境中。
-
-- YUNNAO_DB_URL 填实际 PostgreSQL JDBC 连接地址。
-- JWT_SECRET 填至少 32 字节的随机签名密钥，两个后端使用同一个值。
-- DEEPSEEK_API_KEY 填自己的 DeepSeek 密钥，也可按启动脚本的约定存入本机加密文件。
-- 使用真实微信小程序登录时，配置 WECHAT_APPID 和 WECHAT_SECRET，并在小程序的 manifest.json 中填写相应的 AppID。
-
 如果两个后端还未运行，在项目根目录执行以下命令。脚本优先读取本机 Windows 用户加密保存的 `.local/rds.dpapi`，缺少该文件时会提示输入 RDS 密码。
 
 ```powershell
@@ -20,7 +13,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-rds-back
 在项目根目录设置运行主机当前的局域网 IPv4，再启动网页入口。可在 Windows 的 `ipconfig` 输出里查看已联网网卡的 IPv4。
 
 ```powershell
-$env:YUNNAO_LAN_IP = '<主机局域网 IPv4>'
+$env:YUNNAO_LAN_IP = '172.22.80.156'
 docker compose -f deploy/compose.lan.yaml up -d
 ```
 

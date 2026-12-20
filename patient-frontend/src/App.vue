@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onLaunch, onShow, onHide } from "@dcloudio/uni-app";
+
 onLaunch(() => {
   console.log("云脑诊疗患者端启动");
 });
@@ -14,11 +15,46 @@ onHide(() => {
 @import "../../frontend-theme/tokens.css";
 
 page {
+  --patient-primary: #477F6B;
+  --patient-primary-dark: #356554;
+  --patient-page: #FFFFFF;
+  --patient-ink: #202621;
+  --patient-muted: #4D5751;
+  --patient-line: #D5DAD6;
+  --yn-canvas: #FFFFFF;
+  --yn-paper: #FFFFFF;
+  --yn-ink: #202621;
+  --yn-muted: #4D5751;
+  --yn-subtle: #68716C;
+  --yn-line: #D5DAD6;
+  --yn-rail: #E7EBE8;
+  --yn-neutral: #F1F3F1;
+  --yn-hover: #F7F8F7;
+  --yn-teal-light: #E6F2EB;
+  --yn-teal: #D4E9DC;
+  --yn-teal-strong: #ADD3BB;
+  --yn-teal-border: #B7C9BE;
+  --yn-teal-mark: #477F6B;
+  --yn-teal-ink: #202621;
+  --yn-teal-text: #477F6B;
+  --yn-focus: #477F6B;
+  --yn-accent: #477F6B;
+  --yn-accent-hover: #356554;
+  --yn-accent-ink: #FFFFFF;
+  --yn-radius-card: 8px;
+  --yn-radius-dialog: 8px;
+  --yn-edge: inset 0 0 0 1px var(--yn-line);
+  --yn-floating-shadow: 0 4px 14px rgba(28, 52, 39, .07);
+  --yn-overlay: rgba(18, 32, 24, .48);
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
   min-height: 100%;
-  color: var(--yn-teal-ink);
+  color: var(--yn-ink);
   background: var(--yn-canvas);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
 }
+
 button::after { border: 0; }
 .safe-bottom { padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); }
 
@@ -42,12 +78,13 @@ body .uni-modal__btn::after {
 }
 
 body .uni-modal__btn_primary {
-  background: var(--yn-hover);
+  background: var(--yn-accent);
+  color: #FFFFFF;
   font-weight: 650;
 }
 
 body .uni-modal__btn_primary:active {
-  background: var(--yn-neutral);
+  background: var(--yn-accent-hover);
 }
 
 body .uni-modal__textarea {

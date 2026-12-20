@@ -314,4 +314,237 @@ onMounted(loadData)
 .result-card.safe{background:var(--yn-hover)}.result-card.danger{background:#fff1ef}.result-badge{padding:10rpx 16rpx;border-radius:999rpx;background:var(--yn-teal-light);color:var(--yn-teal-ink);font-size:21rpx;font-weight:800}.result-card.danger .result-badge{background:#ffe0dc;color:#d65144}.result-text{display:block;margin-top:14rpx;font-size:24rpx;line-height:1.7;color:var(--yn-teal-ink)}.result-actions{margin-top:16rpx;padding:16rpx;border-radius:18rpx;background:var(--yn-paper);font-size:21rpx;color:var(--yn-muted);line-height:1.6}
 .flow-row{display:flex;align-items:center;gap:14rpx;margin-top:18rpx}.flow-row b{width:44rpx;height:44rpx;border-radius:14rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);display:flex;align-items:center;justify-content:center}.flow-row text{font-size:24rpx;color:var(--yn-teal-text)}.bottom-space{height:42rpx}
 .mask{position:fixed;z-index:99;inset:0;background:var(--yn-overlay);display:flex;align-items:flex-end}.form-sheet{box-sizing:border-box;width:100%;height:88vh;padding:28rpx 30rpx 24rpx;border-radius:35rpx 35rpx 0 0;background:var(--yn-paper);display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--yn-edge)}.form-head{flex:none;display:flex;justify-content:space-between;align-items:center;padding-bottom:10rpx}.form-head text,.form-head b,.form-head em{display:block;font-style:normal}.form-head text{font-size:18rpx;color:var(--yn-teal-text);letter-spacing:2rpx}.form-head b{font-size:32rpx;margin-top:4rpx}.form-head em{margin-top:4rpx;font-size:22rpx;color:var(--yn-muted)}.form-head button{margin:0;background:var(--yn-neutral);border-radius:16rpx}.form-body{height:calc(88vh - 230rpx);min-height:0}.form-guide{padding:18rpx;border-radius:20rpx;background:var(--yn-hover);margin:8rpx 0 18rpx}.form-guide b,.form-guide text{display:block}.form-guide b{font-size:24rpx}.form-guide text{margin-top:6rpx;font-size:21rpx;color:var(--yn-teal-text);line-height:1.6}.form-body label{display:block;margin:24rpx 0 11rpx;font-size:24rpx;font-weight:800}.options{display:flex;flex-wrap:wrap;gap:10rpx}.options text{padding:13rpx 17rpx;border-radius:16rpx;background:var(--yn-neutral);color:var(--yn-muted);font-size:21rpx}.options text.active{background:var(--yn-teal-light);color:var(--yn-teal-ink);font-weight:800}.form-body input{box-sizing:border-box;width:100%;height:82rpx;line-height:82rpx;padding:0 20rpx;border-radius:18rpx;background:var(--yn-hover);font-size:25rpx;color:var(--yn-ink)}.form-body textarea{box-sizing:border-box;width:100%;height:165rpx;padding:20rpx;border-radius:18rpx;background:var(--yn-hover);font-size:24rpx;line-height:1.6;color:var(--yn-ink)}.safety-tip{margin-top:22rpx;padding:18rpx;border-radius:17rpx;background:var(--yn-teal-light);color:var(--yn-teal-text);font-size:20rpx;line-height:1.6}.safety-tip b,.safety-tip text{display:block}.scroll-space{height:35rpx}.submit{flex:none;margin-top:16rpx;background:var(--yn-accent);color:var(--yn-accent-ink);border-radius:20rpx;font-weight:850}
+
+/* PUMCH mini-program visual alignment */
+.page { color: var(--yn-ink); background: var(--yn-canvas); }
+.hero, .top-card, .intro {
+  color: var(--yn-ink);
+  background: #fff !important;
+  border: 1rpx solid var(--yn-line);
+  border-radius: 12rpx;
+  box-shadow: none;
+}
+.title, .heading, .section-title, .sheet-title, .picker-title, .block-title,
+.summary-title, .group-title, .task-title, .plan-name, .medicine-name,
+.patient-name, .empty-title, .slot-name, .warning-title {
+  color: var(--yn-ink);
+}
+.eyebrow, .tag, .section-tag, .section-index, .picker-tag, .section-label {
+  color: var(--yn-teal-mark);
+}
+.card, .guide, .result, .result-card, .section, .flow-card, .topic,
+.warning-item, .empty, .state, .tips, .loading-card, .empty-card,
+.medicine-card, .prescription-picker, .hint-card, .receipt, .options,
+.composer, .ai-note, .summary-card, .block, .task-group, .task-card,
+.plan-card, .doctor-note, .quick, .recommend {
+  border: 1rpx solid var(--yn-line);
+  border-radius: 12rpx;
+  box-shadow: none;
+}
+button { border-radius: 6rpx; }
+input, textarea {
+  border: 1rpx solid #CFD8D2;
+  border-radius: 6rpx;
+  background: #fff;
+  color: var(--yn-ink);
+}
+.primary, .send, .submit, .print-button, .confirm, .report-btn {
+  border: 1rpx solid var(--yn-accent);
+  border-radius: 6rpx;
+  background: var(--yn-accent) !important;
+  color: var(--yn-accent-ink) !important;
+}
+.secondary, .manual, .back-button, .action, .quick {
+  border: 1rpx solid var(--yn-teal-mark);
+  border-radius: 6rpx;
+  background: #fff !important;
+  color: var(--yn-teal-mark) !important;
+}
+.ai .bubble, .bubble, .related text, .doctor-note, .summary-card, .block,
+.hint-card, .form-guide, .usage-box, .missed, .result-actions {
+  border: 1rpx solid var(--yn-line);
+  border-radius: 10rpx;
+  background: #fff;
+  color: var(--yn-ink);
+}
+.user .bubble, .bubble.patient {
+  border-color: #A9CDB8;
+  background: #EAF3ED;
+  color: var(--yn-ink);
+}
+.slot, .task-card, .plan-card, .prescription-item, .report-item,
+.indicator-item, .medicine-card, .topic {
+  border: 1rpx solid var(--yn-line);
+  border-radius: 8rpx;
+  background: #fff;
+}
+.slot.selected, .options text.active {
+  border-color: var(--yn-teal-mark);
+  background: var(--yn-teal-mark);
+  color: #fff;
+}
+.slot.selected .slot-name, .slot.selected .remaining {
+  color: #fff;
+}
+.status.confirmed, .status.processed, .rx-status.ready, .report-status.done,
+.result-badge, .period-filter.active {
+  border-color: var(--yn-teal-mark);
+  background: var(--yn-teal-mark);
+  color: #fff;
+}
+.progress i { background: var(--yn-teal-mark); }
+.composer {
+  border-top: 1rpx solid var(--yn-line);
+  border-radius: 10rpx 10rpx 0 0;
+  box-shadow: none;
+}
+.empty-icon, .loading-icon, .report-icon, .rx-icon, .medicine-no,
+.group-icon, .plan-icon, .summary-icon, .hint-icon, .advice-icon,
+.alarm, .patient-avatar {
+  border-radius: 50%;
+}
+.info-row, .meta-line, .advice-row, .confirm-row, .sheet-head {
+  border-color: var(--yn-line);
+}
+
+/* PUMCH visual treatment. Keeps page structure and content intact. */
+.page {
+  --yn-canvas: #FFFFFF;
+  --yn-paper: #FFFFFF;
+  --yn-ink: #202621;
+  --yn-muted: #4D5751;
+  --yn-subtle: #4D5751;
+  --yn-line: #D5DAD6;
+  --yn-rail: #EEF0EE;
+  --yn-neutral: #F2F4F2;
+  --yn-hover: #F7F8F7;
+  --yn-teal-light: #E8F2EC;
+  --yn-teal: #477F6B;
+  --yn-teal-strong: #E8F2EC;
+  --yn-teal-border: #D5DAD6;
+  --yn-teal-mark: #477F6B;
+  --yn-teal-ink: #202621;
+  --yn-teal-text: #477F6B;
+  --yn-focus: #477F6B;
+  --yn-accent: #477F6B;
+  --yn-accent-hover: #3B6F5D;
+  --yn-accent-ink: #FFFFFF;
+  --yn-radius-card: 8rpx;
+  --yn-radius-dialog: 10rpx;
+  --yn-edge: inset 0 0 0 1rpx #D5DAD6;
+  --yn-floating-shadow: none;
+  color: #202621;
+  background: #FFFFFF;
+}
+
+.hero, .top-card, .intro {
+  color: #202621;
+  background: #FFFFFF;
+  border: 1rpx solid #D5DAD6;
+  border-radius: 12rpx;
+  box-shadow: none;
+}
+
+.title, .heading, .section-title, .sheet-title, .picker-title,
+.block-title, .summary-title, .group-title, .task-title, .plan-name,
+.medicine-name, .patient-name, .empty-title, .slot-name, .warning-title {
+  color: #202621;
+}
+
+.sub, .answer, .desc, .section-desc, .task-sub, .task-purpose,
+.plan-meta, .plan-tip, .report-time, .picker-tip, .muted, .subheading {
+  color: #4D5751;
+}
+
+.eyebrow, .tag, .section-tag, .section-index, .picker-tag, .section-label {
+  color: #477F6B;
+}
+
+.card, .guide, .result, .result-card, .section, .flow-card, .topic,
+.empty, .state, .tips, .loading-card, .empty-card, .medicine-card,
+.prescription-picker, .hint-card, .receipt, .options, .composer,
+.ai-note, .summary-card, .block, .task-group, .task-card, .plan-card,
+.doctor-note, .quick, .recommend, .overview > view, .report-picker {
+  border-color: #D5DAD6;
+  border-radius: 12rpx;
+  box-shadow: none;
+}
+
+input, textarea {
+  border-color: #D5DAD6;
+  border-radius: 10rpx;
+  background: #FFFFFF;
+  color: #202621;
+}
+
+button {
+  border-radius: 10rpx;
+}
+
+.primary, .send, .submit, .print-button, .confirm, .report-btn {
+  border-color: #477F6B;
+  border-radius: 10rpx;
+  background: #477F6B !important;
+  color: #FFFFFF !important;
+}
+
+.secondary, .manual, .back-button, .action, .quick {
+  border-color: #477F6B;
+  border-radius: 10rpx;
+  background: #FFFFFF !important;
+  color: #477F6B !important;
+}
+
+.ai .bubble, .bubble, .related text, .doctor-note, .summary-card,
+.block, .hint-card, .form-guide, .usage-box, .missed, .result-actions {
+  border-color: #D5DAD6;
+  border-radius: 10rpx;
+  background: #FFFFFF;
+  color: #202621;
+}
+
+.user .bubble, .bubble.patient {
+  border-color: #B8D8C6;
+  background: #E8F2EC;
+  color: #202621;
+}
+
+.slot, .task-card, .plan-card, .prescription-item, .report-item,
+.indicator-item, .medicine-card, .topic {
+  border-color: #D5DAD6;
+  border-radius: 10rpx;
+  background: #FFFFFF;
+}
+
+.slot.selected, .options text.active, .status.confirmed, .status.processed,
+.rx-status.ready, .report-status.done, .result-badge, .period-filter.active {
+  border-color: #477F6B;
+  background: #477F6B;
+  color: #FFFFFF;
+}
+
+.slot.selected .slot-name, .slot.selected .remaining {
+  color: #FFFFFF;
+}
+
+.progress i {
+  background: #477F6B;
+}
+
+.composer {
+  border-color: #D5DAD6;
+  border-radius: 10rpx 10rpx 0 0;
+  box-shadow: none;
+}
+
+.info-row, .meta-line, .advice-row, .confirm-row, .sheet-head {
+  border-color: #D5DAD6;
+}
+
+/* Preserve urgent and abnormal state colors. */
+.result-card.danger {
+  border-color: #E8B2AA;
+  background: #FFF2F0;
+}
+
 </style>

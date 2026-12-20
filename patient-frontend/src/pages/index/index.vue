@@ -1,151 +1,255 @@
 <template>
-  <view class="page safe-bottom">
-    <view class="hero">
-      <view class="status-space" :style="{ height: headerClearance }" />
-      <view class="topbar">
-        <view><text class="eyebrow">NEUSOFT SMART CARE</text><text class="brand">云脑诊疗</text></view>
-        <image v-if="homeAvatarUrl" class="avatar avatar-photo" :src="homeAvatarUrl" mode="aspectFill" @tap="go('/pages/profile/index')" />
-        <view v-else class="avatar" @tap="go('/pages/profile/index')">{{ initial }}</view>
-      </view>
-      <view class="hero-copy">
-        <text class="hero-title">让每一次就医，\n都更从容</text>
-        <text class="hero-sub">科室查找、医生预约、诊疗记录，一站式守护您的健康</text>
-      </view>
-      <view class="search" @tap="go('/pages/doctors/list')"><text>⌕</text><text class="placeholder">搜索科室、医生或擅长领域</text></view>
-    </view>
 
-    <view class="content">
-      <view v-if="activeWarning" class="critical-banner" @tap="openWarning">
-        <text class="warning-title">危急值预警</text>
-        <text>{{ activeWarning.criticalItems || '有一条检验危急值提醒' }} · 查看对应报告 ›</text>
-      </view>
-      <view class="triage-card" @tap="go('/pages/triage/index')">
-        <view><text class="triage-title">AI 导诊</text><text class="triage-sub">描述不适，查询出诊医生并预约</text></view>
-        <text class="triage-arrow">›</text>
-      </view>
-      <view class="quick-card">
-        <view class="quick-item primary" @tap="go('/pages/doctors/list')"><text class="quick-icon">＋</text><text class="quick-title">预约挂号</text><text>按科室选择医生</text></view>
-        <view class="divider" />
-        <view class="quick-item" @tap="go('/pages/ai/service')"><text class="quick-icon mint">?</text><text class="quick-title">就医帮助</text><text>查看常用就医流程</text></view>
-      </view>
-
-      <view class="section-head"><text class="section-title">热门科室</text><text class="more" @tap="go('/pages/departments/list')">查看全部 ›</text></view>
-      <view class="dept-grid">
-          <view v-for="(item, index) in popularDepartments" :key="item.id" class="dept-card" @tap="openDepartment(item.id)">
-            <view class="dept-icon" :class="`tone-${index % 4}`">{{ deptIcon(index) }}</view>
-            <text class="dept-name">{{ item.name }}</text>
+  <view class="page-shell"><view class="app-container teammate-app" :class="{ 'home-active': view==='home', 'ai-active': view==='ai', 'doctor-active': view==='doctor' }">
+    <template v-if="view === 'home'">
+      <view class="hero-header"><image class="hero-header-image" src="/static/teammate/R.jpg" mode="aspectFill" /><view class="hero-header-mask"></view><view class="hero-header-inner">
+        <view class="status-bar" aria-hidden="true"></view>
+        <view class="search-row"><view class="location"><image class="icon-svg" src="/static/teammate/icons/line-icon-001.svg" mode="aspectFit" />云脑医院<text class="down">▾</text></view><view class="search-box"><input v-model="homeSearchText" placeholder="搜索医生、科室、疾病或服务" confirm-type="search" @confirm="submitHomeSearch"/><button aria-label="搜索" @tap="submitHomeSearch"><image class="icon-svg" src="/static/teammate/icons/line-icon-002.svg" mode="aspectFit" /></button></view><button class="message-btn" @tap="showToast('暂无新消息')"><image class="icon-svg" src="/static/teammate/icons/line-icon-003.svg" mode="aspectFit" /><text class="message-dot"></text></button></view>
+        <view class="hero-title-box"><view class="hero-copy"><view class="html-p">云脑医疗 · 您身边的健康管家</view><view class="html-h1">健康服务<br/>从这里开始</view><text>便捷就医，让关怀触手可及</text></view></view>
+      </view></view>
+      <view class="main-content">
+        <view v-if="homeServiceResults.length" class="quick-section">
+          <view class="section-heading">
+            <view class="html-h2">服务搜索结果</view>
+            <button class="search-clear" @tap="homeSearchText = ''">清除</button>
           </view>
-          <view v-if="loading" class="dept-card skeleton" />
+          <button v-for="service in homeServiceResults" :key="service.name" class="service-result" @tap="openFeature(service.name)">
+            <text>{{ service.name }}</text>
+            <text class="service-result-description">{{ service.desc }}</text>
+          </button>
+        </view>
+        <template v-else>
+        <view class="core-services">
+          <view class="section-heading"><view class="html-h2">核心服务</view><text class="heading-en">Core Services</text></view>
+          <view class="core-grid">
+            <button class="core-card mint" @tap="openFeature('在线就诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">专业医生在线服务</text><text class="round-arrow">↗</text></view><view class="html-h3">在线就诊</view><view class="html-p">图文问诊 · 在线咨询医生</view><text class="card-bottom-link">立即咨询 <text class="html-b">→</text></text></view></button>
+            <button class="core-card peach" @tap="openFeature('AI 导诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">智能分诊 · 就医建议</text><text class="round-arrow">↗</text></view><view class="html-h3">AI 导诊</view><view class="html-p">描述症状，获取就诊建议</view><text class="card-bottom-link">开始导诊 <text class="html-b">→</text></text></view></button>
+          </view>
+        </view>
+        <view class="quick-section"><view class="section-heading"><view class="html-h2">便捷服务</view><text class="heading-en">Quick Access</text></view><view class="quick-grid">
+          <button v-for="service in quickServices" :key="service.name" class="quick-item" @tap="openFeature(service.name)">
+            <view class="quick-icon" :class="service.tone" aria-hidden="true">
+              <image v-if="service.icon" class="icon-svg" :src="`/static/teammate/icons/line-icon-${service.icon}.svg`" mode="aspectFit" />
+              <text v-else class="quick-mark">{{ service.mark }}</text>
+            </view>
+            <view class="html-strong">{{ service.name }}</view>
+            <text class="html-small">{{ service.desc }}</text>
+          </button>
+        </view></view>
+        </template>
       </view>
-    </view>
+      <view class="bottom-nav">
+        <button class="active" @tap="goHome"><image class="icon-svg" src="/static/teammate/icons/line-icon-010.svg" mode="aspectFit" /><text>首页</text></button>
+        <button @tap="openFeature('电子病历')"><image class="icon-svg" src="/static/teammate/icons/line-icon-012.svg" mode="aspectFit" /><text>电子病历</text></button>
+        <button @tap="openFeature('个人中心')"><image class="icon-svg" src="/static/teammate/icons/line-icon-013.svg" mode="aspectFit" /><text>我的</text></button>
+      </view>
+    </template>
 
-    <view class="tabbar">
-      <view class="tab active"><text class="tab-icon">⌂</text><text>首页</text></view>
-      <view class="tab" @tap="go('/pages/registrations/list')"><text class="tab-icon">▣</text><text>挂号记录</text></view>
-      <view class="tab" @tap="go('/pages/profile/index')"><text class="tab-icon">○</text><text>我的</text></view>
-    </view>
-  </view>
+    <template v-else>
+      <view class="subpage-header" :class="{ 'ai-subpage-header': view==='ai' }" :style="subpageHeaderStyle">
+        <view class="subpage-status-spacer" :style="subpageStatusStyle"></view>
+        <view class="subpage-nav-row" :style="subpageNavStyle">
+          <button class="back-button" @tap="back" aria-label="返回"><text class="back-arrow" aria-hidden="true">‹</text></button>
+          <view class="html-strong">{{ view==='departments' ? '预约挂号' : view==='ai' ? 'AI 导诊' : '医生主页' }}</view>
+          <text class="header-placeholder"></text>
+        </view>
+      </view>
+
+      <view v-if="view==='departments'" class="subpage-body departments-page">
+        <view class="page-search"><image class="icon-svg" src="/static/teammate/icons/line-icon-015.svg" mode="aspectFit" /><input v-model="searchText" placeholder="搜索医生或科室" /></view>
+        <view class="department-layout">
+          <view class="category-list"><button v-for="category in categories" :key="category" :class="{active:selectedCategory===category}" @tap="selectCategory(category)"><text class="category-label">{{ category }}</text></button></view>
+          <view class="department-list"><view class="department-hint">选择科室，查看对应医生</view>
+            <view v-for="dept in visibleDepartments" :key="dept.name" class="department-group">
+              <button class="department-row" :class="{expanded:expandedDepartment===dept.name}" @tap="toggleDepartment(dept)"><text>{{ dept.name }}</text><image class="icon-svg" src="/static/teammate/icons/line-icon-016.svg" mode="aspectFit" :class="{rotated:expandedDepartment===dept.name}" /></button>
+              <view v-if="expandedDepartment===dept.name" class="doctor-list-inline">
+                <button v-for="doctor in dept.doctors" :key="doctor.id" class="doctor-mini" @tap="openDoctor(doctor)">
+                  <view class="doctor-avatar small">
+                    <image v-if="doctor.avatar" :src="doctor.avatar"  mode="aspectFill" />
+                    <image class="icon-svg" src="/static/teammate/icons/line-icon-017.svg" mode="aspectFit" v-else />
+                  </view>
+                  <view class="doctor-mini-info"><view class="html-strong">{{ doctor.name }} <text class="html-small">{{ doctor.title }}</text></view><text class="html-em">{{ doctor.specialty }}</text></view>
+                  <text class="mini-arrow">›</text>
+                </button>
+              </view>
+            </view>
+            <view v-if="!visibleDepartments.length" class="empty-state">没有找到相关科室或医生</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- ================= AI 导诊 ================= -->
+      <view v-else-if="view==='ai'" class="subpage-body ai-guide-page" :style="aiGuidePageStyle">
+        <scroll-view class="ai-chat-history" scroll-y :scroll-into-view="aiScrollAnchor">
+          <view v-for="(message, index) in aiMessages" :key="index" class="ai-message" :class="message.role">
+            <text class="ai-message-role">{{ message.role === 'patient' ? '你' : '导诊助手' }}</text>
+            <text selectable class="ai-message-copy">{{ message.text }}</text>
+          </view>
+
+          <view v-if="aiError" class="ai-error" role="alert">
+            <text>{{ aiError }}</text>
+            <button :disabled="aiBusy || !symptomText.trim()" @tap="startAiGuide">重新发送</button>
+            <button class="ai-error-manual" @tap="goDepartments">改用手动挂号</button>
+          </view>
+
+          <view v-if="aiStep==='result'" class="ai-result-content">
+            <view v-if="aiSymptomSummary" class="ai-result-head">
+              <view class="ai-result-label">本次症状与补充信息</view>
+              <view class="ai-result-symptom">{{ aiSymptomSummary }}</view>
+            </view>
+
+            <view v-if="aiReply?.state==='URGENT'" class="ai-urgent-card" role="alert">
+              <view class="ai-urgent-title">请优先寻求线下急救</view>
+              <view class="ai-urgent-copy">线上导诊不能处理紧急情况。如相关症状正在发生或情况严重，请立即拨打 120 或前往最近的急诊，不要等待线上回复。</view>
+              <button class="ai-restart-btn" @tap="startAiPage">重新开始导诊</button>
+            </view>
+
+            <template v-else>
+              <view v-if="aiResult.dept" class="ai-recommend-dept">
+                <text>推荐挂号科室：</text>
+                <view class="html-strong">{{ aiResult.dept }}</view>
+              </view>
+
+              <view v-if="aiReply?.state==='NO_SLOTS'" class="ai-no-slots">
+                当前没有匹配到可预约号源。你可以在下方补充其他就诊日期重新查询，或选择手动挂号。
+                <button @tap="goDepartments">手动挂号</button>
+              </view>
+
+              <view v-if="aiReply?.state==='SELECT_SLOT'" class="ai-doctor-block">
+                <view class="ai-block-title">可预约医生与时段</view>
+                <view v-for="doctor in aiResult.doctors" :key="doctor.id" class="ai-doctor-card">
+                  <view class="ai-doctor-top">
+                    <view class="doctor-avatar medium">
+                      <image v-if="doctor.avatar" :src="doctor.avatar" mode="aspectFill" />
+                      <image class="icon-svg" src="/static/teammate/icons/line-icon-018.svg" mode="aspectFit" v-else />
+                    </view>
+                    <view class="ai-doctor-info">
+                      <view class="html-strong">{{ doctor.name }} <text class="html-small">{{ doctor.title }}</text></view>
+                      <view v-if="doctor.specialty" class="html-p">擅长：{{ doctor.specialty }}</view>
+                    </view>
+                  </view>
+                  <view class="ai-slot-summary">
+                    <view v-for="slot in doctor.triageSlots" :key="slot.slotId" class="ai-slot-row">
+                      <text>{{ slot.date }} · {{ slot.timeSlot }}</text><text>剩余 {{ slot.remaining }} 个号源</text>
+                    </view>
+                  </view>
+                  <view class="ai-doctor-bottom">
+                    <text v-if="doctor.introduction" class="ai-doctor-intro">{{ doctor.introduction }}</text>
+                    <button class="ai-book-btn" @tap="bookDoctor(doctor)">选择时段</button>
+                  </view>
+                </view>
+                <view v-if="!aiResult.doctors.length" class="empty-state">暂未查到可预约医生</view>
+                <view class="ai-result-note">以下为当前查询到的号源。你可以在下方补充日期继续查询，或手动挂号查看其他医生。</view>
+                <button class="ai-manual-btn" @tap="goDepartments">手动挂号</button>
+              </view>
+              <button class="ai-restart-btn" @tap="startAiPage">重新开始导诊</button>
+            </template>
+          </view>
+
+          <view class="ai-tip html-p">导诊结果仅供参考，不替代医生面诊。</view>
+          <view :id="aiScrollAnchor" class="ai-chat-tail"></view>
+        </scroll-view>
+
+        <view v-if="aiReply?.state!=='URGENT'" class="ai-chat-composer">
+          <textarea
+            v-model="symptomText"
+            class="ai-composer-input"
+            auto-height
+            :maxlength="800"
+            :disabled="aiBusy"
+            :placeholder="aiReply?.state==='ASKING' ? '请回答导诊助手的问题' : '描述症状、持续时间，或补充就诊日期'"
+          />
+          <button class="ai-send-btn" :disabled="aiBusy || !symptomText.trim()" @tap="startAiGuide">
+            <text class="ai-send-label">{{ aiBusy ? '正在发送' : aiMessages.some(message => message.role==='patient') ? '发送' : '开始导诊' }}</text>
+          </button>
+        </view>
+      </view>
+
+      <!-- 医生主页（含预约） -->
+      <view v-else class="subpage-body doctor-page">
+        <view class="doctor-profile-card">
+          <view class="profile-top">
+            <view class="doctor-avatar large">
+              <image v-if="selectedDoctor?.avatar" :src="selectedDoctor.avatar"  mode="aspectFill" />
+              <image class="icon-svg" src="/static/teammate/icons/line-icon-020.svg" mode="aspectFit" v-else />
+            </view>
+            <view class="profile-name"><view class="html-h2">{{ selectedDoctor?.name }}</view><text>{{ selectedDoctor?.title }}</text><view class="html-p">{{ selectedDoctor?.hospital }}</view></view>
+          </view>
+          <view class="profile-divider"></view>
+          <view class="profile-detail"><view class="html-strong">擅长领域</view><view class="html-p">{{ selectedDoctor?.specialty }}</view></view>
+          <view class="profile-detail"><view class="html-strong">医生简介</view><view class="html-p">{{ selectedDoctor?.intro }}</view></view>
+        </view>
+
+        <view class="booking-inline">
+          <view class="update-note">号源信息以页面实时展示为准</view>
+          <view class="date-strip">
+            <button v-for="(date,i) in dateOptions" :key="date.full" :class="{selected:selectedDate===i}" @tap="selectedDate=i">
+              <text class="html-small">{{ date.week }}</text><view class="html-strong">{{ date.date }}</view><text class="html-em">{{ dateStatus(i) }}</text>
+            </button>
+          </view>
+          <view class="booking-filters">
+            <button v-for="filter in ['全部时段','上午','下午']" :key="filter" :class="{active:selectedTime===filter}" @tap="selectedTime=filter">{{ filter }} <text v-if="filter!=='全部时段'">⌄</text></button>
+          </view>
+          <view class="booking-notice">请选择有号日期及就诊时段，提交后生成预约记录。</view>
+          <view class="slot-list">
+            <view class="slot-list-title"><view class="html-strong">{{ selectedDoctor?.dept }} · 预约号源</view><text>{{ dateOptions[selectedDate]?.date }} {{ dateOptions[selectedDate]?.week }}</text></view>
+            <view v-for="slot in filteredSlots" :key="slot.date+slot.period" class="slot-card">
+              <view class="slot-main"><view class="html-strong">{{ slot.period }}门诊</view><text class="slot-remaining">{{ slot.left>0 ? `剩余 ${slot.left} 个号源` : '暂时约满' }}</text></view>
+              <view class="slot-price">￥{{ selectedDoctor?.fee ?? 35 }}</view>
+              <button :disabled="slot.left===0" @tap="openBookingConfirmation(slot)">{{ slot.left>0 ? '立即预约' : '已约满' }}</button>
+            </view>
+            <view v-if="!filteredSlots.length" class="empty-state">该日期暂无此时段号源，请选择其他日期。</view>
+          </view>
+          <view class="booking-footnote html-p">温馨提示：号源和预约结果以当前医院系统为准。</view>
+        </view>
+      </view>
+
+      <view v-if="view==='departments'" class="subpage-footer"><text>云脑医疗 · 便捷预约每一次安心就诊</text></view>
+    </template>
+
+    <view v-if="showBookingConfirm" class="modal-mask" @tap.self="showBookingConfirm=false"><view class="booking-modal"><view class="modal-handle"></view><view class="html-h3">确认预约信息</view><view class="modal-subtitle html-p">请核对本次挂号信息</view><view class="confirm-row"><text>就诊医生</text><view class="html-strong">{{ selectedDoctor?.name }} · {{ selectedDoctor?.title }}</view></view><view class="confirm-row"><text>就诊科室</text><view class="html-strong">{{ selectedDoctor?.dept }}</view></view><view class="confirm-row"><text>就诊日期与时段</text><view class="html-strong">{{ selectedSlot?.date }} · {{ selectedSlot?.timeSlot }}</view></view><view class="confirm-row"><text>挂号费用</text><view class="fee-text html-strong">￥{{ selectedDoctor?.fee ?? 35 }}</view></view><view class="modal-actions"><button class="cancel-button" @tap="showBookingConfirm=false">再看看</button><button class="confirm-button" :disabled="bookingSubmitting" @tap="confirmBooking">{{ bookingSubmitting ? '提交中…' : '确认预约' }}</button></view></view></view>
+    <view v-if="bookingDone" class="success-mask"><view class="success-card"><view class="success-check">✓</view><view class="html-h3">预约提交成功</view><view class="html-p">已为您生成挂号记录</view><button @tap="bookingDone=false;view='home'">返回首页</button><button class="view-record" @tap="viewBookingRecord">完成</button></view></view>
+    <transition name="toast"><view v-if="toast" class="toast">{{ toast }}</view></transition>
+  </view></view>
+
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { onShareAppMessage, onShareTimeline, onShow } from '@dcloudio/uni-app'
-import { getDepartments, getPatientCriticalWarnings } from '@/api/patient'
-import { showError } from '@/utils/request'
-import { useAuthStore } from '@/stores/auth'
-import { API_BASE_URL } from '@/utils/request'
-import type { CriticalValueWarning, Department, Patient } from '@/types/api'
+import { useTeammatePatientUi } from './teammate-patient-ui'
 
-const departments = ref<Department[]>([])
-const loading = ref(true)
-const auth = useAuthStore()
-const checkingAuth = ref(false)
-const headerClearance = ref('88px')
-try {
-  const menuButton = uni.getMenuButtonBoundingClientRect()
-  headerClearance.value = `${menuButton.bottom + 12}px`
-} catch {
-  headerClearance.value = '88px'
+const systemInfo = uni.getSystemInfoSync() as {
+  statusBarHeight?: number
+  safeAreaInsets?: { top?: number }
 }
-const initial = computed(() => auth.patient?.name?.slice(0, 1) || '我')
-const homeAvatarUrl = computed(() => {
-  const avatar = auth.patient?.avatar
-  return avatar ? (avatar.startsWith('/') ? `${API_BASE_URL}${avatar}` : avatar) : ''
-})
-const popularDepartments = computed(() => departments.value.slice(0, 6))
-const activeWarning = ref<CriticalValueWarning>()
-const icons = ['心', '儿', '内', '外', '眼', '骨']
-const deptIcon = (i: number) => icons[i % icons.length]
-const go = (url: string) => uni.navigateTo({ url })
-const openDepartment = (id: number) => go(`/pages/doctors/list?departmentId=${id}`)
-const openWarning = () => go(activeWarning.value?.examinationId
-  ? `/pages/reports/detail?id=${activeWarning.value.examinationId}`
-  : '/pages/ai/critical')
-
-function needsProfileAuthorization(patient: Patient | null) {
-  const name = patient?.name?.trim() || ''
-  const avatar = patient?.avatar?.trim() || ''
-  const defaultNames = ['微信用户', '未登录用户', '用户', '我']
-  return !avatar || !name || defaultNames.includes(name)
+const menuButton = typeof uni.getMenuButtonBoundingClientRect === 'function'
+  ? uni.getMenuButtonBoundingClientRect()
+  : undefined
+const topSafeInset = Math.max(
+  systemInfo.safeAreaInsets?.top || 0,
+  systemInfo.statusBarHeight || menuButton?.top || 44,
+)
+const menuGap = Math.max(0, (menuButton?.top || topSafeInset + 6) - topSafeInset)
+const subpageNavigationHeight = Math.max(58, (menuButton?.height || 32) + menuGap * 2)
+const fullSubpageHeaderHeight = topSafeInset + subpageNavigationHeight
+const subpageHeaderStyle = {
+  height: `${fullSubpageHeaderHeight}px`,
+}
+const subpageStatusStyle = { height: `${topSafeInset}px` }
+const subpageNavStyle = { height: `${subpageNavigationHeight}px` }
+const aiGuidePageStyle = {
+  height: `calc(100vh - ${fullSubpageHeaderHeight}px)`,
+  minHeight: `calc(100vh - ${fullSubpageHeaderHeight}px)`,
 }
 
-async function ensureWechatAuthorization() {
-  if (checkingAuth.value) return
-  checkingAuth.value = true
-  try {
-    if (!auth.isLoggedIn()) {
-      await auth.login()
-    } else {
-      await auth.loadProfile()
-    }
-    if (needsProfileAuthorization(auth.patient)) {
-      uni.reLaunch({ url: '/pages/auth/index' })
-    }
-  } catch (e) {
-    showError(e)
-  } finally {
-    checkingAuth.value = false
-  }
-}
-
-onShow(async () => {
-  // #ifdef MP-WEIXIN
-  uni.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] })
-  // #endif
-  await ensureWechatAuthorization()
-  if (auth.isLoggedIn()) {
-    getPatientCriticalWarnings({ page: 1, size: 1, activeOnly: true })
-      .then(page => { activeWarning.value = page.content[0] })
-      .catch(() => { activeWarning.value = undefined })
-  } else {
-    activeWarning.value = undefined
-  }
-  try { departments.value = await getDepartments() } catch (e) { showError(e) } finally { loading.value = false }
-})
-
-onShareAppMessage(() => ({
-  title: '云脑诊疗｜便捷预约，安心就医',
-  path: '/pages/index/index',
-}))
-
-onShareTimeline(() => ({
-  title: '云脑诊疗｜科室查询与医生预约',
-  query: '',
-}))
+const {
+  view, homeSearchText, homeServiceResults, searchText, toast, selectedCategory, expandedDepartment, loading, selectedDoctor,
+  selectedDate, selectedTime, selectedSlot, showBookingConfirm, bookingDone, bookingSubmitting, bookingRecord,
+  symptomText, aiStep, aiBusy, aiError, aiMessages, aiReply, aiResult, aiSymptomSummary, aiScrollAnchor,
+  categories, visibleDepartments, dateOptions, quickServices,
+  filteredSlots, showToast, goDepartments, openFeature, openDoctor,
+  startAiGuide, startAiPage, bookDoctor, toggleDepartment, dateStatus, openBookingConfirmation, confirmBooking,
+  selectCategory, goHome, submitHomeSearch, back, viewBookingRecord,
+} = useTeammatePatientUi()
 </script>
 
-<style scoped>
-.page{min-height:100vh;padding-bottom:150rpx;background:var(--yn-canvas)}.hero{padding:0 34rpx 88rpx;color:var(--yn-teal-ink);background:var(--yn-teal);border-radius:0 0 52rpx 52rpx;position:relative;overflow:hidden}.hero:after{content:'';position:absolute;width:420rpx;height:420rpx;border:1rpx solid var(--yn-line);border-radius:50%;right:-170rpx;top:30rpx;box-shadow:none;visibility:hidden}.status-space{height:72rpx}.topbar{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center}.eyebrow,.brand{display:block}.eyebrow{font-size:18rpx;letter-spacing:3rpx;opacity:.68}.brand{font-size:34rpx;font-weight:700;margin-top:4rpx}.avatar{width:68rpx;height:68rpx;border-radius:24rpx;background:var(--yn-teal);display:flex;align-items:center;justify-content:center;font-weight:700;border:1rpx solid var(--yn-line)}.hero-copy{position:relative;z-index:1;margin:65rpx 0 40rpx}.hero-title{display:block;font-size:58rpx;line-height:1.28;font-weight:750;letter-spacing:1rpx}.hero-sub{display:block;width:100%;margin-top:20rpx;font-size:23rpx;line-height:1.7;white-space:nowrap;opacity:.8}.search{position:relative;z-index:1;height:92rpx;background:var(--yn-paper);color:var(--yn-teal-ink);border-radius:26rpx;display:flex;align-items:center;padding:0 30rpx;font-size:40rpx;box-shadow:none}.placeholder{font-size:26rpx;color:var(--yn-muted);margin-left:20rpx}.content{padding:0 30rpx}.quick-card{display:flex;align-items:stretch;margin-top:-42rpx;position:relative;z-index:2;background:var(--yn-paper);border-radius:30rpx;padding:30rpx 16rpx;box-shadow:var(--yn-edge)}.quick-item{flex:1;display:flex;flex-direction:column;align-items:center;color:var(--yn-muted);font-size:21rpx}.quick-title{color:var(--yn-teal-ink);font-size:28rpx;font-weight:700;margin:12rpx 0 6rpx}.quick-icon{width:68rpx;height:68rpx;border-radius:22rpx;display:flex;align-items:center;justify-content:center;background:var(--yn-teal-light);color:var(--yn-teal-ink);font-size:38rpx;font-weight:300}.quick-icon.mint{background:var(--yn-teal-light);color:var(--yn-teal-ink)}.divider{width:1rpx;background:var(--yn-neutral);margin:6rpx 0}
-.section-head{display:flex;justify-content:space-between;align-items:center;margin:48rpx 4rpx 24rpx}.section-title{font-size:33rpx;font-weight:750}.more{font-size:23rpx;color:var(--yn-teal-text)}.dept-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18rpx;padding:2rpx 4rpx 22rpx}.dept-card{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;width:100%;min-width:0;min-height:166rpx;box-sizing:border-box;padding:24rpx 20rpx;background:var(--yn-paper);border-radius:28rpx;box-shadow:var(--yn-edge)}.dept-icon{width:68rpx;height:68rpx;border-radius:22rpx;display:flex;align-items:center;justify-content:center;font-size:28rpx;font-weight:700;background:var(--yn-neutral);color:var(--yn-teal-ink)}.tone-1{background:var(--yn-teal-light);color:var(--yn-teal-ink)}.tone-2{background:var(--yn-teal);color:var(--yn-teal-ink)}.tone-3{background:var(--yn-teal-strong);color:var(--yn-teal-ink)}.dept-name{width:100%;font-size:27rpx;font-weight:700;margin-top:18rpx;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.skeleton{background:linear-gradient(100deg,var(--yn-paper),var(--yn-neutral),var(--yn-paper));animation:shine 1.2s infinite}@keyframes shine{50%{opacity:.6}}.tabbar{position:fixed;left:24rpx;right:24rpx;bottom:22rpx;height:110rpx;padding-bottom:env(safe-area-inset-bottom);background:var(--yn-paper);border-radius:34rpx;display:flex;align-items:center;justify-content:space-around;box-shadow:var(--yn-floating-shadow);z-index:10}.tab{width:150rpx;display:flex;flex-direction:column;align-items:center;color:var(--yn-muted);font-size:20rpx;gap:5rpx}.tab-icon{font-size:35rpx}.tab.active{color:var(--yn-teal-ink);font-weight:700}
-.status-space{min-height:110rpx}.topbar{padding:4rpx 2rpx 8rpx}.avatar-photo{display:block;background:var(--yn-teal)}
-.triage-card{display:flex;align-items:center;justify-content:space-between;margin-top:24rpx;padding:30rpx 34rpx;background:var(--yn-teal-strong);color:var(--yn-teal-ink);border-radius:30rpx}
-.triage-title,.triage-sub,.warning-title{display:block}
-.triage-title{font-size:38rpx;font-weight:750}.triage-sub{margin-top:10rpx;font-size:25rpx;color:var(--yn-muted)}
-.triage-arrow{font-size:56rpx;line-height:1}.quick-card{margin-top:22rpx}
-.critical-banner{margin-top:24rpx;padding:23rpx 28rpx;background:#fff0ec;color:#932f2d;border-left:6rpx solid #c83a39;border-radius:20rpx;font-size:24rpx}
-.warning-title{margin-bottom:6rpx;font-size:30rpx;font-weight:750}
-
-.hero .eyebrow { color: var(--yn-teal-text); }
-.hero-sub { color: var(--yn-muted); }
-</style>
-
+<style scoped src="./teammate-style.css"></style>

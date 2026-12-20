@@ -23,33 +23,20 @@
 
     <view v-for="item in reports" :key="item.id" class="report-card" @tap="goDetail(item)">
       <view class="report-head">
-        <view class="report-icon">检</view>
         <view class="report-title">
-          <text>{{ cleanName(item.itemName) }}</text>
-          <b>{{ item.type || '检查检验' }} · {{ formatTime(item.completeTime || item.createTime) }}</b>
+          <text class="report-name">{{ cleanName(item.itemName) }}</text>
+          <text class="report-meta">{{ item.type || '检查检验' }} · {{ formatTime(item.completeTime || item.createTime) }}</text>
         </view>
         <text :class="['status', item.status === '已完成' ? 'done' : 'pending']">{{ item.status || '待检查' }}</text>
+        <text class="detail-arrow" aria-hidden="true">›</text>
       </view>
 
-      <view class="info-grid">
-        <view>
-          <text>开单医生</text>
-          <b>{{ item.doctorName || '医生' }}</b>
-        </view>
-        <view>
-          <text>报告编号</text>
-          <b>EX{{ String(item.id).padStart(6, '0') }}</b>
-        </view>
-      </view>
-
-      <view class="result-summary">
-        <text>{{ item.result ? resultSummary(item.result) : '检验科录入结果后可查看完整报告。' }}</text>
-        <b>{{ item.result ? '查看详情 ›' : '等待报告 ›' }}</b>
+      <view v-if="item.result" class="result-summary">
+        <text>{{ resultSummary(item.result) }}</text>
       </view>
     </view>
 
     <view v-if="!loading && !reports.length" class="empty">
-      <view class="empty-icon">检</view>
       <text class="empty-title">暂无检查报告</text>
       <text>医生开立检查并由检验科录入结果后，报告会显示在这里。</text>
     </view>
@@ -123,14 +110,45 @@ onMounted(() => loadData(true))
 </script>
 
 <style scoped>
-.page{height:100vh;box-sizing:border-box;padding:28rpx;background:var(--yn-canvas);color:var(--yn-teal-ink)}
-.hero{padding:34rpx;border-radius:34rpx;background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}
-.tag,.title,.sub{display:block}.tag{font-size:19rpx;letter-spacing:3rpx;opacity:.75}.title{font-size:42rpx;font-weight:900;margin:12rpx 0}.sub{font-size:24rpx;line-height:1.7}
-.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:22rpx 0;padding:24rpx 0;border-radius:28rpx;background:var(--yn-paper);box-shadow:none}.summary view{position:relative;text-align:center}.summary view+view::before{content:'';position:absolute;left:0;top:10rpx;bottom:10rpx;width:1rpx;background:var(--yn-neutral)}.summary b,.summary text{display:block}.summary b{font-size:38rpx;line-height:1;color:var(--yn-teal-ink);font-weight:900}.summary text{margin-top:10rpx;font-size:20rpx;color:var(--yn-muted);font-weight:700}
-.report-card{margin-top:18rpx;padding:26rpx;border-radius:28rpx;background:var(--yn-paper);box-shadow:var(--yn-edge)}
-.report-head{display:flex;align-items:center;gap:16rpx}.report-icon{width:62rpx;height:62rpx;border-radius:20rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);display:flex;align-items:center;justify-content:center;font-weight:900}.report-title{flex:1;min-width:0}.report-title text,.report-title b{display:block}.report-title text{font-size:30rpx;font-weight:900}.report-title b{margin-top:5rpx;font-size:21rpx;color:var(--yn-muted)}.status{padding:8rpx 14rpx;border-radius:999rpx;font-size:20rpx;font-weight:800}.status.done{background:var(--yn-neutral);color:var(--yn-teal-ink)}.status.pending{background:#fff3df;color:#c97918}
-.info-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12rpx;margin:22rpx 0}.info-grid view{padding:18rpx;border-radius:18rpx;background:var(--yn-hover)}.info-grid text,.info-grid b{display:block}.info-grid text{font-size:20rpx;color:var(--yn-muted)}.info-grid b{margin-top:6rpx;font-size:24rpx;color:var(--yn-teal-ink)}
-.result-summary{display:flex;justify-content:space-between;gap:16rpx;align-items:center;padding-top:20rpx;border-top:1rpx solid var(--yn-line)}.result-summary text{flex:1;min-width:0;font-size:22rpx;color:var(--yn-muted);line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.result-summary b{flex:none;font-size:22rpx;color:var(--yn-teal-ink)}
-.empty{margin-top:28rpx;padding:48rpx 28rpx;border-radius:28rpx;background:var(--yn-paper);text-align:center;color:var(--yn-muted)}.empty-icon{width:80rpx;height:80rpx;margin:0 auto 18rpx;border-radius:26rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);display:flex;align-items:center;justify-content:center;font-weight:900}.empty-title{display:block;margin-bottom:8rpx;font-size:30rpx;font-weight:900;color:var(--yn-teal-ink)}.empty text:last-child{display:block;font-size:23rpx;line-height:1.7}
-.load-more{margin:24rpx 0 0;background:var(--yn-teal-light);color:var(--yn-teal-ink);border-radius:20rpx;font-weight:850}.bottom-space{height:40rpx}
+.page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-canvas); color: var(--yn-ink); }
+.hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); background: transparent; color: var(--yn-ink); }
+.tag, .title, .sub { display: block; }
+.tag { color: var(--yn-muted); font-size: 18rpx; letter-spacing: 2rpx; }
+.title { margin: 8rpx 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); color: var(--yn-ink); font-size: 35rpx; font-weight: 750; }
+.sub { color: var(--yn-muted); font-size: 22rpx; line-height: 1.65; }
+.summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 16rpx 0; padding: 20rpx 0; border: 1rpx solid var(--yn-line); background: var(--yn-paper); }
+.summary view { position: relative; text-align: center; }
+.summary view + view::before { position: absolute; top: 8rpx; bottom: 8rpx; left: 0; width: 1rpx; background: var(--yn-line); content: ''; }
+.summary b, .summary text { display: block; }
+.summary b { color: var(--yn-teal-mark); font-size: 34rpx; font-weight: 800; line-height: 1; }
+.summary text { margin-top: 9rpx; color: var(--yn-muted); font-size: 20rpx; }
+.report-card { margin-top: 14rpx; padding: 22rpx; border: 1rpx solid var(--yn-line); background: var(--yn-paper); }
+.report-head { display: flex; align-items: center; gap: 14rpx; }
+.report-title { flex: 1; min-width: 0; }
+.report-name { display: block; color: #202621; font-size: 36rpx; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.report-meta { display: block; margin-top: 8rpx; color: #4D5751; font-size: 24rpx; line-height: 1.4; }
+.status { flex: none; padding: 6rpx 11rpx; border-radius: 3rpx; font-size: 22rpx; font-weight: 650; }
+.status.done { background: #EAF3ED; color: var(--yn-teal-mark); }
+.status.pending { background: #FBF1E1; color: #A96C20; }
+.detail-arrow { flex: none; color: #477F6B; font-size: 36rpx; line-height: 1; }
+.result-summary { margin-top: 16rpx; padding-top: 17rpx; border-top: 1rpx solid var(--yn-line); }
+.result-summary text { display: block; overflow: hidden; font-size: 24rpx; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.empty { margin-top: 18rpx; padding: 42rpx 24rpx; border: 1rpx solid var(--yn-line); background: var(--yn-paper); color: var(--yn-muted); text-align: center; }
+.empty-title { display: block; margin-bottom: 8rpx; color: var(--yn-ink); font-size: 27rpx; font-weight: 700; }
+.empty text:last-child { display: block; font-size: 21rpx; line-height: 1.65; }
+.load-more { margin: 20rpx 0 0; border-radius: 4rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-weight: 700; }
+.bottom-space { height: 36rpx; }
+/* PUMCH visual treatment */
+.page { background: #F7F8F7; color: #202621; }
+.hero { border-bottom-color: #D5DAD6; background: transparent; }
+.tag, .sub { color: #4D5751; }
+.title { border-left-color: #477F6B; color: #202621; font-size: 38rpx; }
+.summary, .report-card, .empty { border-color: #D5DAD6; background: #fff; box-shadow: none; }
+.summary view + view::before { background: #D5DAD6; }
+.summary b { color: #477F6B; }
+.summary text, .result-summary text, .empty text:last-child { color: #4D5751; }
+.status.done { background: #E6F0EA; color: #477F6B; }
+.empty-title { color: #202621; }
+.report-card, .empty { border-radius: 10rpx; }
+.load-more { border-radius: 8rpx; background: #477F6B; color: #fff; }
 </style>

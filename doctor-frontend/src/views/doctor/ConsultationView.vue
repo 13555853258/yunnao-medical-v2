@@ -1199,3 +1199,8 @@ onUnmounted(() => window.removeEventListener('resize', updatePatientInfoColumns)
 .consultation-page .review-warnings--orange { background:#fff; }
 .consultation-page .workspace-card :deep(.clinical-tabs > .el-tabs__content) { background:#fff; }
 .consultation-page .workspace-card :deep(.clinical-tabs .el-tab-pane) { background:#fff; border-color:#cbd3ce; }</style>
+
+
+
+
+

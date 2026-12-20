@@ -3,66 +3,46 @@
     <view class="hero">
       <text class="tag">MEDICAL RECORD</text>
       <text class="title">电子病历</text>
-      <text class="sub">查看医生为你书写的门诊病历，包括主诉、诊断结果和治疗建议。</text>
+      <text class="sub">选择一条病历，查看诊疗详情。</text>
     </view>
 
     <view class="summary">
       <view>
-        <b>{{ total }}</b>
-        <text>病历总数</text>
+        <text class="summary-count">{{ total }}</text>
+        <text class="summary-label">病历总数</text>
       </view>
       <view>
-        <b>{{ records.length }}</b>
-        <text>当前显示</text>
+        <text class="summary-count">{{ records.length }}</text>
+        <text class="summary-label">当前显示</text>
       </view>
     </view>
 
-    <view v-for="item in records" :key="item.id" class="record-card">
-      <view class="record-head">
-        <view class="record-icon">病</view>
-        <view class="record-title">
-          <text>{{ item.diagnosis || '门诊病历' }}</text>
-          <b>{{ formatTime(item.createTime) }}</b>
-        </view>
-        <text class="status">已归档</text>
+    <navigator
+      v-for="item in records"
+      :key="item.id"
+      :url="`/pages/medical-records/detail?id=${item.id}`"
+      class="record-card"
+      hover-class="record-pressed"
+    >
+      <view class="record-title">
+        <text class="record-name">{{ item.diagnosis || '门诊病历' }}</text>
+        <text class="record-meta">{{ item.doctorName || '医生' }} · {{ item.createTime?.slice(0, 10) || '暂无时间' }}</text>
       </view>
+      <text class="status">已归档</text>
+      <text class="detail-arrow" aria-hidden="true">›</text>
+    </navigator>
 
-      <view class="info-grid">
-        <view>
-          <text>接诊医生</text>
-          <b>{{ item.doctorName || '医生' }}</b>
-        </view>
-        <view>
-          <text>病历编号</text>
-          <b>MR{{ String(item.id).padStart(6, '0') }}</b>
-        </view>
-      </view>
-
-      <view class="block" v-if="item.chiefComplaint">
-        <text>主诉</text>
-        <b>{{ item.chiefComplaint }}</b>
-      </view>
-      <view class="block" v-if="item.presentIllness">
-        <text>现病史</text>
-        <b>{{ item.presentIllness }}</b>
-      </view>
-      <view class="block" v-if="item.physicalExamination">
-        <text>体格检查</text>
-        <b>{{ item.physicalExamination }}</b>
-      </view>
-      <view class="block" v-if="item.treatment">
-        <text>治疗建议</text>
-        <b>{{ item.treatment }}</b>
-      </view>
+    <view v-if="!records.length && loading" class="empty">正在加载病历…</view>
+    <view v-else-if="!records.length && loadError" class="empty">
+      <text>{{ loadError }}</text>
+      <button class="load-more" @tap="loadData">重新加载</button>
     </view>
-
-    <view v-if="!loading && !records.length" class="empty">
-      <view class="empty-icon">病</view>
+    <view v-else-if="!records.length" class="empty">
       <text class="empty-title">暂无电子病历</text>
-      <text>医生完成看诊并保存病历后，这里会显示你的电子病历内容。</text>
+      <text>医生保存的病历会显示在这里。</text>
     </view>
 
-    <button v-if="hasMore" class="load-more" :loading="loading" @tap="loadMore">加载更多</button>
+    <button v-if="hasMore" class="load-more" :loading="loading" @tap="loadData">加载更多</button>
     <view class="bottom-space"></view>
   </scroll-view>
 </template>
@@ -74,56 +54,55 @@ import type { MedicalRecord } from '@/types/api'
 import { showError } from '@/utils/request'
 
 const loading = ref(false)
-const page = ref(1)
-const size = 10
+const loadError = ref('')
+const nextPage = ref(1)
 const total = ref(0)
 const hasMore = ref(false)
 const records = ref<MedicalRecord[]>([])
 
-function formatTime(value?: string) {
-  if (!value) return '暂无时间'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10)
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
-async function loadData(reset = false) {
+async function loadData() {
   if (loading.value) return
   loading.value = true
+  loadError.value = ''
   try {
-    if (reset) {
-      page.value = 1
-      records.value = []
-    }
-    const res = await getMedicalRecords({ page: page.value, size })
-    const list = res.content || []
-    records.value = reset ? list : records.value.concat(list)
-    total.value = res.totalElements || records.value.length
-    hasMore.value = page.value < (res.totalPages || 1)
-  } catch (e) {
-    showError(e)
+    const result = await getMedicalRecords({ page: nextPage.value, size: 10 })
+    records.value = records.value.concat(result.content || [])
+    total.value = result.totalElements ?? records.value.length
+    hasMore.value = nextPage.value < result.totalPages
+    nextPage.value += 1
+  } catch (error) {
+    if (records.value.length) showError(error)
+    else loadError.value = error instanceof Error ? error.message : '加载病历失败，请稍后重试'
   } finally {
     loading.value = false
   }
 }
 
-function loadMore() {
-  page.value += 1
-  loadData()
-}
-
-onMounted(() => loadData(true))
+onMounted(loadData)
 </script>
 
 <style scoped>
-.page{height:100vh;box-sizing:border-box;padding:28rpx;background:var(--yn-canvas);color:var(--yn-teal-ink)}
-.hero{padding:34rpx;border-radius:34rpx;background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}
-.tag,.title,.sub{display:block}.tag{font-size:19rpx;letter-spacing:3rpx;opacity:.75}.title{font-size:42rpx;font-weight:900;margin:12rpx 0}.sub{font-size:24rpx;line-height:1.7}
-.summary{display:grid;grid-template-columns:repeat(2,1fr);gap:0;margin:22rpx 0;padding:24rpx 0;border-radius:28rpx;background:var(--yn-paper);box-shadow:none}.summary view{position:relative;text-align:center}.summary view+view::before{content:'';position:absolute;left:0;top:10rpx;bottom:10rpx;width:1rpx;background:var(--yn-neutral)}.summary b,.summary text{display:block}.summary b{font-size:38rpx;line-height:1;color:var(--yn-teal-ink);font-weight:900}.summary text{margin-top:10rpx;font-size:20rpx;color:var(--yn-muted);font-weight:700}
-.record-card{margin-top:18rpx;padding:26rpx;border-radius:28rpx;background:var(--yn-paper);box-shadow:var(--yn-edge)}
-.record-head{display:flex;align-items:center;gap:16rpx}.record-icon{width:62rpx;height:62rpx;border-radius:20rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);display:flex;align-items:center;justify-content:center;font-weight:900}.record-title{flex:1;min-width:0}.record-title text,.record-title b{display:block}.record-title text{font-size:30rpx;font-weight:900}.record-title b{margin-top:5rpx;font-size:21rpx;color:var(--yn-muted)}.status{padding:8rpx 14rpx;border-radius:999rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);font-size:20rpx;font-weight:800}
-.info-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12rpx;margin:22rpx 0}.info-grid view{padding:18rpx;border-radius:18rpx;background:var(--yn-hover)}.info-grid text,.info-grid b{display:block}.info-grid text{font-size:20rpx;color:var(--yn-muted)}.info-grid b{margin-top:6rpx;font-size:24rpx;color:var(--yn-teal-ink)}
-.block{padding:20rpx 0;border-top:1rpx solid var(--yn-line)}.block text,.block b{display:block}.block text{font-size:21rpx;color:var(--yn-muted);font-weight:800}.block b{margin-top:8rpx;font-size:24rpx;color:var(--yn-teal-ink);line-height:1.7;font-weight:500}
-.empty{margin-top:28rpx;padding:48rpx 28rpx;border-radius:28rpx;background:var(--yn-paper);text-align:center;color:var(--yn-muted)}.empty-icon{width:80rpx;height:80rpx;margin:0 auto 18rpx;border-radius:26rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);display:flex;align-items:center;justify-content:center;font-weight:900}.empty-title{display:block;margin-bottom:8rpx;font-size:30rpx;font-weight:900;color:var(--yn-teal-ink)}.empty text:last-child{display:block;font-size:23rpx;line-height:1.7}
-.load-more{margin:24rpx 0 0;background:var(--yn-teal-light);color:var(--yn-teal-ink);border-radius:20rpx;font-weight:850}.bottom-space{height:40rpx}
+.page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-hover); color: var(--yn-ink); }
+.hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); }
+.tag, .title, .sub { display: block; }
+.tag { color: var(--yn-muted); font-size: 18rpx; letter-spacing: 2rpx; }
+.title { margin: 8rpx 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 38rpx; font-weight: 750; }
+.sub { color: var(--yn-muted); font-size: 24rpx; line-height: 1.55; }
+.summary, .record-card, .empty { border: 1rpx solid var(--yn-line); border-radius: 10rpx; background: var(--yn-paper); }
+.summary { display: grid; grid-template-columns: repeat(2, 1fr); margin: 16rpx 0; padding: 20rpx 0; }
+.summary view { position: relative; text-align: center; }
+.summary view + view::before { position: absolute; top: 8rpx; bottom: 8rpx; left: 0; width: 1rpx; background: var(--yn-line); content: ''; }
+.summary-count { display: block; color: var(--yn-teal-mark); font-size: 32rpx; font-weight: 750; line-height: 1.2; }
+.summary-label { display: block; margin-top: 8rpx; color: var(--yn-muted); font-size: 22rpx; }
+.record-card { display: flex; align-items: center; gap: 14rpx; margin-top: 14rpx; padding: 22rpx; }
+.record-pressed { background: var(--yn-hover); }
+.record-title { flex: 1; min-width: 0; }
+.record-name { display: block; overflow: hidden; font-size: 32rpx; font-weight: 750; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.record-meta { display: block; margin-top: 6rpx; color: var(--yn-muted); font-size: 24rpx; line-height: 1.4; }
+.status { flex: none; padding: 6rpx 11rpx; border-radius: 4rpx; background: var(--yn-teal-light); color: var(--yn-teal-mark); font-size: 22rpx; font-weight: 650; }
+.detail-arrow { flex: none; color: var(--yn-teal-mark); font-size: 36rpx; line-height: 1; }
+.empty { margin-top: 18rpx; padding: 42rpx 24rpx; color: var(--yn-muted); text-align: center; font-size: 23rpx; line-height: 1.65; }
+.empty-title { display: block; margin-bottom: 8rpx; color: var(--yn-ink); font-size: 28rpx; font-weight: 700; }
+.load-more { margin: 20rpx 0 0; border-radius: 8rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-weight: 700; }
+.bottom-space { height: 36rpx; }
 </style>

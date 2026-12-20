@@ -6,11 +6,11 @@ export interface PageData<T> {
 export interface Department { id: number; name: string; description?: string; sort?: number }
 export interface Doctor {
   id: number; name: string; departmentId?: number; departmentName?: string;
-  title?: string; avatar?: string; introduction?: string; specialty?: string;
+  title?: string; avatar?: string; introduction?: string; specialty?: string; fee?: number;
 }
 export interface Patient {
   id: number; name: string; phone?: string; gender?: string; age?: number;
-  idCard?: string; avatar?: string; address?: string;
+  idCard?: string; avatar?: string; address?: string; allergyHistory?: string;
 }
 export type RegistrationStatus = '待就诊' | '就诊中' | '已就诊' | '已取消'
 export interface Registration {
@@ -49,8 +49,8 @@ export interface MedicationItem {
   precautions: string; missedDose: string;
 }
 export interface PrescriptionDrug {
-  id?: number; name: string; specification?: string; quantity?: number;
-  unit?: string; price?: number; usage?: string;
+  id?: number; name?: string; medicineName?: string; specification?: string; quantity?: number;
+  unit?: string; price?: number; usage?: string; dosage?: string;
 }
 export interface Prescription {
   id: number; patientId?: number; patientName?: string; doctorId?: number; doctorName?: string;

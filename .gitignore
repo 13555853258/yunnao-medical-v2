@@ -40,28 +40,23 @@ src/test/resources/
 node_modules/
 dist/
 *.tsbuildinfo
+**/node_modules/
+**/dist/
 
 ### Coverage ###
 */coverage/
+**/coverage/
 
 ### Logs ###
 *.log
 *.err.log
 *.out.log
+*.bak*
+desktop.ini
+/.atomcode/
+/doctor-render-*/
+/deliverables/
+/patient-frontend/*.ps1
 
 /database/.env.postgresql.local
 /.local/
-
-### Local configuration and generated deliverables ###
-.env
-.env.*
-!.env.example
-!.env.*.example
-*.bak
-*.bak_*
-*.dpapi
-*.private.config.json
-*.dump
-*.backup
-/.atomcode/
-/deliverables/

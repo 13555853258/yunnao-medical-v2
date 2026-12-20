@@ -1,57 +1,425 @@
-<template><view class="page"><view class="profile-card"><text class="title">完善个人资料</text><text class="subtitle">选择你的微信头像并填写真实昵称</text><button class="avatar-button" open-type="chooseAvatar" @chooseavatar="chooseAvatar"><image v-if="previewUrl" class="avatar" :src="previewUrl" mode="aspectFill"/><view v-else class="avatar placeholder">{{name.slice(0,1)||'我'}}</view><view class="camera">＋</view></button><text class="avatar-tip">点击选择微信头像</text><view class="field"><text class="field-label">昵称</text><input v-model="name" class="nickname-input" type="nickname" maxlength="20" placeholder="请输入你的微信昵称" placeholder-class="input-placeholder"/></view></view><button class="save-button" :loading="saving" @tap="save">保存资料</button><text class="privacy-tip">头像和昵称仅用于本实训项目中的患者身份展示</text></view></template>
+<template>
+  <view class="page">
+    <view class="page-heading">
+      <text class="page-title">就诊人资料</text>
+      <text class="page-subtitle">补全资料，预约时可核对</text>
+    </view>
+
+    <view class="section-card identity-card">
+      <view class="section-heading">
+        <text class="section-title">个人资料</text>
+      </view>
+      <button class="avatar-button" open-type="chooseAvatar" @chooseavatar="chooseAvatar">
+        <image v-if="previewUrl" class="avatar" :src="previewUrl" mode="aspectFill" />
+        <view v-else class="avatar avatar-placeholder">{{ name.slice(0, 1) || '我' }}</view>
+        <view class="camera">＋</view>
+      </button>
+      <text class="avatar-tip">点击更换头像</text>
+
+      <view class="field">
+        <text class="field-label">姓名</text>
+        <input
+          v-model="name"
+          class="text-input"
+          type="nickname"
+          maxlength="20"
+          placeholder="请输入姓名"
+          placeholder-class="input-placeholder"
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">联系电话</text>
+        <text class="readonly-value">{{ auth.patient?.phone || '尚未绑定' }}</text>
+      </view>
+    </view>
+
+    <view class="section-card health-card">
+      <view class="section-heading">
+        <text class="section-title">就诊基本信息</text>
+      </view>
+
+      <view class="field">
+        <text class="field-label">年龄</text>
+        <view class="input-suffix">
+          <input
+            v-model="age"
+            class="text-input"
+            type="number"
+            maxlength="3"
+            placeholder="请输入年龄"
+            placeholder-class="input-placeholder"
+          />
+          <text>岁</text>
+        </view>
+      </view>
+
+      <view class="field">
+        <text class="field-label">性别</text>
+        <view class="choice-row">
+          <view
+            v-for="option in genderOptions"
+            :key="option"
+            class="choice"
+            :class="{ selected: gender === option }"
+            @tap="gender = option"
+          >{{ option }}</view>
+        </view>
+      </view>
+
+      <view class="field">
+        <text class="field-label">既往病史</text>
+        <textarea
+          v-model="pastHistory"
+          class="long-input"
+          maxlength="500"
+          placeholder="请填写慢性病、手术史等；没有可填写“无”"
+          placeholder-class="input-placeholder"
+        />
+      </view>
+
+      <view class="field">
+        <text class="field-label">过敏原及过敏史</text>
+        <textarea
+          v-model="allergyHistory"
+          class="long-input"
+          maxlength="500"
+          placeholder="请填写药物或其他过敏信息；没有可填写“无已知过敏”"
+          placeholder-class="input-placeholder"
+        />
+      </view>
+    </view>
+
+    <button class="save-button" :loading="saving" @tap="save">保存资料</button>
+    <text class="privacy-tip">既往病史和过敏信息暂存在当前设备，待共享接口确定后再同步。</text>
+  </view>
+</template>
+
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { updatePatientInfo, uploadAvatar } from '@/api/patient'
 import { useAuthStore } from '@/stores/auth'
 import { API_BASE_URL, showError } from '@/utils/request'
+import type { Patient } from '@/types/api'
+import { getPatientHealthInfo, savePatientHealthInfo } from '@/utils/patient-health-profile'
 
 const auth = useAuthStore()
 const name = ref('')
 const localAvatar = ref('')
 const savedAvatar = ref('')
+const age = ref('')
+const gender = ref('')
+const pastHistory = ref('')
+const allergyHistory = ref('')
 const saving = ref(false)
 const fromEntry = ref(false)
+const genderOptions = ['男', '女', '其他']
 
-const previewUrl = computed(() => localAvatar.value || (savedAvatar.value ? (savedAvatar.value.startsWith('/') ? `${API_BASE_URL}${savedAvatar.value}` : savedAvatar.value) : ''))
+const previewUrl = computed(() => localAvatar.value || (
+  savedAvatar.value
+    ? (savedAvatar.value.startsWith('/') ? API_BASE_URL + savedAvatar.value : savedAvatar.value)
+    : ''
+))
 
 function chooseAvatar(event: { detail: { avatarUrl: string } }) {
   localAvatar.value = event.detail.avatarUrl
 }
 
+function showLoginPrompt() {
+  uni.showModal({
+    title: '请先登录',
+    content: '登录后可以保存并管理就诊人资料。',
+    confirmText: '去登录',
+    success: result => {
+      if (result.confirm) uni.navigateTo({ url: '/pages/auth/index' })
+    },
+  })
+}
+
 async function save() {
-  const nickname = name.value.trim()
-  if (!nickname) return uni.showToast({ title: '请填写昵称', icon: 'none' })
+  const patient = auth.patient
+  if (!patient?.id || !auth.isLoggedIn()) {
+    showLoginPrompt()
+    return
+  }
+
+  const nickname = name.value.trim() || patient.name || ''
+  const enteredAge = age.value.trim()
+  const numericAge = enteredAge === '' ? null : Number(enteredAge)
+  if (numericAge !== null && (!Number.isInteger(numericAge) || numericAge < 0 || numericAge > 120)) {
+    uni.showToast({ title: '请输入有效年龄', icon: 'none' })
+    return
+  }
+
   saving.value = true
   try {
-    const avatar = localAvatar.value ? await uploadAvatar(localAvatar.value) : savedAvatar.value
-    if (!avatar) {
-      saving.value = false
-      return uni.showToast({ title: '请先选择微信头像', icon: 'none' })
+    const avatar = localAvatar.value
+      ? await uploadAvatar(localAvatar.value)
+      : savedAvatar.value || patient.avatar || ''
+
+    const updates: Partial<Patient> = {}
+    if (nickname && nickname !== patient.name) updates.name = nickname
+    if (avatar && avatar !== patient.avatar) updates.avatar = avatar
+    if (numericAge !== null && numericAge !== patient.age) updates.age = numericAge
+    if (gender.value && gender.value !== patient.gender) updates.gender = gender.value
+
+    if (Object.keys(updates).length) {
+      await updatePatientInfo(updates)
+      await auth.loadProfile()
     }
-    await updatePatientInfo({ name: nickname, avatar })
-    await auth.loadProfile()
-    uni.showToast({ title: '授权成功', icon: 'success' })
+
+    savePatientHealthInfo(patient.id, {
+      age: numericAge,
+      gender: gender.value,
+      pastHistory: pastHistory.value,
+      allergyHistory: allergyHistory.value,
+    })
+
+    uni.showToast({ title: '资料已保存', icon: 'success' })
     setTimeout(() => {
       if (fromEntry.value) uni.reLaunch({ url: '/pages/index/index' })
       else uni.navigateBack()
     }, 600)
-  } catch (e) {
-    showError(e)
+  } catch (error) {
+    showError(error)
   } finally {
     saving.value = false
   }
 }
 
-onLoad(async (query) => {
+onLoad(async query => {
   fromEntry.value = query?.from === 'entry'
-  try {
-    await auth.loadProfile()
-    name.value = auth.patient?.name || ''
-    savedAvatar.value = auth.patient?.avatar || ''
-  } catch (e) {
-    showError(e)
+  if (auth.isLoggedIn()) {
+    try {
+      await auth.loadProfile()
+    } catch (error) {
+      showError(error)
+    }
   }
+
+  name.value = auth.patient?.name || ''
+  savedAvatar.value = auth.patient?.avatar || ''
+
+  const healthInfo = getPatientHealthInfo(auth.patient?.id, auth.patient)
+  age.value = healthInfo.age === null ? '' : String(healthInfo.age)
+  gender.value = healthInfo.gender
+  pastHistory.value = healthInfo.pastHistory
+  allergyHistory.value = healthInfo.allergyHistory
 })
 </script>
-<style scoped>.page{min-height:100vh;padding:32rpx 30rpx;background:var(--yn-canvas)}.profile-card{padding:42rpx 34rpx 36rpx;border-radius:32rpx;background:var(--yn-paper);box-shadow:var(--yn-edge)}.title,.subtitle{display:block;text-align:center}.title{color:var(--yn-teal-ink);font-size:36rpx;font-weight:750}.subtitle{margin-top:12rpx;color:var(--yn-muted);font-size:23rpx}.avatar-button{position:relative;width:180rpx;height:180rpx;margin:42rpx auto 0;padding:0;border:0;border-radius:52rpx;background:transparent;overflow:visible}.avatar-button:after{border:0}.avatar{width:180rpx;height:180rpx;display:block;border-radius:52rpx;background:var(--yn-teal);box-shadow:none}.placeholder{display:flex;align-items:center;justify-content:center;color:var(--yn-muted);font-size:56rpx;font-weight:700}.camera{position:absolute;right:-8rpx;bottom:-8rpx;width:54rpx;height:54rpx;display:flex;align-items:center;justify-content:center;border:7rpx solid var(--yn-line);border-radius:50%;background:var(--yn-teal-strong);color:var(--yn-teal-ink);font-size:30rpx}.avatar-tip{display:block;margin-top:18rpx;text-align:center;color:var(--yn-teal-text);font-size:22rpx}.field{margin-top:44rpx}.field-label{display:block;margin-bottom:15rpx;color:var(--yn-teal-ink);font-size:24rpx;font-weight:700}.nickname-input{height:86rpx;padding:0 24rpx;border:2rpx solid var(--yn-teal-border);border-radius:23rpx;background:var(--yn-hover);color:var(--yn-teal-ink);font-size:27rpx}.input-placeholder{color:var(--yn-muted)}.save-button{height:88rpx;margin-top:30rpx;border-radius:24rpx;background:var(--yn-accent);color:var(--yn-accent-ink);font-size:28rpx;font-weight:700}.privacy-tip{display:block;margin-top:24rpx;text-align:center;color:var(--yn-muted);font-size:20rpx}</style>
+
+<style scoped>
+.page {
+  min-height: 100vh;
+  padding: 20rpx 22rpx calc(36rpx + env(safe-area-inset-bottom));
+  background: #fff;
+  color: #202621;
+}
+
+.page-heading {
+  margin: 2rpx 2rpx 17rpx;
+}
+
+.page-title {
+  display: block;
+  padding-left: 13rpx;
+  border-left: 6rpx solid #477F6B;
+  color: #202621;
+  font-size: 34rpx;
+  font-weight: 800;
+}
+
+.page-subtitle {
+  display: block;
+  margin: 10rpx 0 0 19rpx;
+  color: #4D5751;
+  font-size: 22rpx;
+}
+
+.section-card {
+  margin-top: 14rpx;
+  padding: 23rpx 20rpx;
+  border: 1rpx solid #D5DAD6;
+  background: #fff;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+
+.section-title {
+  padding-left: 11rpx;
+  border-left: 5rpx solid #477F6B;
+  color: #202621;
+  font-size: 27rpx;
+  font-weight: 750;
+}
+
+.avatar-button {
+  position: relative;
+  display: block;
+  width: 144rpx;
+  height: 144rpx;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  overflow: visible;
+}
+
+.avatar-button::after { border: 0; }
+.avatar {
+  display: block;
+  width: 144rpx;
+  height: 144rpx;
+  border: 1rpx solid #D5DAD6;
+  border-radius: 50%;
+  background: #E7F2EC;
+}
+
+.avatar-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #477F6B;
+  font-size: 47rpx;
+  font-weight: 700;
+}
+
+.camera {
+  position: absolute;
+  right: -4rpx;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 43rpx;
+  height: 43rpx;
+  border: 3rpx solid #fff;
+  border-radius: 50%;
+  background: var(--yn-teal-mark);
+  color: #fff;
+  font-size: 25rpx;
+}
+
+.avatar-tip {
+  display: block;
+  margin-top: 10rpx;
+  color: #4D5751;
+  text-align: center;
+  font-size: 19rpx;
+}
+
+.field {
+  margin-top: 22rpx;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 10rpx;
+  color: #202621;
+  font-size: 24rpx;
+  font-weight: 650;
+}
+
+.text-input {
+  display: block;
+  width: 100%;
+  height: 74rpx;
+  box-sizing: border-box;
+  padding: 0 17rpx;
+  border: 1rpx solid #D5DAD6;
+  border-radius: 5rpx;
+  background: #fff;
+  color: #202621;
+  font-size: 24rpx;
+}
+
+.input-placeholder {
+  color: #4D5751;
+  font-size: 22rpx;
+}
+
+.readonly-value {
+  display: block;
+  padding: 17rpx;
+  border: 1rpx solid #D5DAD6;
+  background: #F5F6F5;
+  color: #4D5751;
+  font-size: 23rpx;
+}
+
+.input-suffix {
+  position: relative;
+}
+
+.input-suffix .text-input {
+  padding-right: 65rpx;
+}
+
+.input-suffix text {
+  position: absolute;
+  top: 50%;
+  right: 19rpx;
+  transform: translateY(-50%);
+  color: #4D5751;
+  font-size: 22rpx;
+}
+
+.choice-row {
+  display: flex;
+  gap: 12rpx;
+}
+
+.choice {
+  min-width: 116rpx;
+  padding: 14rpx 18rpx;
+  border: 1rpx solid #D5DAD6;
+  color: #202621;
+  text-align: center;
+  font-size: 22rpx;
+}
+
+.choice.selected {
+  border-color: #477F6B;
+  background: #477F6B;
+  color: #fff;
+}
+
+.long-input {
+  display: block;
+  width: 100%;
+  min-height: 142rpx;
+  box-sizing: border-box;
+  padding: 16rpx 17rpx;
+  border: 1rpx solid #D5DAD6;
+  border-radius: 5rpx;
+  background: #fff;
+  color: #202621;
+  font-size: 23rpx;
+  line-height: 1.55;
+}
+
+.save-button {
+  height: 78rpx;
+  margin-top: 18rpx;
+  border-radius: 4rpx;
+  background: #477F6B;
+  color: #fff;
+  font-size: 27rpx;
+  font-weight: 750;
+}
+
+.privacy-tip {
+  display: block;
+  margin: 14rpx 8rpx 0;
+  color: #4D5751;
+  text-align: center;
+  font-size: 18rpx;
+  line-height: 1.5;
+}
+</style>

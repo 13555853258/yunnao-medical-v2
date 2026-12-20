@@ -29,9 +29,9 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
 
-# JWT密钥（必须与主服务一致）
+# JWT_SECRET 必须与主服务一致，并由运行环境提供。
 jwt:
-  secret: ${JWT_SECRET}
+  secret: ${JWT_SECRET:}
 
 # Dify 在线版配置（provider 设为 dify 时生效）
 dify:

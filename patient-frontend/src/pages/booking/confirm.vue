@@ -1,3 +1,430 @@
-<template><view class="page" v-if="doctor"><view class="doctor"><view class="avatar">{{doctor.name.slice(0,1)}}</view><view><text class="name">{{doctor.name}} · {{doctor.title||'医师'}}</text><text>{{doctor.departmentName}}</text></view></view><text v-if="!dates.length" class="notice empty-schedule">该医生暂无出诊排班，可以返回选择其他医生。</text><text v-if="dates.length" class="label">选择就诊日期</text><scroll-view scroll-x><view class="dates"><view v-for="d in dates" :key="d" class="date" :class="{on:date===d}" @tap="date=d;slot='' "><text>{{week(d)}}</text><b>{{d.slice(5)}}</b></view></view></scroll-view><text v-if="dates.length" class="label">选择就诊时段</text><view class="slots"><view v-for="item in slotOptions" :key="item.name" class="slot" :class="{on:slot===item.name,disabled:item.remaining===0}" @tap="chooseSlot(item.name)"><b>{{item.name}}</b><text class="remaining-text">{{ item.displayText }}</text></view></view><view class="notice">预约成功后请按时到院，当前阶段暂不收取挂号费用。</view><button :loading="submitting" :disabled="!slot || submitting" @tap="submit">确认预约</button></view></template>
-<script setup lang="ts">import{computed,ref}from'vue';import{onLoad}from'@dcloudio/uni-app';import{createRegistration,getDoctorDetail,getDoctorSchedule}from'@/api/patient';import type{ScheduleAvailability}from'@/api/patient';import{showError}from'@/utils/request';import type{Doctor}from'@/types/api';const doctor=ref<Doctor>(),dates=ref<string[]>([]),availability=ref<ScheduleAvailability[]>([]),date=ref(''),slot=ref(''),submitting=ref(false);const week=(d:string)=>['周日','周一','周二','周三','周四','周五','周六'][new Date(`${d}T00:00:00`).getDay()];const remaining=(s:'上午'|'下午')=>Number(availability.value.find(item=>item.date===date.value&&item.timeSlot===s)?.remaining??0);const slotOptions=computed(()=>availability.value.filter(item=>item.date===date.value).map(item=>({name:item.timeSlot,remaining:item.remaining,displayText:item.remaining>0?'余 '+String(item.remaining)+' 号':'已约满'})));const chooseSlot=(s:'上午'|'下午')=>{if(remaining(s)===0)return uni.showToast({title:'该时段已约满',icon:'none'});slot.value=s};onLoad(async q=>{try{const id=Number(q?.doctorId);const schedule=await getDoctorSchedule(id);doctor.value=await getDoctorDetail(id);dates.value=schedule.dates;availability.value=schedule.availability||[];date.value=dates.value[0]||''}catch(e){showError(e)}});async function submit(){if(submitting.value)return;if(!date.value||!slot.value)return uni.showToast({title:'请选择日期和时段',icon:'none'});if(!uni.getStorageSync('patient_token'))return uni.showToast({title:'请先在个人中心完成微信登录',icon:'none'});submitting.value=true;try{const r=await createRegistration({doctorId:doctor.value!.id,registrationDate:date.value,timeSlot:slot.value});uni.showToast({title:'预约成功',icon:'success'});setTimeout(()=>uni.redirectTo({url:`/pages/registrations/detail?id=${r.id}`}),800)}catch(e){showError(e)}finally{submitting.value=false}}</script>
-<style scoped>.page{padding:30rpx;background:var(--yn-canvas)}.doctor{display:flex;align-items:center;background:var(--yn-teal);color:var(--yn-teal-ink);border-radius:30rpx;padding:30rpx}.avatar{width:96rpx;height:96rpx;border-radius:28rpx;background:var(--yn-teal);display:flex;align-items:center;justify-content:center;font-size:36rpx;margin-right:24rpx}.doctor text{display:block;font-size:23rpx;opacity:.8}.doctor .name{font-size:30rpx;font-weight:700;opacity:1;margin-bottom:10rpx}.label{display:block;font-size:29rpx;font-weight:700;margin:42rpx 0 22rpx}.dates{display:flex;gap:16rpx}.date{flex:none;width:124rpx;padding:20rpx 0;text-align:center;border-radius:24rpx;background:var(--yn-paper);color:var(--yn-muted)}.date text,.date b{display:block}.date b{font-size:27rpx;margin-top:8rpx}.date.on,.slot.on{background:var(--yn-teal-strong);color:var(--yn-teal-ink)}.slots{display:flex;gap:20rpx}.slot{flex:1;background:var(--yn-paper);border-radius:24rpx;padding:28rpx;text-align:center;transition:.2s}.slot b,.slot text{display:block}.slot .remaining-text{font-size:22rpx;font-weight:650}.remaining-row{display:flex;align-items:baseline;justify-content:center;gap:6rpx;margin-top:10rpx;color:var(--yn-teal-text);font-size:20rpx}.remaining-number{font-size:28rpx!important;font-weight:750;color:var(--yn-teal-ink)!important}.slot.on text,.slot.on .remaining-row{color:var(--yn-teal-ink)!important}.slot.disabled{background:var(--yn-neutral);color:var(--yn-muted)}.slot.disabled text{color:var(--yn-muted)}.notice{margin:36rpx 0;padding:24rpx;background:var(--yn-neutral);color:var(--yn-teal-text);border-radius:20rpx;font-size:22rpx;line-height:1.6}button{background:var(--yn-accent);color:var(--yn-accent-ink);border-radius:24rpx;font-size:29rpx}</style>
+<template>
+  <view class="page">
+    <view v-if="loading" class="page-state">正在加载预约信息</view>
+
+    <view v-else-if="doctor" class="booking-page">
+      <view class="doctor-card">
+        <image v-if="avatarUrl" class="doctor-avatar" :src="avatarUrl" mode="aspectFill" />
+        <view v-else class="doctor-avatar avatar-fallback">{{ doctor.name.slice(0, 1) }}</view>
+        <view class="doctor-info">
+          <view class="doctor-name-row">
+            <text class="doctor-name">{{ doctor.name }}</text>
+            <text v-if="doctor.title" class="doctor-title">{{ doctor.title }}</text>
+          </view>
+          <text class="doctor-department">{{ doctor.departmentName || departmentName }}</text>
+          <text v-if="doctor.specialty" class="doctor-specialty">{{ doctor.specialty }}</text>
+        </view>
+        <text class="doctor-link" @tap="openDoctor">医生主页 ›</text>
+      </view>
+
+      <view v-if="selectionWarning" class="selection-warning">{{ selectionWarning }}</view>
+
+      <view v-if="selectedAvailability && selectedAvailability.remaining > 0 && !showSchedule" class="appointment-card">
+        <view class="section-heading">
+          <text class="section-title">预约信息</text>
+          <text class="change-link" @tap="changeTime">修改 ›</text>
+        </view>
+        <view class="appointment-date">
+          <text class="appointment-day">{{ week(selectedDate) }}</text>
+          <text class="appointment-date-value">{{ formatDate(selectedDate) }}</text>
+        </view>
+        <view class="appointment-row">
+          <text class="row-label">就诊科室</text>
+          <text class="row-value">{{ doctor.departmentName || departmentName }}</text>
+        </view>
+        <view class="appointment-row">
+          <text class="row-label">就诊医生</text>
+          <text class="row-value">{{ doctor.name }} {{ doctor.title || '' }}</text>
+        </view>
+        <view class="appointment-row">
+          <text class="row-label">就诊时段</text>
+          <text class="row-value">{{ selectedSlot }}门诊</text>
+        </view>
+        <view class="appointment-row">
+          <text class="row-label">当前号源</text>
+          <text class="row-value available">剩余 {{ selectedAvailability.remaining }} 个</text>
+        </view>
+      </view>
+
+      <view v-else class="schedule-panel">
+        <view class="section-heading">
+          <text class="section-title">选择就诊时间</text>
+          <text class="section-note">号源实时更新</text>
+        </view>
+        <scroll-view v-if="dates.length" class="date-scroll" scroll-x :show-scrollbar="false">
+          <view class="date-list">
+            <view
+              v-for="item in dates"
+              :key="item"
+              class="date-card"
+              :class="{ selected: selectedDate === item }"
+              @tap="selectDate(item)"
+            >
+              <text class="date-week">{{ week(item) }}</text>
+              <text class="date-value">{{ formatDate(item) }}</text>
+              <text class="date-status">{{ dateStatus(item) }}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view v-else class="empty-state">该医生暂无出诊排班</view>
+
+        <view v-if="dates.length" class="period-filters">
+          <view
+            v-for="period in periods"
+            :key="period"
+            class="period-filter"
+            :class="{ active: activePeriod === period }"
+            @tap="activePeriod = period"
+          >{{ period }}</view>
+        </view>
+
+        <view v-if="dates.length" class="slot-list">
+          <view
+            v-for="item in visibleAvailability"
+            :key="item.date + item.timeSlot"
+            class="slot-row"
+            :class="{ selected: selectedSlot === item.timeSlot }"
+            @tap="chooseSlot(item.timeSlot)"
+          >
+            <view class="slot-main">
+              <text class="slot-name">{{ item.timeSlot }}门诊</text>
+              <text class="slot-availability" :class="{ available: item.remaining > 0 }">
+                {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
+              </text>
+            </view>
+            <text class="slot-action">{{ item.remaining > 0 ? (selectedSlot === item.timeSlot ? '已选择' : '选择') : '约满' }}</text>
+          </view>
+          <view v-if="!visibleAvailability.length" class="empty-state">
+            当前日期暂无出诊时段，请查看其他日期。
+          </view>
+        </view>
+      </view>
+
+      <view class="patient-card">
+        <view class="section-heading">
+          <text class="section-title">就诊人信息</text>
+          <text class="change-link" @tap="editPatientInfo">完善资料 ›</text>
+        </view>
+        <view class="patient-row">
+          <view class="patient-avatar">{{ patientName.slice(0, 1) }}</view>
+          <view class="patient-info">
+            <text class="patient-name">{{ patientName }}</text>
+            <text v-if="patientMeta" class="patient-meta">{{ patientMeta }}</text>
+            <text v-if="auth.patient?.phone" class="patient-phone">{{ auth.patient.phone }}</text>
+          </view>
+        </view>
+        <view class="health-info-row">
+          <text class="health-info-label">既往病史</text>
+          <text class="health-info-value">{{ patientHealthInfo.pastHistory || '未填写' }}</text>
+        </view>
+        <view class="health-info-row">
+          <text class="health-info-label">过敏史</text>
+          <text class="health-info-value">{{ patientHealthInfo.allergyHistory || '未填写' }}</text>
+        </view>
+      </view>
+
+      <view class="notice">
+        <text class="notice-title">预约须知</text>
+        <text>请核对就诊人、医生和就诊时间。提交后可在挂号记录中查看预约信息。</text>
+      </view>
+
+      <view class="bottom-bar">
+        <button
+          class="submit-button"
+          :disabled="!selectedAvailability || selectedAvailability.remaining <= 0 || showSchedule || submitting"
+          :loading="submitting"
+          @tap="submit"
+        >确认预约</button>
+      </view>
+    </view>
+
+    <view v-else class="page-state">
+      <text>暂时无法获取医生信息</text>
+      <text class="back-link" @tap="goBack">返回医生列表</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { createRegistration, getDoctorDetail, getDoctorSchedule } from '@/api/patient'
+import type { ScheduleAvailability } from '@/api/patient'
+import { API_BASE_URL, showError } from '@/utils/request'
+import { getPatientHealthInfo } from '@/utils/patient-health-profile'
+import { useAuthStore } from '@/stores/auth'
+import type { Doctor } from '@/types/api'
+
+const doctor = ref<Doctor>()
+const dates = ref<string[]>([])
+const availability = ref<ScheduleAvailability[]>([])
+const selectedDate = ref('')
+const selectedSlot = ref<'上午' | '下午' | ''>('')
+const activePeriod = ref('全部时段')
+const periods = ['全部时段', '上午', '下午']
+const loading = ref(true)
+const submitting = ref(false)
+const showSchedule = ref(false)
+const selectionWarning = ref('')
+const doctorId = ref(0)
+const departmentName = ref('门诊')
+const auth = useAuthStore()
+const patientHealthInfo = ref(getPatientHealthInfo(auth.patient?.id, auth.patient))
+
+const patientName = computed(() => auth.patient?.name || '当前就诊人')
+const patientMeta = computed(() => {
+  const details = []
+  if (patientHealthInfo.value.gender) details.push(patientHealthInfo.value.gender)
+  if (patientHealthInfo.value.age !== null) details.push(String(patientHealthInfo.value.age) + '岁')
+  return details.join(' · ')
+})
+const avatarUrl = computed(() => {
+  const avatar = doctor.value?.avatar
+  if (!avatar) return ''
+  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+})
+const visibleAvailability = computed(() =>
+  availability.value.filter(item =>
+    item.date === selectedDate.value &&
+    (activePeriod.value === '全部时段' || item.timeSlot === activePeriod.value)
+  )
+)
+const selectedAvailability = computed(() => availability.value.find(item =>
+  item.date === selectedDate.value && item.timeSlot === selectedSlot.value
+))
+
+function week(date: string) {
+  if (date === todayDate()) return '当日'
+  const day = new Date(date + 'T00:00:00').getDay()
+  return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][day]
+}
+
+function todayDate() {
+  const today = new Date()
+  return [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+function formatDate(date: string) {
+  return date.slice(5).replace('-', '/')
+}
+
+function dateStatus(date: string) {
+  const daySlots = availability.value.filter(item => item.date === date)
+  if (!daySlots.length) return '无号'
+  return daySlots.some(item => item.remaining > 0) ? '有号' : '约满'
+}
+
+function changeTime() {
+  selectedSlot.value = ''
+  selectionWarning.value = ''
+  showSchedule.value = true
+}
+
+function selectDate(date: string) {
+  selectedDate.value = date
+  selectedSlot.value = ''
+  selectionWarning.value = ''
+}
+
+function chooseSlot(timeSlot: '上午' | '下午') {
+  const selected = availability.value.find(item =>
+    item.date === selectedDate.value && item.timeSlot === timeSlot
+  )
+  if (!selected || selected.remaining <= 0) {
+    uni.showToast({ title: '该时段已约满', icon: 'none' })
+    return
+  }
+  selectedSlot.value = timeSlot
+  selectionWarning.value = ''
+  showSchedule.value = false
+}
+
+async function submit() {
+  if (submitting.value || !doctor.value || !selectedDate.value || !selectedSlot.value) return
+  if (!selectedAvailability.value || selectedAvailability.value.remaining <= 0) {
+    selectionWarning.value = '当前号源已变化，请重新选择就诊时间。'
+    showSchedule.value = true
+    return
+  }
+  if (!uni.getStorageSync('patient_token')) {
+    uni.showModal({
+      title: '请先登录',
+      content: '登录后才能提交预约。',
+      confirmText: '去登录',
+      success: result => {
+        if (result.confirm) uni.navigateTo({ url: '/pages/auth/index' })
+      },
+    })
+    return
+  }
+
+  submitting.value = true
+  try {
+    const registration = await createRegistration({
+      doctorId: doctor.value.id,
+      registrationDate: selectedDate.value,
+      timeSlot: selectedSlot.value,
+    })
+    uni.showToast({ title: '预约成功', icon: 'success' })
+    setTimeout(() => {
+      uni.redirectTo({ url: '/pages/registrations/detail?id=' + registration.id })
+    }, 700)
+  } catch (error) {
+    showError(error)
+  } finally {
+    submitting.value = false
+  }
+}
+
+function openDoctor() {
+  if (doctorId.value) uni.navigateTo({ url: '/pages/doctors/detail?id=' + doctorId.value })
+}
+
+function editPatientInfo() {
+  uni.navigateTo({ url: '/pages/profile/edit' })
+}
+
+function refreshPatientHealthInfo() {
+  patientHealthInfo.value = getPatientHealthInfo(auth.patient?.id, auth.patient)
+}
+
+function goBack() {
+  uni.navigateBack()
+}
+
+onLoad(async query => {
+  doctorId.value = Number(query?.doctorId)
+  if (!doctorId.value) {
+    loading.value = false
+    return
+  }
+
+  const requestedDate = String(query?.registrationDate || '')
+  const requestedSlot = String(query?.timeSlot || '')
+  const hasRequestedSlot = Boolean(requestedDate && (requestedSlot === '上午' || requestedSlot === '下午'))
+  if (auth.isLoggedIn()) {
+    void auth.loadProfile()
+      .then(refreshPatientHealthInfo)
+      .catch(showError)
+  }
+
+  try {
+    const [profile, schedule] = await Promise.all([
+      getDoctorDetail(doctorId.value),
+      getDoctorSchedule(doctorId.value),
+    ])
+    doctor.value = profile
+    departmentName.value = profile.departmentName || '门诊'
+    dates.value = schedule.dates || []
+    availability.value = schedule.availability || []
+
+    if (requestedDate && dates.value.includes(requestedDate)) {
+      selectedDate.value = requestedDate
+    } else {
+      selectedDate.value = dates.value[0] || ''
+    }
+
+    if ((requestedSlot === '上午' || requestedSlot === '下午') &&
+      availability.value.some(item =>
+        item.date === selectedDate.value && item.timeSlot === requestedSlot && item.remaining > 0
+      )) {
+      selectedSlot.value = requestedSlot
+    } else if (hasRequestedSlot) {
+      selectionWarning.value = '您选择的号源已变化，请重新选择。'
+      showSchedule.value = true
+    }
+  } catch (error) {
+    showError(error)
+  } finally {
+    loading.value = false
+  }
+})
+
+onShow(refreshPatientHealthInfo)
+</script>
+
+<style scoped>
+.page { min-height: 100vh; padding: 20rpx 22rpx calc(124rpx + env(safe-area-inset-bottom)); background: var(--patient-page); color: var(--patient-ink); }
+.doctor-card, .appointment-card, .schedule-panel, .patient-card, .notice { background: #fff; border: 1rpx solid var(--patient-line); }
+.doctor-card { display: flex; align-items: center; padding: 22rpx 20rpx; }
+.doctor-avatar { width: 96rpx; height: 96rpx; flex: none; border-radius: 50%; background: #E8F1EC; }
+.avatar-fallback { display: flex; align-items: center; justify-content: center; color: var(--patient-primary); font-size: 36rpx; font-weight: 700; }
+.doctor-info { min-width: 0; margin-left: 18rpx; flex: 1; }
+.doctor-name-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12rpx; }
+.doctor-name { color: var(--patient-ink); font-size: 30rpx; font-weight: 750; }
+.doctor-title { color: var(--patient-primary); font-size: 21rpx; }
+.doctor-department, .doctor-specialty { display: block; margin-top: 7rpx; color: var(--patient-muted); font-size: 21rpx; }
+.doctor-specialty { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doctor-link, .change-link { flex: none; color: var(--patient-primary); font-size: 21rpx; }
+.section-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 17rpx; }
+.section-title { padding-left: 12rpx; border-left: 6rpx solid var(--patient-primary); color: var(--patient-ink); font-size: 27rpx; font-weight: 750; }
+.appointment-card, .schedule-panel, .patient-card { margin-top: 16rpx; padding: 22rpx 18rpx; }
+.appointment-date { display: flex; align-items: baseline; gap: 15rpx; padding: 15rpx 0 19rpx; border-bottom: 1rpx solid var(--patient-line); }
+.appointment-day { color: var(--patient-primary); font-size: 22rpx; font-weight: 700; }
+.appointment-date-value { color: var(--patient-ink); font-size: 34rpx; font-weight: 750; }
+.appointment-row { display: flex; justify-content: space-between; gap: 18rpx; padding: 16rpx 0; border-bottom: 1rpx solid var(--patient-line); font-size: 22rpx; }
+.appointment-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.row-label { flex: none; color: var(--patient-muted); }
+.row-value { color: var(--patient-ink); text-align: right; }
+.row-value.available { color: var(--patient-primary); }
+.selection-warning { margin-top: 15rpx; padding: 15rpx 18rpx; background: #FFF4E7; color: #8A5420; font-size: 21rpx; line-height: 1.5; }
+.section-note { color: var(--patient-muted); font-size: 19rpx; }
+.date-scroll { width: 100%; white-space: nowrap; }
+.date-list { display: flex; gap: 11rpx; }
+.date-card { width: 126rpx; height: 139rpx; flex: none; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7rpx; border: 1rpx solid var(--patient-line); background: #fff; color: var(--patient-ink); }
+.date-card.selected { border-color: var(--patient-primary); background: var(--patient-primary); color: #fff; }
+.date-week { font-size: 20rpx; }
+.date-value { font-size: 27rpx; font-weight: 700; }
+.date-status { color: #858D89; font-size: 18rpx; }
+.date-card.selected .date-status { color: rgba(255,255,255,.86); }
+.period-filters { display: flex; gap: 11rpx; margin: 18rpx 0 13rpx; }
+.period-filter { padding: 11rpx 21rpx; border: 1rpx solid var(--patient-line); color: var(--patient-muted); font-size: 21rpx; }
+.period-filter.active { border-color: var(--patient-primary); color: var(--patient-primary); background: #EAF3ED; }
+.slot-list { border-top: 1rpx solid var(--patient-line); }
+.slot-row { display: flex; align-items: center; justify-content: space-between; min-height: 80rpx; border-bottom: 1rpx solid var(--patient-line); }
+.slot-row.selected { background: #F6FAF7; }
+.slot-main { display: flex; align-items: center; gap: 17rpx; }
+.slot-name { color: var(--patient-ink); font-size: 24rpx; font-weight: 650; }
+.slot-availability { color: #7A827E; font-size: 20rpx; }
+.slot-availability.available { color: var(--patient-primary); }
+.slot-action { flex: none; color: var(--patient-primary); font-size: 21rpx; }
+.empty-state, .page-state { padding: 58rpx 18rpx; color: var(--patient-muted); text-align: center; font-size: 22rpx; line-height: 1.7; }
+.page-state { display: flex; flex-direction: column; align-items: center; padding-top: 180rpx; }
+.patient-row { display: flex; align-items: center; padding: 3rpx 0; }
+.patient-avatar { width: 66rpx; height: 66rpx; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #EAF3ED; color: var(--patient-primary); font-size: 28rpx; font-weight: 700; }
+.patient-info { flex: 1; min-width: 0; margin-left: 15rpx; }
+.patient-name, .patient-meta, .patient-phone { display: block; }
+.patient-name { color: var(--patient-ink); font-size: 24rpx; font-weight: 700; }
+.patient-meta, .patient-phone { margin-top: 5rpx; color: var(--patient-muted); font-size: 20rpx; }
+.health-info-row { display: flex; align-items: flex-start; gap: 18rpx; padding: 15rpx 0; border-top: 1rpx solid var(--patient-line); font-size: 21rpx; line-height: 1.55; }
+.health-info-label { flex: none; width: 112rpx; color: var(--patient-muted); }
+.health-info-value { min-width: 0; flex: 1; color: var(--patient-ink); white-space: normal; word-break: break-all; }
+.notice { display: flex; flex-direction: column; gap: 8rpx; margin-top: 16rpx; padding: 19rpx; color: var(--patient-muted); font-size: 20rpx; line-height: 1.6; }
+.notice-title { color: var(--patient-ink); font-size: 21rpx; font-weight: 700; }
+.back-link { display: block; margin-top: 18rpx; color: var(--patient-primary); }
+.bottom-bar { position: fixed; z-index: 10; right: 0; bottom: 0; left: 0; padding: 14rpx 24rpx calc(18rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid var(--patient-line); background: #fff; }
+.submit-button { width: 100%; height: 76rpx; margin: 0; border-radius: 6rpx; background: var(--patient-primary); color: #fff; font-size: 26rpx; line-height: 76rpx; }
+.submit-button[disabled] { background: #E9EEEB; color: #87908B; }
+/* PUMCH visual treatment */
+.page { background: #F7F8F7; color: #202621; }
+.doctor-card, .appointment-card, .schedule-panel, .patient-card, .notice { border-color: #D5DAD6; border-radius: 12rpx; box-shadow: none; }
+.doctor-name, .appointment-date-value, .row-value, .slot-name, .patient-name, .notice-title { color: #202621; }
+.doctor-title, .doctor-link, .change-link, .appointment-day, .row-value.available, .slot-action, .slot-availability.available, .back-link { color: #477F6B; }
+.doctor-department, .doctor-specialty, .row-label, .section-note, .slot-availability, .patient-meta, .patient-phone { color: #4D5751; }
+.section-title { border-left-color: #477F6B; color: #202621; font-size: 29rpx; }
+.appointment-date, .appointment-row, .health-info-row, .bottom-bar { border-color: #D5DAD6; }
+.date-card { border-color: #D5DAD6; border-radius: 10rpx; }
+.date-card.selected { border-color: #477F6B; background: #477F6B; }
+.period-filter { border-color: #D5DAD6; border-radius: 8rpx; color: #202621; }
+.period-filter.active { border-color: #477F6B; background: #477F6B; color: #fff; }
+.slot-list { border-color: #D5DAD6; }
+.slot-row.selected { background: #F1F6F3; }
+.patient-avatar { background: #E6F0EA; color: #477F6B; }
+.bottom-bar { background: #fff; }
+.submit-button { border-radius: 8rpx; background: #477F6B; }
+.submit-button[disabled] { background: #E7EBE8; color: #626B66; }
+</style>
