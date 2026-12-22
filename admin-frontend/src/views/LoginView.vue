@@ -1,5 +1,5 @@
 <template>
-  <div class="login-page">
+  <div class="login-page pumch-login-page">
     <section class="visual"><div class="visual-content"><div class="logo"><span><el-icon><DataAnalysis /></el-icon></span><div><strong>云脑诊疗</strong><small>NEUSOFT SMART CARE</small></div></div><div v-if="schedulingMode" class="hero-copy"><h1>门诊排班管理</h1><p>按周编制、核对和发布各科室的门诊排班。</p></div><template v-else><div class="hero-copy"><div class="tag">智慧运营 · 安全管理</div><h1>让医疗管理，<br/>更清晰、更高效</h1><p>统一管理科室、医生与药品资源，以数据洞察支撑医院日常运营。</p></div><div class="features"><div><el-icon><CircleCheckFilled /></el-icon><span><b>全局数据概览</b><small>关键运营指标一目了然</small></span></div><div><el-icon><CircleCheckFilled /></el-icon><span><b>精细资源管理</b><small>科室、医生、药品统一维护</small></span></div><div><el-icon><CircleCheckFilled /></el-icon><span><b>角色权限保护</b><small>JWT 身份认证与接口鉴权</small></span></div></div></template></div></section>
     <section class="form-side">
       <div class="login-card">
