@@ -22,7 +22,10 @@ export interface ScheduleSlot {
   date: string
   time_slot: TimeSlot
   capacity: number
-  department?: string
+}
+
+export interface CombinedScheduleSlot extends ScheduleSlot {
+  department: string
 }
 
 export interface Schedule {
@@ -52,10 +55,9 @@ export interface ScheduleDiff {
   changed: Array<{ before: ScheduleSlot; after: ScheduleSlot }>
 }
 
-export interface CombinedScheduleDepartment {
+interface CombinedScheduleDepartment {
   department: string
   candidate_doctor_ids: string[]
-  doctors: ScheduleDoctor[]
 }
 
 export interface SchedulePreference {
@@ -63,11 +65,18 @@ export interface SchedulePreference {
   weight: number
 }
 
+interface CombinedRestConstraints {
+  max_consecutive_work_days?: number | null
+  min_rest_days_per_week?: number | null
+}
+
 export interface CombinedSchedulePlan {
   week_start: string
   plan_revision: number
   status: 'DRAFT' | 'PUBLISHED'
   rule_text: string
+  rest_constraints: CombinedRestConstraints
+  preferences: SchedulePreference[]
   schedules: Schedule[]
 }
 
@@ -112,11 +121,8 @@ export interface CombinedDraftRequest {
   departments: CombinedScheduleDepartment[]
   rule_text: string
   plan_revision?: number
-  locked_assignments?: ScheduleSlot[]
-  rest_constraints: {
-    max_consecutive_work_days?: number
-    min_rest_days_per_week?: number
-  }
+  locked_assignments?: CombinedScheduleSlot[]
+  rest_constraints: CombinedRestConstraints
   preferences: SchedulePreference[]
 }
 

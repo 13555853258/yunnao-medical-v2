@@ -24,14 +24,14 @@
           <el-button :disabled="busy !== ''" @click="selectWeek(addDays(weekStart, 7))">下一周</el-button>
           <strong>{{ weekStart }} 至 {{ weekEnd }}</strong>
         </div>
-        <label class="field">
+        <label v-if="!combinedMode" class="field">
           <span>科室</span>
           <el-select :model-value="department" :disabled="busy !== ''" @change="selectDepartment">
             <el-option label="全部科室" value="" />
             <el-option v-for="name in departments" :key="name" :label="name" :value="name" />
           </el-select>
         </label>
-        <el-checkbox v-model="combinedMode" :disabled="busy !== ''">跨科室联合排班</el-checkbox>
+        <el-checkbox :model-value="combinedMode" :disabled="busy !== ''" @update:model-value="selectScheduleMode($event === true)">跨科室联合排班</el-checkbox>
       </div>
 
       <div v-if="error" class="notice error" role="alert">{{ error }}</div>
@@ -93,7 +93,7 @@
             <tr v-for="row in group.rows" :key="row.timeSlot">
               <th v-if="row.timeSlot === 'AM'" scope="rowgroup" rowspan="2">
                 <button
-                  v-if="!department"
+                  v-if="!department && !combinedMode"
                   type="button"
                   class="doctor-link"
                   :disabled="busy !== ''"
@@ -114,9 +114,11 @@
                   <button type="button" class="doctor-link" @click="viewDoctor(slot.doctor_id)">
                     {{ doctorName(slot.doctor_id) }}
                   </button>
-                  <span v-if="view !== 'week' || canEdit">{{ slot.capacity }} 个号</span>
-                  <span v-if="canEdit && isLocked(slot)" class="locked-label">已锁定</span>
-                  <span v-if="combinedCanManage && isCombinedSlotLocked(group.department, slot)" class="locked-label">联合锁定</span>
+                  <span v-if="homeDepartments.get(slot.doctor_id) && homeDepartments.get(slot.doctor_id) !== group.department">
+                    原科室 {{ homeDepartments.get(slot.doctor_id) }}
+                  </span>
+                  <span v-if="view !== 'week' || canEdit || combinedMode">{{ slot.capacity }} 个号</span>
+                  <span v-if="(canEdit && isLocked(slot)) || (combinedMode && isCombinedSlotLocked(group.department, slot))" class="locked-label">已锁定</span>
                   <el-button
                     v-if="canEdit"
                     link
@@ -143,7 +145,7 @@
         </table>
       </div>
       <p v-else-if="!busy && !error" class="schedule-empty">
-        {{ view === 'doctor' && schedules.length ? '请选择要查看的医生' : '本周暂无排班' }}
+        {{ view === 'doctor' && schedules.length ? '请选择要查看的医生' : combinedMode ? '本周暂无联合排班' : '本周暂无排班' }}
       </p>
 
       <div v-if="canEdit" class="draft-actions">
@@ -227,7 +229,7 @@
       <p v-else-if="!historyLoading && !historyError" class="schedule-empty">暂无可查看的版本历史</p>
     </section>
 
-    <section v-if="department && !loadFailed && current?.status !== 'PUBLISHED'" class="schedule-panel" aria-labelledby="rule-title">
+    <section v-if="!combinedMode && department && !loadFailed && current?.status !== 'PUBLISHED'" class="schedule-panel" aria-labelledby="rule-title">
       <header class="schedule-heading">
         <h2 id="rule-title">排班规则</h2>
       </header>
@@ -279,36 +281,40 @@
         <span class="history-note">一次生成并校验多个科室，医生同一时段不会重复排班。</span>
       </header>
       <div class="rule-form">
+        <p class="history-note">调动已发布的班次时，请同时选择原出诊科室和目标科室。</p>
         <label>
           <span>参与科室</span>
-          <el-select v-model="combinedDepartments" multiple filterable placeholder="选择至少两个科室" :disabled="busy !== ''">
+          <el-select v-model="combinedDepartments" multiple filterable :multiple-limit="20" placeholder="选择至少两个科室" :disabled="busy !== ''">
             <el-option v-for="name in departments" :key="name" :label="name" :value="name" />
           </el-select>
         </label>
         <div v-for="name in combinedDepartments" :key="name" class="combined-department">
           <strong>{{ name }}的候选医生</strong>
-          <el-select v-model="combinedCandidates[name]" multiple filterable placeholder="选择医生" :disabled="busy !== ''">
-            <el-option v-for="doctor in doctorsForDepartment(name)" :key="doctor.doctor_id" :label="doctor.name" :value="doctor.doctor_id" />
+          <el-select v-model="combinedCandidates[name]" multiple filterable :multiple-limit="40" placeholder="选择本院医生" :aria-label="`${name}的候选医生`" :disabled="busy !== ''">
+            <el-option v-for="doctor in directory" :key="doctor.doctor_id" :label="`${doctor.name} · ${doctor.department}`" :value="doctor.doctor_id" />
           </el-select>
         </div>
         <div class="combined-constraints">
-          <label class="field"><span>最多连续出诊天数</span><el-input-number v-model="maxConsecutiveWorkDays" :min="1" :max="7" :disabled="busy !== ''" /></label>
-          <label class="field"><span>每周至少休息天数</span><el-input-number v-model="minRestDaysPerWeek" :min="0" :max="7" :disabled="busy !== ''" /></label>
-          <label class="field"><span>工作量均衡权重</span><el-input-number v-model="balanceWeight" :min="0" :max="10" :disabled="busy !== ''" /></label>
-          <label class="field"><span>避免连续出诊权重</span><el-input-number v-model="consecutiveWeight" :min="0" :max="10" :disabled="busy !== ''" /></label>
+          <label class="field"><span>最多连续出诊天数</span><el-input-number v-model="maxConsecutiveWorkDays" :min="1" :max="7" :precision="0" :disabled="busy !== ''" /></label>
+          <label class="field"><span>每周至少休息天数</span><el-input-number v-model="minRestDaysPerWeek" :min="0" :max="7" :precision="0" :disabled="busy !== ''" /></label>
+          <label class="field"><span>工作量均衡权重</span><el-input-number v-model="balanceWeight" :min="0" :max="10" :precision="0" :disabled="busy !== ''" /></label>
+          <label class="field"><span>避免连续出诊权重</span><el-input-number v-model="consecutiveWeight" :min="0" :max="10" :precision="0" :disabled="busy !== ''" /></label>
         </div>
+        <p class="history-note">轮休天数可留空。权重为 0 时关闭对应偏好。</p>
         <label>
           <span>联合排班规则</span>
           <el-input v-model="combinedRuleText" type="textarea" :rows="4" :maxlength="2000" :disabled="busy !== ''" placeholder="例如：皮肤科和全科周一至周五上午至少各安排 1 位医生，每场 10 个号。" />
         </label>
         <div class="rule-actions">
-          <el-button type="primary" :disabled="combinedDepartments.length < 2 || !combinedRuleText.trim() || busy !== ''" @click="generateCombinedDraft">
-            生成联合排班草稿
+          <el-button type="primary" :disabled="!combinedCanGenerate || busy !== ''" @click="generateCombinedDraft">
+            {{ combinedPlan ? '重新生成联合排班草稿' : '生成联合排班草稿' }}
           </el-button>
-          <el-button type="primary" plain :disabled="!combinedPlan || combinedPlan.status === 'PUBLISHED' || busy !== ''" @click="publishCombinedDraft">
+          <el-button type="primary" plain :disabled="!combinedCanManage || combinedChanged || busy !== ''" @click="publishCombinedDraft">
             发布联合排班
           </el-button>
         </div>
+        <p v-if="combinedLockConflict" class="unsaved" role="status">所选科室或候选医生有变更，请先解锁对应班次。</p>
+        <p v-else-if="combinedCanManage && combinedChanged" class="unsaved" role="status">设置有变更，重新生成草稿后可发布。</p>
         <div v-if="combinedPlan" class="combined-result">
           <strong>{{ combinedPlan.status === 'PUBLISHED' ? '联合排班已发布' : '联合排班草稿' }} · 第 {{ combinedPlan.plan_revision }} 版</strong>
           <span v-for="schedule in combinedPlan.schedules" :key="schedule.department">{{ schedule.department }}：{{ schedule.slots.length }} 个班次</span>
@@ -358,46 +364,47 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   compareScheduleRevisions, generateCombinedScheduleDraft, generateScheduleDraft, getCombinedSchedule, getDepartmentSchedule, getScheduleDoctors,
   getScheduleRevision, getScheduleRevisions, getScheduleWeek, publishSchedule,
   publishCombinedSchedulePlan, restoreScheduleRevision, saveScheduleDraft,
   type Schedule, type ScheduleDiff, type ScheduleDirectoryDoctor, type ScheduleRevision,
-  type ScheduleSlot, type TimeSlot, type CombinedSchedulePlan,
+  type ScheduleSlot, type TimeSlot, type CombinedSchedulePlan, type CombinedScheduleSlot, type SchedulePreference,
 } from '@/api/scheduling'
 import { addDays, mondayOf, shanghaiDate } from '@/utils/scheduleDates'
 
 const slotLabels = { AM: '上午', PM: '下午' }
 const timeSlots = ['AM', 'PM'] as const
 const weekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const combinedWeekKey = 'schedule_combined_week'
+const savedCombinedWeek = sessionStorage.getItem(combinedWeekKey)
 
-const weekStart = ref(addDays(mondayOf(shanghaiDate()), 7))
+const weekStart = ref(savedCombinedWeek || addDays(mondayOf(shanghaiDate()), 7))
 const weekEnd = computed(() => addDays(weekStart.value, 6))
 const dates = computed(() => weekdayLabels.map((_, index) => addDays(weekStart.value, index)))
 const department = ref('')
-const combinedMode = ref(false)
+const combinedMode = ref(!!savedCombinedWeek)
 const combinedDepartments = ref<string[]>([])
 const combinedCandidates = reactive<Record<string, string[]>>({})
 const combinedRuleText = ref('')
-const maxConsecutiveWorkDays = ref(5)
-const minRestDaysPerWeek = ref(1)
-const balanceWeight = ref(0)
-const consecutiveWeight = ref(0)
+const maxConsecutiveWorkDays = ref<number>()
+const minRestDaysPerWeek = ref<number>()
+const balanceWeight = ref<number>(0)
+const consecutiveWeight = ref<number>(0)
 const combinedPlan = ref<CombinedSchedulePlan | null>(null)
-const combinedLockedAssignments = ref<ScheduleSlot[]>([])
-const combinedCanManage = computed(() => combinedMode.value && combinedPlan.value?.status === 'DRAFT')
+const combinedLockedAssignments = ref<CombinedScheduleSlot[]>([])
+const combinedCanManage = computed(() => combinedMode.value && !loadFailed.value
+  && combinedPlan.value?.status === 'DRAFT' && combinedPlan.value.week_start === weekStart.value)
 const directory = ref<ScheduleDirectoryDoctor[]>([])
 const schedules = ref<Schedule[]>([])
-const current = computed(() => department.value ? schedules.value[0] : undefined)
+const current = computed(() => !combinedMode.value && department.value ? schedules.value[0] : undefined)
 const departments = computed(() => Array.from(new Set(directory.value.map(doctor => doctor.department))).sort(
   (first, second) => first.localeCompare(second, 'zh-CN'),
 ))
 const departmentDoctors = computed(() => directory.value.filter(doctor => doctor.department === department.value))
-function doctorsForDepartment(name: string) {
-  return directory.value.filter(doctor => doctor.department === name)
-}
+const homeDepartments = computed(() => new Map(directory.value.map(doctor => [doctor.doctor_id, doctor.department])))
 
 const busy = ref('')
 const error = ref('')
@@ -418,6 +425,39 @@ const rulesChanged = computed(() => {
   return ruleText.value.trim() !== (current.value?.rule_text ?? '')
     || savedIds.length !== candidateIds.value.length
     || savedIds.some(id => !candidateIds.value.includes(id))
+})
+const combinedPreferences = computed(() => {
+  const preferences: SchedulePreference[] = []
+  if (balanceWeight.value) preferences.push({ type: 'BALANCE_WORKLOAD', weight: balanceWeight.value })
+  if (consecutiveWeight.value) preferences.push({ type: 'AVOID_CONSECUTIVE_DAYS', weight: consecutiveWeight.value })
+  return preferences
+})
+const combinedLockConflict = computed(() => combinedLockedAssignments.value.some(slot =>
+  !combinedDepartments.value.includes(slot.department) || !combinedCandidates[slot.department]?.includes(slot.doctor_id),
+))
+const combinedCanGenerate = computed(() => combinedMode.value && !loadFailed.value && !combinedLockConflict.value
+  && combinedDepartments.value.length >= 2 && combinedDepartments.value.every(name => combinedCandidates[name]?.length)
+  && !!combinedRuleText.value.trim())
+const combinedChanged = computed(() => {
+  const plan = combinedPlan.value
+  if (!plan) return combinedDepartments.value.length > 0 || !!combinedRuleText.value.trim()
+    || maxConsecutiveWorkDays.value !== undefined || minRestDaysPerWeek.value !== undefined
+    || combinedPreferences.value.length > 0
+
+  return plan.rule_text !== combinedRuleText.value.trim()
+    || plan.schedules.length !== combinedDepartments.value.length
+    || plan.schedules.some(schedule => {
+      const ids = combinedCandidates[schedule.department] ?? []
+      return !combinedDepartments.value.includes(schedule.department) || ids.length !== schedule.doctors.length
+        || schedule.doctors.some(doctor => !ids.includes(doctor.doctor_id))
+    })
+    || (plan.rest_constraints.max_consecutive_work_days ?? undefined) !== maxConsecutiveWorkDays.value
+    || (plan.rest_constraints.min_rest_days_per_week ?? undefined) !== minRestDaysPerWeek.value
+    || plan.preferences.length !== combinedPreferences.value.length
+    || plan.preferences.some(item => !combinedPreferences.value.some(preference =>
+      preference.type === item.type && preference.weight === item.weight,
+    ))
+    || combinedAssignmentSignature(planLocks(plan)) !== combinedAssignmentSignature(combinedLockedAssignments.value)
 })
 
 const view = ref<'week' | 'day' | 'doctor'>('week')
@@ -496,7 +536,8 @@ function ensureDoctorSelection() {
 }
 
 async function confirmDiscard(includeRules = true) {
-  if (!dirty.value && !locksChanged.value && (!includeRules || !rulesChanged.value)) return true
+  const changed = combinedMode.value ? combinedChanged.value : dirty.value || locksChanged.value || (includeRules && rulesChanged.value)
+  if (!changed) return true
   const message = includeRules
     ? '当前排班或锁定设置有未保存的调整，是否放弃？'
     : '重新生成会覆盖未保存的班次调整，所选锁定班次会一并提交给 Agent。'
@@ -529,7 +570,12 @@ async function loadSchedule(refresh = false) {
       const result = await getScheduleDoctors()
       directory.value = result.doctors
     }
-    if (department.value) {
+    if (combinedMode.value) {
+      const result = await getCombinedSchedule(weekStart.value)
+      issues.value = result.issues
+      agentSummary.value = result.agent_summary || ''
+      applyCombinedPlan(result.plan)
+    } else if (department.value) {
       const result = await getDepartmentSchedule({ week_start: weekStart.value, department: department.value })
       schedules.value = result.schedule ? [result.schedule] : []
       issues.value = result.issues
@@ -549,27 +595,40 @@ async function selectWeek(value: string | null) {
   const monday = mondayOf(value)
   if (monday === weekStart.value || !await confirmDiscard()) return
   weekStart.value = monday
+  if (combinedMode.value) sessionStorage.setItem(combinedWeekKey, monday)
   historyOpen.value = false
   revisions.value = []
   revisionPreview.value = null
   revisionDiff.value = null
   selectedDate.value = monday
   schedules.value = []
-  combinedPlan.value = null
-  combinedLockedAssignments.value = []
+  applyCombinedPlan(null)
   resetEditor()
   await loadSchedule()
-  if (combinedMode.value) await loadCombinedPlan()
 }
 
 async function selectDepartment(value: string) {
-  if (busy.value || department.value === value || !await confirmDiscard()) return
+  if (combinedMode.value || busy.value || department.value === value || !await confirmDiscard()) return
   department.value = value
   historyOpen.value = false
   revisions.value = []
   revisionPreview.value = null
   revisionDiff.value = null
   schedules.value = []
+  resetEditor()
+  await loadSchedule()
+}
+
+async function selectScheduleMode(value: boolean) {
+  if (busy.value || combinedMode.value === value || !await confirmDiscard()) return
+  combinedMode.value = value
+  if (value) sessionStorage.setItem(combinedWeekKey, weekStart.value)
+  else sessionStorage.removeItem(combinedWeekKey)
+  historyOpen.value = false
+  slotDialog.value = false
+  department.value = ''
+  view.value = 'week'
+  applyCombinedPlan(null)
   resetEditor()
   await loadSchedule()
 }
@@ -598,17 +657,13 @@ async function generateDraft() {
 }
 
 async function generateCombinedDraft() {
-  if (busy.value || combinedDepartments.value.length < 2) return
+  if (busy.value || !combinedCanGenerate.value) return
   await perform('正在生成跨科室联合排班草稿…', async () => {
-    const preferences = []
-    if (balanceWeight.value > 0) preferences.push({ type: 'BALANCE_WORKLOAD' as const, weight: balanceWeight.value })
-    if (consecutiveWeight.value > 0) preferences.push({ type: 'AVOID_CONSECUTIVE_DAYS' as const, weight: consecutiveWeight.value })
     const result = await generateCombinedScheduleDraft({
       week_start: weekStart.value,
       departments: combinedDepartments.value.map(name => ({
         department: name,
         candidate_doctor_ids: combinedCandidates[name] || [],
-        doctors: doctorsForDepartment(name).filter(doctor => (combinedCandidates[name] || []).includes(doctor.doctor_id)),
       })),
       rule_text: combinedRuleText.value.trim(),
       plan_revision: combinedPlan.value?.plan_revision,
@@ -616,35 +671,33 @@ async function generateCombinedDraft() {
         max_consecutive_work_days: maxConsecutiveWorkDays.value,
         min_rest_days_per_week: minRestDaysPerWeek.value,
       },
-      preferences,
+      preferences: combinedPreferences.value,
       locked_assignments: combinedLockedAssignments.value.map(slot => ({ ...slot })),
     })
     issues.value = result.issues
     agentSummary.value = result.agent_summary || ''
     if (result.issues.length || !result.plan) return
-    combinedPlan.value = result.plan
-    schedules.value = result.plan.schedules
-    department.value = ''
+    applyCombinedPlan(result.plan)
     view.value = 'week'
     ElMessage.success('联合排班草稿已生成，请核对跨科室班次后发布')
   })
 }
 
 async function publishCombinedDraft() {
-  if (!combinedPlan.value || busy.value || combinedPlan.value.status === 'PUBLISHED') return
+  const selected = combinedPlan.value
+  if (!selected || busy.value || !combinedCanManage.value || combinedChanged.value) return
   const confirmed = await ElMessageBox.confirm(
-    `发布第 ${combinedPlan.value.plan_revision} 版联合排班？发布后相关科室患者可查询号源。`,
+    `发布 ${selected.week_start} 起一周的第 ${selected.plan_revision} 版联合排班？发布后相关科室患者可查询号源。`,
     '发布联合排班',
     { type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消' },
   ).then(() => true, () => false)
-  if (!confirmed) return
+  if (!confirmed || busy.value || combinedPlan.value !== selected || !combinedCanManage.value || combinedChanged.value) return
   await perform('正在发布联合排班…', async () => {
-    const result = await publishCombinedSchedulePlan({ week_start: weekStart.value, plan_revision: combinedPlan.value!.plan_revision })
+    const result = await publishCombinedSchedulePlan({ week_start: selected.week_start, plan_revision: selected.plan_revision })
     issues.value = result.issues
     agentSummary.value = result.agent_summary || ''
     if (result.issues.length || !result.plan) return
-    combinedPlan.value = result.plan
-    schedules.value = result.plan.schedules
+    applyCombinedPlan(result.plan)
     ElMessage.success('联合排班已发布')
   })
 }
@@ -653,28 +706,44 @@ function combinedSlotKey(departmentName: string, slot: ScheduleSlot) {
   return JSON.stringify([departmentName, slot.doctor_id, slot.date, slot.time_slot])
 }
 
+function combinedAssignmentSignature(slots: CombinedScheduleSlot[]) {
+  return slots.map(slot => `${combinedSlotKey(slot.department, slot)}:${slot.capacity}`).sort().join('|')
+}
+
+function planLocks(plan: CombinedSchedulePlan) {
+  return plan.schedules.flatMap(schedule => (schedule.locked_assignments ?? []).map(slot => ({
+    ...slot, department: schedule.department,
+  })))
+}
+
 function isCombinedSlotLocked(departmentName: string, slot: ScheduleSlot) {
-  return combinedLockedAssignments.value.some(item => combinedSlotKey(item.department || '', item) === combinedSlotKey(departmentName, slot))
+  return combinedLockedAssignments.value.some(item => combinedSlotKey(item.department, item) === combinedSlotKey(departmentName, slot))
 }
 
 function toggleCombinedSlotLock(departmentName: string, slot: ScheduleSlot) {
   if (isCombinedSlotLocked(departmentName, slot)) {
     const key = combinedSlotKey(departmentName, slot)
-    combinedLockedAssignments.value = combinedLockedAssignments.value.filter(item => combinedSlotKey(item.department || '', item) !== key)
+    combinedLockedAssignments.value = combinedLockedAssignments.value.filter(item => combinedSlotKey(item.department, item) !== key)
     return
   }
   combinedLockedAssignments.value = [...combinedLockedAssignments.value, { ...slot, department: departmentName }]
 }
 
-async function loadCombinedPlan() {
-  if (!combinedMode.value || busy.value) return
-  await perform('正在加载联合排班…', async () => {
-    const result = await getCombinedSchedule(weekStart.value)
-    issues.value = result.issues
-    agentSummary.value = result.agent_summary || ''
-    combinedPlan.value = result.plan
-    if (result.plan) schedules.value = result.plan.schedules
-  })
+function applyCombinedPlan(plan: CombinedSchedulePlan | null) {
+  combinedPlan.value = plan
+  schedules.value = plan?.schedules ?? []
+  combinedDepartments.value = schedules.value.map(schedule => schedule.department)
+  for (const name of Object.keys(combinedCandidates)) delete combinedCandidates[name]
+  for (const schedule of schedules.value) {
+    combinedCandidates[schedule.department] = schedule.doctors.map(doctor => doctor.doctor_id)
+  }
+  combinedRuleText.value = plan?.rule_text ?? ''
+  maxConsecutiveWorkDays.value = plan?.rest_constraints.max_consecutive_work_days ?? undefined
+  minRestDaysPerWeek.value = plan?.rest_constraints.min_rest_days_per_week ?? undefined
+  balanceWeight.value = plan?.preferences.find(item => item.type === 'BALANCE_WORKLOAD')?.weight ?? 0
+  consecutiveWeight.value = plan?.preferences.find(item => item.type === 'AVOID_CONSECUTIVE_DAYS')?.weight ?? 0
+  combinedLockedAssignments.value = plan ? planLocks(plan) : []
+  ensureDoctorSelection()
 }
 
 async function saveDraft() {
@@ -882,7 +951,8 @@ function removeSlot() {
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!dirty.value && !locksChanged.value && !rulesChanged.value) return
+  const changed = combinedMode.value ? combinedChanged.value : dirty.value || locksChanged.value || rulesChanged.value
+  if (!changed) return
   event.preventDefault()
   event.returnValue = true
 }
@@ -892,19 +962,6 @@ onMounted(() => {
   void loadSchedule()
 })
 onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
-watch(combinedMode, value => {
-  if (value) {
-    department.value = ''
-    void (async () => {
-      await loadSchedule()
-      await loadCombinedPlan()
-    })()
-  } else {
-    combinedPlan.value = null
-    combinedLockedAssignments.value = []
-    void loadSchedule()
-  }
-})
 </script>
 
 <style scoped>
