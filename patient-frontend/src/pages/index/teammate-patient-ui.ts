@@ -49,6 +49,7 @@ const quickServices = [
   { name: '预约记录', desc: '查看预约详情', tone: 'pink', icon: '009', aliases: ['挂号记录'] },
   { name: '危急值提醒', desc: '查看检验预警', tone: 'danger', mark: '!' },
   { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: ['自助缴费', '取药'] },
+  { name: '院内导航', desc: '查找科室和路线', tone: 'mint', mark: '⌖' },
 ]
 
 const searchableServices = [
@@ -60,6 +61,7 @@ const searchableServices = [
 ]
 
 const featureRoutes: Partial<Record<string, string>> = {
+  '院内导航': '/pages/indoor-navigation/index',
   '预约记录': '/pages/registrations/list',
   '报告查询': '/pages/reports/list',
   '我的处方': '/pages/prescriptions/list',

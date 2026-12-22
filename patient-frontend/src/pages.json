@@ -2,6 +2,7 @@
   "pages": [
     { "path": "pages/auth/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/index/index", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/indoor-navigation/index", "style": { "navigationBarTitleText": "院内导航", "backgroundColor": "#f4f8f5", "pageOrientation": "auto" } },
     { "path": "pages/departments/list", "style": { "navigationBarTitleText": "科室列表" } },
     { "path": "pages/schedules/clinic", "style": { "navigationBarTitleText": "门诊排班" } },
     { "path": "pages/doctors/list", "style": { "navigationBarTitleText": "选择医生" } },
