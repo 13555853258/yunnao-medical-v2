@@ -22,7 +22,7 @@
         <view class="core-services">
           <view class="section-heading"><view class="html-h2">核心服务</view><text class="heading-en">Core Services</text></view>
           <view class="core-grid">
-            <button class="core-card mint" @tap="openFeature('在线就诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">专业医生在线服务</text><text class="round-arrow">↗</text></view><view class="html-h3">在线就诊</view><view class="html-p">图文问诊 · 在线咨询医生</view><text class="card-bottom-link">立即咨询 <text class="html-b">→</text></text></view></button>
+            <button class="core-card mint" @tap="openFeature('在线就诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">专业医生在线服务</text><text class="round-arrow">↗</text></view><view class="html-h3">在线就诊</view><view class="html-p">在线咨询医生</view><text class="card-bottom-link">立即咨询 <text class="html-b">→</text></text></view></button>
             <button class="core-card peach" @tap="openFeature('AI 导诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">智能分诊 · 就医建议</text><text class="round-arrow">↗</text></view><view class="html-h3">AI 导诊</view><view class="html-p">描述症状，获取就诊建议</view><text class="card-bottom-link">开始导诊 <text class="html-b">→</text></text></view></button>
           </view>
         </view>

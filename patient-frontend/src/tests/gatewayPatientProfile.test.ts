@@ -7,7 +7,7 @@ vi.mock('@/utils/patient-api-config', () => ({
   USE_UNIFIED_GATEWAY: true,
   PATIENT_TOKEN_KEY: 'yunnao_unified_patient_token',
 }))
-vi.mock('@/utils/request', () => ({ requestGateway: gatewayRequest }))
+vi.mock('@/utils/request', () => ({ API_BASE_URL: 'http://localhost:8080', requestGateway: gatewayRequest }))
 
 const account = {
   patient_id: 'P20',
@@ -87,5 +87,54 @@ describe('gateway patient session and profile', () => {
     expect(gatewayRequest).toHaveBeenCalledWith({ url: '/v1/records/profile', method: 'PUT', data: changes })
     expect(auth.gatewayProfile).toEqual(savedProfile)
     expect(uni.setStorageSync).not.toHaveBeenCalled()
+  })
+
+  it('keeps the linked WeChat account on the same gateway patient identity', async () => {
+    vi.mocked(uni.login).mockImplementationOnce(options => {
+      options?.success?.({ code: 'temporary-code', authResult: '', errMsg: 'login:ok' })
+    })
+    gatewayRequest.mockResolvedValueOnce({ ...account, username: '' }).mockResolvedValueOnce({ profile })
+
+    const auth = useAuthStore()
+    await auth.loginWithGatewayWechat()
+
+    expect(gatewayRequest).toHaveBeenNthCalledWith(1, {
+      url: '/v1/auth/patient/wechat',
+      method: 'POST',
+      data: { code: 'temporary-code' },
+      auth: false,
+    })
+    expect(auth.gatewayProfile?.patient_id).toBe(account.patient_id)
+    expect([...storage.values()]).not.toContain('temporary-code')
+  })
+
+  it('registers via the shared gateway before pulling the new profile', async () => {
+    gatewayRequest.mockResolvedValueOnce(account).mockResolvedValueOnce({ profile })
+    const auth = useAuthStore()
+    await auth.registerWithGateway('patient20', 'demo-password')
+
+    expect(gatewayRequest).toHaveBeenNthCalledWith(1, {
+      url: '/v1/auth/patient/register',
+      method: 'POST',
+      data: { username: 'patient20', password: 'demo-password' },
+      auth: false,
+    })
+    expect(auth.gatewayProfile?.patient_id).toBe(account.patient_id)
+  })
+
+  it('keeps supplemental contact details independent of the shared medical profile', async () => {
+    storage.set('yunnao_unified_patient_token', account.patient_token)
+    const contact = { display_name: '张三', phone: '010 12345678', avatar_media_id: '' }
+    gatewayRequest.mockResolvedValueOnce({ profile: contact }).mockResolvedValueOnce({ profile: contact })
+
+    const auth = useAuthStore()
+    await auth.saveGatewayContact(contact)
+    await auth.loadGatewayContact()
+
+    expect(gatewayRequest).toHaveBeenNthCalledWith(1, { url: '/v1/ai-triage/profile', method: 'PUT', data: contact })
+    expect(gatewayRequest).toHaveBeenNthCalledWith(2, { url: '/v1/ai-triage/profile' })
+    expect(auth.gatewayContact).toEqual(contact)
+    expect(auth.gatewayProfile).toBeNull()
+    expect([...storage.values()]).not.toContain(contact.phone)
   })
 })

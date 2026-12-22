@@ -24,13 +24,13 @@
     <navigator
       v-for="item in prescriptions"
       :key="item.id"
-      :url="`/pages/prescriptions/detail?id=${item.id}`"
+      :url="`/pages/prescriptions/detail?id=${encodeURIComponent(item.id)}`"
       class="prescription-card"
       hover-class="prescription-pressed"
     >
       <view class="prescription-title">
-        <text class="prescription-name">处方 RX{{ String(item.id).padStart(6, '0') }}</text>
-        <text class="prescription-meta">{{ item.doctorName || '医生' }} · {{ formatTime(item.createTime) }}</text>
+        <text class="prescription-name">处方 {{ formatCareId(item.id, 'RX') }}</text>
+        <text class="prescription-meta">{{ item.doctorName || '医生' }} · {{ formatTime(item.createTime) }}{{ item.demo ? ' · 演示数据' : '' }}</text>
       </view>
       <text class="status" :class="{ done: item.status === '已发药', pending: !item.status || item.status === '待发药' }">
         {{ item.status || '待发药' }}
@@ -51,6 +51,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
+import { formatCareId } from '@/api/gateway-care'
 import { usePrescriptionsStore } from '@/stores/prescriptions'
 import { showError } from '@/utils/request'
 

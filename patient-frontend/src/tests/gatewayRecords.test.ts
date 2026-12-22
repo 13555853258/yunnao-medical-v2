@@ -26,20 +26,24 @@ describe('患者端联合病历', () => {
       final_state: 'S_WAIT_DOCTOR',
       created_at_ms: Date.UTC(2026, 11, 19),
     }))
-    gateway.mockResolvedValueOnce({ sessions }).mockResolvedValueOnce({ sessions: sessions.slice(10) })
+    gateway.mockResolvedValueOnce({ items: [], total: 0 })
+      .mockResolvedValueOnce({ sessions }).mockResolvedValueOnce({ sessions: sessions.slice(10) })
     const wrapper = mount(RecordsList, { global: { stubs } })
     await flushPromises()
+    expect(gateway).toHaveBeenNthCalledWith(1, { url: '/v1/ai-triage/outpatient-records', data: { limit: 10, offset: 0 } })
+    await wrapper.findAll('.record-types button')[1].trigger('tap')
+    await flushPromises()
 
-    expect(gateway).toHaveBeenNthCalledWith(1, { url: '/v1/records/me', data: { limit: 11, offset: 0 } })
+    expect(gateway).toHaveBeenNthCalledWith(2, { url: '/v1/records/me', data: { limit: 11, offset: 0 } })
     expect(wrapper.findAll('.record-card')).toHaveLength(10)
-    expect(wrapper.find('.record-card').attributes('url')).toBe('/pages/medical-records/detail?id=SES_0')
+    expect(wrapper.find('.record-card').attributes('url')).toBe('/pages/medical-records/detail?id=SES_0&type=consult')
     expect(wrapper.text()).toContain('等待医生')
     expect(wrapper.text()).not.toContain('病历总数')
 
     await wrapper.find('.load-more').trigger('tap')
     await flushPromises()
 
-    expect(gateway).toHaveBeenNthCalledWith(2, { url: '/v1/records/me', data: { limit: 11, offset: 10 } })
+    expect(gateway).toHaveBeenNthCalledWith(3, { url: '/v1/records/me', data: { limit: 11, offset: 10 } })
     expect(wrapper.findAll('.record-card')).toHaveLength(11)
     expect(wrapper.find('.load-more').exists()).toBe(false)
     wrapper.unmount()

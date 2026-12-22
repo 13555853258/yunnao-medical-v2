@@ -9,8 +9,8 @@
     <template v-else-if="prescription">
       <view class="heading">
         <view class="heading-copy">
-          <text class="title">处方 RX{{ String(prescription.id).padStart(6, '0') }}</text>
-          <text class="metadata">{{ prescription.doctorName || '医生' }} · {{ prescription.createTime?.slice(0, 10) || '暂无时间' }}</text>
+          <text class="title">处方 {{ formatCareId(prescription.id, 'RX') }}</text>
+          <text class="metadata">{{ prescription.doctorName || '医生' }} · {{ prescription.createTime?.slice(0, 10) || '暂无时间' }}{{ prescription.demo ? ' · 演示数据' : '' }}</text>
         </view>
         <text class="status" :class="{ done: prescription.status === '已发药', pending: !prescription.status || prescription.status === '待发药' }">
           {{ prescription.status || '待发药' }}
@@ -37,8 +37,8 @@
       <navigator
         v-if="prescription.status === '已发药'"
         class="action-button"
-        :url="`/pages/ai/medication-detail?prescriptionId=${prescription.id}`"
-      >AI 用药指导</navigator>
+        :url="`/pages/ai/medication-detail?prescriptionId=${encodeURIComponent(prescription.id)}`"
+      >{{ USE_UNIFIED_GATEWAY ? '用药指导' : 'AI 用药指导' }}</navigator>
     </template>
   </scroll-view>
 </template>
@@ -46,11 +46,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getPrescriptionDetail } from '@/api/patient'
-import type { Prescription, PrescriptionDrug } from '@/types/api'
+import { formatCareId, getPrescriptionDetail, parseCareId, type CareId, type CarePrescription } from '@/api/gateway-care'
+import type { PrescriptionDrug } from '@/types/api'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-const prescription = ref<Prescription>()
-const prescriptionId = ref(0)
+const prescription = ref<CarePrescription>()
+const prescriptionId = ref<CareId>()
 const loading = ref(false)
 const errorMessage = ref('')
 
@@ -85,8 +86,8 @@ async function load() {
 }
 
 onLoad(query => {
-  const id = Number(query?.id)
-  if (!Number.isSafeInteger(id) || id <= 0) {
+  const id = parseCareId(query?.id)
+  if (id === undefined) {
     errorMessage.value = '处方编号无效，请返回列表重新选择。'
     return
   }

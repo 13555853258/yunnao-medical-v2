@@ -12,7 +12,7 @@ import {
 } from '@/api/patient'
 import type { ScheduleAvailability, TriageReply, TriageSlot } from '@/api/patient'
 import type { Department, Doctor, Registration } from '@/types/api'
-import { LEGACY_FEATURE_UNAVAILABLE, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { useAuthStore } from '@/stores/auth'
 
@@ -52,32 +52,28 @@ const quickServices = [
   { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: ['自助缴费', '取药'] },
 ]
 
-const unifiedPendingServices = new Set(['预约记录', '我的处方', '报告查询', '危急值提醒', '就诊报到'])
-const homeQuickServices = USE_UNIFIED_GATEWAY
-  ? quickServices.map(service => {
-      if (service.name === '预约挂号') {
-        return { ...service, name: '科室与医生', desc: '查看科室和医生资料', aliases: ['预约挂号', '门诊排班'] }
-      }
-      return unifiedPendingServices.has(service.name) ? { ...service, desc: '接口待接入' } : service
-    })
-  : quickServices
-
 const searchableServices = [
-  ...homeQuickServices,
-  { name: '在线就诊', desc: '图文问诊 · 在线咨询医生' },
+  ...quickServices,
+  { name: '在线就诊', desc: '在线咨询医生' },
   { name: 'AI 导诊', desc: '根据症状了解就诊方向', aliases: ['智能分诊'] },
+  { name: 'AI 健康顾问', desc: '咨询就医流程和健康常识' },
+  { name: '智能随访', desc: '填写恢复情况，查看随访反馈', aliases: ['AI智能随访'] },
   { name: '电子病历', desc: '查看既往就诊记录', aliases: ['健康档案'] },
   { name: '个人中心', desc: '管理个人资料与健康档案', aliases: ['我的'] },
 ]
 
 const featureRoutes: Partial<Record<string, string>> = {
   '预约记录': '/pages/registrations/list',
+  '就诊报到': USE_UNIFIED_GATEWAY ? '/pages/registrations/list?checkIn=1' : '/pages/registrations/list',
   '报告查询': '/pages/reports/list',
   '我的处方': '/pages/prescriptions/list',
   '危急值提醒': '/pages/ai/critical',
   '就医帮助': '/pages/ai/service',
   '电子病历': '/pages/medical-records/list',
   '个人中心': '/pages/profile/index',
+  'AI 健康顾问': '/pages/ai/chat',
+  '智能随访': '/pages/ai/followup',
+  '在线就诊': USE_UNIFIED_GATEWAY ? '/pages/consult/index' : undefined,
 }
 
 const categoryRules = [
@@ -395,7 +391,7 @@ export function useTeammatePatientUi() {
 
   function startAiPage() {
     if (USE_UNIFIED_GATEWAY) {
-      showToast('AI 导诊挂号接口待接入')
+      if (!requiresLogin('登录后才能使用 AI 导诊。')) uni.navigateTo({ url: '/pages/triage/index' })
       return
     }
     symptomText.value = ''
@@ -497,15 +493,14 @@ export function useTeammatePatientUi() {
 
   function openFeature(name: string) {
     homeSearchText.value = ''
-    if (USE_UNIFIED_GATEWAY && unifiedPendingServices.has(name)) {
-      showToast(LEGACY_FEATURE_UNAVAILABLE)
-      return
-    }
     if (name === '预约挂号' || name === '科室与医生') goDepartments()
     else if (name === 'AI 导诊') startAiPage()
     else {
       const url = featureRoutes[name]
-      if (url) uni.navigateTo({ url })
+      if (url) {
+        if (USE_UNIFIED_GATEWAY && name !== '个人中心' && name !== '就医帮助' && requiresLogin('请先登录患者账号。')) return
+        uni.navigateTo({ url })
+      }
       else showToast(`「${name}」功能暂未接入`)
     }
   }
@@ -564,10 +559,10 @@ export function useTeammatePatientUi() {
     aiMessages, aiReply, aiResult, aiSymptomSummary, aiScrollAnchor,
     categories, visibleDepartments, dateOptions, filteredSlots,
     coreCards: [
-      { key: 'online', label: '专业医生在线服务', title: '在线就诊', desc: '图文问诊 · 在线咨询医生', link: '立即咨询', tone: 'mint' },
+      { key: 'online', label: '专业医生在线服务', title: '在线就诊', desc: '在线咨询医生', link: '立即咨询', tone: 'mint' },
       { key: 'ai', label: '智能分诊 · 就医建议', title: 'AI 导诊', desc: '描述症状，获取就诊建议', link: '开始导诊', tone: 'peach' },
     ],
-    quickServices: homeQuickServices,
+    quickServices,
     showToast, goDepartments, openFeature, openDoctor, startAiGuide, bookDoctor,
     toggleDepartment, selectCategory, dateStatus, openBookingConfirmation, confirmBooking,
     goHome, submitHomeSearch, back, startAiPage,

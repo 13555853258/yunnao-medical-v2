@@ -24,12 +24,7 @@
         </view>
       </view>
 
-      <view v-if="USE_UNIFIED_GATEWAY" class="schedule-section">
-        <text class="section-title">预约挂号</text>
-        <view class="empty-schedule">当前可查看医生资料，预约挂号暂未接入。</view>
-      </view>
-
-      <view v-else class="schedule-section">
+      <view class="schedule-section">
         <view class="section-heading">
           <text class="section-title">门诊出诊表</text>
           <text class="section-note">以当前号源为准</text>
@@ -49,12 +44,15 @@
             </view>
           </view>
         </scroll-view>
-        <view v-else class="empty-schedule">暂无出诊排班</view>
+        <view v-else class="empty-schedule">
+          <text>{{ scheduleError || (USE_UNIFIED_GATEWAY ? '未来一周暂无可预约号源' : '暂无出诊排班') }}</text>
+          <text v-if="scheduleError" class="back-link" @tap="load">重新加载</text>
+        </view>
 
         <view v-if="dates.length" class="slot-list">
           <view
             v-for="item in selectedAvailability"
-            :key="item.date + item.timeSlot"
+            :key="item.slotId || item.date + item.timeSlot"
             class="slot-row"
           >
             <view class="slot-period">
@@ -66,7 +64,7 @@
             <button
               class="book-button"
               :disabled="item.remaining <= 0"
-              @tap="book(item.timeSlot)"
+              @tap="book(item)"
             >{{ item.remaining > 0 ? '预约' : '已约满' }}</button>
           </view>
           <view v-if="!selectedAvailability.length" class="empty-schedule">
@@ -85,19 +83,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { listGatewayDoctors } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
+import { bookingConfirmationUrl, getGatewayDoctorBooking } from '@/api/gateway-triage'
+import type { BookingAvailability } from '@/api/gateway-triage'
 import { getDoctorDetail, getDoctorSchedule } from '@/api/patient'
-import type { ScheduleAvailability } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const doctor = ref<DirectoryDoctor>()
 const dates = ref<string[]>([])
-const availability = ref<ScheduleAvailability[]>([])
+const availability = ref<BookingAvailability[]>([])
 const selectedDate = ref('')
 const loading = ref(true)
-const doctorId = ref(0)
+const scheduleError = ref('')
+let selectedId = ''
 
 const avatarUrl = computed(() => {
   const avatar = doctor.value?.avatar
@@ -123,14 +122,8 @@ function hasAvailableSlot(date: string) {
   return availability.value.some(item => item.date === date && item.remaining > 0)
 }
 
-function book(timeSlot: '上午' | '下午') {
-  if (!selectedDate.value || !doctorId.value) return
-  const query = [
-    'doctorId=' + doctorId.value,
-    'registrationDate=' + encodeURIComponent(selectedDate.value),
-    'timeSlot=' + encodeURIComponent(timeSlot),
-  ].join('&')
-  uni.navigateTo({ url: '/pages/booking/confirm?' + query })
+function book(slot: BookingAvailability) {
+  if (doctor.value && slot.remaining > 0) uni.navigateTo({ url: bookingConfirmationUrl(doctor.value.id, slot) })
 }
 
 function goBack() {
@@ -138,40 +131,36 @@ function goBack() {
   else uni.redirectTo({ url: '/pages/doctors/list' })
 }
 
-onLoad(async query => {
-  const selectedId = String(query?.id || '')
-  if (USE_UNIFIED_GATEWAY) {
-    try {
-      if (selectedId) {
-        const directory = await listGatewayDoctors()
-        doctor.value = directory.find(profile => profile.id === selectedId || encodeURIComponent(profile.id) === selectedId)
-      }
-    } catch (error) {
-      showError(error)
-    } finally {
-      loading.value = false
-    }
-    return
-  }
-  doctorId.value = Number(selectedId)
-  if (!doctorId.value) {
-    loading.value = false
-    return
-  }
+async function load() {
+  loading.value = true
+  scheduleError.value = ''
   try {
-    const [profile, schedule] = await Promise.all([
-      getDoctorDetail(doctorId.value),
-      getDoctorSchedule(doctorId.value),
-    ])
-    doctor.value = profile
-    dates.value = schedule.dates || []
-    availability.value = schedule.availability || []
+    if (USE_UNIFIED_GATEWAY) {
+      const result = await getGatewayDoctorBooking(selectedId)
+      doctor.value = result.doctor
+      availability.value = result.slots
+      dates.value = [...new Set(result.slots.map(slot => slot.date))]
+      scheduleError.value = result.scheduleError
+    } else {
+      const id = Number(selectedId)
+      if (!Number.isSafeInteger(id) || id <= 0) return
+      const [profile, schedule] = await Promise.all([getDoctorDetail(id), getDoctorSchedule(id)])
+      doctor.value = profile
+      dates.value = schedule.dates || []
+      availability.value = schedule.availability || []
+    }
     selectedDate.value = dates.value[0] || ''
   } catch (error) {
     showError(error)
   } finally {
     loading.value = false
   }
+}
+
+onLoad(query => {
+  selectedId = String(query?.id || '')
+  if (selectedId) void load()
+  else loading.value = false
 })
 </script>
 

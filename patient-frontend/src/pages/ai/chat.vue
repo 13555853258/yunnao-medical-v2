@@ -3,7 +3,7 @@
     <view class="top-card">
       <text class="eyebrow">AI HEALTH ASSISTANT</text>
       <text class="title">AI 健康顾问</text>
-      <text class="sub">可以咨询就医流程、常见健康问题，也可以让 AI 结合你的就诊记录给建议。</text>
+      <text class="sub">咨询就医流程和常见健康问题。</text>
     </view>
 
     <view class="quick-list">
@@ -18,6 +18,10 @@
             <text v-for="q in msg.related" :key="q" @tap="askQuick(q)">{{ q }}</text>
           </view>
           <view v-if="msg.departmentId" class="recommend" @tap="openDepartment(msg.departmentId)">推荐科室：{{ msg.department }}，点击查看医生 ›</view>
+          <view v-if="msg.turnId" class="feedback">
+            <button size="mini" :class="{ selected: msg.feedback === 'GOOD' }" @tap="rate(msg.turnId, 'GOOD')">有帮助</button>
+            <button size="mini" :class="{ selected: msg.feedback === 'BAD' }" @tap="rate(msg.turnId, 'BAD')">没帮助</button>
+          </view>
         </view>
       </view>
       <view v-if="loading" id="loading" class="message ai"><view class="bubble loading">正在连接 AI 服务并分析问题...</view></view>
@@ -36,8 +40,11 @@ import { storeToRefs } from 'pinia'
 import { onLoad } from '@dcloudio/uni-app'
 import { showError } from '@/utils/request'
 import { usePatientAiStore } from '@/stores/ai'
+import { useAuthStore } from '@/stores/auth'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const aiStore = usePatientAiStore()
+const auth = useAuthStore()
 const { messages, loading, streaming } = storeToRefs(aiStore)
 const question = ref('')
 const lastMessageId = ref('')
@@ -55,22 +62,33 @@ function askQuick(text: string) {
 async function send() {
   const text = question.value.trim()
   if (!text || loading.value || streaming.value) return
+  if (USE_UNIFIED_GATEWAY && !auth.isLoggedIn()) {
+    uni.navigateTo({ url: '/pages/auth/index' })
+    return
+  }
   question.value = ''
   scrollBottom()
   try {
     await aiStore.ask(text)
   } catch (error) {
+    if (USE_UNIFIED_GATEWAY && !question.value) question.value = text
     showError(error)
   } finally {
     scrollBottom()
   }
+}
+async function rate(id: string, value: 'GOOD' | 'BAD') {
+  try { await aiStore.rate(id, value) } catch (error) { showError(error) }
 }
 function openDepartment(id: number) {
   uni.navigateTo({ url: `/pages/doctors/list?departmentId=${id}` })
 }
 
 watch(() => messages.value.map(item => item.content.length).join(','), scrollBottom)
-onLoad((query) => {
+onLoad(async (query) => {
+  if (USE_UNIFIED_GATEWAY) {
+    try { await aiStore.restoreHistory() } catch (error) { showError(error) }
+  }
   const q = query?.question ? decodeURIComponent(String(query.question)) : ''
   if (q) {
     question.value = q
@@ -80,6 +98,9 @@ onLoad((query) => {
 </script>
 
 <style scoped>
+.feedback { display: flex; gap: 12rpx; margin-top: 12rpx; }
+.feedback button { margin: 0; }
+.feedback .selected { color: var(--yn-teal-ink); background: var(--yn-teal-light); }
 .page{min-height:100vh;background:var(--yn-canvas);padding:24rpx 24rpx 150rpx;box-sizing:border-box}.top-card{padding:36rpx 32rpx;border-radius:34rpx;background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}.eyebrow,.title,.sub{display:block}.eyebrow{font-size:18rpx;letter-spacing:4rpx;opacity:.72}.title{margin-top:14rpx;font-size:44rpx;font-weight:850}.sub{margin-top:14rpx;font-size:24rpx;line-height:1.65;opacity:.86}.quick-list{display:flex;gap:14rpx;overflow-x:auto;margin:24rpx 0}.quick{white-space:nowrap;padding:14rpx 20rpx;border-radius:999rpx;background:var(--yn-paper);color:var(--yn-teal-ink);font-size:23rpx;box-shadow:none}.messages{height:calc(100vh - 420rpx)}.message{display:flex;margin:18rpx 4rpx}.message.user{justify-content:flex-end}.message.ai{justify-content:flex-start}.bubble{max-width:78%;padding:22rpx 24rpx;border-radius:26rpx;font-size:27rpx;line-height:1.65;box-shadow:none}.ai .bubble{background:var(--yn-paper);color:var(--yn-teal-ink);border-top-left-radius:8rpx}.user .bubble{background:var(--yn-teal-strong);color:var(--yn-teal-ink);border-top-right-radius:8rpx}.loading{color:var(--yn-muted)}.related{display:flex;flex-direction:column;gap:10rpx;margin-top:18rpx}.related text{padding:12rpx 16rpx;border-radius:18rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);font-size:23rpx}.recommend{margin-top:18rpx;padding:16rpx;border-radius:18rpx;background:var(--yn-neutral);color:var(--yn-teal-ink);font-size:24rpx}.composer{position:fixed;left:24rpx;right:24rpx;bottom:24rpx;padding:18rpx;display:flex;gap:16rpx;border-radius:30rpx;background:var(--yn-paper);box-shadow:none;padding-bottom:calc(18rpx + env(safe-area-inset-bottom))}.input{flex:1;height:76rpx;padding:0 24rpx;border-radius:22rpx;background:var(--yn-hover);color:var(--yn-teal-ink);font-size:27rpx}.send{width:136rpx;height:76rpx;line-height:76rpx;border-radius:22rpx;background:var(--yn-accent);color:var(--yn-accent-ink);font-size:27rpx;font-weight:800}
 .stream-cursor{display:inline-block;margin-left:3rpx;color:var(--yn-teal-ink);animation:blink .75s steps(2,start) infinite}@keyframes blink{50%{opacity:0}}
 

@@ -72,7 +72,7 @@
                   <text class="doctor-link">查看</text>
                 </view>
                 <view class="all-doctors-link" @tap="openDepartment(department.key)">
-                  {{ USE_UNIFIED_GATEWAY ? '查看科室医生' : '查看门诊排班' }} <text>›</text>
+                  查看门诊排班 <text>›</text>
                 </view>
               </template>
               <view v-else class="inline-state">该科室暂未查询到医生</view>
@@ -206,7 +206,8 @@ function toggleDepartment(id: DepartmentKey) {
 }
 
 function openDepartment(key: DepartmentKey) {
-  const url = typeof key === 'string' ? `/pages/doctors/list?deptName=${encodeURIComponent(key)}` : `/pages/schedules/clinic?departmentId=${key}`
+  const query = typeof key === 'string' ? `deptName=${encodeURIComponent(key)}` : `departmentId=${key}`
+  const url = '/pages/schedules/clinic?' + query
   uni.navigateTo({ url })
 }
 

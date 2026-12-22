@@ -2,8 +2,8 @@
   <view class="page">
     <view class="hero">
       <text class="tag">REPORT INTERPRETATION</text>
-      <text class="title">AI检验报告自动解读</text>
-      <text class="sub">选择一份已完成的检查/检验报告，AI 会标注异常指标、解释含义并给出复查建议。</text>
+      <text class="title">{{ USE_UNIFIED_GATEWAY ? '检验报告解读' : 'AI检验报告自动解读' }}</text>
+      <text class="sub">{{ USE_UNIFIED_GATEWAY ? '选择已完成的检查或检验报告，查看已提供的解读。' : '选择一份已完成的检查/检验报告，AI 会标注异常指标、解释含义并给出复查建议。' }}</text>
     </view>
 
     <view class="card report-picker">
@@ -14,7 +14,7 @@
         </view>
         <text class="picker-count">{{ reports.length }} 份</text>
       </view>
-      <text class="picker-tip">点击“已完成”的报告进入 AI 解读详情；未完成的检查需要检验科录入结果后才能解读。</text>
+      <text class="picker-tip">{{ USE_UNIFIED_GATEWAY ? '点击已完成的报告查看解读。' : '点击“已完成”的报告进入 AI 解读详情；未完成的检查需要检验科录入结果后才能解读。' }}</text>
 
       <view v-if="loading" class="list-state">正在加载我的检查报告...</view>
       <view
@@ -31,9 +31,9 @@
             <text class="report-status" :class="{ done: item.status === '已完成' }">{{ item.status || '待检查' }}</text>
           </view>
           <text class="report-meta">{{ item.type || '检查检验' }} · {{ item.doctorName || '开单医生' }}</text>
-          <text class="report-time">{{ formatTime(item.completeTime || item.createTime) }} · EX{{ String(item.id).padStart(6, '0') }}</text>
+          <text class="report-time">{{ formatTime(item.completeTime || item.createTime) }} · {{ formatCareId(item.id, 'EX') }}</text>
         </view>
-        <text class="report-arrow">{{ item.status === '已完成' ? 'AI解读' : '待出报告' }}</text>
+        <text class="report-arrow">{{ item.status === '已完成' ? '查看解读' : '待出报告' }}</text>
       </view>
 
       <view v-if="!loading && !reports.length" class="list-state">
@@ -47,18 +47,18 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getPatientExaminations } from '@/api/patient'
-import type { Examination } from '@/types/api'
+import { formatCareId, getPatientExaminations, type CareExamination } from '@/api/gateway-care'
+import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
-const reports = ref<Examination[]>([])
+const reports = ref<CareExamination[]>([])
 const loading = ref(false)
 
 onLoad(loadReports)
 
 async function loadReports() {
-  if (!uni.getStorageSync('patient_token')) {
-    return uni.showToast({ title: '请先完成微信授权登录', icon: 'none' })
+  if (!uni.getStorageSync(PATIENT_TOKEN_KEY)) {
+    return uni.showToast({ title: '请先登录', icon: 'none' })
   }
   loading.value = true
   try {
@@ -71,12 +71,12 @@ async function loadReports() {
   }
 }
 
-function openInterpretation(item: Examination) {
+function openInterpretation(item: CareExamination) {
   if (item.status !== '已完成') {
     return uni.showToast({ title: '报告完成后才能 AI 解读', icon: 'none' })
   }
   const reportName = encodeURIComponent(cleanReportName(item.itemName))
-  uni.navigateTo({ url: `/pages/ai/report-detail?examinationId=${item.id}&reportName=${reportName}` })
+  uni.navigateTo({ url: `/pages/ai/report-detail?examinationId=${encodeURIComponent(item.id)}&reportName=${reportName}` })
 }
 
 function cleanReportName(name?: string) {

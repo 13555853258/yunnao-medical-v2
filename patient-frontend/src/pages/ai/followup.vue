@@ -2,8 +2,8 @@
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <view class="hero">
       <text class="tag">AI FOLLOW-UP</text>
-      <text class="title">AI智能随访</text>
-      <text class="sub">就诊后按计划填写恢复情况，AI 会判断是否有异常信号，并给出复诊提醒。</text>
+      <text class="title">智能随访</text>
+      <text class="sub">就诊后按计划填写恢复情况，提交后可查看随访反馈。</text>
     </view>
 
     <view class="overview">
@@ -25,14 +25,11 @@
       <view class="result-head">
         <view>
           <text class="section-tag">LATEST AI RESULT</text>
-          <text class="section-title">最近一次 AI 分析反馈</text>
+          <text class="section-title">最近一次随访反馈</text>
         </view>
-        <text class="result-badge">{{ lastResult.abnormalFlag === 1 ? '建议复诊' : '恢复平稳' }}</text>
+        <text class="result-badge">{{ lastResult.abnormalFlag === 1 ? '请留意反馈' : '已提交' }}</text>
       </view>
-      <text class="result-text">{{ lastResult.aiAnalysis || 'AI 已完成分析，请继续按医嘱观察恢复情况。' }}</text>
-      <view class="result-actions">
-        <text>这就是填写随访的作用：系统会帮你筛查恢复风险，并把异常情况标记出来。</text>
-      </view>
+      <text class="result-text">{{ lastResult.aiAnalysis || '已收到您的随访记录。' }}</text>
     </view>
 
     <view class="section">
@@ -50,7 +47,7 @@
           <view class="group-icon">访</view>
           <view class="group-main">
             <text class="group-title">{{ group.name }}</text>
-            <text class="group-desc">{{ group.items.length }} 次待填写 · 点击进入查看第 1、2、3 次任务</text>
+            <text class="group-desc">{{ group.items.length }} 次待填写</text>
           </view>
           <view class="group-count">
             <b>{{ group.items.length }}</b>
@@ -69,7 +66,7 @@
               <text class="task-sub">{{ timeText(item.followUpTime) }}</text>
               <text class="task-purpose">反馈体温、症状变化、服药情况、伤口恢复</text>
             </view>
-            <button size="mini" @tap="openSubmit(item)">填写并分析</button>
+            <button size="mini" @tap="openSubmit(item)">填写</button>
           </view>
         </view>
       </view>
@@ -93,7 +90,7 @@
           <view class="progress">
             <i :style="{ width: progress(item) + '%' }"></i>
           </view>
-          <text class="plan-tip">完成进度 {{ progress(item) }}%，异常反馈会提醒医生关注。</text>
+          <text class="plan-tip">完成进度 {{ progress(item) }}%</text>
         </view>
         <view class="plan-count">
           <b>{{ item.completedTimes || 0 }}</b>
@@ -112,7 +109,7 @@
       <text class="section-title">随访流程</text>
       <view class="flow-row"><b>1</b><text>医生创建随访计划</text></view>
       <view class="flow-row"><b>2</b><text>患者按提醒填写恢复情况</text></view>
-      <view class="flow-row"><b>3</b><text>AI 分析异常信号，必要时提醒复诊</text></view>
+      <view class="flow-row"><b>3</b><text>查看随访反馈</text></view>
     </view>
 
     <view class="bottom-space"></view>
@@ -131,7 +128,7 @@
         <scroll-view class="form-body" scroll-y :show-scrollbar="true" :enhanced="true">
           <view class="form-guide">
             <b>填写后会发生什么？</b>
-            <text>AI 会根据你的体温、症状、服药和伤口情况生成评估结果。若发现高热、胸痛、呼吸困难、伤口流脓等异常，会提示尽快复诊。</text>
+            <text>系统会保存你填写的体温、症状、服药和伤口情况，并提示需要注意的内容。</text>
           </view>
 
           <label>整体恢复情况</label>
@@ -153,15 +150,10 @@
           <label>伤口情况</label>
           <input v-model="form.wound" placeholder="如无伤口请填写“无”" />
 
-          <view class="safety-tip">
-            <b>AI异常提醒规则</b>
-            <text>如果出现持续高热、症状加重、胸痛、呼吸困难、伤口流脓或自行停药，系统会标记为异常恢复信号。</text>
-          </view>
-
           <view class="scroll-space"></view>
         </scroll-view>
 
-        <button class="submit" :loading="submitting" @tap="submitForm">提交并生成 AI 反馈</button>
+        <button class="submit" :loading="submitting" @tap="submitForm">提交随访</button>
       </view>
     </view>
   </scroll-view>
@@ -169,20 +161,25 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { getGatewayFollowUpPlans, getGatewayPendingFollowUps, submitGatewayFollowUp } from '@/api/gateway-visit-records'
 import { getFollowUpDetail, getFollowUpPlans, getPendingFollowUps, submitFollowUp } from '@/api/patient'
 import type { FollowUpPlan, FollowUpRecord } from '@/types/api'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
-type FollowUpDetail = FollowUpRecord & { aiAnalysis?: string; abnormalFlag?: number }
+type TaskId = number | string
+type Plan = Omit<FollowUpPlan, 'id'> & { id: TaskId }
+type Task = Omit<FollowUpRecord, 'id' | 'planId'> & { id: TaskId; planId?: TaskId }
+type FollowUpDetail = Pick<FollowUpRecord, 'aiAnalysis' | 'abnormalFlag'>
 
 const loading = ref(false)
 const submitting = ref(false)
 const showForm = ref(false)
-const plans = ref<FollowUpPlan[]>([])
-const pending = ref<FollowUpRecord[]>([])
-const current = ref<FollowUpRecord>()
+const plans = ref<Plan[]>([])
+const pending = ref<Task[]>([])
+const current = ref<Task>()
 const lastResult = ref<FollowUpDetail | null>(null)
-const expandedPlanIds = ref<number[]>([])
+const expandedPlanIds = ref<TaskId[]>([])
 
 const recoveryOptions = ['明显好转', '略有好转', '无明显变化', '症状加重']
 const medicineOptions = ['按时服药', '偶尔漏服', '已自行停药']
@@ -196,7 +193,7 @@ const form = reactive({
 
 const completedTotal = computed(() => plans.value.reduce((n, x) => n + (x.completedTimes || 0), 0))
 const groupedPending = computed(() => {
-  const map = new Map<number, { planId: number; name: string; items: FollowUpRecord[] }>()
+  const map = new Map<TaskId, { planId: TaskId; name: string; items: Task[] }>()
   pending.value.forEach(item => {
     const planId = item.planId || 0
     if (!map.has(planId)) {
@@ -210,9 +207,9 @@ const groupedPending = computed(() => {
   }))
 })
 
-const progress = (x: FollowUpPlan) => Math.min(100, Math.round(((x.completedTimes || 0) / Math.max(1, x.totalTimes || 1)) * 100))
-const planName = (id?: number) => plans.value.find(x => x.id === id)?.disease || '康复情况随访'
-const groupTaskOrder = (group: { items: FollowUpRecord[] }, x: FollowUpRecord) => group.items.findIndex(y => y.id === x.id) + 1 || 1
+const progress = (x: Plan) => Math.min(100, Math.round(((x.completedTimes || 0) / Math.max(1, x.totalTimes || 1)) * 100))
+const planName = (id?: TaskId) => plans.value.find(x => x.id === id)?.disease || '康复情况随访'
+const groupTaskOrder = (group: { items: Task[] }, x: Task) => group.items.findIndex(y => y.id === x.id) + 1 || 1
 const toDate = (v?: string) => (v ? new Date(v) : new Date())
 const day = (v?: string) => String(toDate(v).getDate()).padStart(2, '0')
 const month = (v?: string) => `${toDate(v).getMonth() + 1}月`
@@ -226,6 +223,14 @@ const timeText = (v?: string) => {
 async function loadData() {
   loading.value = true
   try {
+    if (USE_UNIFIED_GATEWAY) {
+      const [resultPlans, resultTasks] = await Promise.all([getGatewayFollowUpPlans(), getGatewayPendingFollowUps()])
+      plans.value = resultPlans.items.map(item => ({ id: item.id, disease: item.disease, planType: item.plan_type,
+        totalTimes: item.total_times, completedTimes: item.completed_times }))
+      pending.value = resultTasks.items.map(item => ({ id: item.id, planId: item.plan_id,
+        followUpTime: new Date(item.due_at_ms).toISOString() }))
+      return
+    }
     const [p, r] = await Promise.all([
       getFollowUpPlans({ page: 1, size: 20 }),
       getPendingFollowUps({ page: 1, size: 30 })
@@ -239,11 +244,11 @@ async function loadData() {
   }
 }
 
-function isExpanded(planId: number) {
+function isExpanded(planId: TaskId) {
   return expandedPlanIds.value.includes(planId)
 }
 
-function toggleGroup(planId: number) {
+function toggleGroup(planId: TaskId) {
   if (isExpanded(planId)) {
     expandedPlanIds.value = expandedPlanIds.value.filter(id => id !== planId)
   } else {
@@ -251,32 +256,39 @@ function toggleGroup(planId: number) {
   }
 }
 
-function openSubmit(item: FollowUpRecord) {
+function openSubmit(item: Task) {
   current.value = item
-  form.recovery = '略有好转'
-  form.temperature = '36.7'
+  form.recovery = ''
+  form.temperature = ''
   form.symptoms = ''
-  form.medicine = '按时服药'
-  form.wound = '无'
+  form.medicine = ''
+  form.wound = ''
   showForm.value = true
 }
 
 async function submitForm() {
-  if (!current.value) return
+  if (!current.value || submitting.value) return
   if (!form.symptoms.trim()) {
     return uni.showToast({ title: '请填写当前症状', icon: 'none' })
   }
   submitting.value = true
   try {
-    await submitFollowUp(current.value.id, { ...form })
-    const detail = await getFollowUpDetail(current.value.id) as FollowUpDetail
+    const id = current.value.id
+    let detail: FollowUpDetail
+    if (USE_UNIFIED_GATEWAY) {
+      const result = await submitGatewayFollowUp(String(id), { ...form })
+      detail = { aiAnalysis: result.ai_analysis ?? undefined, abnormalFlag: result.abnormal_flag ?? undefined }
+    } else {
+      await submitFollowUp(Number(id), { ...form })
+      detail = await getFollowUpDetail(Number(id)) as FollowUpDetail
+    }
     lastResult.value = detail
     showForm.value = false
 
     if (detail.abnormalFlag === 1) {
       uni.showModal({
         confirmColor: '#8D452F',
-        title: 'AI发现异常信号',
+        title: '请留意随访反馈',
         content: detail.aiAnalysis || '建议尽快联系医生并安排复诊。',
         showCancel: false,
         confirmText: '查看反馈'
@@ -284,8 +296,8 @@ async function submitForm() {
     } else {
       uni.showModal({
         confirmColor: '#8D452F',
-        title: 'AI随访分析完成',
-        content: detail.aiAnalysis || '目前恢复情况总体平稳，请继续按医嘱康复。',
+        title: '随访已提交',
+        content: detail.aiAnalysis || '已收到您的随访记录。',
         showCancel: false,
         confirmText: '知道了'
       })

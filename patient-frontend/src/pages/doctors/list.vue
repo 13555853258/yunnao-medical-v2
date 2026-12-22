@@ -72,7 +72,7 @@
         <text v-if="doctor.departmentName" class="department-name">{{ doctor.departmentName }}</text>
         <text v-if="doctor.specialty" class="specialty">擅长：{{ doctor.specialty }}</text>
         <view class="card-footer">
-          <text v-if="!USE_UNIFIED_GATEWAY" class="schedule-hint">查看出诊时间与可预约号源</text>
+          <text class="schedule-hint">查看出诊时间与可预约号源</text>
           <text class="detail-link">医生主页 ›</text>
         </view>
       </view>

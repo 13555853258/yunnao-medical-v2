@@ -1,0 +1,59 @@
+import { requestGateway } from '@/utils/request'
+
+interface PatientPage<T> {
+  items: T[]
+  total: number
+}
+
+export interface OutpatientRecord {
+  id: string
+  diagnosis?: string
+  doctor_name?: string
+  chief_complaint?: string
+  present_illness?: string
+  past_history?: string
+  physical_examination?: string
+  treatment?: string
+  created_at_ms: number
+  demo: boolean
+}
+
+export interface PatientFollowUpPlan {
+  id: string
+  disease: string
+  plan_type: string
+  total_times: number
+  completed_times: number
+}
+
+export interface PatientFollowUpTask {
+  id: string
+  plan_id: string
+  due_at_ms: number
+  ai_analysis?: string | null
+  abnormal_flag?: number | null
+}
+
+const root = '/v1/ai-triage'
+
+export function getOutpatientRecords(limit: number, offset: number) {
+  return requestGateway<PatientPage<OutpatientRecord>>({ url: `${root}/outpatient-records`, data: { limit, offset } })
+}
+
+export function getOutpatientRecord(id: string) {
+  return requestGateway<OutpatientRecord>({ url: `${root}/outpatient-records/${encodeURIComponent(id)}` })
+}
+
+export function getGatewayFollowUpPlans() {
+  return requestGateway<PatientPage<PatientFollowUpPlan>>({ url: `${root}/follow-ups/plans`, data: { limit: 20 } })
+}
+
+export function getGatewayPendingFollowUps() {
+  return requestGateway<PatientPage<PatientFollowUpTask>>({ url: `${root}/follow-ups/pending`, data: { limit: 30 } })
+}
+
+export function submitGatewayFollowUp(id: string, answers: Record<string, string>) {
+  return requestGateway<PatientFollowUpTask>({
+    url: `${root}/follow-ups/${encodeURIComponent(id)}/submit`, method: 'POST', data: { answers },
+  })
+}

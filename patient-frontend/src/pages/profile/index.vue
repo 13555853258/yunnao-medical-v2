@@ -21,10 +21,11 @@
     </view>
 
     <view class="card">
-      <view @tap="openLegacyPage('/pages/registrations/list')"><text>挂号记录</text><text>{{ USE_UNIFIED_GATEWAY ? '待接入' : '查看全部记录 ›' }}</text></view>
-      <view @tap="go('/pages/medical-records/list')"><text>电子病历</text><text>查看就诊病历 ›</text></view>
-      <view @tap="openLegacyPage('/pages/reports/list')"><text>检查报告</text><text>{{ USE_UNIFIED_GATEWAY ? '待接入' : '查看检查结果 ›' }}</text></view>
-      <view @tap="openLegacyPage('/pages/prescriptions/list')"><text>我的处方</text><text>{{ USE_UNIFIED_GATEWAY ? '待接入' : '查看处方记录 ›' }}</text></view>
+      <view @tap="openPatientPage('/pages/registrations/list')"><text>挂号记录</text><text>查看全部记录 ›</text></view>
+      <view @tap="openPatientPage('/pages/medical-records/list')"><text>电子病历</text><text>查看就诊病历 ›</text></view>
+      <view @tap="openPatientPage('/pages/reports/list')"><text>检查报告</text><text>查看检查结果 ›</text></view>
+      <view @tap="openPatientPage('/pages/prescriptions/list')"><text>我的处方</text><text>查看处方记录 ›</text></view>
+      <view @tap="openPatientPage('/pages/ai/followup')"><text>智能随访</text><text>查看随访计划 ›</text></view>
     </view>
 
     <button v-if="USE_UNIFIED_GATEWAY && auth.isLoggedIn()" class="logout-button" @tap="logout">退出登录</button>
@@ -38,7 +39,7 @@ import { onShow } from '@dcloudio/uni-app'
 import { useAuthStore } from '@/stores/auth'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { getPatientHealthInfo } from '@/utils/patient-health-profile'
-import { LEGACY_FEATURE_UNAVAILABLE, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const auth = useAuthStore()
 const profileHint = USE_UNIFIED_GATEWAY ? '补充年龄、慢性病和过敏史' : '补充年龄、既往病史和过敏史'
@@ -46,16 +47,17 @@ const healthSummary = ref(profileHint)
 const go = (url: string) => uni.navigateTo({ url })
 
 const accountName = computed(() => {
-  if (USE_UNIFIED_GATEWAY) return auth.gatewayUsername || (auth.gatewayProfile ? '患者' : '')
+  if (USE_UNIFIED_GATEWAY) return auth.gatewayContact?.display_name || auth.gatewayUsername || (auth.gatewayProfile ? '患者' : '')
   return auth.patient?.name || ''
 })
 
 const profileCaption = computed(() => {
-  if (USE_UNIFIED_GATEWAY) return auth.gatewayProfile?.patient_id || '登录后管理健康档案'
+  if (USE_UNIFIED_GATEWAY) return auth.gatewayContact?.phone || auth.gatewayProfile?.patient_id || '登录后管理健康档案'
   return auth.patient?.phone || '登录后管理健康档案'
 })
 
 const avatarUrl = computed(() => {
+  if (USE_UNIFIED_GATEWAY) return auth.gatewayAvatarUrl
   const avatar = auth.patient?.avatar
   return avatar ? (avatar.startsWith('/') ? API_BASE_URL + avatar : avatar) : ''
 })
@@ -84,19 +86,15 @@ function refreshHealthSummary() {
 
 async function loadProfile() {
   try {
-    await auth.loadProfile()
+    await Promise.all([auth.loadProfile(), USE_UNIFIED_GATEWAY ? auth.loadGatewayContact() : undefined])
   } catch (error) {
     showError(error)
   }
   refreshHealthSummary()
 }
 
-function openLegacyPage(url: string) {
-  if (USE_UNIFIED_GATEWAY) {
-    uni.showToast({ title: LEGACY_FEATURE_UNAVAILABLE, icon: 'none' })
-    return
-  }
-  go(url)
+function openPatientPage(url: string) {
+  go(auth.isLoggedIn() ? url : '/pages/auth/index')
 }
 
 function logout() {

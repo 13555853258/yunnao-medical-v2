@@ -1,20 +1,67 @@
-<template><view class="page"><view class="tabs"><text v-for="s in statuses" :key="s" :class="{on:status===s}" @tap="change(s)">{{s||'全部'}}</text></view><view v-for="r in list" :key="r.id" class="card" @tap="open(r.id)"><view class="head"><text>{{r.departmentName}}</text><text class="status">{{r.status}}</text></view><text class="doctor">{{r.doctorName}} 医生</text><view class="time">{{r.registrationDate}} · {{r.timeSlot}}</view><view class="foot">预约编号 YN{{String(r.id).padStart(6,'0')}} <text>查看详情 ›</text></view></view><view v-if="!list.length" class="empty">还没有相关挂号记录</view></view></template>
+<template>
+  <view class="page">
+    <view v-if="checkingIn" class="check-in-note">请打开今天的待就诊预约办理报到。</view>
+    <view class="tabs">
+      <text v-for="s in statuses" :key="s" :class="{ on: status === s }" @tap="change(s)">{{ s || '全部' }}</text>
+    </view>
+    <view v-for="r in list" :key="r.id" class="card" @tap="open(r.id)">
+      <view class="head">
+        <text>{{ r.departmentName }}</text>
+        <text class="status">{{ r.status === '待就诊' && r.checkedInAtMs != null ? '已报到' : r.status }}</text>
+      </view>
+      <text class="doctor">{{ r.doctorName }} 医生</text>
+      <view class="time">{{ r.registrationDate }} · {{ r.timeSlot }}</view>
+      <view class="foot">
+        预约编号 {{ typeof r.id === 'number' ? 'YN' + String(r.id).padStart(6, '0') : r.id }}
+        <text>{{ checkingIn && canCheckIn(r) ? '去报到 ›' : '查看详情 ›' }}</text>
+      </view>
+    </view>
+    <view v-if="loading && !list.length" class="empty">正在查询预约</view>
+    <view v-else-if="!list.length && errorText" class="empty">
+      <text>{{ errorText }}</text>
+      <button class="load-more" @tap="load">重新加载</button>
+    </view>
+    <view v-else-if="!list.length" class="empty">还没有相关挂号记录</view>
+    <button v-if="hasMore" class="load-more" :loading="loading" :disabled="loading" @tap="loadMore">加载更多</button>
+  </view>
+</template>
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { onShow } from '@dcloudio/uni-app'
+import { ref } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { appointmentDetailUrl, canCheckIn } from '@/api/gateway-triage'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 import { useRegistrationsStore } from '@/stores/registrations'
+import type { RegistrationStatus } from '@/types/api'
 
 const registrationStore = useRegistrationsStore()
-const { records: list, activeStatus: status } = storeToRefs(registrationStore)
-const statuses = ['', '待就诊', '就诊中', '已就诊', '已取消']
+const { records: list, activeStatus: status, loading, hasMore } = storeToRefs(registrationStore)
+const statuses: (RegistrationStatus | '')[] = ['', '待就诊', '就诊中', '已就诊', '已取消']
+const checkingIn = ref(false)
+const errorText = ref('')
+
 async function load() {
-  try { await registrationStore.load() } catch (error) { showError(error) }
+  await change(status.value)
 }
-async function change(value: string) {
-  try { await registrationStore.changeStatus(value) } catch (error) { showError(error) }
+async function change(value: RegistrationStatus | '') {
+  errorText.value = ''
+  try {
+    await registrationStore.changeStatus(value)
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : '暂时无法查询预约'
+    if (list.value.length) showError(error)
+  }
 }
-const open = (id: number) => uni.navigateTo({ url: `/pages/registrations/detail?id=${id}` })
+async function loadMore() {
+  try { await registrationStore.loadMore() } catch (error) { showError(error) }
+}
+const open = (id: number | string) => uni.navigateTo({ url: appointmentDetailUrl(id) })
+
+onLoad(query => {
+  checkingIn.value = USE_UNIFIED_GATEWAY && query?.checkIn === '1'
+  if (checkingIn.value) status.value = '待就诊'
+})
 onShow(load)
 </script>
 <style scoped>
@@ -30,6 +77,8 @@ onShow(load)
 .foot { margin-top: 20rpx; padding-top: 17rpx; border-top: 1rpx solid var(--yn-line); color: var(--yn-muted); font-size: 20rpx; }
 .foot text { float: right; color: var(--yn-teal-mark); }
 .empty { padding: 170rpx 0; color: var(--yn-muted); text-align: center; font-size: 23rpx; }
+.check-in-note { margin-bottom: 16rpx; color: var(--yn-teal-text); font-size: 24rpx; }
+.load-more { margin: 20rpx auto 0; background: var(--yn-accent); color: var(--yn-accent-ink); font-size: 25rpx; }
 /* PUMCH visual treatment */
 .page { background: #F7F8F7; color: #202621; }
 .tabs { border-bottom-color: #D5DAD6; background: #fff; }

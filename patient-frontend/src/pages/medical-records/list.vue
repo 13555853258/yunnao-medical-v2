@@ -3,9 +3,13 @@
     <view class="hero">
       <text class="tag">MEDICAL RECORD</text>
       <text class="title">电子病历</text>
-      <text class="sub">{{ USE_UNIFIED_GATEWAY ? '选择一条记录，查看问诊详情。' : '选择一条病历，查看诊疗详情。' }}</text>
+      <text class="sub">选择一条记录，查看就诊详情。</text>
     </view>
 
+    <view v-if="USE_UNIFIED_GATEWAY" class="record-types">
+      <button size="mini" :class="{ selected: recordType === 'outpatient' }" :disabled="loading" @tap="switchType('outpatient')">门诊病历</button>
+      <button size="mini" :class="{ selected: recordType === 'consult' }" :disabled="loading" @tap="switchType('consult')">在线问诊</button>
+    </view>
     <view class="summary">
       <view v-if="!USE_UNIFIED_GATEWAY">
         <text class="summary-count">{{ total }}</text>
@@ -20,7 +24,7 @@
     <navigator
       v-for="item in records"
       :key="item.id"
-      :url="`/pages/medical-records/detail?id=${encodeURIComponent(item.id)}`"
+      :url="`/pages/medical-records/detail?id=${encodeURIComponent(item.id)}&type=${recordType}`"
       class="record-card"
       hover-class="record-pressed"
     >
@@ -39,7 +43,7 @@
     </view>
     <view v-else-if="!records.length" class="empty">
       <text class="empty-title">暂无电子病历</text>
-      <text>{{ USE_UNIFIED_GATEWAY ? '问诊记录会显示在这里。' : '医生保存的病历会显示在这里。' }}</text>
+      <text>{{ recordType === 'consult' ? '在线问诊记录会显示在这里。' : '医生保存的病历会显示在这里。' }}</text>
     </view>
 
     <button v-if="hasMore" class="load-more" :loading="loading" @tap="loadData">加载更多</button>
@@ -50,6 +54,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { gatewayRecordStateLabel, getGatewayRecords } from '@/api/gateway-records'
+import { getOutpatientRecords } from '@/api/gateway-visit-records'
 import { getMedicalRecords } from '@/api/patient'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
@@ -69,13 +74,32 @@ const nextPage = ref(1)
 const total = ref(0)
 const hasMore = ref(false)
 const records = ref<RecordListItem[]>([])
+const recordType = ref<'outpatient' | 'consult'>('outpatient')
+
+async function switchType(type: typeof recordType.value) {
+  if (loading.value || type === recordType.value) return
+  recordType.value = type
+  records.value = []
+  nextPage.value = 1
+  hasMore.value = false
+  await loadData()
+}
 
 async function loadData() {
   if (loading.value) return
   loading.value = true
   loadError.value = ''
   try {
-    if (USE_UNIFIED_GATEWAY) {
+    if (USE_UNIFIED_GATEWAY && recordType.value === 'outpatient') {
+      const offset = (nextPage.value - 1) * pageSize
+      const result = await getOutpatientRecords(pageSize, offset)
+      records.value = records.value.concat(result.items.map(item => ({
+        id: item.id, title: item.diagnosis || '门诊病历', doctorName: item.doctor_name || '接诊医生未记录',
+        date: item.created_at_ms > 0 ? new Date(item.created_at_ms + 8 * 3600000).toISOString().slice(0, 10) : '暂无时间',
+        status: item.demo ? '演示病历' : '已归档',
+      })))
+      hasMore.value = offset + result.items.length < result.total
+    } else if (USE_UNIFIED_GATEWAY) {
       const result = await getGatewayRecords(pageSize + 1, (nextPage.value - 1) * pageSize)
       const sessions = result.sessions ?? []
       records.value = records.value.concat(sessions.slice(0, pageSize).map(session => ({
@@ -112,6 +136,11 @@ async function loadData() {
 onMounted(loadData)
 </script>
 
+<style scoped>
+.record-types { display: flex; gap: 16rpx; margin: 0 0 18rpx; }
+.record-types button { margin: 0; background: #fff; color: var(--yn-ink); border: 1rpx solid var(--yn-line); }
+.record-types .selected { background: var(--yn-accent); color: #fff; }
+</style>
 <style scoped>
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-hover); color: var(--yn-ink); }
 .hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); }

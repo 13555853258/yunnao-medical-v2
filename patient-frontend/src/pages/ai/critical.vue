@@ -2,8 +2,8 @@
   <view class="page">
     <view class="hero">
       <text class="tag">CRITICAL VALUE WARNING</text>
-      <text class="title">AI危急值智能预警</text>
-      <text class="sub">AI 实时监控检验结果，识别高风险指标并联动医生与检验科。</text>
+      <text class="title">{{ USE_UNIFIED_GATEWAY ? '危急值提醒' : 'AI危急值智能预警' }}</text>
+      <text class="sub">{{ USE_UNIFIED_GATEWAY ? '查看检验预警记录和处理状态。' : 'AI 实时监控检验结果，识别高风险指标并联动医生与检验科。' }}</text>
     </view>
 
     <view class="overview">
@@ -18,14 +18,14 @@
         <view class="alarm">!</view>
         <view class="head-main">
           <text class="warning-title">{{ criticalTitle(item.criticalItems) }}</text>
-          <text class="warning-time">{{ formatTime(item.createTime) }}</text>
+          <text class="warning-time">{{ formatTime(item.createTime) }}{{ item.demo ? ' · 演示数据' : '' }}</text>
         </view>
         <text class="status" :class="item.status">{{ statusText(item.status) }}</text>
       </view>
-      <view class="info-row"><text>报告编号</text><text>EX{{ String(item.examinationId).padStart(6, '0') }}</text></view>
+      <view class="info-row"><text>报告编号</text><text>{{ formatCareId(item.examinationId, 'EX') }}</text></view>
       <view class="critical-detail">{{ item.criticalItems || '检验结果达到危急值范围，请尽快联系医生。' }}</view>
       <view class="info-row"><text>开单医生</text><text>{{ doctorDisplayName(item.doctorName) }}</text></view>
-      <view class="info-row"><text>检验科处置</text><text class="urgent">{{ item.labRemark || '已标记加急复核' }}</text></view>
+      <view class="info-row"><text>检验科处置</text><text class="urgent">{{ item.labRemark || (USE_UNIFIED_GATEWAY ? '暂无处置信息' : '已标记加急复核') }}</text></view>
       <view v-if="item.doctorRemark" class="doctor-note">
         <text>医生处理意见</text><text>{{ item.doctorRemark }}</text>
       </view>
@@ -34,8 +34,8 @@
 
     <view v-if="!loading && !warnings.length" class="empty">
       <view class="empty-icon">✓</view>
-      <text class="empty-title">暂未发现危急值</text>
-      <text class="empty-text">系统会持续监控您的检验结果，出现高风险指标时将在这里提醒。</text>
+      <text class="empty-title">{{ USE_UNIFIED_GATEWAY ? '暂无危急值记录' : '暂未发现危急值' }}</text>
+      <text v-if="!USE_UNIFIED_GATEWAY" class="empty-text">系统会持续监控您的检验结果，出现高风险指标时将在这里提醒。</text>
     </view>
 
     <view class="tips">
@@ -48,11 +48,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onPullDownRefresh } from '@dcloudio/uni-app'
-import { getPatientCriticalWarnings } from '@/api/patient'
-import type { CriticalValueWarning } from '@/types/api'
+import { formatCareId, getPatientCriticalWarnings, type CareCriticalValue, type CareId } from '@/api/gateway-care'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
-const warnings = ref<CriticalValueWarning[]>([])
+const warnings = ref<CareCriticalValue[]>([])
 const loading = ref(false)
 const pendingCount = computed(() => warnings.value.filter(x => x.status !== 'processed').length)
 const processedCount = computed(() => warnings.value.filter(x => x.status === 'processed').length)
@@ -85,8 +85,9 @@ function doctorDisplayName(value?: string) {
 function formatTime(value?: string) {
   return value ? value.replace('T', ' ').slice(0, 16) : '--'
 }
-function goReport(id: number) {
-  if (id > 0) uni.navigateTo({ url: `/pages/reports/detail?id=${id}` })
+function goReport(id: CareId) {
+  if (typeof id === 'number' && id <= 0) return
+  uni.navigateTo({ url: `/pages/reports/detail?id=${encodeURIComponent(id)}` })
 }
 </script>
 

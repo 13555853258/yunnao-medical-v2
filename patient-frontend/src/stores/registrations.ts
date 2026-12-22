@@ -1,34 +1,58 @@
 ﻿import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { listGatewayBookings } from '@/api/gateway-triage'
+import type { BookingRecord } from '@/api/gateway-triage'
 import { getRegistrations } from '@/api/patient'
-import type { Registration } from '@/types/api'
+import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import type { RegistrationStatus } from '@/types/api'
 
 export const useRegistrationsStore = defineStore('patient-registrations', () => {
-  const records = ref<Registration[]>([])
-  const activeStatus = ref('')
+  const records = ref<BookingRecord[]>([])
+  const activeStatus = ref<RegistrationStatus | ''>('')
   const loading = ref(false)
+  const hasMore = ref(false)
+  const pageSize = 20
+  let sequence = 0
   const allCount = computed(() => records.value.length)
   const pendingCount = computed(() => records.value.filter(item => item.status === '待就诊').length)
 
-  async function load(status = activeStatus.value) {
-    if (!uni.getStorageSync('patient_token')) {
+  async function load(status = activeStatus.value, append = false) {
+    const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
+    const loadId = ++sequence
+    if (!token) {
       records.value = []
+      hasMore.value = false
+      loading.value = false
       return
     }
+    if (activeStatus.value !== status) records.value = []
     loading.value = true
     activeStatus.value = status
     try {
-      const result = await getRegistrations({ status: status || undefined, page: 1, size: 50 })
-      records.value = result.content || []
+      if (USE_UNIFIED_GATEWAY) {
+        const page = await listGatewayBookings(pageSize + 1, append ? records.value.length : 0, status || undefined)
+        if (loadId !== sequence || uni.getStorageSync(PATIENT_TOKEN_KEY) !== token) return
+        const visible = page.slice(0, pageSize)
+        records.value = append ? [...records.value, ...visible] : visible
+        hasMore.value = page.length > pageSize
+      } else {
+        const result = await getRegistrations({ status: status || undefined, page: 1, size: 50 })
+        if (loadId === sequence) records.value = result.content || []
+      }
+    } catch (error) {
+      if (loadId === sequence) throw error
     } finally {
-      loading.value = false
+      if (loadId === sequence) loading.value = false
     }
   }
 
-  async function changeStatus(status: string) {
-    activeStatus.value = status
+  async function changeStatus(status: RegistrationStatus | '') {
     await load(status)
   }
 
-  return { records, activeStatus, loading, allCount, pendingCount, load, changeStatus }
+  async function loadMore() {
+    if (!loading.value && hasMore.value) await load(activeStatus.value, true)
+  }
+
+  return { records, activeStatus, loading, hasMore, allCount, pendingCount, load, changeStatus, loadMore }
 })

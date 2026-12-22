@@ -55,21 +55,23 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { appointmentDetailUrl, confirmGatewayTriage, sendGatewayTriageMessage } from '@/api/gateway-triage'
+import type { BookingReply } from '@/api/gateway-triage'
 import { confirmTriageAppointment, sendTriageMessage, triageDisplayText } from '@/api/patient'
-import type { TriageReply } from '@/api/patient'
+import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const first = { role: 'agent', text: '你好。你哪里不舒服？可以说说症状和大概持续多久。' }
 const history = ref([first])
-const reply = ref<TriageReply>()
+const reply = ref<BookingReply>()
 const draft = ref('')
 const busy = ref(false)
 const pendingConfirmation = ref(false)
-const selected = ref<number>()
+const selected = ref<number | string>()
 const errorText = ref('')
 const selectedSlot = computed(() => reply.value?.slots.find(slot => slot.slotId === selected.value))
 
-function receive(result: TriageReply) {
-  history.value.push({ role: 'agent', text: triageDisplayText(result) })
+function receive(result: BookingReply, text = result.text) {
+  history.value.push({ role: 'agent', text })
   reply.value = result
   selected.value = undefined
   pendingConfirmation.value = false
@@ -78,12 +80,20 @@ function receive(result: TriageReply) {
 async function send() {
   const text = draft.value.trim()
   if (!text || busy.value || pendingConfirmation.value) return
+  if (!canUseTriage()) return
   busy.value = true
   errorText.value = ''
   try {
-    const result = await sendTriageMessage(text, reply.value?.sessionId)
-    history.value.push({ role: 'patient', text })
-    receive(result)
+    const sessionId = reply.value?.sessionId
+    if (USE_UNIFIED_GATEWAY) {
+      const result = await sendGatewayTriageMessage(text, sessionId)
+      history.value.push({ role: 'patient', text })
+      receive(result)
+    } else {
+      const result = await sendTriageMessage(text, sessionId)
+      history.value.push({ role: 'patient', text })
+      receive(result, triageDisplayText(result))
+    }
     draft.value = ''
   } catch (error) {
     errorText.value = error instanceof Error ? error.message : '发送失败，请重试'
@@ -92,7 +102,7 @@ async function send() {
   }
 }
 
-function selectSlot(slotId: number) {
+function selectSlot(slotId: number | string) {
   if (!busy.value && !pendingConfirmation.value) selected.value = slotId
 }
 
@@ -100,6 +110,7 @@ async function confirm() {
   const slot = selectedSlot.value
   const sessionId = reply.value?.sessionId
   if (!slot || !sessionId || busy.value) return
+  if (!canUseTriage()) return
   busy.value = true
   if (!pendingConfirmation.value) {
     const accepted = await new Promise<boolean>(resolve => uni.showModal({
@@ -118,7 +129,12 @@ async function confirm() {
   pendingConfirmation.value = true
   errorText.value = ''
   try {
-    receive(await confirmTriageAppointment(sessionId, slot.slotId))
+    if (typeof slot.slotId === 'string') {
+      receive(await confirmGatewayTriage(sessionId, slot.slotId))
+    } else {
+      const result = await confirmTriageAppointment(sessionId, slot.slotId)
+      receive(result, triageDisplayText(result))
+    }
   } catch (error) {
     errorText.value = error instanceof Error ? error.message : '未收到预约结果，请重试确认'
   } finally {
@@ -137,11 +153,19 @@ function reset() {
 }
 
 function openBooking() {
-  if (reply.value?.booking) uni.navigateTo({ url: `/pages/registrations/detail?id=${reply.value.booking.id}` })
+  if (reply.value?.booking) uni.navigateTo({ url: appointmentDetailUrl(reply.value.booking.id) })
 }
 
 function manualBooking() {
+  if (USE_UNIFIED_GATEWAY && !canUseTriage()) return
   uni.navigateTo({ url: '/pages/doctors/list' })
+}
+
+function canUseTriage() {
+  if (!USE_UNIFIED_GATEWAY || uni.getStorageSync(PATIENT_TOKEN_KEY)) return true
+  errorText.value = '请登录后使用导诊或挂号服务。'
+  uni.navigateTo({ url: '/pages/auth/index' })
+  return false
 }
 </script>
 

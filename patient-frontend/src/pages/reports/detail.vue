@@ -9,7 +9,7 @@
     <view class="base-card">
       <view>
         <text>报告编号</text>
-        <b>EX{{ String(report?.id || 0).padStart(6, '0') }}</b>
+        <b>{{ report ? formatCareId(report.id, 'EX') : '—' }}</b>
       </view>
       <view>
         <text>开单医生</text>
@@ -55,7 +55,7 @@
       </view>
     </view>
 
-    <button v-if="report?.status === '已完成' && report?.result" class="interpret-button" @tap="openInterpretation">AI 报告解读</button>
+    <button v-if="report?.status === '已完成' && report?.result" class="interpret-button" @tap="openInterpretation">{{ USE_UNIFIED_GATEWAY ? '报告解读' : 'AI 报告解读' }}</button>
     <view class="bottom-space"></view>
   </scroll-view>
 </template>
@@ -63,9 +63,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getExaminationDetail } from '@/api/patient'
-import type { Examination } from '@/types/api'
+import { formatCareId, getExaminationDetail, parseCareId, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 interface ResultRow {
   name: string
@@ -79,11 +79,11 @@ interface ResultRow {
 function openInterpretation() {
   const current = report.value
   if (current) {
-    uni.navigateTo({ url: `/pages/ai/report-detail?examinationId=${current.id}&reportName=${encodeURIComponent(cleanName(current.itemName))}` })
+    uni.navigateTo({ url: `/pages/ai/report-detail?examinationId=${encodeURIComponent(current.id)}&reportName=${encodeURIComponent(cleanName(current.itemName))}` })
   }
 }
 
-const report = ref<Examination | null>(null)
+const report = ref<CareExamination | null>(null)
 
 const rows = computed(() => parseResult(report.value?.result || ''))
 
@@ -152,7 +152,7 @@ function referenceText(row: ResultRow) {
 }
 
 onLoad(async (query) => {
-  const id = Number(query?.id)
+  const id = parseCareId(query?.id)
   if (!id) return uni.showToast({ title: '报告不存在', icon: 'none' })
   try {
     report.value = await getExaminationDetail(id)

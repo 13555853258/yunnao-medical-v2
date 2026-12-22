@@ -1,20 +1,20 @@
 <template>
   <view class="page">
     <view v-if="loading" class="loading-card">
-      <view class="loading-icon">AI</view>
-      <text class="loading-title">正在生成个性化用药说明...</text>
-      <text class="loading-text">正在结合处方、患者资料和诊断信息分析，请稍等。</text>
+      <view class="loading-icon">{{ USE_UNIFIED_GATEWAY ? '药' : 'AI' }}</view>
+      <text class="loading-title">{{ USE_UNIFIED_GATEWAY ? '正在加载用药说明…' : '正在生成个性化用药说明…' }}</text>
+      <text v-if="!USE_UNIFIED_GATEWAY" class="loading-text">正在结合处方、患者资料和诊断信息分析，请稍等。</text>
     </view>
 
     <view v-else-if="guide" class="guide">
       <view class="sheet-head">
         <view>
-          <text class="sheet-eyebrow">AI MEDICATION PLAN</text>
+          <text v-if="!USE_UNIFIED_GATEWAY" class="sheet-eyebrow">AI MEDICATION PLAN</text>
           <text class="sheet-title">个性化用药说明单</text>
-          <text class="sheet-number">处方编号：RX{{ String(guide.prescriptionId).padStart(6, '0') }}</text>
+          <text class="sheet-number">处方编号：{{ formatCareId(guide.prescriptionId, 'RX') }}</text>
         </view>
         <view class="status-wrap">
-          <text class="ai-live" :class="{ fallback: !guide.aiGenerated }">{{ guide.source || 'AI实时生成' }}</text>
+          <text class="ai-live" :class="{ fallback: !USE_UNIFIED_GATEWAY && !guide.aiGenerated }">{{ USE_UNIFIED_GATEWAY ? (guide.demo ? '演示数据' : '随处方提供') : (guide.source || 'AI实时生成') }}</text>
           <text class="status">{{ guide.prescriptionStatus || '已生成' }}</text>
         </view>
       </view>
@@ -81,8 +81,8 @@
       </view>
 
       <view class="ai-note">
-        <text>AI</text>
-        <view><b>智能生成说明</b><p>内容结合患者资料和处方生成，实际用药请以医生处方及药师交代为准。</p></view>
+        <text>{{ USE_UNIFIED_GATEWAY ? '注' : 'AI' }}</text>
+        <view><b>{{ USE_UNIFIED_GATEWAY ? '用药说明' : '智能生成说明' }}</b><p>{{ USE_UNIFIED_GATEWAY ? '实际用药请以处方和药师交代为准。' : '内容结合患者资料和处方生成，实际用药请以医生处方及药师交代为准。' }}</p></view>
       </view>
 
       <view class="bottom-actions">
@@ -104,7 +104,7 @@
     <view v-if="printPreview && guide" class="print-mask">
       <view class="print-sheet">
         <view class="print-brand"><text>云脑诊疗</text><b>患者用药指导单</b></view>
-        <text class="print-code">处方 RX{{ String(guide.prescriptionId).padStart(6, '0') }}</text>
+        <text class="print-code">处方 {{ formatCareId(guide.prescriptionId, 'RX') }}{{ guide.demo ? ' · 演示数据' : '' }}</text>
         <view class="print-patient">{{ guide.patientName }}　{{ guide.patientGender }}　{{ guide.patientAge }}岁</view>
         <view v-for="(medicine, index) in guide.medications" :key="index" class="print-medicine">
           <b>{{ index + 1 }}. {{ medicine.name }}（{{ medicine.specification }}）</b>
@@ -113,7 +113,7 @@
           <text>禁忌：{{ medicine.dietRestrictions }}</text>
           <text>注意：{{ medicine.precautions }}</text>
         </view>
-        <text class="print-footer">本说明由 AI 辅助生成，请以医嘱为准。</text>
+        <text class="print-footer">{{ USE_UNIFIED_GATEWAY ? '实际用药请以医生处方和药师交代为准。' : '本说明由 AI 辅助生成，请以医嘱为准。' }}</text>
         <view class="print-actions">
           <button @tap="printPreview = false">返回查看</button>
           <button class="confirm" :loading="printing" @tap="confirmPrint">确认打印</button>
@@ -126,17 +126,17 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { generateMedicationGuide, markMedicationGuidePrinted } from '@/api/patient'
-import type { MedicationGuide } from '@/types/api'
+import { formatCareId, generateMedicationGuide, markMedicationGuidePrinted, parseCareId, type CareId, type CareMedicationGuide } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-const guide = ref<MedicationGuide | null>(null)
+const guide = ref<CareMedicationGuide | null>(null)
 const loading = ref(false)
 const printing = ref(false)
 const printPreview = ref(false)
 
 onLoad((query) => {
-  const prescriptionId = Number(query?.prescriptionId)
+  const prescriptionId = parseCareId(query?.prescriptionId)
   if (!prescriptionId) {
     uni.showToast({ title: '处方信息不存在', icon: 'none' })
     return
@@ -144,9 +144,9 @@ onLoad((query) => {
   loadGuide(prescriptionId)
 })
 
-async function loadGuide(prescriptionId: number) {
+async function loadGuide(prescriptionId: CareId) {
   loading.value = true
-  uni.showLoading({ title: 'AI正在生成...' })
+  uni.showLoading({ title: USE_UNIFIED_GATEWAY ? '加载用药说明…' : 'AI正在生成…' })
   try {
     guide.value = await generateMedicationGuide(prescriptionId)
   } catch (error) {
@@ -162,11 +162,11 @@ function openPrint() {
 }
 
 async function confirmPrint() {
-  if (!guide.value) return
+  const current = guide.value
+  if (!current || printing.value) return
   printing.value = true
   try {
-    await markMedicationGuidePrinted(guide.value.id)
-    guide.value.printCount = (guide.value.printCount || 0) + 1
+    current.printCount = await markMedicationGuidePrinted(current)
     printPreview.value = false
     uni.showToast({ title: '打印任务已生成', icon: 'success' })
   } catch (error) {

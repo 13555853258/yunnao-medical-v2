@@ -16,6 +16,7 @@ interface RequestOptions {
   method?: HttpMethod
   data?: Record<string, unknown>
   auth?: boolean
+  requestId?: string
 }
 
 export function request<T>(options: RequestOptions): Promise<T> {
@@ -63,6 +64,7 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
   const method = options.method ?? 'GET'
   const header: Record<string, string> = { Accept: 'application/json' }
   if (token) header.Authorization = `Bearer ${token}`
+  if (options.requestId) header['X-Request-ID'] = options.requestId
   if (method !== 'GET') header['Content-Type'] = 'application/json;charset=utf-8'
 
   return new Promise((resolve, reject) => {

@@ -1,9 +1,9 @@
 <template>
   <view class="page">
     <view v-if="loading" class="loading-card">
-      <view class="loading-icon">AI</view>
-      <text class="loading-title">正在解读报告...</text>
-      <text class="loading-text">AI 正在分析指标异常、临床意义和复查建议。</text>
+      <view class="loading-icon">{{ USE_UNIFIED_GATEWAY ? '验' : 'AI' }}</view>
+      <text class="loading-title">{{ USE_UNIFIED_GATEWAY ? '正在加载报告解读…' : '正在解读报告…' }}</text>
+      <text v-if="!USE_UNIFIED_GATEWAY" class="loading-text">AI 正在分析指标异常、临床意义和复查建议。</text>
     </view>
 
     <view v-else-if="report" class="result">
@@ -11,9 +11,9 @@
         <view>
           <text class="eyebrow">REPORT INTERPRETATION</text>
           <text class="title">{{ displayReportName }}报告解读</text>
-          <text class="number">检查编号：EX{{ String(report.examinationId || examinationId).padStart(6, '0') }}</text>
+          <text class="number">检查编号：{{ reportIdLabel }}</text>
         </view>
-        <text class="status">AI已解读</text>
+        <text class="status">{{ report.demo ? '演示数据' : USE_UNIFIED_GATEWAY ? '已提供解读' : 'AI已解读' }}</text>
       </view>
 
       <view class="summary-card danger">
@@ -52,10 +52,10 @@
       </view>
 
       <view class="ai-note">
-        <text>AI</text>
+        <text>{{ USE_UNIFIED_GATEWAY ? '注' : 'AI' }}</text>
         <view>
           <b>辅助说明</b>
-          <p>AI 解读用于帮助理解报告，不能替代医生诊断。若症状明显或指标异常，请及时复诊。</p>
+          <p>{{ USE_UNIFIED_GATEWAY ? '请由医生结合就诊情况确认检验结果。' : 'AI 解读用于帮助理解报告，不能替代医生诊断。若症状明显或指标异常，请及时复诊。' }}</p>
         </view>
       </view>
 
@@ -74,14 +74,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getPatientInterpretation } from '@/api/patient'
-import type { ExaminationInterpretation } from '@/types/api'
+import { formatCareId, getPatientInterpretation, parseCareId, type CareId, type CareInterpretation } from '@/api/gateway-care'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
-const examinationId = ref(0)
+const examinationId = ref<CareId>()
 const reportName = ref('检验')
-const report = ref<ExaminationInterpretation | null>(null)
+const report = ref<CareInterpretation | null>(null)
 const loading = ref(false)
+const reportIdLabel = computed(() => {
+  const id = report.value?.examinationId ?? examinationId.value
+  return id === undefined ? '—' : formatCareId(id, 'EX')
+})
 interface AbnormalIndicator {
   name: string
   value: string
@@ -103,8 +107,7 @@ const abnormalIndicators = computed<AbnormalIndicator[]>(() => {
 })
 
 const displayReportName = computed(() => {
-  const itemName = (report.value as any)?.itemName
-  return itemName || reportName.value
+  return report.value?.itemName || reportName.value
 })
 
 const abnormalFallback = computed(() => {
@@ -124,7 +127,7 @@ function statusClass(status?: string) {
 }
 
 onLoad((query) => {
-  const id = Number(query?.examinationId)
+  const id = parseCareId(query?.examinationId)
   if (!id) {
     uni.showToast({ title: '报告信息不存在', icon: 'none' })
     return
@@ -136,9 +139,9 @@ onLoad((query) => {
   loadReport(id)
 })
 
-async function loadReport(id: number) {
+async function loadReport(id: CareId) {
   loading.value = true
-  uni.showLoading({ title: 'AI正在解读...' })
+  uni.showLoading({ title: USE_UNIFIED_GATEWAY ? '加载报告解读…' : 'AI正在解读…' })
   try {
     report.value = await getPatientInterpretation(id)
   } catch (error) {

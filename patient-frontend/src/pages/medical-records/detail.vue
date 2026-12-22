@@ -9,13 +9,13 @@
     <template v-else-if="record || consultation">
       <view class="heading">
         <text class="title">{{ consultation ? consultation.diagnosis || '问诊记录' : record?.diagnosis || '门诊病历' }}</text>
-        <text class="status">{{ consultation ? gatewayRecordStateLabel(consultation.final_state) : '已归档' }}</text>
+        <text class="status">{{ consultation ? gatewayRecordStateLabel(consultation.final_state) : demo ? '演示病历' : '已归档' }}</text>
       </view>
 
       <view class="record-info">
         <view class="info-row">
           <text class="info-label">{{ consultation ? '问诊编号' : '病历编号' }}</text>
-          <text>{{ consultation ? consultation.session_id : `MR${String(record?.id).padStart(6, '0')}` }}</text>
+          <text>{{ consultation ? consultation.session_id : USE_UNIFIED_GATEWAY ? recordId : `MR${String(recordId).padStart(6, '0')}` }}</text>
         </view>
         <view class="info-row">
           <text class="info-label">接诊医生</text>
@@ -54,12 +54,15 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { gatewayRecordStateLabel, getGatewayRecordDetail } from '@/api/gateway-records'
 import type { GatewayRecordDetail } from '@/api/gateway-records'
+import { getOutpatientRecord } from '@/api/gateway-visit-records'
 import { getMedicalRecordDetail } from '@/api/patient'
 import type { MedicalRecord } from '@/types/api'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const recordId = ref<number | string>()
-const record = ref<MedicalRecord>()
+const record = ref<Partial<MedicalRecord>>()
+const outpatient = ref(false)
+const demo = ref(false)
 const consultation = ref<GatewayRecordDetail>()
 const loading = ref(false)
 const errorMessage = ref('')
@@ -91,7 +94,16 @@ async function load() {
   loading.value = true
   errorMessage.value = ''
   try {
-    if (typeof recordId.value === 'string') {
+    if (typeof recordId.value === 'string' && outpatient.value) {
+      const item = await getOutpatientRecord(recordId.value)
+      demo.value = item.demo
+      record.value = {
+        diagnosis: item.diagnosis, doctorName: item.doctor_name, chiefComplaint: item.chief_complaint,
+        presentIllness: item.present_illness, pastHistory: item.past_history, physicalExamination: item.physical_examination,
+        treatment: item.treatment,
+        createTime: item.created_at_ms > 0 ? new Date(item.created_at_ms + 8 * 3600000).toISOString() : undefined,
+      }
+    } else if (typeof recordId.value === 'string') {
       consultation.value = await getGatewayRecordDetail(recordId.value)
     } else {
       record.value = await getMedicalRecordDetail(recordId.value)
@@ -105,6 +117,7 @@ async function load() {
 
 onLoad(query => {
   if (USE_UNIFIED_GATEWAY) {
+    outpatient.value = query?.type === 'outpatient'
     if (!query?.id) {
       errorMessage.value = '问诊编号无效，请返回列表重新选择。'
       return

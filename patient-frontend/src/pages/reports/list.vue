@@ -48,8 +48,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { getPatientExaminations } from '@/api/patient'
-import type { Examination } from '@/types/api'
+import { getPatientExaminations, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
 
 const loading = ref(false)
@@ -57,7 +56,7 @@ const page = ref(1)
 const size = 10
 const total = ref(0)
 const hasMore = ref(false)
-const reports = ref<Examination[]>([])
+const reports = ref<CareExamination[]>([])
 
 const completedCount = computed(() => reports.value.filter(x => x.status === '已完成').length)
 const pendingCount = computed(() => reports.value.filter(x => x.status !== '已完成').length)
@@ -77,8 +76,8 @@ function resultSummary(result: string) {
   return result.split(/[；;]/).filter(Boolean).slice(0, 1).join('；') || '已有检查结果'
 }
 
-function goDetail(item: Examination) {
-  uni.navigateTo({ url: `/pages/reports/detail?id=${item.id}` })
+function goDetail(item: CareExamination) {
+  uni.navigateTo({ url: `/pages/reports/detail?id=${encodeURIComponent(item.id)}` })
 }
 
 async function loadData(reset = false) {

@@ -78,11 +78,11 @@
 
           <view class="slot-list">
             <view v-if="!entry.slots.length" class="slot-empty">
-              {{ entry.failed ? '排班信息暂时无法加载' : '暂未公布出诊排班' }}
+              {{ entry.failed ? '排班信息暂时无法加载' : USE_UNIFIED_GATEWAY ? '暂无可预约号源' : '暂未公布出诊排班' }}
             </view>
             <view
               v-for="slot in entry.slots"
-              :key="slot.date + slot.timeSlot"
+              :key="slot.slotId || slot.date + slot.timeSlot"
               class="slot-row"
             >
               <view class="slot-info">
@@ -150,6 +150,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { listGatewayDoctors } from '@/api/gateway-doctors'
+import type { DirectoryDoctor } from '@/api/gateway-doctors'
+import { bookingConfirmationUrl, getGatewaySlots, hospitalDate } from '@/api/gateway-triage'
+import type { BookingAvailability } from '@/api/gateway-triage'
 import {
   getDepartments,
   getDoctorSchedule,
@@ -157,6 +161,7 @@ import {
 } from '@/api/patient'
 import type { ScheduleAvailability } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import type { Doctor } from '@/types/api'
 
 type DateOption = {
@@ -177,10 +182,10 @@ type FilterKey = 'period' | 'title' | 'source'
 
 const departmentId = ref(0)
 const departmentName = ref('门诊排班')
-const doctors = ref<Doctor[]>([])
-const doctorSchedules = ref<Record<number, ScheduleAvailability[]>>({})
+const doctors = ref<DirectoryDoctor[]>([])
+const doctorSchedules = ref<Record<string | number, BookingAvailability[]>>({})
 const scheduleDates = ref<string[]>([])
-const failedScheduleIds = ref<number[]>([])
+const failedScheduleIds = ref<(number | string)[]>([])
 const loading = ref(true)
 const loadFailed = ref(false)
 const selectedDate = ref('ALL')
@@ -188,7 +193,8 @@ const selectedPeriod = ref('全部时段')
 const selectedTitle = ref('全部职称')
 const selectedSource = ref('全天号源')
 const activeFilter = ref<FilterKey | ''>('')
-const expandedDoctorIds = ref<number[]>([])
+const expandedDoctorIds = ref<(number | string)[]>([])
+let selectedDepartment = ''
 
 const titleOptions = computed(() => [
   '全部职称',
@@ -220,7 +226,7 @@ const filterTitle = computed(() => {
 const filterOptions = computed(() => {
   if (activeFilter.value === 'period') return ['全部时段', '上午', '下午']
   if (activeFilter.value === 'title') return titleOptions.value
-  if (activeFilter.value === 'source') return ['全天号源', '仅看有号', '仅看已挂满']
+  if (activeFilter.value === 'source') return USE_UNIFIED_GATEWAY ? ['全天号源', '仅看有号'] : ['全天号源', '仅看有号', '仅看已挂满']
   return []
 })
 
@@ -266,6 +272,7 @@ const emptyCopy = computed(() => {
 })
 
 function todayDate() {
+  if (USE_UNIFIED_GATEWAY) return hospitalDate()
   const today = new Date()
   return [
     today.getFullYear(),
@@ -292,7 +299,7 @@ function dateStatus(date: string) {
   return slots.some(slot => slot.remaining > 0) ? '有号' : '挂满'
 }
 
-function visibleSlots(doctorId: number) {
+function visibleSlots(doctorId: number | string) {
   let slots = doctorSchedules.value[doctorId] || []
 
   if (selectedDate.value !== 'ALL') {
@@ -353,19 +360,14 @@ function resetFilters() {
   selectedSource.value = '全天号源'
 }
 
-function toggleDoctor(id: number) {
+function toggleDoctor(id: number | string) {
   expandedDoctorIds.value = expandedDoctorIds.value.includes(id)
     ? expandedDoctorIds.value.filter(item => item !== id)
     : [...expandedDoctorIds.value, id]
 }
 
-function book(doctorId: number, slot: ScheduleAvailability) {
-  const query = [
-    'doctorId=' + doctorId,
-    'registrationDate=' + encodeURIComponent(slot.date),
-    'timeSlot=' + encodeURIComponent(slot.timeSlot),
-  ].join('&')
-  uni.navigateTo({ url: '/pages/booking/confirm?' + query })
+function book(doctorId: number | string, slot: BookingAvailability) {
+  if (slot.remaining > 0) uni.navigateTo({ url: bookingConfirmationUrl(doctorId, slot) })
 }
 
 function showWaitlistNotice() {
@@ -424,7 +426,7 @@ async function loadScheduleBatch(doctorList: Doctor[]) {
 }
 
 async function loadData() {
-  if (!departmentId.value) {
+  if (!USE_UNIFIED_GATEWAY && !departmentId.value) {
     loadFailed.value = true
     loading.value = false
     return
@@ -433,6 +435,30 @@ async function loadData() {
   loading.value = true
   loadFailed.value = false
   try {
+    if (USE_UNIFIED_GATEWAY) {
+      const [profiles, slots] = await Promise.all([
+        listGatewayDoctors(),
+        getGatewaySlots({ department: selectedDepartment || undefined }),
+      ])
+      departmentName.value = selectedDepartment || '门诊排班'
+      const scheduleMap: Record<string, BookingAvailability[]> = {}
+      const departmentDoctors = new Map<string | number, DirectoryDoctor>(profiles
+        .filter(doctor => !selectedDepartment || doctor.departmentName === selectedDepartment)
+        .map(doctor => [doctor.id, doctor]))
+      for (const slot of slots) {
+        const schedule = scheduleMap[slot.doctorId] ?? (scheduleMap[slot.doctorId] = [])
+        schedule.push(slot)
+        if (!departmentDoctors.has(slot.doctorId)) {
+          departmentDoctors.set(slot.doctorId, { id: slot.doctorId, name: slot.doctorName, departmentName: slot.department })
+        }
+      }
+      doctors.value = [...departmentDoctors.values()]
+      doctorSchedules.value = scheduleMap
+      scheduleDates.value = [...new Set(slots.map(slot => slot.date))].sort()
+      failedScheduleIds.value = []
+      uni.setNavigationBarTitle({ title: departmentName.value })
+      return
+    }
     const [departmentList, doctorList] = await Promise.all([
       getDepartments(),
       getDoctors(departmentId.value),
@@ -441,7 +467,7 @@ async function loadData() {
     departmentName.value = department?.name || '门诊排班'
     uni.setNavigationBarTitle({ title: departmentName.value })
     doctors.value = doctorList || []
-    await loadScheduleBatch(doctors.value)
+    await loadScheduleBatch(doctorList || [])
   } catch (error) {
     loadFailed.value = true
     showError(error)
@@ -450,12 +476,16 @@ async function loadData() {
   }
 }
 
-function openDoctor(id: number) {
-  uni.navigateTo({ url: '/pages/doctors/detail?id=' + id })
+function openDoctor(id: number | string) {
+  uni.navigateTo({ url: '/pages/doctors/detail?id=' + encodeURIComponent(id) })
 }
 
 onLoad(query => {
-  departmentId.value = Number(query?.departmentId)
+  if (USE_UNIFIED_GATEWAY) {
+    const name = String(query?.deptName || '')
+    try { selectedDepartment = decodeURIComponent(name) } catch { selectedDepartment = name }
+  }
+  else departmentId.value = Number(query?.departmentId)
   void loadData()
 })
 </script>

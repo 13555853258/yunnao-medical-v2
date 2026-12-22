@@ -13,8 +13,8 @@
       <view class="icon-wrap">
         <text class="wechat-icon">{{ USE_UNIFIED_GATEWAY ? '诊' : '微' }}</text>
       </view>
-      <text class="title">{{ USE_UNIFIED_GATEWAY ? '患者账号登录' : '微信授权登录' }}</text>
-      <text class="subtitle">{{ USE_UNIFIED_GATEWAY ? '请使用联合系统的患者账号' : '授权头像和昵称后，即可预约挂号、查看挂号记录和诊疗信息' }}</text>
+      <text class="title">{{ title }}</text>
+      <text class="subtitle">{{ USE_UNIFIED_GATEWAY ? '使用患者账号访问个人档案' : '授权头像和昵称后，即可预约挂号、查看挂号记录和诊疗信息' }}</text>
 
       <view v-if="!USE_UNIFIED_GATEWAY" class="wechat-profile-card">
         <button class="avatar-button" open-type="chooseAvatar" @chooseavatar="chooseAvatar">
@@ -50,7 +50,11 @@
         <text v-if="!USE_UNIFIED_GATEWAY" class="test-login-tip">无需微信授权，也能进入同一患者档案</text>
         <input v-model="testAccount" class="test-input" :maxlength="USE_UNIFIED_GATEWAY ? 64 : 50" :placeholder="USE_UNIFIED_GATEWAY ? '请输入患者账号' : '请输入测试账号'" placeholder-class="input-placeholder" />
         <input v-model="testPassword" class="test-input" password :maxlength="USE_UNIFIED_GATEWAY ? 72 : 50" placeholder="请输入登录密码" placeholder-class="input-placeholder" />
-        <button class="test-login-button" :loading="auth.loading" @tap="loginByAccount">{{ USE_UNIFIED_GATEWAY ? '登录' : '使用测试账号登录' }}</button>
+        <button class="test-login-button" :loading="auth.loading" @tap="loginByAccount">{{ accountAction }}</button>
+        <button v-if="USE_UNIFIED_GATEWAY" class="wechat-login-button" :disabled="auth.loading" @tap="toggleRegistration">{{ registering ? '返回登录' : '注册患者账号' }}</button>
+        <!-- #ifdef MP-WEIXIN -->
+        <button v-if="USE_UNIFIED_GATEWAY && !registering" class="wechat-login-button" :disabled="auth.loading" @tap="loginByWechat">使用已绑定的微信登录</button>
+        <!-- #endif -->
       </view>
       <text v-if="!USE_UNIFIED_GATEWAY" class="privacy-tip">仅用于本实训项目中的患者身份展示，不会用于其他用途</text>
     </view>
@@ -73,6 +77,15 @@ const savedAvatar = ref('')
 const saving = ref(false)
 const testAccount = ref('')
 const testPassword = ref('')
+const registering = ref(false)
+const title = computed(() => {
+  if (!USE_UNIFIED_GATEWAY) return '微信授权登录'
+  return registering.value ? '注册患者账号' : '患者账号登录'
+})
+const accountAction = computed(() => {
+  if (!USE_UNIFIED_GATEWAY) return '使用测试账号登录'
+  return registering.value ? '注册并登录' : '登录'
+})
 
 const previewUrl = computed(() => localAvatar.value || (savedAvatar.value ? (savedAvatar.value.startsWith('/') ? `${API_BASE_URL}${savedAvatar.value}` : savedAvatar.value) : ''))
 
@@ -132,12 +145,30 @@ async function loginByAccount() {
   if (!account || !password) return uni.showToast({ title: '请输入账号和密码', icon: 'none' })
   try {
     auth.logout()
-    if (USE_UNIFIED_GATEWAY) await auth.loginToGateway(account, password)
+    if (registering.value) await auth.registerWithGateway(account, password)
+    else if (USE_UNIFIED_GATEWAY) await auth.loginToGateway(account, password)
     else await auth.loginWithTestAccount(account, password)
-    uni.showToast({ title: '登录成功', icon: 'success' })
+    uni.showToast({ title: registering.value ? '注册成功' : '登录成功', icon: 'success' })
     setTimeout(() => uni.reLaunch({ url: '/pages/index/index' }), 350)
   } catch (e) {
     showError(e)
+  }
+}
+
+function toggleRegistration() {
+  if (auth.loading) return
+  registering.value = !registering.value
+  testPassword.value = ''
+}
+
+async function loginByWechat() {
+  if (auth.loading) return
+  try {
+    auth.logout()
+    await auth.loginWithGatewayWechat()
+    uni.reLaunch({ url: '/pages/index/index' })
+  } catch (error) {
+    showError(error)
   }
 }
 
@@ -169,6 +200,8 @@ onLoad(async () => {
 .auth-card { position: relative; z-index: 2; padding: 36rpx 30rpx; border: 1rpx solid #D5DAD6; border-radius: 8rpx; background: #fff; box-shadow: none; }
 .icon-wrap { display: flex; align-items: center; justify-content: center; width: 86rpx; height: 86rpx; margin: 0 auto 16rpx; border-radius: 8rpx; background: #E7F2EC; }
 .wechat-icon { color: #477F6B; font-size: 45rpx; font-weight: 800; }
+.wechat-login-button { margin: 16rpx 0 0; border: 1rpx solid #D5DAD6; background: #fff; color: #477F6B; font-size: 26rpx; }
+.wechat-login-button::after { border: 0; }
 .title, .subtitle { display: block; text-align: center; }
 .title { color: #202621; font-size: 42rpx; font-weight: 800; }
 .subtitle { width: 560rpx; max-width: 100%; margin: 16rpx auto 0; color: #4D5751; font-size: 24rpx; line-height: 1.6; }
