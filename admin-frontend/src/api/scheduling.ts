@@ -32,7 +32,23 @@ export interface Schedule {
   rule_text: string
   doctors: ScheduleDoctor[]
   slots: ScheduleSlot[]
+  locked_assignments?: ScheduleSlot[]
   published_at_ms?: number | null
+}
+
+export interface ScheduleRevision {
+  revision: number
+  status: 'DRAFT' | 'PUBLISHED'
+  created_at_ms: number
+  created_by: string
+}
+
+export interface ScheduleDiff {
+  from_revision: number
+  to_revision: number
+  added: ScheduleSlot[]
+  removed: ScheduleSlot[]
+  changed: Array<{ before: ScheduleSlot; after: ScheduleSlot }>
 }
 
 interface GatewayReply<T> {
@@ -50,6 +66,7 @@ interface ScheduleScope {
 interface ScheduleReply {
   schedule: Schedule | null
   issues: string[]
+  agent_summary?: string | null
 }
 
 interface ScheduleWeekReply {
@@ -60,6 +77,7 @@ interface ScheduleWeekReply {
 interface DraftRequest extends ScheduleScope {
   candidate_doctor_ids: string[]
   rule_text: string
+  locked_assignments?: ScheduleSlot[]
   revision?: number
 }
 
@@ -114,6 +132,28 @@ export function getScheduleWeek(week_start: string) {
   ))
 }
 
+export function getScheduleRevisions(scope: ScheduleScope) {
+  return gateway(client.get<GatewayReply<{ revisions: ScheduleRevision[] }>>(
+    '/v1/admin/schedules/revisions',
+    { headers: authorization(), params: scope },
+  ))
+}
+
+export function getScheduleRevision(scope: ScheduleScope & { revision: number }) {
+  const { revision, ...params } = scope
+  return gateway(client.get<GatewayReply<Schedule>>(
+    `/v1/admin/schedules/revisions/${revision}`,
+    { headers: authorization(), params },
+  ))
+}
+
+export function compareScheduleRevisions(scope: ScheduleScope & { from_revision: number; to_revision: number }) {
+  return gateway(client.get<GatewayReply<ScheduleDiff>>(
+    '/v1/admin/schedules/diff',
+    { headers: authorization(), params: scope },
+  ))
+}
+
 export function generateScheduleDraft(draft: DraftRequest) {
   return gateway(client.post<GatewayReply<ScheduleReply>>(
     '/v1/admin/schedules/draft',
@@ -122,7 +162,7 @@ export function generateScheduleDraft(draft: DraftRequest) {
   ))
 }
 
-export function saveScheduleDraft(draft: RevisionRequest & { slots: ScheduleSlot[] }) {
+export function saveScheduleDraft(draft: RevisionRequest & { slots: ScheduleSlot[]; locked_assignments?: ScheduleSlot[] }) {
   return gateway(client.put<GatewayReply<ScheduleReply>>(
     '/v1/admin/schedules/draft',
     draft,
@@ -134,6 +174,14 @@ export function publishSchedule(draft: RevisionRequest) {
   return gateway(client.post<GatewayReply<ScheduleReply>>(
     '/v1/admin/schedules/publish',
     draft,
+    { headers: authorization() },
+  ))
+}
+
+export function restoreScheduleRevision(request: ScheduleScope & { source_revision: number; revision: number }) {
+  return gateway(client.post<GatewayReply<ScheduleReply>>(
+    '/v1/admin/schedules/restore',
+    request,
     { headers: authorization() },
   ))
 }

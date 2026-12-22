@@ -39,6 +39,10 @@
         <strong>请核对排班规则</strong>
         <ul><li v-for="issue in issues" :key="issue">{{ issue }}</li></ul>
       </div>
+      <div v-if="agentSummary" class="notice agent-summary" role="status">
+        <strong>排班助手</strong>
+        <p>{{ agentSummary }}</p>
+      </div>
 
       <div class="control-row schedule-actions">
         <div class="view-controls">
@@ -65,9 +69,12 @@
             />
           </el-select>
         </div>
-        <span v-if="current" class="status" :class="{ published: current.status === 'PUBLISHED' }">
-          {{ current.status === 'PUBLISHED' ? '已发布' : '草稿' }} · 第 {{ current.revision }} 版
-        </span>
+        <div v-if="current" class="schedule-version-actions">
+          <span class="status" :class="{ published: current.status === 'PUBLISHED' }">
+            {{ current.status === 'PUBLISHED' ? '已发布' : '草稿' }} · 第 {{ current.revision }} 版
+          </span>
+          <el-button :disabled="busy !== ''" @click="toggleHistory">版本历史</el-button>
+        </div>
       </div>
 
       <div v-if="groups.length" class="table-scroll">
@@ -107,12 +114,19 @@
                     {{ doctorName(slot.doctor_id) }}
                   </button>
                   <span v-if="view !== 'week' || canEdit">{{ slot.capacity }} 个号</span>
+                  <span v-if="canEdit && isLocked(slot)" class="locked-label">已锁定</span>
+                  <el-button
+                    v-if="canEdit"
+                    link
+                    :disabled="busy !== '' || isLocked(slot)"
+                    @click="openSlot(slot, cell.date, row.timeSlot)"
+                  >编辑</el-button>
                   <el-button
                     v-if="canEdit"
                     link
                     :disabled="busy !== ''"
-                    @click="openSlot(slot, cell.date, row.timeSlot)"
-                  >编辑</el-button>
+                    @click="toggleSlotLock(slot)"
+                  >{{ isLocked(slot) ? '解锁' : '锁定' }}</el-button>
                 </div>
                 <span v-if="!cell.slots.length" class="no-shifts">—</span>
               </td>
@@ -125,13 +139,84 @@
       </p>
 
       <div v-if="canEdit" class="draft-actions">
-        <span v-if="dirty" class="unsaved" role="status">有未保存的调整</span>
+        <span v-if="dirty || locksChanged" class="unsaved" role="status">
+          {{ dirty ? '有未保存的调整' : '' }}{{ dirty && locksChanged ? ' · ' : '' }}{{ locksChanged ? '锁定设置未保存' : '' }}
+        </span>
         <el-button :disabled="busy !== ''" @click="openSlot(undefined, selectedDate, 'AM')">添加班次</el-button>
         <el-button :disabled="!dirty || busy !== ''" @click="saveDraft">保存草稿</el-button>
         <el-button type="primary" :disabled="dirty || rulesChanged || busy !== ''" @click="confirmPublish">
           发布排班
         </el-button>
       </div>
+    </section>
+
+    <section v-if="historyOpen && department && current" class="schedule-panel history-panel" aria-labelledby="history-title">
+      <header class="schedule-heading">
+        <h2 id="history-title">排班版本历史</h2>
+        <el-button :disabled="historyLoading" @click="refreshHistory">刷新历史</el-button>
+      </header>
+      <div v-if="historyLoading" class="notice" role="status">正在加载版本历史…</div>
+      <div v-if="historyError" class="notice error" role="alert">{{ historyError }}</div>
+      <template v-if="!historyLoading && !historyError && revisions.length">
+        <div class="history-controls">
+          <label class="field">
+            <span>选择版本</span>
+            <el-select v-model="selectedRevision" :disabled="historyLoading || previewLoading" @change="loadRevisionPreview">
+              <el-option
+                v-for="item in revisions"
+                :key="item.revision"
+                :label="revisionLabel(item)"
+                :value="item.revision"
+              />
+            </el-select>
+          </label>
+          <div class="history-buttons">
+            <el-button :disabled="selectedRevision === undefined || selectedRevision === current.revision || historyLoading || previewLoading" @click="compareWithCurrent">
+              与当前版本比较
+            </el-button>
+            <el-button
+              type="primary"
+              plain
+              :disabled="selectedRevision === undefined || selectedRevision === current.revision || current.status === 'PUBLISHED' || busy !== '' || historyLoading || previewLoading"
+              @click="confirmRestoreRevision"
+            >恢复为新草稿</el-button>
+          </div>
+        </div>
+
+        <p v-if="selectedRevision === current.revision" class="history-note">当前选择的是正在查看的版本。</p>
+        <p v-else-if="current.status === 'PUBLISHED'" class="history-note">当前周已发布。恢复操作需先由业务流程处理已发布排班。</p>
+        <p v-if="previewLoading" class="history-note" role="status">正在读取所选版本…</p>
+
+        <div v-if="revisionPreview" class="revision-preview">
+          <div class="revision-summary">
+            <strong>第 {{ revisionPreview.revision }} 版</strong>
+            <span>{{ revisionPreview.status === 'PUBLISHED' ? '已发布' : '草稿' }}</span>
+            <span>{{ revisionPreview.slots.length }} 个班次</span>
+            <span v-if="selectedRevisionMeta">{{ revisionMetaLabel(selectedRevisionMeta) }}</span>
+          </div>
+          <p v-if="revisionPreview.rule_text" class="revision-rule">规则：{{ revisionPreview.rule_text }}</p>
+          <ul class="revision-slot-list">
+            <li v-for="slot in revisionPreview.slots" :key="slotKey(slot)">
+              {{ slotSummary(slot) }}
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="revisionDiff" class="revision-diff" aria-live="polite">
+          <h3>第 {{ revisionDiff.from_revision }} 版与当前第 {{ revisionDiff.to_revision }} 版差异</h3>
+          <p v-if="!revisionDiff.added.length && !revisionDiff.removed.length && !revisionDiff.changed.length" class="history-note">
+            两个版本的班次相同。
+          </p>
+          <ul v-else>
+            <li v-for="(slot, index) in revisionDiff.added" :key="`added-${index}`" class="diff-added">新增：{{ slotSummary(slot) }}</li>
+            <li v-for="(slot, index) in revisionDiff.removed" :key="`removed-${index}`" class="diff-removed">移除：{{ slotSummary(slot) }}</li>
+            <li v-for="(item, index) in revisionDiff.changed" :key="`changed-${index}`" class="diff-changed">
+              调整：{{ slotSummary(item.before) }} → {{ slotSummary(item.after) }}
+            </li>
+          </ul>
+        </div>
+      </template>
+      <p v-else-if="!historyLoading && !historyError" class="schedule-empty">暂无可查看的版本历史</p>
     </section>
 
     <section v-if="department && !loadFailed && current?.status !== 'PUBLISHED'" class="schedule-panel" aria-labelledby="rule-title">
@@ -225,9 +310,11 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  generateScheduleDraft, getDepartmentSchedule, getScheduleDoctors, getScheduleWeek,
-  publishSchedule, saveScheduleDraft,
-  type Schedule, type ScheduleDirectoryDoctor, type ScheduleSlot, type TimeSlot,
+  compareScheduleRevisions, generateScheduleDraft, getDepartmentSchedule, getScheduleDoctors,
+  getScheduleRevision, getScheduleRevisions, getScheduleWeek, publishSchedule,
+  restoreScheduleRevision, saveScheduleDraft,
+  type Schedule, type ScheduleDiff, type ScheduleDirectoryDoctor, type ScheduleRevision,
+  type ScheduleSlot, type TimeSlot,
 } from '@/api/scheduling'
 import { addDays, mondayOf, shanghaiDate } from '@/utils/scheduleDates'
 
@@ -250,12 +337,16 @@ const departmentDoctors = computed(() => directory.value.filter(doctor => doctor
 const busy = ref('')
 const error = ref('')
 const issues = ref<string[]>([])
+const agentSummary = ref('')
 const loadFailed = ref(false)
 const candidateIds = ref<string[]>([])
 const ruleText = ref('')
 const draftSlots = ref<ScheduleSlot[]>([])
+const lockedAssignments = ref<ScheduleSlot[]>([])
 const canEdit = computed(() => current.value?.status === 'DRAFT')
 const dirty = computed(() => canEdit.value && JSON.stringify(draftSlots.value) !== JSON.stringify(current.value?.slots))
+const locksChanged = computed(() => canEdit.value
+  && assignmentSignature(lockedAssignments.value) !== assignmentSignature(current.value?.locked_assignments ?? []))
 const rulesChanged = computed(() => {
   if (current.value?.status === 'PUBLISHED') return false
   const savedIds = current.value?.doctors.map(doctor => doctor.doctor_id) ?? []
@@ -295,6 +386,15 @@ const slotError = ref('')
 const slotForm = reactive<{ doctor_id: string; date: string; time_slot: TimeSlot; capacity?: number }>(
   { doctor_id: '', date: weekStart.value, time_slot: 'AM', capacity: 10 },
 )
+const historyOpen = ref(false)
+const historyLoading = ref(false)
+const previewLoading = ref(false)
+const historyError = ref('')
+const revisions = ref<ScheduleRevision[]>([])
+const selectedRevision = ref<number>()
+const selectedRevisionMeta = computed(() => revisions.value.find(item => item.revision === selectedRevision.value))
+const revisionPreview = ref<Schedule | null>(null)
+const revisionDiff = ref<ScheduleDiff | null>(null)
 
 function dayLabel(date: string) {
   return `${date.slice(5)} ${weekdayLabels[dates.value.indexOf(date)] || ''}`
@@ -321,6 +421,7 @@ function resetRules(schedule?: Schedule) {
 
 function resetEditor(schedule?: Schedule) {
   draftSlots.value = schedule?.slots.map(slot => ({ ...slot })) ?? []
+  lockedAssignments.value = schedule?.locked_assignments?.map(slot => ({ ...slot })) ?? []
   resetRules(schedule)
 }
 
@@ -330,8 +431,10 @@ function ensureDoctorSelection() {
 }
 
 async function confirmDiscard(includeRules = true) {
-  if (!dirty.value && (!includeRules || !rulesChanged.value)) return true
-  const message = includeRules ? '当前排班有未保存的调整，是否放弃？' : '重新生成会覆盖当前未保存的班次调整。'
+  if (!dirty.value && !locksChanged.value && (!includeRules || !rulesChanged.value)) return true
+  const message = includeRules
+    ? '当前排班或锁定设置有未保存的调整，是否放弃？'
+    : '重新生成会覆盖未保存的班次调整，所选锁定班次会一并提交给 Agent。'
   return ElMessageBox.confirm(message, '放弃调整', {
     type: 'warning',
     confirmButtonText: '放弃调整',
@@ -343,6 +446,7 @@ async function perform(label: string, action: () => Promise<void>, onFailure?: (
   busy.value = label
   error.value = ''
   issues.value = []
+  agentSummary.value = ''
   try {
     await action()
   } catch (problem) {
@@ -380,6 +484,10 @@ async function selectWeek(value: string | null) {
   const monday = mondayOf(value)
   if (monday === weekStart.value || !await confirmDiscard()) return
   weekStart.value = monday
+  historyOpen.value = false
+  revisions.value = []
+  revisionPreview.value = null
+  revisionDiff.value = null
   selectedDate.value = monday
   schedules.value = []
   resetEditor()
@@ -389,6 +497,10 @@ async function selectWeek(value: string | null) {
 async function selectDepartment(value: string) {
   if (busy.value || department.value === value || !await confirmDiscard()) return
   department.value = value
+  historyOpen.value = false
+  revisions.value = []
+  revisionPreview.value = null
+  revisionDiff.value = null
   schedules.value = []
   resetEditor()
   await loadSchedule()
@@ -404,9 +516,11 @@ async function generateDraft() {
       department: department.value,
       candidate_doctor_ids: candidateIds.value,
       rule_text: ruleText.value.trim(),
+      locked_assignments: lockedAssignments.value.map(slot => ({ ...slot })),
       ...revision,
     })
     issues.value = result.issues
+    agentSummary.value = result.agent_summary || ''
     if (result.issues.length || !result.schedule) return
     schedules.value = [result.schedule]
     resetEditor(result.schedule)
@@ -424,8 +538,10 @@ async function saveDraft() {
       department: selected.department,
       revision: selected.revision,
       slots: draftSlots.value,
+      locked_assignments: lockedAssignments.value.map(slot => ({ ...slot })),
     })
     issues.value = result.issues
+    agentSummary.value = result.agent_summary || ''
     if (result.issues.length || !result.schedule) return
     schedules.value = [result.schedule]
     draftSlots.value = result.schedule.slots.map(slot => ({ ...slot }))
@@ -458,6 +574,131 @@ async function confirmPublish() {
 
 function slotKey(slot: Pick<ScheduleSlot, 'doctor_id' | 'date' | 'time_slot'>) {
   return JSON.stringify([slot.doctor_id, slot.date, slot.time_slot])
+}
+
+function assignmentSignature(slots: ScheduleSlot[]) {
+  return slots.map(slot => `${slotKey(slot)}:${slot.capacity}`).sort().join('|')
+}
+
+function isLocked(slot: ScheduleSlot) {
+  return lockedAssignments.value.some(item => slotKey(item) === slotKey(slot))
+}
+
+function toggleSlotLock(slot: ScheduleSlot) {
+  if (isLocked(slot)) {
+    lockedAssignments.value = lockedAssignments.value.filter(item => slotKey(item) !== slotKey(slot))
+    return
+  }
+  lockedAssignments.value = [...lockedAssignments.value, { ...slot }]
+}
+
+function slotSummary(slot: ScheduleSlot) {
+  const period = slot.time_slot === 'AM' ? '上午' : '下午'
+  return `${slot.date} ${period} · ${doctorName(slot.doctor_id)} · ${slot.capacity} 个号`
+}
+
+function revisionLabel(item: ScheduleRevision) {
+  const createdAt = item.created_at_ms ? new Date(item.created_at_ms).toLocaleString('zh-CN') : '时间未知'
+  const status = item.status === 'PUBLISHED' ? '已发布' : '草稿'
+  return `第 ${item.revision} 版 · ${status} · ${createdAt} · ${item.created_by || '管理员未知'}`
+}
+
+function revisionMetaLabel(item: ScheduleRevision) {
+  const createdAt = item.created_at_ms ? new Date(item.created_at_ms).toLocaleString('zh-CN') : '时间未知'
+  return `${createdAt} · ${item.created_by || '管理员未知'}`
+}
+
+function toggleHistory() {
+  historyOpen.value = !historyOpen.value
+  if (historyOpen.value) void refreshHistory()
+}
+
+async function refreshHistory() {
+  const selected = current.value
+  if (!selected || !department.value || historyLoading.value) return
+  historyLoading.value = true
+  historyError.value = ''
+  revisionDiff.value = null
+  try {
+    const result = await getScheduleRevisions({ week_start: weekStart.value, department: department.value })
+    revisions.value = result.revisions.slice().sort((first, second) => second.revision - first.revision)
+    const previous = revisions.value.find(item => item.revision < selected.revision)
+    selectedRevision.value = previous?.revision ?? selected.revision
+    if (selectedRevision.value !== undefined) await loadRevisionPreview(selectedRevision.value)
+  } catch (problem) {
+    historyError.value = problem instanceof Error ? problem.message : '无法加载排班版本历史，请重试'
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function loadRevisionPreview(revision: number) {
+  if (!department.value || !Number.isInteger(revision) || previewLoading.value) return
+  previewLoading.value = true
+  revisionDiff.value = null
+  historyError.value = ''
+  try {
+    revisionPreview.value = await getScheduleRevision({
+      week_start: weekStart.value,
+      department: department.value,
+      revision,
+    })
+  } catch (problem) {
+    revisionPreview.value = null
+    historyError.value = problem instanceof Error ? problem.message : '无法加载所选排班版本，请重试'
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+async function compareWithCurrent() {
+  const selected = current.value
+  const fromRevision = selectedRevision.value
+  if (!selected || fromRevision === undefined || fromRevision === selected.revision || historyLoading.value || previewLoading.value) return
+  historyLoading.value = true
+  historyError.value = ''
+  revisionDiff.value = null
+  try {
+    revisionDiff.value = await compareScheduleRevisions({
+      week_start: selected.week_start,
+      department: selected.department,
+      from_revision: fromRevision,
+      to_revision: selected.revision,
+    })
+  } catch (problem) {
+    historyError.value = problem instanceof Error ? problem.message : '无法比较排班版本，请重试'
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function confirmRestoreRevision() {
+  const selected = current.value
+  const sourceRevision = selectedRevision.value
+  if (!selected || sourceRevision === undefined || sourceRevision === selected.revision
+    || selected.status === 'PUBLISHED' || busy.value) return
+  if (!await confirmDiscard()) return
+  const confirmed = await ElMessageBox.confirm(
+    `将第 ${sourceRevision} 版恢复为新的草稿版本。当前版本仍保留在历史记录中。`,
+    '恢复排班版本',
+    { type: 'warning', confirmButtonText: '恢复为新草稿', cancelButtonText: '取消' },
+  ).then(() => true, () => false)
+  if (!confirmed) return
+  await perform('正在恢复排班版本…', async () => {
+    const result = await restoreScheduleRevision({
+      week_start: selected.week_start,
+      department: selected.department,
+      source_revision: sourceRevision,
+      revision: selected.revision,
+    })
+    issues.value = result.issues
+    if (result.issues.length || !result.schedule) return
+    schedules.value = [result.schedule]
+    resetEditor(result.schedule)
+    ensureDoctorSelection()
+    await refreshHistory()
+    ElMessage.success(`已恢复为第 ${result.schedule.revision} 版草稿`)
+  })
 }
 
 function openSlot(slot: ScheduleSlot | undefined, date: string, timeSlot: TimeSlot) {
@@ -493,7 +734,7 @@ function removeSlot() {
 }
 
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!dirty.value && !rulesChanged.value) return
+  if (!dirty.value && !locksChanged.value && !rulesChanged.value) return
   event.preventDefault()
   event.returnValue = true
 }
@@ -521,6 +762,12 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
   gap: 12px;
   flex-wrap: wrap;
 }
+.schedule-version-actions, .history-controls, .history-buttons, .revision-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .schedule-heading, .control-row, .slot-actions { justify-content: space-between; }
 .schedule-heading h1, .schedule-heading h2 {
   border-left: 4px solid var(--schedule-green);
@@ -534,6 +781,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
 .week-controls .el-button, .draft-actions .el-button { margin: 0; }
 .schedule-actions { border-top: 1px solid var(--schedule-border); padding-top: 18px; }
 .status, .row-status { color: #715516; }
+.schedule-version-actions { justify-content: flex-end; }
 .published { color: var(--schedule-green); }
 .row-status { display: block; margin-top: 4px; font-weight: 400; }
 .table-scroll { margin-top: 16px; overflow: auto; }
@@ -545,6 +793,7 @@ td { min-width: 90px; vertical-align: top; }
 .slot { display: grid; grid-template-columns: 1fr auto; gap: 4px 6px; align-items: baseline; }
 .slot + .slot { border-top: 1px solid var(--schedule-border); margin-top: 6px; padding-top: 6px; }
 .slot span { font-size: 12px; white-space: nowrap; color: #52625f; }
+.slot .locked-label { color: #8a5a13; font-weight: 700; }
 .slot .el-button { justify-self: start; grid-column: 1 / -1; min-height: 20px; }
 .doctor-link, .date-link { border: 0; background: transparent; padding: 0; color: inherit; cursor: pointer; text-align: left; font-weight: 700; }
 .doctor-link:hover, .date-link:hover { text-decoration: underline; }
@@ -563,4 +812,26 @@ td { min-width: 90px; vertical-align: top; }
 .slot-error { color: #8e3030; }
 .slot-actions { justify-content: flex-end; }
 .slot-actions > .el-button { margin-right: auto; }
+.history-panel { min-width: 0; }
+.history-controls { justify-content: space-between; margin-top: 16px; }
+.history-buttons { justify-content: flex-end; }
+.history-note { color: #52625f; line-height: 1.6; }
+.revision-preview, .revision-diff { margin-top: 18px; border-top: 1px solid var(--schedule-border); padding-top: 16px; }
+.revision-summary { color: #52625f; }
+.revision-summary strong { color: #202928; }
+.revision-rule { line-height: 1.6; overflow-wrap: anywhere; }
+.revision-slot-list, .revision-diff ul { display: grid; gap: 8px; padding-left: 20px; }
+.revision-slot-list { max-height: 260px; overflow: auto; }
+.revision-diff h3 { font-size: 16px; }
+.diff-added { color: #26776a; }
+.diff-removed { color: #963939; }
+.diff-changed { color: #77591b; }
+@media (max-width: 760px) {
+  .schedule-panel { padding: 16px; }
+  .schedule-version-actions { justify-content: flex-start; width: 100%; }
+  .history-controls { align-items: stretch; }
+  .history-controls .field, .history-controls .el-select { width: 100%; }
+  .history-buttons { justify-content: flex-start; width: 100%; }
+  .history-buttons .el-button { margin: 0; }
+}
 </style>

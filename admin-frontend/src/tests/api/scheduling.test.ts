@@ -2,8 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   generateScheduleDraft,
   getDepartmentSchedule,
+  getScheduleRevision,
+  getScheduleRevisions,
   getScheduleWeek,
+  compareScheduleRevisions,
   publishSchedule,
+  restoreScheduleRevision,
   saveScheduleDraft,
   schedulingTokenKey,
 } from '@/api/scheduling'
@@ -61,5 +65,47 @@ describe('scheduling gateway contract', () => {
       response: { data: { code: 40901, msg: '本周排班已有新版本，请刷新后重试' } },
     })
     await expect(saveScheduleDraft({ ...scope, revision: 1, slots: [] })).rejects.toThrow('本周排班已有新版本')
+  })
+
+  it('sends locked assignments when generating a draft', async () => {
+    const draft = {
+      ...scope,
+      candidate_doctor_ids: ['DOC_001'],
+      rule_text: '周一上午安排一位医生',
+      revision: 2,
+      locked_assignments: [
+        { doctor_id: 'DOC_001', date: '2026-12-21', time_slot: 'AM' as const, capacity: 12 },
+      ],
+    }
+    client.post.mockResolvedValueOnce(success({ schedule: {}, issues: [] }))
+
+    await generateScheduleDraft(draft)
+
+    expect(client.post).toHaveBeenCalledWith('/v1/admin/schedules/draft', draft, { headers })
+  })
+
+  it('loads revision history and snapshots, compares versions, and restores as a new revision', async () => {
+    const history = { revisions: [{ revision: 2, status: 'DRAFT', created_at_ms: 1, created_by: 'admin' }] }
+    const snapshot = { week_start: scope.week_start, department: scope.department, revision: 1 }
+    const diff = { from_revision: 1, to_revision: 2, added: [], removed: [], changed: [] }
+    const restored = { ...snapshot, revision: 3, status: 'DRAFT' }
+    client.get.mockResolvedValueOnce(success(history))
+      .mockResolvedValueOnce(success(snapshot))
+      .mockResolvedValueOnce(success(diff))
+    client.post.mockResolvedValueOnce(success(restored))
+
+    await expect(getScheduleRevisions(scope)).resolves.toEqual(history)
+    expect(client.get).toHaveBeenNthCalledWith(1, '/v1/admin/schedules/revisions', { headers, params: scope })
+
+    await expect(getScheduleRevision({ ...scope, revision: 1 })).resolves.toEqual(snapshot)
+    expect(client.get).toHaveBeenNthCalledWith(2, '/v1/admin/schedules/revisions/1', { headers, params: scope })
+
+    const diffQuery = { ...scope, from_revision: 1, to_revision: 2 }
+    await expect(compareScheduleRevisions(diffQuery)).resolves.toEqual(diff)
+    expect(client.get).toHaveBeenNthCalledWith(3, '/v1/admin/schedules/diff', { headers, params: diffQuery })
+
+    const restore = { ...scope, source_revision: 1, revision: 2 }
+    await expect(restoreScheduleRevision(restore)).resolves.toEqual(restored)
+    expect(client.post).toHaveBeenCalledWith('/v1/admin/schedules/restore', restore, { headers })
   })
 })
