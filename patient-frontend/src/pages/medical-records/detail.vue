@@ -6,33 +6,43 @@
       <button v-if="recordId" class="retry-button" @tap="load">重新加载</button>
     </view>
 
-    <template v-else-if="record">
+    <template v-else-if="record || consultation">
       <view class="heading">
-        <text class="title">{{ record.diagnosis || '门诊病历' }}</text>
-        <text class="status">已归档</text>
+        <text class="title">{{ consultation ? consultation.diagnosis || '问诊记录' : record?.diagnosis || '门诊病历' }}</text>
+        <text class="status">{{ consultation ? gatewayRecordStateLabel(consultation.final_state) : '已归档' }}</text>
       </view>
 
       <view class="record-info">
         <view class="info-row">
-          <text class="info-label">病历编号</text>
-          <text>MR{{ String(record.id).padStart(6, '0') }}</text>
+          <text class="info-label">{{ consultation ? '问诊编号' : '病历编号' }}</text>
+          <text>{{ consultation ? consultation.session_id : `MR${String(record?.id).padStart(6, '0')}` }}</text>
         </view>
         <view class="info-row">
           <text class="info-label">接诊医生</text>
-          <text>{{ record.doctorName || '未记录' }}</text>
+          <text>{{ consultation?.doctor_name || record?.doctorName || (consultation?.consult_mode === 'AI' ? 'AI 问诊' : '未记录') }}</text>
         </view>
-        <view class="info-row">
+        <view v-if="record" class="info-row">
           <text class="info-label">记录日期</text>
           <text>{{ record.createTime?.slice(0, 10) || '未记录' }}</text>
         </view>
       </view>
 
-      <view class="sections">
+      <view v-if="sections.length || !messages.length" class="sections">
         <view v-for="section in sections" :key="section.title" class="section">
           <text class="section-title">{{ section.title }}</text>
           <text class="section-body">{{ section.content }}</text>
         </view>
         <view v-if="!sections.length" class="section section-empty">暂无病历正文</view>
+      </view>
+      <view v-if="messages.length" class="sections">
+        <view class="section">
+          <text class="section-title">问诊对话</text>
+          <view v-for="message in messages" :key="`${message.turn_no}-${message.role}`" class="consultation-message">
+            <text class="message-role">{{ messageRoles[message.role] }}</text>
+            <text v-if="message.content" class="section-body">{{ message.content }}</text>
+            <text v-if="message.media_ids?.length" class="message-attachments">图片附件 {{ message.media_ids.length }} 张</text>
+          </view>
+        </view>
       </view>
       <view class="bottom-space"></view>
     </template>
@@ -42,28 +52,50 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { gatewayRecordStateLabel, getGatewayRecordDetail } from '@/api/gateway-records'
+import type { GatewayRecordDetail } from '@/api/gateway-records'
 import { getMedicalRecordDetail } from '@/api/patient'
 import type { MedicalRecord } from '@/types/api'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-const recordId = ref(0)
+const recordId = ref<number | string>()
 const record = ref<MedicalRecord>()
+const consultation = ref<GatewayRecordDetail>()
 const loading = ref(false)
 const errorMessage = ref('')
 
-const sections = computed(() => [
-  { title: '主诉', content: record.value?.chiefComplaint },
-  { title: '现病史', content: record.value?.presentIllness },
-  { title: '既往史', content: record.value?.pastHistory },
-  { title: '体格检查', content: record.value?.physicalExamination },
-  { title: '治疗建议', content: record.value?.treatment },
-].filter(section => section.content?.trim()))
+const messageRoles: Record<string, string> = { patient: '患者', assistant: '问诊回复', exam_upload: '检查回传' }
+const messages = computed(() => (consultation.value?.messages ?? []).filter(message =>
+  Object.prototype.hasOwnProperty.call(messageRoles, message.role)
+    && (message.content?.trim() || message.media_ids?.length),
+))
+const sections = computed(() => {
+  const examAdvice = consultation.value?.exam_advice
+  const entries = consultation.value ? [
+    { title: '医嘱', content: consultation.value.advice },
+    { title: '初步判断', content: examAdvice?.preliminary_judgment },
+    { title: '建议检查', content: examAdvice?.suggested_exams?.join('、') },
+    { title: '检查说明', content: examAdvice?.advice },
+  ] : [
+    { title: '主诉', content: record.value?.chiefComplaint },
+    { title: '现病史', content: record.value?.presentIllness },
+    { title: '既往史', content: record.value?.pastHistory },
+    { title: '体格检查', content: record.value?.physicalExamination },
+    { title: '治疗建议', content: record.value?.treatment },
+  ]
+  return entries.filter(section => section.content?.trim())
+})
 
 async function load() {
   if (loading.value || !recordId.value) return
   loading.value = true
   errorMessage.value = ''
   try {
-    record.value = await getMedicalRecordDetail(recordId.value)
+    if (typeof recordId.value === 'string') {
+      consultation.value = await getGatewayRecordDetail(recordId.value)
+    } else {
+      record.value = await getMedicalRecordDetail(recordId.value)
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载病历失败，请稍后重试'
   } finally {
@@ -72,12 +104,25 @@ async function load() {
 }
 
 onLoad(query => {
-  const id = Number(query?.id)
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    errorMessage.value = '病历编号无效，请返回列表重新选择。'
-    return
+  if (USE_UNIFIED_GATEWAY) {
+    if (!query?.id) {
+      errorMessage.value = '问诊编号无效，请返回列表重新选择。'
+      return
+    }
+    try {
+      recordId.value = decodeURIComponent(query.id)
+    } catch {
+      errorMessage.value = '问诊编号无效，请返回列表重新选择。'
+      return
+    }
+  } else {
+    const id = Number(query?.id)
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      errorMessage.value = '病历编号无效，请返回列表重新选择。'
+      return
+    }
+    recordId.value = id
   }
-  recordId.value = id
   void load()
 })
 </script>
@@ -94,6 +139,9 @@ onLoad(query => {
 .info-row:last-child, .section:last-child { border-bottom: 0; }
 .section-title { display: block; margin-bottom: 8rpx; color: var(--yn-teal-mark); font-size: 26rpx; font-weight: 750; }
 .section-body { display: block; font-size: 28rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.consultation-message { padding: 14rpx 0; }
+.consultation-message + .consultation-message { border-top: 1rpx solid var(--yn-line); }
+.message-role, .message-attachments { display: block; color: var(--yn-muted); font-size: 23rpx; line-height: 1.5; }
 .section-empty, .state { padding-block: 32rpx; color: var(--yn-muted); font-size: 26rpx; text-align: center; }
 .retry-button { margin-top: 20rpx; border: 1rpx solid var(--yn-teal-mark); border-radius: 8rpx; background: var(--yn-paper); color: var(--yn-teal-mark); font-size: 26rpx; }
 .retry-button::after { border: 0; }

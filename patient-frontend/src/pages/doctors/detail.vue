@@ -11,7 +11,7 @@
               <text class="doctor-name">{{ doctor.name }}</text>
               <text v-if="doctor.title" class="doctor-title">{{ doctor.title }}</text>
             </view>
-            <text class="department-name">{{ doctor.departmentName || '门诊' }}</text>
+            <text v-if="doctor.departmentName || !USE_UNIFIED_GATEWAY" class="department-name">{{ doctor.departmentName || '门诊' }}</text>
           </view>
         </view>
         <view v-if="doctor.specialty" class="profile-section">
@@ -24,7 +24,12 @@
         </view>
       </view>
 
-      <view class="schedule-section">
+      <view v-if="USE_UNIFIED_GATEWAY" class="schedule-section">
+        <text class="section-title">预约挂号</text>
+        <view class="empty-schedule">当前可查看医生资料，预约挂号暂未接入。</view>
+      </view>
+
+      <view v-else class="schedule-section">
         <view class="section-heading">
           <text class="section-title">门诊出诊表</text>
           <text class="section-note">以当前号源为准</text>
@@ -80,12 +85,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { listGatewayDoctors } from '@/api/gateway-doctors'
+import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { getDoctorDetail, getDoctorSchedule } from '@/api/patient'
 import type { ScheduleAvailability } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
-import type { Doctor } from '@/types/api'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-const doctor = ref<Doctor>()
+const doctor = ref<DirectoryDoctor>()
 const dates = ref<string[]>([])
 const availability = ref<ScheduleAvailability[]>([])
 const selectedDate = ref('')
@@ -127,11 +134,26 @@ function book(timeSlot: '上午' | '下午') {
 }
 
 function goBack() {
-  uni.navigateBack()
+  if (getCurrentPages().length > 1) uni.navigateBack()
+  else uni.redirectTo({ url: '/pages/doctors/list' })
 }
 
 onLoad(async query => {
-  doctorId.value = Number(query?.id)
+  const selectedId = String(query?.id || '')
+  if (USE_UNIFIED_GATEWAY) {
+    try {
+      if (selectedId) {
+        const directory = await listGatewayDoctors()
+        doctor.value = directory.find(profile => profile.id === selectedId || encodeURIComponent(profile.id) === selectedId)
+      }
+    } catch (error) {
+      showError(error)
+    } finally {
+      loading.value = false
+    }
+    return
+  }
+  doctorId.value = Number(selectedId)
   if (!doctorId.value) {
     loading.value = false
     return

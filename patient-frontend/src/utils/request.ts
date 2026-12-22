@@ -1,21 +1,27 @@
 ﻿import type { ApiResult } from '@/types/api'
+import { LEGACY_FEATURE_UNAVAILABLE, PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-let defaultApiBaseUrl = 'http://localhost:8080'
+let apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'
 // #ifdef H5
-defaultApiBaseUrl = import.meta.env.DEV ? 'http://localhost:8080' : ''
+apiBaseUrl = USE_UNIFIED_GATEWAY && import.meta.env.DEV
+  ? ''
+  : import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:8080' : '')
 // #endif
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || defaultApiBaseUrl
+export const API_BASE_URL = apiBaseUrl.replace(/\/+$/, '')
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
-export function request<T>(options: {
+interface RequestOptions {
   url: string
   method?: HttpMethod
   data?: Record<string, unknown>
   auth?: boolean
-}): Promise<T> {
+}
+
+export function request<T>(options: RequestOptions): Promise<T> {
+  if (USE_UNIFIED_GATEWAY) return Promise.reject(new Error(LEGACY_FEATURE_UNAVAILABLE))
   return new Promise((resolve, reject) => {
-    const token = uni.getStorageSync('patient_token') as string
+    const token = uni.getStorageSync(PATIENT_TOKEN_KEY) as string
     const header: Record<string, string> = {}
     if (token && options.auth !== false) {
       header.Authorization = `Bearer ${token}`
@@ -32,12 +38,55 @@ export function request<T>(options: {
         const data = response.data as ApiResult<T>
         if (data.code === 200) return resolve(data.data)
         if (data.code === 401) {
-          uni.removeStorageSync('patient_token')
+          uni.removeStorageSync(PATIENT_TOKEN_KEY)
           uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
         }
         reject(new Error(data.msg || '请求失败'))
       },
       fail: () => reject(new Error('网络连接失败，请检查后端服务'))
+    })
+  })
+}
+
+interface GatewayResult<T> {
+  code: number
+  msg: string
+  request_id: string
+  data: T
+}
+
+export function requestGateway<T>(options: RequestOptions): Promise<T> {
+  if (!USE_UNIFIED_GATEWAY) return Promise.reject(new Error('当前使用旧系统接口。'))
+
+  const authenticated = options.auth !== false
+  const token = authenticated ? (uni.getStorageSync(PATIENT_TOKEN_KEY) as string) : ''
+  const method = options.method ?? 'GET'
+  const header: Record<string, string> = { Accept: 'application/json' }
+  if (token) header.Authorization = `Bearer ${token}`
+  if (method !== 'GET') header['Content-Type'] = 'application/json;charset=utf-8'
+
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: `${API_BASE_URL}${options.url}`,
+      method,
+      data: options.data,
+      header,
+      success: (response) => {
+        const result = response.data as GatewayResult<T> | null
+        if (authenticated && (response.statusCode === 401 || result?.code === 40101)) {
+          if (token && uni.getStorageSync(PATIENT_TOKEN_KEY) === token) {
+            uni.removeStorageSync(PATIENT_TOKEN_KEY)
+          }
+          reject(new Error('登录已过期，请重新登录'))
+          return
+        }
+        if (response.statusCode >= 200 && response.statusCode < 300 && result?.code === 0 && 'data' in result) {
+          resolve(result.data)
+          return
+        }
+        reject(new Error(result?.msg || '联合网关请求失败，请稍后重试'))
+      },
+      fail: () => reject(new Error('无法连接联合网关，请检查服务地址和网络')),
     })
   })
 }

@@ -9,13 +9,21 @@
 </template>
 
 <script setup lang="ts">
-const topics = [
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+
+const legacyTopics = [
   { title: '怎么挂号？', answer: '可以按科室选医生，查看出诊日期和余号后预约。需要科室建议时，从首页进入 AI 导诊。', url: '/pages/doctors/list', link: '预约挂号' },
   { title: '在哪里看预约或取消？', answer: '打开挂号记录，点进预约详情。待就诊的预约可以取消。', url: '/pages/registrations/list', link: '挂号记录' },
   { title: '处方开出后怎么取药？', answer: '先在我的处方查看发药状态，线下取药按院内药房窗口指引办理。已发药的处方可以查看用药指导。', url: '/pages/prescriptions/list', link: '我的处方' },
   { title: '在哪里查检查报告？', answer: '检验科出结果后，在检查报告列表打开对应报告。报告详情里提供通俗解读入口。', url: '/pages/reports/list', link: '检查报告' },
   { title: '如何缴费？', answer: '当前演示系统支持在线预约。线下就诊费用请按医院收费窗口或自助设备的指引办理。' },
 ]
+const topics = USE_UNIFIED_GATEWAY ? [
+  { title: '怎么查科室和医生？', answer: '登录后可以按科室查看医生、职称和专业方向。', url: '/pages/departments/list', link: '查看科室与医生' },
+  { title: '在哪里维护就诊人档案？', answer: '登录后在就诊人资料中填写年龄、性别、过敏史和慢病史。', url: '/pages/profile/index', link: '个人中心' },
+  { title: '在哪里看就诊记录？', answer: '打开电子病历，可以查看本人在联合系统中的问诊记录和详情。', url: '/pages/medical-records/list', link: '电子病历' },
+  { title: '预约挂号与报告查询', answer: '门诊预约、AI 导诊挂号、处方和检查报告接口仍在联调。' },
+] : legacyTopics
 function open(url: string) {
   uni.navigateTo({ url })
 }

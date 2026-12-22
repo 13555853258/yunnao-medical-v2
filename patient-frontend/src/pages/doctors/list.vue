@@ -18,10 +18,10 @@
           <view class="chip" :class="{ on: !selected }" @tap="select()">全部</view>
           <view
             v-for="department in departments"
-            :key="department.id"
+            :key="department.key"
             class="chip"
-            :class="{ on: selected === department.id }"
-            @tap="select(department.id)"
+            :class="{ on: selected === department.key }"
+            @tap="select(department.key)"
           >
             {{ department.name }}
           </view>
@@ -45,7 +45,7 @@
       </view>
     </view>
 
-    <view class="summary">
+    <view v-if="!USE_UNIFIED_GATEWAY || (!loading && !gatewayLoadFailed)" class="summary">
       <text>为您找到 <b>{{ filteredDoctors.length }}</b> 位医生</text>
       <text v-if="keyword" class="result-keyword">“{{ keyword }}”</text>
     </view>
@@ -67,18 +67,23 @@
       <view class="doctor-info">
         <view class="doctor-heading">
           <text class="doctor-name">{{ doctor.name }}</text>
-          <text class="doctor-title">{{ doctor.title || '医师' }}</text>
+          <text v-if="doctor.title || !USE_UNIFIED_GATEWAY" class="doctor-title">{{ doctor.title || '医师' }}</text>
         </view>
         <text v-if="doctor.departmentName" class="department-name">{{ doctor.departmentName }}</text>
         <text v-if="doctor.specialty" class="specialty">擅长：{{ doctor.specialty }}</text>
         <view class="card-footer">
-          <text class="schedule-hint">查看出诊时间与可预约号源</text>
+          <text v-if="!USE_UNIFIED_GATEWAY" class="schedule-hint">查看出诊时间与可预约号源</text>
           <text class="detail-link">医生主页 ›</text>
         </view>
       </view>
     </view>
 
-    <view v-if="!loading && !filteredDoctors.length" class="empty-state">
+    <view v-if="USE_UNIFIED_GATEWAY && loading" class="empty-state">正在加载医生</view>
+    <view v-else-if="gatewayLoadFailed" class="empty-state">
+      <text class="empty-title">医生列表暂时无法加载</text>
+      <button @tap="loadGatewayDirectory">重新加载</button>
+    </view>
+    <view v-else-if="!loading && !filteredDoctors.length" class="empty-state">
       <view class="empty-icon">⌕</view>
       <text class="empty-title">没有找到相关医生</text>
       <text class="empty-copy">试试更换关键词或选择其他科室</text>
@@ -91,11 +96,26 @@
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { onLoad } from '@dcloudio/uni-app'
+import { gatewayDepartmentNames, listGatewayDoctors } from '@/api/gateway-doctors'
+import type { DirectoryDoctor } from '@/api/gateway-doctors'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { useDoctorsStore } from '@/stores/doctors'
 
 const doctorStore = useDoctorsStore()
-const { departments, doctors, loading, selectedDepartmentId: selected } = storeToRefs(doctorStore)
+const legacy = storeToRefs(doctorStore)
+const gatewayDoctors = ref<DirectoryDoctor[]>([])
+const gatewayDepartment = ref<string>()
+const gatewayLoading = ref(false)
+const gatewayLoadFailed = ref(false)
+const departments = computed(() => USE_UNIFIED_GATEWAY
+  ? gatewayDepartmentNames(gatewayDoctors.value).map(name => ({ key: name, name }))
+  : legacy.departments.value.map(({ id, name }) => ({ key: id, name })))
+const selected = computed(() => USE_UNIFIED_GATEWAY ? gatewayDepartment.value : legacy.selectedDepartmentId.value)
+const loading = computed(() => USE_UNIFIED_GATEWAY ? gatewayLoading.value : legacy.loading.value)
+const doctors = computed(() => USE_UNIFIED_GATEWAY
+  ? gatewayDoctors.value.filter(doctor => !gatewayDepartment.value || doctor.departmentName === gatewayDepartment.value)
+  : legacy.doctors.value)
 const selectedTitle = ref('')
 const keyword = ref('')
 const doctorAvatar = (avatar?: string) => {
@@ -124,10 +144,14 @@ const filteredDoctors = computed(() => {
   })
 })
 
-async function select(id?: number) {
+async function select(key?: number | string) {
   selectedTitle.value = ''
+  if (USE_UNIFIED_GATEWAY) {
+    gatewayDepartment.value = typeof key === 'string' ? key : undefined
+    return
+  }
   try {
-    await doctorStore.loadDoctors(id)
+    await doctorStore.loadDoctors(typeof key === 'number' ? key : undefined)
   } catch (error) {
     showError(error)
   }
@@ -137,11 +161,39 @@ function resetFilter() {
   selectedTitle.value = ''
   if (selected.value) select()
 }
-const open = (id: number) => uni.navigateTo({ url: `/pages/doctors/detail?id=${id}` })
+const open = (id: number | string) => uni.navigateTo({ url: `/pages/doctors/detail?id=${encodeURIComponent(id)}` })
+
+async function loadGatewayDirectory() {
+  gatewayLoading.value = true
+  gatewayLoadFailed.value = false
+  try {
+    gatewayDoctors.value = await listGatewayDoctors()
+    const selectedName = gatewayDepartment.value
+    if (selectedName) {
+      const names = gatewayDepartmentNames(gatewayDoctors.value)
+      gatewayDepartment.value = names.find(name => name === selectedName || encodeURIComponent(name) === selectedName) ?? selectedName
+    }
+  } catch (error) {
+    gatewayLoadFailed.value = true
+    showError(error)
+  } finally {
+    gatewayLoading.value = false
+  }
+}
 
 onLoad(async query => {
+  const search = query?.keyword || ''
+  try {
+    keyword.value = decodeURIComponent(search)
+  } catch {
+    keyword.value = search
+  }
+  if (USE_UNIFIED_GATEWAY) {
+    gatewayDepartment.value = query?.deptName || undefined
+    await loadGatewayDirectory()
+    return
+  }
   const departmentId = query?.departmentId ? Number(query.departmentId) : undefined
-  keyword.value = String(query?.keyword || '')
   try {
     await doctorStore.initialize(departmentId)
   } catch (error) {
@@ -183,7 +235,7 @@ onLoad(async query => {
 .specialty { color: var(--yn-ink); font-size: 23rpx; line-height: 1.55; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .card-footer { display: flex; justify-content: space-between; align-items: center; gap: 12rpx; margin-top: 16rpx; padding: 16rpx 0; border-top: 2rpx solid var(--yn-line); font-size: 22rpx; }
 .schedule-hint { color: var(--yn-muted); }
-.detail-link { flex: none; color: var(--yn-teal-ink); font-weight: 700; }
+.detail-link { flex: none; margin-left: auto; color: var(--yn-teal-ink); font-weight: 700; }
 .empty-state { display: flex; flex-direction: column; align-items: center; padding: 120rpx 30rpx; color: var(--yn-muted); }
 .empty-icon { width: 98rpx; height: 98rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--yn-neutral); color: var(--yn-muted); font-size: 48rpx; }
 .empty-title { margin-top: 24rpx; color: var(--yn-ink); font-size: 29rpx; font-weight: 700; }

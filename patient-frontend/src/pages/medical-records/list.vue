@@ -3,11 +3,11 @@
     <view class="hero">
       <text class="tag">MEDICAL RECORD</text>
       <text class="title">电子病历</text>
-      <text class="sub">选择一条病历，查看诊疗详情。</text>
+      <text class="sub">{{ USE_UNIFIED_GATEWAY ? '选择一条记录，查看问诊详情。' : '选择一条病历，查看诊疗详情。' }}</text>
     </view>
 
     <view class="summary">
-      <view>
+      <view v-if="!USE_UNIFIED_GATEWAY">
         <text class="summary-count">{{ total }}</text>
         <text class="summary-label">病历总数</text>
       </view>
@@ -20,15 +20,15 @@
     <navigator
       v-for="item in records"
       :key="item.id"
-      :url="`/pages/medical-records/detail?id=${item.id}`"
+      :url="`/pages/medical-records/detail?id=${encodeURIComponent(item.id)}`"
       class="record-card"
       hover-class="record-pressed"
     >
       <view class="record-title">
-        <text class="record-name">{{ item.diagnosis || '门诊病历' }}</text>
-        <text class="record-meta">{{ item.doctorName || '医生' }} · {{ item.createTime?.slice(0, 10) || '暂无时间' }}</text>
+        <text class="record-name">{{ item.title }}</text>
+        <text class="record-meta">{{ item.doctorName }} · {{ item.date }}</text>
       </view>
-      <text class="status">已归档</text>
+      <text class="status">{{ item.status }}</text>
       <text class="detail-arrow" aria-hidden="true">›</text>
     </navigator>
 
@@ -39,7 +39,7 @@
     </view>
     <view v-else-if="!records.length" class="empty">
       <text class="empty-title">暂无电子病历</text>
-      <text>医生保存的病历会显示在这里。</text>
+      <text>{{ USE_UNIFIED_GATEWAY ? '问诊记录会显示在这里。' : '医生保存的病历会显示在这里。' }}</text>
     </view>
 
     <button v-if="hasMore" class="load-more" :loading="loading" @tap="loadData">加载更多</button>
@@ -49,26 +49,57 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { gatewayRecordStateLabel, getGatewayRecords } from '@/api/gateway-records'
 import { getMedicalRecords } from '@/api/patient'
-import type { MedicalRecord } from '@/types/api'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
+interface RecordListItem {
+  id: number | string
+  title: string
+  doctorName: string
+  date: string
+  status: string
+}
+
+const pageSize = 10
 const loading = ref(false)
 const loadError = ref('')
 const nextPage = ref(1)
 const total = ref(0)
 const hasMore = ref(false)
-const records = ref<MedicalRecord[]>([])
+const records = ref<RecordListItem[]>([])
 
 async function loadData() {
   if (loading.value) return
   loading.value = true
   loadError.value = ''
   try {
-    const result = await getMedicalRecords({ page: nextPage.value, size: 10 })
-    records.value = records.value.concat(result.content || [])
-    total.value = result.totalElements ?? records.value.length
-    hasMore.value = nextPage.value < result.totalPages
+    if (USE_UNIFIED_GATEWAY) {
+      const result = await getGatewayRecords(pageSize + 1, (nextPage.value - 1) * pageSize)
+      const sessions = result.sessions ?? []
+      records.value = records.value.concat(sessions.slice(0, pageSize).map(session => ({
+        id: session.session_id,
+        title: session.diagnosis_summary || session.chief_complaint || '问诊记录',
+        doctorName: session.doctor_name || (session.consult_mode === 'AI' ? 'AI 问诊' : '接诊医生未记录'),
+        date: session.created_at_ms > 0
+          ? new Date(session.created_at_ms).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })
+          : '暂无时间',
+        status: gatewayRecordStateLabel(session.final_state),
+      })))
+      hasMore.value = sessions.length > pageSize
+    } else {
+      const result = await getMedicalRecords({ page: nextPage.value, size: pageSize })
+      records.value = records.value.concat((result.content ?? []).map(item => ({
+        id: item.id,
+        title: item.diagnosis || '门诊病历',
+        doctorName: item.doctorName || '医生',
+        date: item.createTime?.slice(0, 10) || '暂无时间',
+        status: '已归档',
+      })))
+      total.value = result.totalElements ?? records.value.length
+      hasMore.value = nextPage.value < result.totalPages
+    }
     nextPage.value += 1
   } catch (error) {
     if (records.value.length) showError(error)
@@ -89,8 +120,8 @@ onMounted(loadData)
 .title { margin: 8rpx 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 38rpx; font-weight: 750; }
 .sub { color: var(--yn-muted); font-size: 24rpx; line-height: 1.55; }
 .summary, .record-card, .empty { border: 1rpx solid var(--yn-line); border-radius: 10rpx; background: var(--yn-paper); }
-.summary { display: grid; grid-template-columns: repeat(2, 1fr); margin: 16rpx 0; padding: 20rpx 0; }
-.summary view { position: relative; text-align: center; }
+.summary { display: flex; margin: 16rpx 0; padding: 20rpx 0; }
+.summary view { position: relative; flex: 1; text-align: center; }
 .summary view + view::before { position: absolute; top: 8rpx; bottom: 8rpx; left: 0; width: 1rpx; background: var(--yn-line); content: ''; }
 .summary-count { display: block; color: var(--yn-teal-mark); font-size: 32rpx; font-weight: 750; line-height: 1.2; }
 .summary-label { display: block; margin-top: 8rpx; color: var(--yn-muted); font-size: 22rpx; }

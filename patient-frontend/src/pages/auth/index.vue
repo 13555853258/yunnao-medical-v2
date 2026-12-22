@@ -6,17 +6,17 @@
     <view class="brand-block">
       <text class="eyebrow">NEUSOFT SMART CARE</text>
       <text class="brand">云脑诊疗</text>
-      <text class="slogan">微信授权后，为你建立专属就诊档案</text>
+      <text class="slogan">{{ USE_UNIFIED_GATEWAY ? '登录后查看和管理健康档案' : '微信授权后，为你建立专属就诊档案' }}</text>
     </view>
 
     <view class="auth-card">
       <view class="icon-wrap">
-        <text class="wechat-icon">微</text>
+        <text class="wechat-icon">{{ USE_UNIFIED_GATEWAY ? '诊' : '微' }}</text>
       </view>
-      <text class="title">微信授权登录</text>
-      <text class="subtitle">授权头像和昵称后，即可预约挂号、查看挂号记录和诊疗信息</text>
+      <text class="title">{{ USE_UNIFIED_GATEWAY ? '患者账号登录' : '微信授权登录' }}</text>
+      <text class="subtitle">{{ USE_UNIFIED_GATEWAY ? '请使用联合系统的患者账号' : '授权头像和昵称后，即可预约挂号、查看挂号记录和诊疗信息' }}</text>
 
-      <view class="wechat-profile-card">
+      <view v-if="!USE_UNIFIED_GATEWAY" class="wechat-profile-card">
         <button class="avatar-button" open-type="chooseAvatar" @chooseavatar="chooseAvatar">
           <image v-if="previewUrl" class="avatar" :src="previewUrl" mode="aspectFill" />
           <view v-else class="avatar avatar-placeholder">头像</view>
@@ -37,22 +37,22 @@
         </view>
       </view>
 
-      <button class="auth-button" :loading="saving || auth.loading" @tap="authorizeAndEnter">
+      <button v-if="!USE_UNIFIED_GATEWAY" class="auth-button" :loading="saving || auth.loading" @tap="authorizeAndEnter">
         授权并进入小程序
       </button>
 
-      <view class="login-divider"><view /><text>队友联调</text><view /></view>
+      <view v-if="!USE_UNIFIED_GATEWAY" class="login-divider"><view /><text>队友联调</text><view /></view>
       <view class="test-login-panel">
-        <view class="test-login-heading">
+        <view v-if="!USE_UNIFIED_GATEWAY" class="test-login-heading">
           <text class="test-login-title">测试账号登录</text>
           <text class="test-login-badge">实训专用</text>
         </view>
-        <text class="test-login-tip">无需微信授权，也能进入同一患者档案</text>
-        <input v-model="testAccount" class="test-input" maxlength="50" placeholder="请输入测试账号" placeholder-class="input-placeholder" />
-        <input v-model="testPassword" class="test-input" password maxlength="50" placeholder="请输入登录密码" placeholder-class="input-placeholder" />
-        <button class="test-login-button" :loading="auth.loading" @tap="loginByAccount">使用测试账号登录</button>
+        <text v-if="!USE_UNIFIED_GATEWAY" class="test-login-tip">无需微信授权，也能进入同一患者档案</text>
+        <input v-model="testAccount" class="test-input" :maxlength="USE_UNIFIED_GATEWAY ? 64 : 50" :placeholder="USE_UNIFIED_GATEWAY ? '请输入患者账号' : '请输入测试账号'" placeholder-class="input-placeholder" />
+        <input v-model="testPassword" class="test-input" password :maxlength="USE_UNIFIED_GATEWAY ? 72 : 50" placeholder="请输入登录密码" placeholder-class="input-placeholder" />
+        <button class="test-login-button" :loading="auth.loading" @tap="loginByAccount">{{ USE_UNIFIED_GATEWAY ? '登录' : '使用测试账号登录' }}</button>
       </view>
-      <text class="privacy-tip">仅用于本实训项目中的患者身份展示，不会用于其他用途</text>
+      <text v-if="!USE_UNIFIED_GATEWAY" class="privacy-tip">仅用于本实训项目中的患者身份展示，不会用于其他用途</text>
     </view>
   </view>
 </template>
@@ -62,6 +62,7 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { updatePatientInfo, uploadAvatar } from '@/api/patient'
 import { useAuthStore } from '@/stores/auth'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import type { Patient } from '@/types/api'
 
@@ -125,12 +126,14 @@ async function authorizeAndEnter() {
 }
 
 async function loginByAccount() {
+  if (auth.loading) return
   const account = testAccount.value.trim()
   const password = testPassword.value
   if (!account || !password) return uni.showToast({ title: '请输入账号和密码', icon: 'none' })
   try {
     auth.logout()
-    await auth.loginWithTestAccount(account, password)
+    if (USE_UNIFIED_GATEWAY) await auth.loginToGateway(account, password)
+    else await auth.loginWithTestAccount(account, password)
     uni.showToast({ title: '登录成功', icon: 'success' })
     setTimeout(() => uni.reLaunch({ url: '/pages/index/index' }), 350)
   } catch (e) {
@@ -144,7 +147,7 @@ onLoad(async () => {
     await auth.loadProfile()
     name.value = auth.patient?.name || ''
     savedAvatar.value = auth.patient?.avatar || ''
-    if (!needsAuthorization(auth.patient)) {
+    if (USE_UNIFIED_GATEWAY || !needsAuthorization(auth.patient)) {
       uni.reLaunch({ url: '/pages/index/index' })
     }
   } catch (e) {

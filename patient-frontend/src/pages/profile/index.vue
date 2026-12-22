@@ -2,12 +2,12 @@
   <view class="page">
     <view class="profile">
       <image v-if="avatarUrl" class="avatar avatar-image" :src="avatarUrl" mode="aspectFill" />
-      <view v-else class="avatar">{{ auth.patient?.name?.slice(0, 1) || '我' }}</view>
+      <view v-else class="avatar">{{ accountName.slice(0, 1) || '我' }}</view>
       <view class="profile-info">
-        <text class="name">{{ auth.patient?.name || '未登录用户' }}</text>
-        <text>{{ auth.patient?.phone || '登录后管理健康档案' }}</text>
+        <text class="name">{{ accountName || '未登录用户' }}</text>
+        <text>{{ profileCaption }}</text>
       </view>
-      <button v-if="!auth.isLoggedIn()" :loading="auth.loading" @tap="login">微信登录</button>
+      <button v-if="!auth.isLoggedIn()" :loading="auth.loading" @tap="login">{{ USE_UNIFIED_GATEWAY ? '患者登录' : '微信登录' }}</button>
       <view v-else class="edit-entry" @tap="go('/pages/profile/edit')">编辑资料 ›</view>
     </view>
 
@@ -21,12 +21,13 @@
     </view>
 
     <view class="card">
-      <view @tap="go('/pages/registrations/list')"><text>挂号记录</text><text>查看全部记录 ›</text></view>
+      <view @tap="openLegacyPage('/pages/registrations/list')"><text>挂号记录</text><text>{{ USE_UNIFIED_GATEWAY ? '待接入' : '查看全部记录 ›' }}</text></view>
       <view @tap="go('/pages/medical-records/list')"><text>电子病历</text><text>查看就诊病历 ›</text></view>
-      <view @tap="go('/pages/reports/list')"><text>检查报告</text><text>查看检查结果 ›</text></view>
-      <view @tap="go('/pages/prescriptions/list')"><text>我的处方</text><text>查看处方记录 ›</text></view>
+      <view @tap="openLegacyPage('/pages/reports/list')"><text>检查报告</text><text>{{ USE_UNIFIED_GATEWAY ? '待接入' : '查看检查结果 ›' }}</text></view>
+      <view @tap="openLegacyPage('/pages/prescriptions/list')"><text>我的处方</text><text>{{ USE_UNIFIED_GATEWAY ? '待接入' : '查看处方记录 ›' }}</text></view>
     </view>
 
+    <button v-if="USE_UNIFIED_GATEWAY && auth.isLoggedIn()" class="logout-button" @tap="logout">退出登录</button>
     <view class="service">健康服务热线 <b>400-888-2026</b></view>
   </view>
 </template>
@@ -37,10 +38,22 @@ import { onShow } from '@dcloudio/uni-app'
 import { useAuthStore } from '@/stores/auth'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { getPatientHealthInfo } from '@/utils/patient-health-profile'
+import { LEGACY_FEATURE_UNAVAILABLE, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const auth = useAuthStore()
-const healthSummary = ref('补充年龄、既往病史和过敏史')
+const profileHint = USE_UNIFIED_GATEWAY ? '补充年龄、慢性病和过敏史' : '补充年龄、既往病史和过敏史'
+const healthSummary = ref(profileHint)
 const go = (url: string) => uni.navigateTo({ url })
+
+const accountName = computed(() => {
+  if (USE_UNIFIED_GATEWAY) return auth.gatewayUsername || (auth.gatewayProfile ? '患者' : '')
+  return auth.patient?.name || ''
+})
+
+const profileCaption = computed(() => {
+  if (USE_UNIFIED_GATEWAY) return auth.gatewayProfile?.patient_id || '登录后管理健康档案'
+  return auth.patient?.phone || '登录后管理健康档案'
+})
 
 const avatarUrl = computed(() => {
   const avatar = auth.patient?.avatar
@@ -48,27 +61,54 @@ const avatarUrl = computed(() => {
 })
 
 function refreshHealthSummary() {
+  if (USE_UNIFIED_GATEWAY) {
+    const profile = auth.gatewayProfile
+    if (!profile?.is_initialized) {
+      healthSummary.value = profileHint
+      return
+    }
+    const summary = [profile.gender, `${profile.age}岁`]
+    if (profile.chronic_diseases?.length) summary.push('慢性病已填写')
+    if (profile.allergies?.length) summary.push('过敏史已填写')
+    healthSummary.value = summary.filter(Boolean).join(' · ')
+    return
+  }
   const info = getPatientHealthInfo(auth.patient?.id, auth.patient)
   const summary: string[] = []
   if (info.gender) summary.push(info.gender)
   if (info.age !== null) summary.push(String(info.age) + '岁')
   if (info.pastHistory) summary.push('既往病史已填写')
   if (info.allergyHistory) summary.push('过敏史已填写')
-  healthSummary.value = summary.length ? summary.join(' · ') : '补充年龄、既往病史和过敏史'
+  healthSummary.value = summary.length ? summary.join(' · ') : profileHint
 }
 
 async function loadProfile() {
-  if (auth.isLoggedIn()) {
-    try {
-      await auth.loadProfile()
-    } catch (error) {
-      showError(error)
-    }
+  try {
+    await auth.loadProfile()
+  } catch (error) {
+    showError(error)
   }
   refreshHealthSummary()
 }
 
+function openLegacyPage(url: string) {
+  if (USE_UNIFIED_GATEWAY) {
+    uni.showToast({ title: LEGACY_FEATURE_UNAVAILABLE, icon: 'none' })
+    return
+  }
+  go(url)
+}
+
+function logout() {
+  auth.logout()
+  uni.reLaunch({ url: '/pages/auth/index' })
+}
+
 async function login() {
+  if (USE_UNIFIED_GATEWAY) {
+    go('/pages/auth/index')
+    return
+  }
   try {
     await auth.login()
     refreshHealthSummary()
@@ -114,4 +154,6 @@ onShow(loadProfile)
 .card text:last-child { color: #4D5751; font-size: 21rpx; }
 .service { margin-top: 32rpx; color: #4D5751; text-align: center; font-size: 21rpx; }
 .service b { color: #477F6B; }
+.logout-button { margin-top: 18rpx; border: 1rpx solid #D5DAD6; border-radius: 4rpx; background: #fff; color: #477F6B; font-size: 24rpx; }
+.logout-button::after { border: 0; }
 </style>

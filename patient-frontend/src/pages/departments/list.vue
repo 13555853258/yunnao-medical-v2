@@ -31,11 +31,11 @@
         <view v-if="loading" class="loading-state">正在加载科室</view>
 
         <template v-else>
-          <view v-for="department in visibleDepartments" :key="department.id" class="department-group">
+          <view v-for="department in visibleDepartments" :key="department.key" class="department-group">
             <view
               class="department-row"
-              :class="{ expanded: expandedDepartmentId === department.id }"
-              @tap="toggleDepartment(department.id)"
+              :class="{ expanded: expandedDepartment === department.key }"
+              @tap="toggleDepartment(department.key)"
             >
               <view class="department-copy">
                 <text class="department-name">{{ department.name }}</text>
@@ -43,20 +43,20 @@
                   {{ department.description }}
                 </text>
               </view>
-              <text class="expand-icon" :class="{ rotated: expandedDepartmentId === department.id }">⌄</text>
+              <text class="expand-icon" :class="{ rotated: expandedDepartment === department.key }">⌄</text>
             </view>
 
-            <view v-if="expandedDepartmentId === department.id" class="expanded-panel">
-              <view v-if="loadingDoctorIds.includes(department.id)" class="inline-state">
+            <view v-if="expandedDepartment === department.key" class="expanded-panel">
+              <view v-if="loadingDoctorIds.includes(department.key)" class="inline-state">
                 正在加载医生
               </view>
-              <view v-else-if="failedDoctorIds.includes(department.id)" class="inline-state error-state">
+              <view v-else-if="failedDoctorIds.includes(department.key)" class="inline-state error-state">
                 <text>医生信息加载失败</text>
-                <text class="retry-link" @tap.stop="loadDoctorsForDepartment(department.id)">重试</text>
+                <text class="retry-link" @tap.stop="loadDoctorsForDepartment(department.key)">重试</text>
               </view>
-              <template v-else-if="doctorCache[department.id]?.length">
+              <template v-else-if="doctorCache.get(department.key)?.length">
                 <view
-                  v-for="doctor in doctorCache[department.id]"
+                  v-for="doctor in doctorCache.get(department.key)"
                   :key="doctor.id"
                   class="doctor-row"
                   @tap="openDoctor(doctor.id)"
@@ -71,8 +71,8 @@
                   </view>
                   <text class="doctor-link">查看</text>
                 </view>
-                <view class="all-doctors-link" @tap="openDepartment(department.id)">
-                  查看门诊排班 <text>›</text>
+                <view class="all-doctors-link" @tap="openDepartment(department.key)">
+                  {{ USE_UNIFIED_GATEWAY ? '查看科室医生' : '查看门诊排班' }} <text>›</text>
                 </view>
               </template>
               <view v-else class="inline-state">该科室暂未查询到医生</view>
@@ -101,17 +101,20 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { listGatewayDoctors } from '@/api/gateway-doctors'
+import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { getDepartments, getDoctors } from '@/api/patient'
 import { showError } from '@/utils/request'
-import type { Department, Doctor } from '@/types/api'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-const departments = ref<Department[]>([])
+type DepartmentKey = string | number
+const departments = ref<{ key: DepartmentKey; name: string; description?: string }[]>([])
 const keyword = ref('')
 const selectedCategory = ref('全部')
-const expandedDepartmentId = ref<number>()
-const doctorCache = ref<Record<number, Doctor[]>>({})
-const loadingDoctorIds = ref<number[]>([])
-const failedDoctorIds = ref<number[]>([])
+const expandedDepartment = ref<DepartmentKey>()
+const doctorCache = ref(new Map<DepartmentKey, DirectoryDoctor[]>())
+const loadingDoctorIds = ref<DepartmentKey[]>([])
+const failedDoctorIds = ref<DepartmentKey[]>([])
 const loading = ref(true)
 const loadFailed = ref(false)
 
@@ -128,10 +131,12 @@ const categoryRules = [
 ]
 
 function categoryOf(name: string) {
+  if (USE_UNIFIED_GATEWAY) return name
   return categoryRules.find(category => category.pattern.test(name))?.name || '其他'
 }
 
 const categories = computed(() => {
+  if (USE_UNIFIED_GATEWAY) return [{ name: '全部' }, ...departments.value]
   const present = new Set(departments.value.map(department => categoryOf(department.name)))
   const ordered = categoryRules
     .filter(category => present.has(category.name))
@@ -152,7 +157,19 @@ async function loadDepartments() {
   loading.value = true
   loadFailed.value = false
   try {
-    departments.value = await getDepartments()
+    if (USE_UNIFIED_GATEWAY) {
+      const groups = new Map<string, DirectoryDoctor[]>()
+      for (const doctor of await listGatewayDoctors()) {
+        if (!doctor.departmentName) continue
+        const doctors = groups.get(doctor.departmentName) ?? []
+        doctors.push(doctor)
+        groups.set(doctor.departmentName, doctors)
+      }
+      doctorCache.value = groups
+      departments.value = [...groups.keys()].map(name => ({ key: name, name }))
+    } else {
+      departments.value = (await getDepartments()).map(({ id, name, description }) => ({ key: id, name, description }))
+    }
   } catch (error) {
     loadFailed.value = true
     showError(error)
@@ -161,13 +178,13 @@ async function loadDepartments() {
   }
 }
 
-async function loadDoctorsForDepartment(id: number) {
-  if (loadingDoctorIds.value.includes(id)) return
+async function loadDoctorsForDepartment(id: DepartmentKey) {
+  if (typeof id !== 'number' || loadingDoctorIds.value.includes(id)) return
   loadingDoctorIds.value = [...loadingDoctorIds.value, id]
   failedDoctorIds.value = failedDoctorIds.value.filter(item => item !== id)
 
   try {
-    doctorCache.value = { ...doctorCache.value, [id]: await getDoctors(id) }
+    doctorCache.value.set(id, await getDoctors(id))
   } catch (error) {
     failedDoctorIds.value = [...failedDoctorIds.value, id]
     showError(error)
@@ -176,29 +193,30 @@ async function loadDoctorsForDepartment(id: number) {
   }
 }
 
-function toggleDepartment(id: number) {
-  if (expandedDepartmentId.value === id) {
-    expandedDepartmentId.value = undefined
+function toggleDepartment(id: DepartmentKey) {
+  if (expandedDepartment.value === id) {
+    expandedDepartment.value = undefined
     return
   }
 
-  expandedDepartmentId.value = id
-  if (!Object.prototype.hasOwnProperty.call(doctorCache.value, id)) {
+  expandedDepartment.value = id
+  if (!doctorCache.value.has(id)) {
     void loadDoctorsForDepartment(id)
   }
 }
 
-function openDepartment(id: number) {
-  uni.navigateTo({ url: `/pages/schedules/clinic?departmentId=${id}` })
+function openDepartment(key: DepartmentKey) {
+  const url = typeof key === 'string' ? `/pages/doctors/list?deptName=${encodeURIComponent(key)}` : `/pages/schedules/clinic?departmentId=${key}`
+  uni.navigateTo({ url })
 }
 
-function openDoctor(id: number) {
-  uni.navigateTo({ url: `/pages/doctors/detail?id=${id}` })
+function openDoctor(id: number | string) {
+  uni.navigateTo({ url: `/pages/doctors/detail?id=${encodeURIComponent(id)}` })
 }
 
 function selectCategory(name: string) {
   selectedCategory.value = name
-  expandedDepartmentId.value = undefined
+  expandedDepartment.value = undefined
 }
 
 function resetFilters() {

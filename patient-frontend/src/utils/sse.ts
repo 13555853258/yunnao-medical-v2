@@ -1,4 +1,5 @@
 ﻿import { API_BASE_URL } from '@/utils/request'
+import { LEGACY_FEATURE_UNAVAILABLE, PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 type SseHandlers = {
   onDelta?: (text: string) => void
@@ -44,7 +45,8 @@ function decodeBuffer(data: ArrayBuffer) {
 }
 
 export function streamSse(options: StreamOptions): Promise<void> {
-  const token = uni.getStorageSync('patient_token') as string
+  if (USE_UNIFIED_GATEWAY) return Promise.reject(new Error(LEGACY_FEATURE_UNAVAILABLE))
+  const token = uni.getStorageSync(PATIENT_TOKEN_KEY) as string
   const headers: Record<string, string> = { Accept: 'text/event-stream', 'Content-Type': 'application/json' }
   if (token && options.auth !== false) headers.Authorization = `Bearer ${token}`
 

@@ -12,6 +12,7 @@ import {
 } from '@/api/patient'
 import type { ScheduleAvailability, TriageReply, TriageSlot } from '@/api/patient'
 import type { Department, Doctor, Registration } from '@/types/api'
+import { LEGACY_FEATURE_UNAVAILABLE, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { useAuthStore } from '@/stores/auth'
 
@@ -51,8 +52,18 @@ const quickServices = [
   { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: ['自助缴费', '取药'] },
 ]
 
+const unifiedPendingServices = new Set(['预约记录', '我的处方', '报告查询', '危急值提醒', '就诊报到'])
+const homeQuickServices = USE_UNIFIED_GATEWAY
+  ? quickServices.map(service => {
+      if (service.name === '预约挂号') {
+        return { ...service, name: '科室与医生', desc: '查看科室和医生资料', aliases: ['预约挂号', '门诊排班'] }
+      }
+      return unifiedPendingServices.has(service.name) ? { ...service, desc: '接口待接入' } : service
+    })
+  : quickServices
+
 const searchableServices = [
-  ...quickServices,
+  ...homeQuickServices,
   { name: '在线就诊', desc: '图文问诊 · 在线咨询医生' },
   { name: 'AI 导诊', desc: '根据症状了解就诊方向', aliases: ['智能分诊'] },
   { name: '电子病历', desc: '查看既往就诊记录', aliases: ['健康档案'] },
@@ -263,6 +274,11 @@ export function useTeammatePatientUi() {
   }
 
   function goDepartments() {
+    if (USE_UNIFIED_GATEWAY) {
+      if (!requiresLogin('登录后可查询科室和医生。')) uni.navigateTo({ url: '/pages/departments/list' })
+      return
+    }
+
     view.value = 'departments'
     searchText.value = ''
     const preferred = categories.value.includes('外科') ? '外科' : categories.value[0]
@@ -378,6 +394,10 @@ export function useTeammatePatientUi() {
   }
 
   function startAiPage() {
+    if (USE_UNIFIED_GATEWAY) {
+      showToast('AI 导诊挂号接口待接入')
+      return
+    }
     symptomText.value = ''
     aiStep.value = 'input'
     aiMessages.value = [{ role: 'agent', text: '你好。你哪里不舒服？可以说说症状和大概持续多久。' }]
@@ -477,7 +497,11 @@ export function useTeammatePatientUi() {
 
   function openFeature(name: string) {
     homeSearchText.value = ''
-    if (name === '预约挂号') goDepartments()
+    if (USE_UNIFIED_GATEWAY && unifiedPendingServices.has(name)) {
+      showToast(LEGACY_FEATURE_UNAVAILABLE)
+      return
+    }
+    if (name === '预约挂号' || name === '科室与医生') goDepartments()
     else if (name === 'AI 导诊') startAiPage()
     else {
       const url = featureRoutes[name]
@@ -498,6 +522,7 @@ export function useTeammatePatientUi() {
     if (service) {
       openFeature(service.name)
     } else if (!matches.length) {
+      if (USE_UNIFIED_GATEWAY && requiresLogin('登录后可搜索医生。')) return
       uni.navigateTo({ url: `/pages/doctors/list?keyword=${encodeURIComponent(keyword)}` })
     }
   }
@@ -528,7 +553,7 @@ export function useTeammatePatientUi() {
   }
 
   onShow(() => {
-    void loadDepartments()
+    if (!USE_UNIFIED_GATEWAY) void loadDepartments()
     if (auth.isLoggedIn()) void auth.loadProfile().catch(() => undefined)
   })
 
@@ -542,7 +567,7 @@ export function useTeammatePatientUi() {
       { key: 'online', label: '专业医生在线服务', title: '在线就诊', desc: '图文问诊 · 在线咨询医生', link: '立即咨询', tone: 'mint' },
       { key: 'ai', label: '智能分诊 · 就医建议', title: 'AI 导诊', desc: '描述症状，获取就诊建议', link: '开始导诊', tone: 'peach' },
     ],
-    quickServices,
+    quickServices: homeQuickServices,
     showToast, goDepartments, openFeature, openDoctor, startAiGuide, bookDoctor,
     toggleDepartment, selectCategory, dateStatus, openBookingConfirmation, confirmBooking,
     goHome, submitHomeSearch, back, startAiPage,

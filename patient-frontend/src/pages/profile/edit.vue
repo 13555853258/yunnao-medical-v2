@@ -2,10 +2,10 @@
   <view class="page">
     <view class="page-heading">
       <text class="page-title">就诊人资料</text>
-      <text class="page-subtitle">补全资料，预约时可核对</text>
+      <text class="page-subtitle">{{ USE_UNIFIED_GATEWAY ? '管理健康档案中的就诊信息' : '补全资料，预约时可核对' }}</text>
     </view>
 
-    <view class="section-card identity-card">
+    <view v-if="!USE_UNIFIED_GATEWAY" class="section-card identity-card">
       <view class="section-heading">
         <text class="section-title">个人资料</text>
       </view>
@@ -33,7 +33,11 @@
       </view>
     </view>
 
-    <view class="section-card health-card">
+    <view v-if="USE_UNIFIED_GATEWAY && !profileReady" class="section-card health-card">
+      <text>{{ profileError || '正在加载就诊人资料…' }}</text>
+      <button v-if="profileError" class="save-button" @tap="loadGatewayFields">重新加载</button>
+    </view>
+    <view v-else class="section-card health-card">
       <view class="section-heading">
         <text class="section-title">就诊基本信息</text>
       </view>
@@ -67,30 +71,30 @@
       </view>
 
       <view class="field">
-        <text class="field-label">既往病史</text>
+        <text class="field-label">{{ USE_UNIFIED_GATEWAY ? '慢性病' : '既往病史' }}</text>
         <textarea
           v-model="pastHistory"
           class="long-input"
           maxlength="500"
-          placeholder="请填写慢性病、手术史等；没有可填写“无”"
+          :placeholder="USE_UNIFIED_GATEWAY ? '每行填写一种慢性病，可留空' : '请填写慢性病、手术史等；没有可填写“无”'"
           placeholder-class="input-placeholder"
         />
       </view>
 
       <view class="field">
-        <text class="field-label">过敏原及过敏史</text>
+        <text class="field-label">{{ USE_UNIFIED_GATEWAY ? '过敏史' : '过敏原及过敏史' }}</text>
         <textarea
           v-model="allergyHistory"
           class="long-input"
           maxlength="500"
-          placeholder="请填写药物或其他过敏信息；没有可填写“无已知过敏”"
+          :placeholder="USE_UNIFIED_GATEWAY ? '每行填写一种过敏原，可留空' : '请填写药物或其他过敏信息；没有可填写“无已知过敏”'"
           placeholder-class="input-placeholder"
         />
       </view>
     </view>
 
-    <button class="save-button" :loading="saving" @tap="save">保存资料</button>
-    <text class="privacy-tip">既往病史和过敏信息暂存在当前设备，待共享接口确定后再同步。</text>
+    <button v-if="!USE_UNIFIED_GATEWAY || profileReady" class="save-button" :loading="saving" @tap="save">保存资料</button>
+    <text v-if="!USE_UNIFIED_GATEWAY" class="privacy-tip">既往病史和过敏信息暂存在当前设备，待共享接口确定后再同步。</text>
   </view>
 </template>
 
@@ -100,6 +104,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { updatePatientInfo, uploadAvatar } from '@/api/patient'
 import { useAuthStore } from '@/stores/auth'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import type { Patient } from '@/types/api'
 import { getPatientHealthInfo, savePatientHealthInfo } from '@/utils/patient-health-profile'
 
@@ -113,6 +118,8 @@ const pastHistory = ref('')
 const allergyHistory = ref('')
 const saving = ref(false)
 const fromEntry = ref(false)
+const profileReady = ref(false)
+const profileError = ref('')
 const genderOptions = ['男', '女', '其他']
 
 const previewUrl = computed(() => localAvatar.value || (
@@ -136,14 +143,41 @@ function showLoginPrompt() {
   })
 }
 
+function lines(value: string) {
+  return value.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+}
+
+async function saveLegacyProfile(patient: Patient, numericAge: number | null) {
+  const nickname = name.value.trim() || patient.name || ''
+  const avatar = localAvatar.value
+    ? await uploadAvatar(localAvatar.value)
+    : savedAvatar.value || patient.avatar || ''
+  const updates: Partial<Patient> = {}
+  if (nickname && nickname !== patient.name) updates.name = nickname
+  if (avatar && avatar !== patient.avatar) updates.avatar = avatar
+  if (numericAge !== null && numericAge !== patient.age) updates.age = numericAge
+  if (gender.value && gender.value !== patient.gender) updates.gender = gender.value
+  if (Object.keys(updates).length) {
+    await updatePatientInfo(updates)
+    await auth.loadProfile()
+  }
+  savePatientHealthInfo(patient.id, {
+    age: numericAge,
+    gender: gender.value,
+    pastHistory: pastHistory.value,
+    allergyHistory: allergyHistory.value,
+  })
+}
+
 async function save() {
+  if (saving.value) return
   const patient = auth.patient
-  if (!patient?.id || !auth.isLoggedIn()) {
+  if (!auth.isLoggedIn() || (!USE_UNIFIED_GATEWAY && !patient?.id)) {
     showLoginPrompt()
     return
   }
+  if (USE_UNIFIED_GATEWAY && !profileReady.value) return
 
-  const nickname = name.value.trim() || patient.name || ''
   const enteredAge = age.value.trim()
   const numericAge = enteredAge === '' ? null : Number(enteredAge)
   if (numericAge !== null && (!Number.isInteger(numericAge) || numericAge < 0 || numericAge > 120)) {
@@ -153,27 +187,16 @@ async function save() {
 
   saving.value = true
   try {
-    const avatar = localAvatar.value
-      ? await uploadAvatar(localAvatar.value)
-      : savedAvatar.value || patient.avatar || ''
-
-    const updates: Partial<Patient> = {}
-    if (nickname && nickname !== patient.name) updates.name = nickname
-    if (avatar && avatar !== patient.avatar) updates.avatar = avatar
-    if (numericAge !== null && numericAge !== patient.age) updates.age = numericAge
-    if (gender.value && gender.value !== patient.gender) updates.gender = gender.value
-
-    if (Object.keys(updates).length) {
-      await updatePatientInfo(updates)
-      await auth.loadProfile()
+    if (USE_UNIFIED_GATEWAY) {
+      await auth.saveGatewayProfile({
+        age: numericAge ?? 0,
+        gender: gender.value,
+        allergies: lines(allergyHistory.value),
+        chronic_diseases: lines(pastHistory.value),
+      })
+    } else if (patient) {
+      await saveLegacyProfile(patient, numericAge)
     }
-
-    savePatientHealthInfo(patient.id, {
-      age: numericAge,
-      gender: gender.value,
-      pastHistory: pastHistory.value,
-      allergyHistory: allergyHistory.value,
-    })
 
     uni.showToast({ title: '资料已保存', icon: 'success' })
     setTimeout(() => {
@@ -187,8 +210,34 @@ async function save() {
   }
 }
 
+async function loadGatewayFields() {
+  profileReady.value = false
+  profileError.value = ''
+  if (!auth.isLoggedIn()) {
+    profileError.value = '登录后才能加载就诊人资料'
+    showLoginPrompt()
+    return
+  }
+  try {
+    await auth.loadProfile()
+    const profile = auth.gatewayProfile
+    if (!profile) throw new Error('无法获取就诊人资料')
+    age.value = profile.is_initialized || profile.age ? String(profile.age) : ''
+    gender.value = profile.gender
+    pastHistory.value = (profile.chronic_diseases || []).join('\n')
+    allergyHistory.value = (profile.allergies || []).join('\n')
+    profileReady.value = true
+  } catch (error) {
+    profileError.value = error instanceof Error ? error.message : '无法获取就诊人资料'
+  }
+}
+
 onLoad(async query => {
   fromEntry.value = query?.from === 'entry'
+  if (USE_UNIFIED_GATEWAY) {
+    await loadGatewayFields()
+    return
+  }
   if (auth.isLoggedIn()) {
     try {
       await auth.loadProfile()
