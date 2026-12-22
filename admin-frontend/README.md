@@ -22,6 +22,19 @@ npm run dev
 
 浏览器访问 `http://localhost:5174`。启动前请确保后端服务运行在 `http://localhost:8080`。
 
+## 联合门诊排班
+
+在 `admin-frontend/.env.local` 中设置以下选项，并重新启动 Vite。
+
+```dotenv
+VITE_ADMIN_API_MODE=unified-scheduling
+VITE_GATEWAY_URL=http://127.0.0.1:8080
+```
+
+管理员使用联合网关配置的排班账号登录。周表默认定位到下一周，可查看全部科室，也可按某天或某位医生核对。选择一个科室与候选医生后，输入规则生成草稿。修改并保存后，点击发布，患者端就能预约对应班次。配置账号和模型、查看演示规则请参阅[后端排班手册](https://github.com/neu-software-practice/unmanned-hospital/blob/ai-triage/docs/modules/weekly-scheduling.md)。
+
+生产部署使用同源反向代理把 `/v1` 转发至联合网关。
+
 ## 构建
 
 ```bash

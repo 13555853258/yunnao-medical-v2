@@ -3,7 +3,10 @@
     <el-aside width="252px" class="sidebar">
       <div class="brand"><div class="brand-icon"><el-icon><DataAnalysis /></el-icon></div><div><strong>云脑诊疗</strong><span>ADMIN CONTROL CENTER</span></div></div>
       <div class="role-label">医院运营管理</div>
-      <el-menu :default-active="route.path" router>
+      <el-menu v-if="schedulingMode" :default-active="route.path" router>
+        <el-menu-item index="/schedules"><el-icon><Calendar /></el-icon><span>门诊排班</span></el-menu-item>
+      </el-menu>
+      <el-menu v-else :default-active="route.path" router>
         <el-menu-item index="/dashboard"><el-icon><Odometer /></el-icon><span>数据概览</span></el-menu-item>
         <el-menu-item index="/departments"><el-icon><OfficeBuilding /></el-icon><span>科室管理</span></el-menu-item>
         <el-menu-item index="/doctors"><el-icon><UserFilled /></el-icon><span>医生管理</span></el-menu-item>
@@ -13,7 +16,7 @@
         <el-menu-item index="/ai-knowledge"><el-icon><Notebook /></el-icon><span>AI知识库</span></el-menu-item>
         <el-menu-item index="/profile"><el-icon><Setting /></el-icon><span>个人中心</span></el-menu-item>
       </el-menu>
-      <div class="system-card"><div class="pulse"></div><div><strong>系统服务正常</strong><span>传统业务与 AI 服务统一接入</span></div></div>
+      <div v-if="!schedulingMode" class="system-card"><div class="pulse"></div><div><strong>系统服务正常</strong><span>传统业务与 AI 服务统一接入</span></div></div>
     </el-aside>
     <el-container>
       <el-header class="topbar">
@@ -21,8 +24,8 @@
         <div class="top-right">
           <div class="today"><el-icon><Calendar /></el-icon><div><span>{{ weekday }}</span><strong>{{ dateText }}</strong></div></div>
           <div class="divider"></div>
-          <div class="admin-user"><div class="avatar">{{ initial }}</div><div><strong>{{ auth.admin?.name || '系统管理员' }}</strong><span>平台超级管理员</span></div></div>
-          <el-dropdown trigger="click"><button class="drop-btn"><el-icon><ArrowDown /></el-icon></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="router.push('/profile')"><el-icon><Setting /></el-icon>账户设置</el-dropdown-item><el-dropdown-item divided @click="logout"><el-icon><SwitchButton /></el-icon>退出登录</el-dropdown-item></el-dropdown-menu></template></el-dropdown>
+          <div class="admin-user"><div class="avatar">{{ initial }}</div><div><strong>{{ adminName }}</strong><span>{{ schedulingMode ? '门诊排班管理员' : '平台超级管理员' }}</span></div></div>
+          <el-dropdown trigger="click"><button class="drop-btn" aria-label="账户菜单"><el-icon><ArrowDown /></el-icon></button><template #dropdown><el-dropdown-menu><el-dropdown-item v-if="!schedulingMode" @click="router.push('/profile')"><el-icon><Setting /></el-icon>账户设置</el-dropdown-item><el-dropdown-item :divided="!schedulingMode" @click="logout"><el-icon><SwitchButton /></el-icon>退出登录</el-dropdown-item></el-dropdown-menu></template></el-dropdown>
         </div>
       </el-header>
       <el-main class="main"><router-view /></el-main>
@@ -35,14 +38,32 @@ import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { schedulingAccountKey, schedulingMode, schedulingTokenKey } from '@/api/scheduling'
 
-const route = useRoute(); const router = useRouter(); const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+const auth = schedulingMode ? null : useAuthStore()
 const now = new Date()
-const weekday = now.toLocaleDateString('zh-CN', { weekday: 'long' })
-const dateText = now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
-const initial = computed(() => (auth.admin?.name || '管').slice(0, 1))
-onMounted(() => { if (!auth.admin) auth.loadInfo() })
-const logout = async () => { await ElMessageBox.confirm('确定退出管理中心吗？', '退出登录', { type: 'warning' }); auth.logout(); router.push('/login') }
+const weekday = now.toLocaleDateString('zh-CN', { weekday: 'long', timeZone: 'Asia/Shanghai' })
+const dateText = now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', timeZone: 'Asia/Shanghai' })
+const adminName = computed(() => {
+  if (schedulingMode) return localStorage.getItem(schedulingAccountKey) || '排班管理员'
+  return auth?.admin?.name || '系统管理员'
+})
+const initial = computed(() => adminName.value.slice(0, 1))
+onMounted(() => { if (auth && !auth.admin) auth.loadInfo() })
+
+async function logout() {
+  const confirmed = await ElMessageBox.confirm('确定退出管理中心吗？', '退出登录', { type: 'warning' }).catch(() => false)
+  if (!confirmed) return
+  if (schedulingMode) {
+    localStorage.removeItem(schedulingTokenKey)
+    localStorage.removeItem(schedulingAccountKey)
+  } else {
+    auth?.logout()
+  }
+  await router.push('/login')
+}
 </script>
 
 <style scoped>

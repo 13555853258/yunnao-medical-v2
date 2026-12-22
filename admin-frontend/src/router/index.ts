@@ -1,12 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { schedulingHome, schedulingMode, schedulingTokenKey } from '@/api/scheduling'
+
+const home = schedulingMode ? schedulingHome : '/dashboard'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
     {
-      path: '/', component: () => import('@/layouts/AdminLayout.vue'), redirect: '/dashboard',
-      children: [
+      path: '/', component: () => import('@/layouts/AdminLayout.vue'), redirect: home,
+      children: schedulingMode ? [
+        { path: 'schedules', component: () => import('@/views/ScheduleView.vue'), meta: { title: '门诊排班' } }
+      ] : [
         { path: 'dashboard', component: () => import('@/views/DashboardView.vue'), meta: { title: '数据概览' } },
         { path: 'departments', component: () => import('@/views/DepartmentView.vue'), meta: { title: '科室管理' } },
         { path: 'doctors', component: () => import('@/views/DoctorView.vue'), meta: { title: '医生管理' } },
@@ -16,14 +21,14 @@ const router = createRouter({
         { path: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { title: '个人中心' } }
       ]
     },
-    { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
+    { path: '/:pathMatch(.*)*', redirect: home }
   ]
 })
 
 router.beforeEach(to => {
-  const token = localStorage.getItem('admin_token')
+  const token = localStorage.getItem(schedulingMode ? schedulingTokenKey : 'admin_token')
   if (!to.meta.public && !token) return '/login'
-  if (to.path === '/login' && token) return '/dashboard'
+  if (to.path === '/login' && token) return home
 })
 
 export default router
