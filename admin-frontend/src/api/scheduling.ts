@@ -22,6 +22,7 @@ export interface ScheduleSlot {
   date: string
   time_slot: TimeSlot
   capacity: number
+  department?: string
 }
 
 export interface Schedule {
@@ -49,6 +50,31 @@ export interface ScheduleDiff {
   added: ScheduleSlot[]
   removed: ScheduleSlot[]
   changed: Array<{ before: ScheduleSlot; after: ScheduleSlot }>
+}
+
+export interface CombinedScheduleDepartment {
+  department: string
+  candidate_doctor_ids: string[]
+  doctors: ScheduleDoctor[]
+}
+
+export interface SchedulePreference {
+  type: 'BALANCE_WORKLOAD' | 'AVOID_CONSECUTIVE_DAYS'
+  weight: number
+}
+
+export interface CombinedSchedulePlan {
+  week_start: string
+  plan_revision: number
+  status: 'DRAFT' | 'PUBLISHED'
+  rule_text: string
+  schedules: Schedule[]
+}
+
+export interface CombinedScheduleReply {
+  plan: CombinedSchedulePlan | null
+  issues: string[]
+  agent_summary?: string | null
 }
 
 interface GatewayReply<T> {
@@ -79,6 +105,19 @@ interface DraftRequest extends ScheduleScope {
   rule_text: string
   locked_assignments?: ScheduleSlot[]
   revision?: number
+}
+
+export interface CombinedDraftRequest {
+  week_start: string
+  departments: CombinedScheduleDepartment[]
+  rule_text: string
+  plan_revision?: number
+  locked_assignments?: ScheduleSlot[]
+  rest_constraints: {
+    max_consecutive_work_days?: number
+    min_rest_days_per_week?: number
+  }
+  preferences: SchedulePreference[]
 }
 
 interface RevisionRequest extends ScheduleScope {
@@ -158,6 +197,29 @@ export function generateScheduleDraft(draft: DraftRequest) {
   return gateway(client.post<GatewayReply<ScheduleReply>>(
     '/v1/admin/schedules/draft',
     draft,
+    { headers: authorization() },
+  ))
+}
+
+export function generateCombinedScheduleDraft(draft: CombinedDraftRequest) {
+  return gateway(client.post<GatewayReply<CombinedScheduleReply>>(
+    '/v1/admin/schedules/combined/draft',
+    draft,
+    { headers: authorization() },
+  ))
+}
+
+export function getCombinedSchedule(week_start: string) {
+  return gateway(client.get<GatewayReply<CombinedScheduleReply>>(
+    '/v1/admin/schedules/combined',
+    { headers: authorization(), params: { week_start } },
+  ))
+}
+
+export function publishCombinedSchedulePlan(request: { week_start: string; plan_revision: number }) {
+  return gateway(client.post<GatewayReply<CombinedScheduleReply>>(
+    '/v1/admin/schedules/combined/publish',
+    request,
     { headers: authorization() },
   ))
 }

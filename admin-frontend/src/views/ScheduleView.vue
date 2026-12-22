@@ -31,6 +31,7 @@
             <el-option v-for="name in departments" :key="name" :label="name" :value="name" />
           </el-select>
         </label>
+        <el-checkbox v-model="combinedMode" :disabled="busy !== ''">跨科室联合排班</el-checkbox>
       </div>
 
       <div v-if="error" class="notice error" role="alert">{{ error }}</div>
@@ -115,6 +116,7 @@
                   </button>
                   <span v-if="view !== 'week' || canEdit">{{ slot.capacity }} 个号</span>
                   <span v-if="canEdit && isLocked(slot)" class="locked-label">已锁定</span>
+                  <span v-if="combinedCanManage && isCombinedSlotLocked(group.department, slot)" class="locked-label">联合锁定</span>
                   <el-button
                     v-if="canEdit"
                     link
@@ -127,6 +129,12 @@
                     :disabled="busy !== ''"
                     @click="toggleSlotLock(slot)"
                   >{{ isLocked(slot) ? '解锁' : '锁定' }}</el-button>
+                  <el-button
+                    v-if="combinedCanManage"
+                    link
+                    :disabled="busy !== ''"
+                    @click="toggleCombinedSlotLock(group.department, slot)"
+                  >{{ isCombinedSlotLocked(group.department, slot) ? '解锁' : '锁定' }}</el-button>
                 </div>
                 <span v-if="!cell.slots.length" class="no-shifts">—</span>
               </td>
@@ -265,6 +273,49 @@
       </div>
     </section>
 
+    <section v-if="combinedMode" class="schedule-panel" aria-labelledby="combined-rule-title">
+      <header class="schedule-heading">
+        <h2 id="combined-rule-title">跨科室联合排班</h2>
+        <span class="history-note">一次生成并校验多个科室，医生同一时段不会重复排班。</span>
+      </header>
+      <div class="rule-form">
+        <label>
+          <span>参与科室</span>
+          <el-select v-model="combinedDepartments" multiple filterable placeholder="选择至少两个科室" :disabled="busy !== ''">
+            <el-option v-for="name in departments" :key="name" :label="name" :value="name" />
+          </el-select>
+        </label>
+        <div v-for="name in combinedDepartments" :key="name" class="combined-department">
+          <strong>{{ name }}的候选医生</strong>
+          <el-select v-model="combinedCandidates[name]" multiple filterable placeholder="选择医生" :disabled="busy !== ''">
+            <el-option v-for="doctor in doctorsForDepartment(name)" :key="doctor.doctor_id" :label="doctor.name" :value="doctor.doctor_id" />
+          </el-select>
+        </div>
+        <div class="combined-constraints">
+          <label class="field"><span>最多连续出诊天数</span><el-input-number v-model="maxConsecutiveWorkDays" :min="1" :max="7" :disabled="busy !== ''" /></label>
+          <label class="field"><span>每周至少休息天数</span><el-input-number v-model="minRestDaysPerWeek" :min="0" :max="7" :disabled="busy !== ''" /></label>
+          <label class="field"><span>工作量均衡权重</span><el-input-number v-model="balanceWeight" :min="0" :max="10" :disabled="busy !== ''" /></label>
+          <label class="field"><span>避免连续出诊权重</span><el-input-number v-model="consecutiveWeight" :min="0" :max="10" :disabled="busy !== ''" /></label>
+        </div>
+        <label>
+          <span>联合排班规则</span>
+          <el-input v-model="combinedRuleText" type="textarea" :rows="4" :maxlength="2000" :disabled="busy !== ''" placeholder="例如：皮肤科和全科周一至周五上午至少各安排 1 位医生，每场 10 个号。" />
+        </label>
+        <div class="rule-actions">
+          <el-button type="primary" :disabled="combinedDepartments.length < 2 || !combinedRuleText.trim() || busy !== ''" @click="generateCombinedDraft">
+            生成联合排班草稿
+          </el-button>
+          <el-button type="primary" plain :disabled="!combinedPlan || combinedPlan.status === 'PUBLISHED' || busy !== ''" @click="publishCombinedDraft">
+            发布联合排班
+          </el-button>
+        </div>
+        <div v-if="combinedPlan" class="combined-result">
+          <strong>{{ combinedPlan.status === 'PUBLISHED' ? '联合排班已发布' : '联合排班草稿' }} · 第 {{ combinedPlan.plan_revision }} 版</strong>
+          <span v-for="schedule in combinedPlan.schedules" :key="schedule.department">{{ schedule.department }}：{{ schedule.slots.length }} 个班次</span>
+        </div>
+      </div>
+    </section>
+
     <el-dialog v-model="slotDialog" :title="editingSlot ? '编辑班次' : '添加班次'" width="470px">
       <el-form label-position="top">
         <el-form-item label="出诊医生">
@@ -307,14 +358,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  compareScheduleRevisions, generateScheduleDraft, getDepartmentSchedule, getScheduleDoctors,
+  compareScheduleRevisions, generateCombinedScheduleDraft, generateScheduleDraft, getCombinedSchedule, getDepartmentSchedule, getScheduleDoctors,
   getScheduleRevision, getScheduleRevisions, getScheduleWeek, publishSchedule,
-  restoreScheduleRevision, saveScheduleDraft,
+  publishCombinedSchedulePlan, restoreScheduleRevision, saveScheduleDraft,
   type Schedule, type ScheduleDiff, type ScheduleDirectoryDoctor, type ScheduleRevision,
-  type ScheduleSlot, type TimeSlot,
+  type ScheduleSlot, type TimeSlot, type CombinedSchedulePlan,
 } from '@/api/scheduling'
 import { addDays, mondayOf, shanghaiDate } from '@/utils/scheduleDates'
 
@@ -326,6 +377,17 @@ const weekStart = ref(addDays(mondayOf(shanghaiDate()), 7))
 const weekEnd = computed(() => addDays(weekStart.value, 6))
 const dates = computed(() => weekdayLabels.map((_, index) => addDays(weekStart.value, index)))
 const department = ref('')
+const combinedMode = ref(false)
+const combinedDepartments = ref<string[]>([])
+const combinedCandidates = reactive<Record<string, string[]>>({})
+const combinedRuleText = ref('')
+const maxConsecutiveWorkDays = ref(5)
+const minRestDaysPerWeek = ref(1)
+const balanceWeight = ref(0)
+const consecutiveWeight = ref(0)
+const combinedPlan = ref<CombinedSchedulePlan | null>(null)
+const combinedLockedAssignments = ref<ScheduleSlot[]>([])
+const combinedCanManage = computed(() => combinedMode.value && combinedPlan.value?.status === 'DRAFT')
 const directory = ref<ScheduleDirectoryDoctor[]>([])
 const schedules = ref<Schedule[]>([])
 const current = computed(() => department.value ? schedules.value[0] : undefined)
@@ -333,6 +395,9 @@ const departments = computed(() => Array.from(new Set(directory.value.map(doctor
   (first, second) => first.localeCompare(second, 'zh-CN'),
 ))
 const departmentDoctors = computed(() => directory.value.filter(doctor => doctor.department === department.value))
+function doctorsForDepartment(name: string) {
+  return directory.value.filter(doctor => doctor.department === name)
+}
 
 const busy = ref('')
 const error = ref('')
@@ -490,8 +555,11 @@ async function selectWeek(value: string | null) {
   revisionDiff.value = null
   selectedDate.value = monday
   schedules.value = []
+  combinedPlan.value = null
+  combinedLockedAssignments.value = []
   resetEditor()
   await loadSchedule()
+  if (combinedMode.value) await loadCombinedPlan()
 }
 
 async function selectDepartment(value: string) {
@@ -526,6 +594,86 @@ async function generateDraft() {
     resetEditor(result.schedule)
     ensureDoctorSelection()
     ElMessage.success('草稿已生成，请核对班次和号数')
+  })
+}
+
+async function generateCombinedDraft() {
+  if (busy.value || combinedDepartments.value.length < 2) return
+  await perform('正在生成跨科室联合排班草稿…', async () => {
+    const preferences = []
+    if (balanceWeight.value > 0) preferences.push({ type: 'BALANCE_WORKLOAD' as const, weight: balanceWeight.value })
+    if (consecutiveWeight.value > 0) preferences.push({ type: 'AVOID_CONSECUTIVE_DAYS' as const, weight: consecutiveWeight.value })
+    const result = await generateCombinedScheduleDraft({
+      week_start: weekStart.value,
+      departments: combinedDepartments.value.map(name => ({
+        department: name,
+        candidate_doctor_ids: combinedCandidates[name] || [],
+        doctors: doctorsForDepartment(name).filter(doctor => (combinedCandidates[name] || []).includes(doctor.doctor_id)),
+      })),
+      rule_text: combinedRuleText.value.trim(),
+      plan_revision: combinedPlan.value?.plan_revision,
+      rest_constraints: {
+        max_consecutive_work_days: maxConsecutiveWorkDays.value,
+        min_rest_days_per_week: minRestDaysPerWeek.value,
+      },
+      preferences,
+      locked_assignments: combinedLockedAssignments.value.map(slot => ({ ...slot })),
+    })
+    issues.value = result.issues
+    agentSummary.value = result.agent_summary || ''
+    if (result.issues.length || !result.plan) return
+    combinedPlan.value = result.plan
+    schedules.value = result.plan.schedules
+    department.value = ''
+    view.value = 'week'
+    ElMessage.success('联合排班草稿已生成，请核对跨科室班次后发布')
+  })
+}
+
+async function publishCombinedDraft() {
+  if (!combinedPlan.value || busy.value || combinedPlan.value.status === 'PUBLISHED') return
+  const confirmed = await ElMessageBox.confirm(
+    `发布第 ${combinedPlan.value.plan_revision} 版联合排班？发布后相关科室患者可查询号源。`,
+    '发布联合排班',
+    { type: 'warning', confirmButtonText: '确认发布', cancelButtonText: '取消' },
+  ).then(() => true, () => false)
+  if (!confirmed) return
+  await perform('正在发布联合排班…', async () => {
+    const result = await publishCombinedSchedulePlan({ week_start: weekStart.value, plan_revision: combinedPlan.value!.plan_revision })
+    issues.value = result.issues
+    agentSummary.value = result.agent_summary || ''
+    if (result.issues.length || !result.plan) return
+    combinedPlan.value = result.plan
+    schedules.value = result.plan.schedules
+    ElMessage.success('联合排班已发布')
+  })
+}
+
+function combinedSlotKey(departmentName: string, slot: ScheduleSlot) {
+  return JSON.stringify([departmentName, slot.doctor_id, slot.date, slot.time_slot])
+}
+
+function isCombinedSlotLocked(departmentName: string, slot: ScheduleSlot) {
+  return combinedLockedAssignments.value.some(item => combinedSlotKey(item.department || '', item) === combinedSlotKey(departmentName, slot))
+}
+
+function toggleCombinedSlotLock(departmentName: string, slot: ScheduleSlot) {
+  if (isCombinedSlotLocked(departmentName, slot)) {
+    const key = combinedSlotKey(departmentName, slot)
+    combinedLockedAssignments.value = combinedLockedAssignments.value.filter(item => combinedSlotKey(item.department || '', item) !== key)
+    return
+  }
+  combinedLockedAssignments.value = [...combinedLockedAssignments.value, { ...slot, department: departmentName }]
+}
+
+async function loadCombinedPlan() {
+  if (!combinedMode.value || busy.value) return
+  await perform('正在加载联合排班…', async () => {
+    const result = await getCombinedSchedule(weekStart.value)
+    issues.value = result.issues
+    agentSummary.value = result.agent_summary || ''
+    combinedPlan.value = result.plan
+    if (result.plan) schedules.value = result.plan.schedules
   })
 }
 
@@ -744,6 +892,19 @@ onMounted(() => {
   void loadSchedule()
 })
 onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
+watch(combinedMode, value => {
+  if (value) {
+    department.value = ''
+    void (async () => {
+      await loadSchedule()
+      await loadCombinedPlan()
+    })()
+  } else {
+    combinedPlan.value = null
+    combinedLockedAssignments.value = []
+    void loadSchedule()
+  }
+})
 </script>
 
 <style scoped>
@@ -805,6 +966,9 @@ td { min-width: 90px; vertical-align: top; }
 .rule-form label { display: grid; gap: 8px; }
 .rule-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .rule-actions .el-button { margin: 0; }
+.combined-department { display: grid; gap: 8px; border: 1px solid var(--schedule-border); padding: 12px; }
+.combined-constraints { display: flex; flex-wrap: wrap; gap: 16px; }
+.combined-result { display: flex; flex-wrap: wrap; gap: 12px; border-left: 3px solid var(--schedule-green); background: #edf6f3; padding: 12px; }
 .notice { margin-top: 16px; border-left: 3px solid var(--schedule-green); background: #edf6f3; padding: 12px; }
 .notice ul { padding-left: 24px; margin-bottom: 0; }
 .error { border-color: #993636; background: #fff3f3; color: #8e3030; }
