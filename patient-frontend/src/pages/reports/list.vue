@@ -15,7 +15,7 @@
         <text>共 {{ orderTotal }} 项检查</text>
         <button size="mini" :disabled="syncing" @tap="loadOrders(false)">刷新</button>
       </view>
-      <navigator v-for="row in orders" :key="row.exam_id" :url="examUrl(row.exam_id)" class="report-card">
+      <navigator v-for="row in orders" :key="row.exam_id" :url="examEntryUrl(row)" class="report-card">
         <view class="report-head">
           <view class="report-title">
             <text class="report-name">{{ row.name }}</text>
@@ -80,6 +80,7 @@ import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { isCurrent, requirePatient, timestamp } from '@/pages/billing/shared'
 import { money } from '@/api/gateway-billing'
 import { examStatus, examUrl, listExamOrders, type ExamOrder } from '@/api/gateway-exams'
+import { billingOrderUrl } from '@/api/patient-visit-guidance'
 import { getPatientExaminations, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
 
@@ -145,6 +146,15 @@ const syncing = ref(false)
 const error = ref('')
 let owner = ''
 let revision = 0
+
+function examEntryUrl(row: ExamOrder) {
+  const orderNo = row.order_no
+  const historical = Boolean(row.receipt_no?.startsWith('SIM_'))
+  const billClosed = ['CANCELLED', 'REFUNDED'].includes(row.billing_status || '')
+  return row.status === 'UNPAID' && orderNo && !historical && !billClosed
+    ? billingOrderUrl(orderNo)
+    : examUrl(row.exam_id)
+}
 
 async function loadOrders(more: boolean) {
   const token = requirePatient()

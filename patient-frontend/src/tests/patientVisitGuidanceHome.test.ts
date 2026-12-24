@@ -350,4 +350,80 @@ describe('首页本次就诊引导', () => {
     expect(vi.mocked(getAppointmentQueue).mock.calls.map(([id]) => id)).toEqual(['APPT_1', 'APPT_1'])
     wrapper.unmount()
   })
+
+  it('同次就诊同时展示检查费与药费，检查订单不重复展示为药品', async () => {
+    vi.mocked(listEncounterExams).mockResolvedValue([{
+      ...exam, status: 'UNPAID', order_no: 'ORD_EXAM', billing_status: 'UNPAID',
+    }])
+    vi.mocked(listSessionBillingOrders).mockResolvedValue([
+      {
+        order_no: 'ORD_EXAM', session_id: 'ENC_1', status: 'UNPAID', total_amount_cents: 2500,
+        created_at_ms: 1, order_type: 'EXAMINATION', exam_id: 'EXAM_1', exam_name: '血常规',
+      },
+      {
+        order_no: 'ORD_MED', session_id: 'ENC_1', status: 'UNPAID', total_amount_cents: 3200,
+        created_at_ms: 2, order_type: 'MEDICATION',
+      },
+    ])
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+
+    const titles = wrapper.findAll('.guide-action-title').map(item => item.text())
+    expect(titles.filter(title => title === '血常规待缴费')).toHaveLength(1)
+    expect(titles).toContain('药费待支付')
+    expect(titles).not.toContain('血常规检查费待支付')
+    const urls = wrapper.findAll('navigator').map(item => item.attributes('url'))
+    expect(urls.filter(url => url === '/pages/billing/detail?orderNo=ORD_EXAM')).toHaveLength(1)
+    expect(urls).toContain('/pages/billing/detail?orderNo=ORD_MED')
+    wrapper.unmount()
+  })
+
+  it('检查列表未覆盖账单时仍按检查费展示，不显示取药文案', async () => {
+    vi.mocked(listEncounterExams).mockResolvedValue([])
+    vi.mocked(listSessionBillingOrders).mockResolvedValue([
+      {
+        order_no: 'ORD_CT', session_id: 'ENC_1', status: 'PAID', total_amount_cents: 18000,
+        created_at_ms: 1, order_type: 'EXAMINATION', exam_id: 'EXAM_CT', exam_name: '胸部 CT',
+      },
+      {
+        order_no: 'ORD_MED', session_id: 'ENC_1', status: 'DISPENSE_PENDING', total_amount_cents: 3200,
+        created_at_ms: 2, order_type: 'MEDICATION',
+      },
+    ])
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('胸部 CT检查费已支付')
+    expect(wrapper.text()).toContain('检查费账单可在统一账单查看')
+    expect(wrapper.text()).toContain('药费已支付，正在配药')
+    expect(wrapper.text()).not.toContain('胸部 CT已支付，可以取药')
+    wrapper.unmount()
+  })
+
+  it('检查缴费订单异步生成后刷新首页入口', async () => {
+    let bound = false
+    vi.mocked(listEncounterExams).mockImplementation(async () => [{
+      ...exam,
+      status: 'UNPAID' as const,
+      order_no: bound ? 'ORD_EXAM' : null,
+      billing_status: bound ? 'UNPAID' : null,
+    }])
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text()).toContain('缴费订单正在生成')
+    expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/reports/detail?examId=EXAM_1')).toBe(true)
+
+    bound = true
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/billing/detail?orderNo=ORD_EXAM')).toBe(true)
+    wrapper.unmount()
+  })
 })

@@ -1,48 +1,87 @@
 <template>
   <view class="page">
     <view class="header">
-      <text class="title">药费订单</text>
-      <navigator class="text-link" url="/pages/billing/wallet"><text>预存钱包</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <text class="title">缴费记录</text>
+      <navigator class="text-link" url="/pages/billing/wallet">
+        <view class="navigator-inline"><text>预存钱包</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </view>
     <view class="header">
-      <text class="muted">共 {{ total }} 笔订单，按开单时间排序</text>
+      <text class="muted">共 {{ shownTotal }} 笔订单，按开单时间排序</text>
       <button class="link" :disabled="loading" @tap="load(false)">刷新</button>
     </view>
+    <view class="filters">
+      <view v-for="item in filters" :key="item.key" class="filter" :class="{ active: filter === item.key }" @tap="setFilter(item.key)">{{ item.label }}</view>
+    </view>
     <text v-if="error" class="error" role="alert">{{ error }}</text>
-    <navigator v-for="order in orders" :key="order.order_no" :url="orderDetailUrl(order.order_no)" class="panel order">
+    <navigator v-for="order in visibleOrders" :key="order.order_no" :url="orderDetailUrl(order.order_no)" class="panel order">
       <view class="header">
-        <text class="source">{{ order.source === 'OUTPATIENT' ? '线下门诊' : '在线问诊' }}</text>
-        <text class="status" :class="{ due: ['UNPAID','FAILED'].includes(order.status) }">{{ orderStatusLabel(order.status) }}</text>
+        <text class="source">{{ orderSource(order) }}</text>
+        <text class="status" :class="{ due: ['UNPAID','FAILED'].includes(order.status) }">{{ orderStatusLabel(order.status, order) }}</text>
       </view>
-      <text class="drugs">{{ orderDrugs(order) }}</text>
+      <text class="drugs">{{ orderProject(order) }}</text>
       <text class="muted">开单时间　{{ timestamp(order.created_at_ms) }}</text>
       <text class="muted">订单编号　{{ order.order_no }}</text>
       <view class="row">
         <text class="price">{{ money(order.total_amount_cents) }}</text>
-        <view class="text-link"><text>{{ order.status === 'PAID' ? '查看取药码' : ['UNPAID','FAILED'].includes(order.status) ? '去缴费' : '查看详情' }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        <view class="text-link"><text>{{ actionLabel(order) }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
       </view>
     </navigator>
-    <view v-if="!orders.length && !error" class="empty">{{ loading ? '正在查询药费订单…' : '暂无药费订单' }}</view>
-    <button v-if="orders.length < total" class="more" :loading="loading" :disabled="loading" @tap="load(true)">加载更多</button>
+    <view v-if="!visibleOrders.length && !error" class="empty">{{ loading ? '正在查询缴费订单…' : emptyLabel }}</view>
+    <button v-if="hasMore" class="more" :loading="loading" :disabled="loading" @tap="load(true)">加载更多</button>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { listOrders, money, orderDetailUrl, orderStatusLabel } from '@/api/gateway-billing'
-import type { BillingOrder } from '@/api/gateway-billing'
+import { isExamOrder, listOrders, money, orderDetailUrl, orderStatusLabel } from '@/api/gateway-billing'
+import type { BillingOrder, OrderCategory } from '@/api/gateway-billing'
 import { isCurrent, requirePatient, timestamp, billingError } from './shared'
+
+type FilterKey = 'all' | OrderCategory
+
+const filters: { key: FilterKey; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'unpaid', label: '待缴费' },
+  { key: 'paid', label: '已缴费' },
+  { key: 'pickup', label: '待取药' },
+  { key: 'refunded', label: '已退款' },
+]
 
 const orders = ref<BillingOrder[]>([])
 const total = ref(0)
+const filter = ref<FilterKey>('all')
 const error = ref('')
 const loading = ref(false)
 let owner: string | undefined
 let revision = 0
 
-function orderDrugs(order: BillingOrder) {
+// The server paginates by category; keep the examination guard so a check order is never offered as pickup.
+const visibleOrders = computed(() => filter.value === 'pickup'
+  ? orders.value.filter(order => !isExamOrder(order)) : orders.value)
+const shownTotal = computed(() => total.value)
+const hasMore = computed(() => orders.value.length < total.value)
+const emptyLabel = computed(() => filter.value === 'all' ? '暂无缴费订单' : '暂无符合条件的订单')
+
+function orderSource(order: BillingOrder) {
+  if (isExamOrder(order)) return '门诊检查'
+  return order.source === 'OUTPATIENT' ? '线下门诊' : '在线问诊'
+}
+
+function orderProject(order: BillingOrder) {
+  if (isExamOrder(order)) return order.exam_name || '检查项目'
   return order.items?.map(item => item.drug_name || '药品编号 ' + item.drug_id).join('、') || '处方药品'
+}
+
+function actionLabel(order: BillingOrder) {
+  if (['UNPAID', 'FAILED'].includes(order.status)) return '去缴费'
+  if (isExamOrder(order)) return order.status === 'PAID' ? '查看检查' : '查看详情'
+  return order.status === 'PAID' ? '查看取药码' : '查看详情'
+}
+
+function mergeOrders(rows: BillingOrder[]) {
+  return Array.from(new Map(rows.map(order => [order.order_no, order])).values())
 }
 
 async function load(append: boolean) {
@@ -56,11 +95,16 @@ async function load(append: boolean) {
   const current = ++revision
   error.value = ''
   loading.value = true
+  if (!append) {
+    orders.value = []
+    total.value = 0
+  }
   try {
-    const page = await listOrders(20, append ? orders.value.length : 0)
+    const category = filter.value === 'all' ? undefined : filter.value
+    const page = await listOrders(20, append ? orders.value.length : 0, '', category)
     if (current !== revision || !isCurrent(token)) return
     const rows = append ? orders.value.concat(page.orders || []) : page.orders || []
-    orders.value = Array.from(new Map(rows.map(order => [order.order_no, order])).values())
+    orders.value = mergeOrders(rows)
     total.value = page.total
   } catch (e) {
     if (current === revision) error.value = billingError(e)
@@ -75,11 +119,20 @@ async function load(append: boolean) {
   }
 }
 
+function setFilter(next: FilterKey) {
+  if (filter.value === next) return
+  filter.value = next
+  void load(false)
+}
+
 onShow(() => load(false))
 </script>
 
 <style scoped>
 @import './shared.css';
+.filters { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 16rpx; }
+.filter { padding: 10rpx 22rpx; border: 1rpx solid var(--yn-line); border-radius: 6rpx; background: var(--yn-paper); color: var(--yn-muted); font-size: 24rpx; }
+.filter.active { border-color: var(--yn-teal-mark); background: var(--yn-teal-light); color: var(--yn-teal-mark); font-weight: 650; }
 .order { margin-top: 12rpx; overflow-wrap: anywhere; }
 .source, .price { font-size: 31rpx; font-weight: 700; }
 .status { color: var(--yn-teal-mark); font-size: 26rpx; }

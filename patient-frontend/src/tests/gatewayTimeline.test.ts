@@ -27,13 +27,14 @@ const now = Date.UTC(2026, 11, 20, 16, 30)
 const record = { id: 'ENC_1', appointment_id: 'APPT_1', doctor_name: '医生甲', created_at_ms: now, diagnosis: '诊断隐私' }
 const exam = { exam_id: 'EXAM_1', name: '检查项', created_at_ms: now - 8000, published_at_ms: now + 4000, status: 'PUBLISHED' }
 const order = { order_no: 'ORD_1', created_at_ms: now, paid_at_ms: now + 1000, status: 'PAID', pickup_code: 'PICK_TEST', source: 'OUTPATIENT' }
+const examOrder = { ...order, order_no: 'ORD_EXAM', order_type: 'EXAMINATION', exam_id: 'EXAM_1', exam_name: '胸部CT', prescription_id: '', items: [], pickup_code: 'PICK_EXAM' }
 const session = { session_id: 'SES_1', created_at_ms: now - 3600000, final_state: 'S_WAIT_DOCTOR', consult_mode: 'HUMAN' }
 
 function respond() {
   requests.mockImplementation(async ({ url }) => {
     if (url.endsWith('/outpatient-records')) return { items: [record, { ...record, id: 'demo', demo: true }], total: 2 }
     if (url.endsWith('/exam-orders')) return { items: [exam], total: 1 }
-    if (url.endsWith('/orders')) return { orders: [order], total: 1 }
+    if (url.endsWith('/orders')) return { orders: [order, examOrder], total: 2 }
     if (url.endsWith('/me')) return { sessions: [session] }
     throw Error('Unexpected request')
   })
@@ -58,12 +59,13 @@ it('joins authenticated clinical sources using release times and never inserts d
   const { entries, next } = await loadTimeline({ visit: 0, exam: 0, order: 0, consult: 0 })
   const merged = mergeTimeline(entries, entries)
   expect(merged.map(row => row.key)).toEqual(['exam:EXAM_1', 'order:ORD_1', 'visit:ENC_1', 'consult:SES_1'])
+  expect(merged.some(row => row.key === 'order:ORD_EXAM')).toBe(false)
   expect(merged.map(row => row.url)).toEqual([
     '/pages/reports/detail?examId=EXAM_1', '/pages/billing/detail?orderNo=ORD_1',
     '/pages/medical-records/detail?id=ENC_1&type=outpatient', '/pages/consult/index?sessionId=SES_1',
   ])
   expect(next).toEqual({})
-  expect(JSON.stringify(merged)).not.toMatch(/PICK_TEST|诊断隐私/)
+  expect(JSON.stringify(merged)).not.toMatch(/PICK_TEST|PICK_EXAM|胸部CT|诊断隐私/)
 })
 
 it('loads only more sources and retries a failed channel from the same offset', async () => {
@@ -121,7 +123,7 @@ it('shows unread releases while visible and stops polling on unmount', async () 
 
 it('skips pre-release exams, unpaid orders and refunded pickup codes', async () => {
   requests.mockResolvedValueOnce({ items: [{ ...exam, status: 'ACCEPTED' }], total: 1 })
-    .mockResolvedValueOnce({ orders: [{ ...order, status: 'REFUNDED' }, { ...order, status: 'UNPAID' }], total: 2 })
+    .mockResolvedValueOnce({ orders: [{ ...order, status: 'REFUNDED' }, { ...order, status: 'UNPAID' }, { ...examOrder, status: 'PAID' }], total: 3 })
   const { entries } = await loadTimeline({ exam: 0, order: 0 })
   expect(entries.filter(item => item.notice)).toHaveLength(0)
 })

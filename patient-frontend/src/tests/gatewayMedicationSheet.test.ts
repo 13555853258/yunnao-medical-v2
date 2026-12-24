@@ -65,6 +65,20 @@ it('prints signed instructions only and suppresses the guide on inactive or inco
   page.unmount()
 })
 
+it('never renders medication instructions for an examination billing order', () => {
+  const page = mount(MedicationSheet, {
+    props: {
+      order: {
+        ...order, status: 'PAID', order_type: 'EXAMINATION', exam_id: 'EXAM_1', exam_name: '胸部CT',
+        prescription_id: '', pickup_code: '',
+      },
+    },
+  })
+  expect(page.find('.sheet').exists()).toBe(false)
+  expect(page.text()).toBe('')
+  page.unmount()
+})
+
 it('keeps times user-selected, isolated per account and order, and stores no medication text or tokens', async () => {
   const page = render()
   await page.get('.reminder-toggle').trigger('tap')

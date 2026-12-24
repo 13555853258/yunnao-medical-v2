@@ -28,6 +28,8 @@ export interface ExamOrder {
   reviewed_at_ms?: number
   report_text?: string
   summary?: string
+  order_no?: string | null
+  billing_status?: string | null
 }
 
 const root = '/v1/ai-triage/exam-orders'
@@ -39,8 +41,6 @@ export function listExamOrders(encounterId: string, offset: number) {
 }
 export const examDetail = (id: string) =>
   requestGateway<ExamOrder>({ url: root + '/' + encodeURIComponent(id) })
-export const payExam = (id: string) =>
-  requestGateway<ExamOrder>({ url: root + '/' + encodeURIComponent(id) + '/pay', method: 'POST' })
 export const examUrl = (id: string) => '/pages/reports/detail?examId=' + encodeURIComponent(id)
 export const examListUrl = (id: string) => '/pages/reports/list?encounterId=' + encodeURIComponent(id)
 export const examJourneyUrl = '/pages/exam-journey/index?mode=exam'

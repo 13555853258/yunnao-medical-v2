@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest'
-import { amountCents, listOrders, orderDetailUrl } from '@/api/gateway-billing'
+import { amountCents, isExamOrder, listOrders, orderDetailUrl, orderStatusLabel } from '@/api/gateway-billing'
 import { requestGateway } from '@/utils/request'
 import BillingDetail from '@/pages/billing/detail.vue'
 import BillingList from '@/pages/billing/orders.vue'
@@ -28,6 +28,14 @@ const order = {
   status: 'UNPAID', items: [{ drug_id: 9, boxes: 2, drug_name: '示例药品', unit_price_cents: 900 }],
 }
 const paid = { ...order, status: 'PAID', balance_paid_cents: 500, channel_paid_cents: 1300, pickup_code: 'PICK-123' }
+const examOrder = {
+  order_no: 'ORD_1', session_id: 'ENC_1', source: 'OUTPATIENT', prescription_id: '',
+  order_type: 'EXAMINATION', exam_id: 'EXAM_1', exam_name: '胸部 CT', items: [],
+  total_amount_cents: 26000, current_balance_cents: 1000, created_at_ms: 1798084800000,
+  status: 'UNPAID', pickup_code: '',
+}
+const examPaid = { ...examOrder, status: 'PAID', paid_at_ms: 1798084900000 }
+const examClinical = { exam_id: 'EXAM_1', name: '胸部 CT', status: 'PAID', price_cents: 26000, created_at_ms: 1 }
 const account = { patient_id: 'P1', auto_deduct: false, balance_cents: 999, recent_ledgers: [] }
 beforeEach(() => {
   vi.useFakeTimers()
@@ -55,6 +63,21 @@ describe('钱包和订单接口', () => {
     await listOrders(10, 20, 'ENC_1')
     expect(gateway).toHaveBeenCalledWith({ url: '/v1/billing/orders', data: { limit: 10, offset: 20, session_id: 'ENC_1' } })
     expect(orderDetailUrl('A&B')).toBe('/pages/billing/detail?orderNo=A%26B')
+  })
+  it('sends the category filter, treats an empty category as all and rejects unknown ones', async () => {
+    gateway.mockResolvedValue({ orders: [], total: 0 })
+    await listOrders(20, 0, '', 'pickup')
+    expect(gateway).toHaveBeenLastCalledWith({ url: '/v1/billing/orders', data: { limit: 20, offset: 0, category: 'pickup' } })
+    await listOrders(20, 0, '', '')
+    expect(gateway).toHaveBeenLastCalledWith({ url: '/v1/billing/orders', data: { limit: 20, offset: 0 } })
+    await expect(listOrders(20, 0, '', 'unknown' as never)).rejects.toThrow('invalid parameter')
+  })
+  it('recognizes examination orders and labels paid examination orders as paid', () => {
+    expect(isExamOrder({ order_type: 'EXAMINATION' })).toBe(true)
+    expect(isExamOrder({ order_type: 'MEDICATION' })).toBe(false)
+    expect(isExamOrder({})).toBe(false)
+    expect(orderStatusLabel('PAID', { order_type: 'EXAMINATION' })).toBe('已缴费')
+    expect(orderStatusLabel('PAID')).toBe('待取药')
   })
   it('retains the same recharge ID after a lost response, even when reopened', async () => {
     gateway.mockResolvedValueOnce(account).mockRejectedValueOnce(new Error('请求超时'))
@@ -197,6 +220,148 @@ describe('缴费取药', () => {
     await flushPromises()
     expect(gateway).toHaveBeenCalledTimes(1)
     expect(page.text()).not.toContain('ORD_1')
+    page.unmount()
+  })
+})
+
+describe('门诊检查缴费', () => {
+  it('asks the server for a category page and uses the returned total', async () => {
+    gateway
+      .mockResolvedValueOnce({ orders: [order], total: 1 })
+      .mockResolvedValueOnce({ orders: [{ ...examOrder, order_no: 'ORD_E1' }], total: 7 })
+    const page = mount(BillingList)
+    await flushPromises()
+    expect(gateway).toHaveBeenLastCalledWith({ url: '/v1/billing/orders', data: { limit: 20, offset: 0 } })
+    const unpaid = page.findAll('.filter').find(item => item.text() === '待缴费')!
+    await unpaid.trigger('tap')
+    await flushPromises()
+    expect(gateway).toHaveBeenLastCalledWith({ url: '/v1/billing/orders', data: { limit: 20, offset: 0, category: 'unpaid' } })
+    expect(page.text()).toContain('共 7 笔订单')
+    expect(page.findAll('.order')).toHaveLength(1)
+    expect(page.text()).toContain('胸部 CT')
+    expect(page.text()).toContain('门诊检查')
+    page.unmount()
+  })
+
+  it('drops a stale page when filters switch quickly', async () => {
+    let resolveUnpaid: (value: { orders: unknown[]; total: number }) => void = () => {}
+    gateway
+      .mockResolvedValueOnce({ orders: [order], total: 1 })
+      .mockImplementationOnce(() => new Promise(resolve => { resolveUnpaid = resolve }))
+      .mockResolvedValueOnce({ orders: [{ ...paid, order_no: 'ORD_R', status: 'REFUNDED' }], total: 1 })
+    const page = mount(BillingList)
+    await flushPromises()
+    await page.findAll('.filter').find(item => item.text() === '待缴费')!.trigger('tap')
+    await page.findAll('.filter').find(item => item.text() === '已退款')!.trigger('tap')
+    await flushPromises()
+    expect(page.text()).toContain('ORD_R')
+    resolveUnpaid({ orders: [{ ...order, order_no: 'ORD_U' }], total: 1 })
+    await flushPromises()
+    expect(page.text()).toContain('ORD_R')
+    expect(page.text()).not.toContain('ORD_U')
+    page.unmount()
+  })
+
+  it('keeps examination orders out of the pickup filter even if the server returns one', async () => {
+    gateway
+      .mockResolvedValueOnce({ orders: [order], total: 1 })
+      .mockResolvedValueOnce({ orders: [paid, { ...examPaid, order_no: 'ORD_E1' }], total: 2 })
+    const page = mount(BillingList)
+    await flushPromises()
+    const pickup = page.findAll('.filter').find(item => item.text() === '待取药')!
+    await pickup.trigger('tap')
+    await flushPromises()
+    expect(gateway).toHaveBeenLastCalledWith({ url: '/v1/billing/orders', data: { limit: 20, offset: 0, category: 'pickup' } })
+    expect(page.findAll('.order')).toHaveLength(1)
+    expect(page.text()).toContain('示例药品')
+    expect(page.text()).not.toContain('胸部 CT')
+    page.unmount()
+  })
+
+  it('pays an examination order through billing and then offers examination navigation', async () => {
+    gateway
+      .mockResolvedValueOnce(examOrder).mockResolvedValueOnce({ ...examClinical, status: 'UNPAID' })
+      .mockResolvedValueOnce(examPaid).mockResolvedValueOnce(examClinical)
+    const page = mount(BillingDetail)
+    await flushPromises()
+    await page.get('.primary').trigger('tap')
+    await flushPromises()
+    expect(confirm.mock.calls.at(-1)?.[0]?.content).toContain('本次检查费')
+    expect(gateway).toHaveBeenCalledWith({ url: '/v1/billing/orders/ORD_1/pay', method: 'POST', data: { channel: 'mockpay', use_balance: false } })
+    expect(page.text()).toContain('查看检查导航')
+    page.unmount()
+  })
+
+  it('shows the examination project without medication wording and opens examination navigation', async () => {
+    Object.assign(uni, { navigateTo: vi.fn() })
+    gateway.mockResolvedValueOnce(examPaid).mockResolvedValueOnce(examClinical)
+    const page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('胸部 CT')
+    expect(page.text()).toContain('已缴费')
+    expect(page.text()).not.toContain('取药')
+    expect(page.text()).not.toContain('处方')
+    // Examination orders link to the examination instead of an unsigned outpatient record, exactly once.
+    expect(page.text()).not.toContain('门诊病历')
+    expect(page.findAll('.exam-link')).toHaveLength(1)
+    expect(page.get('.exam-link').text()).toContain('查看检查详情')
+    await page.get('.exam .primary').trigger('tap')
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/exam-journey/index?mode=exam' })
+    page.unmount()
+  })
+
+  it('offers neither a refund nor navigation while the clinical order has not synced', async () => {
+    gateway.mockResolvedValueOnce(examPaid).mockResolvedValueOnce({ ...examClinical, status: 'UNPAID' })
+    const page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('缴费结果同步中')
+    expect(page.find('textarea').exists()).toBe(false)
+    expect(page.text()).not.toContain('申请退款')
+    expect(page.text()).not.toContain('查看检查导航')
+    expect(page.text()).not.toContain('门诊病历')
+    page.unmount()
+  })
+
+  it('points completed examinations to the report without offering refund or navigation', async () => {
+    gateway.mockResolvedValueOnce(examPaid).mockResolvedValueOnce({ ...examClinical, status: 'PUBLISHED' })
+    const page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('检查已完成，可查看检查报告')
+    expect(page.get('.exam-link').text()).toContain('查看检查报告')
+    expect(page.find('textarea').exists()).toBe(false)
+    expect(page.text()).not.toContain('查看检查导航')
+    page.unmount()
+  })
+
+  it('refunds an unaccepted examination through billing and shows the examination was cancelled', async () => {
+    gateway
+      .mockResolvedValueOnce(examPaid).mockResolvedValueOnce(examClinical)
+      .mockResolvedValueOnce({ ...examPaid, status: 'REFUNDED' })
+      .mockResolvedValueOnce({ ...examClinical, status: 'CANCELLED' })
+    const page = mount(BillingDetail)
+    await flushPromises()
+    await page.get('textarea').setValue('未受理')
+    await page.get('.panel:last-child button').trigger('tap')
+    await flushPromises()
+    expect(gateway.mock.calls[2][0]).toEqual({ url: '/v1/billing/orders/ORD_1/refund', method: 'POST', data: { reason: '未受理' } })
+    expect(page.text()).toContain('检查申请已撤销')
+    expect(page.find('textarea').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it('blocks examination refunds once the clinic has accepted and explains a cancelled examination', async () => {
+    gateway.mockResolvedValueOnce(examPaid).mockResolvedValueOnce({ ...examClinical, status: 'ACCEPTED' })
+    let page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('检查已受理，不能申请退款')
+    expect(page.find('textarea').exists()).toBe(false)
+    page.unmount()
+
+    gateway.mockResolvedValueOnce(examPaid).mockResolvedValueOnce({ ...examClinical, status: 'CANCELLED' })
+    page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('检查申请已撤销')
+    expect(page.find('textarea').exists()).toBe(false)
     page.unmount()
   })
 })

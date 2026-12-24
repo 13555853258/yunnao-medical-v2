@@ -1,4 +1,4 @@
-import { listOrders, orderDetailUrl, orderStatusLabel } from './gateway-billing'
+import { isExamOrder, listOrders, orderDetailUrl, orderStatusLabel } from './gateway-billing'
 import { examStatus, examUrl, listExamOrders } from './gateway-exams'
 import { canResumeConsult, getGatewayRecords, gatewayRecordStateLabel, resumeConsultUrl } from './gateway-records'
 import { getOutpatientRecords, outpatientStatus, recordDetailUrl } from './gateway-visit-records'
@@ -63,7 +63,7 @@ export async function loadChannel(source: Source, offset: number): Promise<{ ent
       const { orders, total } = await listOrders(size, offset)
       return {
         more: offset + orders.length < total,
-        entries: orders.map(row => ({
+        entries: orders.filter(row => !isExamOrder(row)).map(row => ({
           key: 'order:' + row.order_no, source, time: row.paid_at_ms || row.created_at_ms,
           title: row.source === 'OUTPATIENT' ? '门诊处方' : '在线问诊处方', status: orderStatusLabel(row.status),
           url: orderDetailUrl(row.order_no), notice: row.status === 'PAID' && row.pickup_code ? '处方可以取药了' : undefined,

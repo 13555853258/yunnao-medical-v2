@@ -266,15 +266,45 @@ function money(cents: number) {
   return '¥' + (Math.max(0, cents) / 100).toFixed(2)
 }
 
-function examAction(exam: VisitExam): GuidanceAction | undefined {
+function examBillingAction(status: string, orderNo: string, amountCents: number, name: string): GuidanceAction | undefined {
+  const url = billingOrderUrl(orderNo)
+  switch (status) {
+    case 'UNPAID':
+    case 'FAILED':
+      return { key: `billing-${orderNo}`, title: `${name}待缴费`, detail: `检查费用 ${money(amountCents)}`, url, linkLabel: '去缴费', tone: 'primary', priority: 10 }
+    case 'PAYING':
+      return { key: `billing-${orderNo}`, title: `${name}检查费支付处理中`, detail: '请查看支付结果', url, linkLabel: '查看进度', tone: 'billing', priority: 45 }
+    case 'REFUNDING':
+      return { key: `billing-${orderNo}`, title: `${name}检查费退款处理中`, detail: '退款完成后检查申请将撤销', url, linkLabel: '查看进度', tone: 'billing', priority: 45 }
+    case 'PAID':
+    case 'DISPENSE_PENDING':
+    case 'PICKED_UP':
+      return { key: `billing-${orderNo}`, title: `${name}检查费已支付`, detail: '检查费账单可在统一账单查看', url, linkLabel: '查看账单', tone: 'exam', priority: 55 }
+    default:
+      return undefined
+  }
+}
+
+function examAction(exam: VisitExam, billingOrder?: VisitBillingOrder): GuidanceAction | undefined {
   const current = exam
-  const name = current.name || '检查项目'
+  const name = current.name || billingOrder?.exam_name || '检查项目'
+  if (billingOrder && current.status === 'UNPAID') {
+    const action = examBillingAction(billingOrder.status, billingOrder.order_no, billingOrder.total_amount_cents, name)
+    if (action || ['CANCELLED', 'REFUNDED'].includes(billingOrder.status)) return action
+  }
+  if (billingOrder?.status === 'REFUNDING' && current.status === 'PAID') {
+    return examBillingAction(billingOrder.status, billingOrder.order_no, billingOrder.total_amount_cents, name)
+  }
   if (isExamOrderCalled(current)) {
     return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `请前往${examRoomName(current)}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: examJourneyUrl(examTarget(current)), linkLabel: '前往检查室', tone: 'called', priority: 0 }
   }
   switch (current.status) {
-    case 'UNPAID':
-      return { key: `exam-${current.exam_id}`, title: `${name}待缴费`, detail: `检查费用 ${money(current.price_cents)}`, url: examReportUrl(current.exam_id), linkLabel: '去缴费', tone: 'primary', priority: 10 }
+    case 'UNPAID': {
+      if (current.order_no) {
+        return examBillingAction(current.billing_status || 'UNPAID', current.order_no, current.price_cents, name)
+      }
+      return { key: `exam-${current.exam_id}`, title: `${name}待缴费`, detail: `检查费用 ${money(current.price_cents)}，缴费订单正在生成`, url: examReportUrl(current.exam_id), linkLabel: '查看订单', tone: 'primary', priority: 10 }
+    }
     case 'PAID':
       return { key: `exam-${current.exam_id}`, title: `${name}已缴费，等待叫号`, detail: `请前往${examRoomName(current)}候检，叫号后将在此提醒`, url: examJourneyUrl(examTarget(current)), linkLabel: '检查导航', tone: 'exam', priority: 20 }
     case 'ACCEPTED':
@@ -291,6 +321,9 @@ function examAction(exam: VisitExam): GuidanceAction | undefined {
 }
 
 function billingAction(order: VisitBillingOrder): GuidanceAction | undefined {
+  if (order.order_type === 'EXAMINATION') {
+    return examBillingAction(order.status, order.order_no, order.total_amount_cents, order.exam_name || '检查项目')
+  }
   switch (order.status) {
     case 'UNPAID':
     case 'FAILED':
@@ -323,11 +356,26 @@ const actions = computed<GuidanceAction[]>(() => {
       priority: 1,
     })
   }
+  const examOrderByExamId = new Map<string, VisitBillingOrder>()
+  const examOrderByOrderNo = new Map<string, VisitBillingOrder>()
+  for (const order of orders.value) {
+    if (order.order_type !== 'EXAMINATION') continue
+    if (order.exam_id) examOrderByExamId.set(order.exam_id, order)
+    examOrderByOrderNo.set(order.order_no, order)
+  }
+  const examIds = new Set(exams.value.map(exam => exam.exam_id))
+  const examOrderNos = new Set(exams.value
+    .map(exam => exam.order_no)
+    .filter((orderNo): orderNo is string => Boolean(orderNo)))
   for (const exam of exams.value) {
-    const action = examAction(exam)
+    const matchedOrder = examOrderByExamId.get(exam.exam_id)
+      || (exam.order_no ? examOrderByOrderNo.get(exam.order_no) : undefined)
+    const action = examAction(exam, matchedOrder)
     if (action) items.push(action)
   }
   for (const order of orders.value) {
+    if (order.order_type === 'EXAMINATION'
+      && ((order.exam_id && examIds.has(order.exam_id)) || examOrderNos.has(order.order_no))) continue
     const action = billingAction(order)
     if (action) items.push(action)
   }
@@ -414,8 +462,18 @@ function scheduleQueuePoll() {
 
 const POLLABLE_EXAM_STATUSES: ExamStatus[] = ['PAID', 'ACCEPTED', 'PERFORMED']
 
-function hasPollableExam() {
+function hasActiveJourneyExam() {
   return exams.value.some(exam => POLLABLE_EXAM_STATUSES.includes(exam.status))
+}
+
+function hasUnboundUnpaidExam() {
+  return exams.value.some(exam => exam.status === 'UNPAID'
+    && !exam.order_no
+    && !['CANCELLED', 'REFUNDED'].includes(exam.billing_status || ''))
+}
+
+function hasPollableExam() {
+  return hasActiveJourneyExam() || hasUnboundUnpaidExam()
 }
 
 function activeCheckedInAppointments() {
@@ -620,7 +678,7 @@ async function loadRelated(item: VisitAppointment, requestToken: string, request
     followUpPlans.value = []
   }
 
-  if (!hasPollableExam()) {
+  if (!hasActiveJourneyExam()) {
     journey.value = undefined
   } else {
     await refreshJourney(requestToken, requestRevision)

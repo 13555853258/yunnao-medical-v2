@@ -12,7 +12,7 @@
 
     <template v-if="!archive">
       <view class="list-heading">
-        <text>共 {{ orderTotal }} 张处方</text>
+        <text>{{ hasMoreOrders ? '已加载' : '共' }} {{ orders.length }} 张处方</text>
         <button class="refresh" :disabled="loadingOrders" @tap="loadOrders(false)">刷新</button>
       </view>
       <navigator v-for="order in orders" :key="order.order_no" :url="prescriptionDetailUrl(order)"
@@ -27,7 +27,7 @@
       </navigator>
       <view v-if="ordersError" class="empty" role="alert">{{ ordersError }}</view>
       <view v-else-if="!orders.length" class="empty">{{ loadingOrders ? '正在查询处方…' : '暂无已生成药费订单的处方。' }}</view>
-      <button v-if="orders.length < orderTotal" class="load-more" :loading="loadingOrders" :disabled="loadingOrders" @tap="loadOrders(true)">加载更多</button>
+      <button v-if="hasMoreOrders" class="load-more" :loading="loadingOrders" :disabled="loadingOrders" @tap="loadOrders(true)">加载更多</button>
       <navigator class="record-link" url="/pages/medical-records/list"><text>刚签署的门诊处方可在本次病历中查看</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </template>
     <template v-else>
@@ -77,7 +77,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { listOrders, orderStatusLabel, money, type BillingOrder } from '@/api/gateway-billing'
+import { isExamOrder, listOrders, orderStatusLabel, money, type BillingOrder } from '@/api/gateway-billing'
 import { prescriptionDetailUrl, prescriptionSource } from '@/api/gateway-prescriptions'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { isCurrent, requirePatient, timestamp } from '../billing/shared'
@@ -100,7 +100,8 @@ async function loadMore() {
 }
 const archive = ref(!USE_UNIFIED_GATEWAY)
 const orders = ref<BillingOrder[]>([])
-const orderTotal = ref(0)
+const orderOffset = ref(0)
+const hasMoreOrders = ref(false)
 const loadingOrders = ref(false)
 const ordersError = ref('')
 
@@ -112,24 +113,28 @@ async function loadOrders(append: boolean) {
   if (loadingOrders.value) return
   if (!append) {
     orders.value = []
-    orderTotal.value = 0
+    orderOffset.value = 0
+    hasMoreOrders.value = false
   }
   const token = requirePatient()
   if (!token) return
   loadingOrders.value = true
   ordersError.value = ''
   try {
-    const result = await listOrders(20, orders.value.length)
+    const result = await listOrders(20, orderOffset.value)
     if (!isCurrent(token)) return
-    const merged = [...orders.value, ...(result.orders ?? [])]
+    const rows = result.orders ?? []
+    const merged = [...orders.value, ...rows.filter(order => !isExamOrder(order))]
     orders.value = Array.from(new Map(merged.map(order => [order.order_no, order])).values())
-    orderTotal.value = result.total
+    orderOffset.value += rows.length
+    hasMoreOrders.value = rows.length > 0 && orderOffset.value < (result.total ?? orderOffset.value)
   } catch (error) {
     ordersError.value = error instanceof Error ? error.message : '加载处方失败，请刷新重试。'
   } finally {
     if (!isCurrent(token)) {
       orders.value = []
-      orderTotal.value = 0
+      orderOffset.value = 0
+      hasMoreOrders.value = false
     }
     loadingOrders.value = false
   }

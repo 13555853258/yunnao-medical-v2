@@ -23,11 +23,26 @@
           <text v-if="order.paid_at_ms" class="value-text">缴费时间　{{ timestamp(order.paid_at_ms) }}</text>
           <text v-if="order.called_at_ms" class="value-text">叫号时间　{{ timestamp(order.called_at_ms) }}</text>
           <text v-if="order.performed_at_ms" class="value-text">采样完成　{{ timestamp(order.performed_at_ms) }}</text>
-          <text v-if="order.receipt_no" class="value-text">缴费凭据　{{ order.receipt_no }}</text>
+          <text v-if="order.order_no" class="value-text">账单编号　{{ order.order_no }}</text>
+          <text v-if="order.billing_status" class="value-text">账单状态　{{ billingStatusLabel(order.billing_status) }}</text>
+          <text v-if="order.receipt_no" class="value-text">{{ isHistoricalReceipt ? '历史缴费凭据' : '缴费凭据' }}　{{ order.receipt_no }}</text>
         </view>
         <template v-if="order.status === 'UNPAID'">
-          <button class="interpret-button" :loading="busy" :disabled="busy" @tap="pay">模拟缴费 {{ money(order.price_cents) }}</button>
-          <text class="sub">本次检查费单独模拟结算，不扣预存余额或真实资金。</text>
+          <view class="section">
+            <text v-if="isHistoricalReceipt" class="value-text">历史缴费凭据仅可查看，不支持再次支付。</text>
+            <text v-else-if="isBillingRefunded" class="value-text">检查费已退款，检查申请已撤销。</text>
+            <text v-else-if="isBillingCancelled" class="value-text">检查费账单已取消，当前无法继续支付。</text>
+            <template v-else-if="canOpenUnifiedBill">
+              <navigator class="journey-button billing-link" :url="unifiedBillingUrl">
+                <text>{{ billingEntryLabel }}</text>
+              </navigator>
+              <text class="sub">{{ billingPaymentHint }}</text>
+            </template>
+            <template v-else>
+              <button class="journey-button" :loading="busy" :disabled="busy" @tap="refresh">刷新缴费订单</button>
+              <text class="sub">缴费订单正在生成，绑定后可前往统一账单支付。</text>
+            </template>
+          </view>
         </template>
         <view v-else-if="order.status === 'PUBLISHED' || order.status === 'REVIEWED'" class="section">
           <text class="section-title">检验报告</text>
@@ -36,8 +51,19 @@
           <text class="value-text" selectable>{{ order.summary }}</text>
           <text class="report-text" selectable>{{ order.report_text }}</text>
         </view>
+        <view v-else-if="order.status === 'PAID'" class="section">
+          <text v-if="isBillingRefunded" class="value-text">检查费已退款，检查申请状态正在更新。</text>
+          <template v-else-if="canOpenUnifiedBill">
+            <navigator class="journey-button billing-link" :url="unifiedBillingUrl">
+              <text>{{ billingEntryLabel }}</text>
+            </navigator>
+            <text class="sub">{{ isBillingRefunding ? '退款处理中，完成后检查申请将撤销。' : '检查费可在检验科受理前申请退款，退款后检查申请将撤销。' }}</text>
+          </template>
+          <text v-else-if="isBillingCancelled" class="value-text">检查费账单已取消。</text>
+          <text v-else class="value-text">{{ isHistoricalReceipt ? '历史缴费记录仅可查看。' : '缴费成功，等待检验科叫号受理。' }}</text>
+        </view>
         <view v-else class="section">
-          {{ order.status === 'CANCELLED' ? '医生已撤销申请，无需缴费。' : order.status === 'PAID' ? '缴费成功，等待检验科叫号受理。' : order.status === 'PERFORMED' ? '采样已完成，等待检验科发布报告。' : '检验科已受理，报告发布后可在这里查看。' }}
+          {{ order.status === 'CANCELLED' ? (isBillingRefunded ? '检查费已退款，检查申请已撤销。' : isBillingRefunding ? '退款处理中，完成后检查申请将撤销。' : '检查申请已撤销，无需缴费。') : order.status === 'PERFORMED' ? '采样已完成，等待检验科发布报告。' : '检验科已受理，报告发布后可在这里查看。' }}
         </view>
         <view v-if="order.status === 'PAID' && order.called_at_ms" class="called-card" role="status">
           <text class="called-title">检验科已叫号</text>
@@ -112,8 +138,9 @@ import { markViewed } from '@/utils/timeline-notices'
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { money } from '@/api/gateway-billing'
-import { examStatus, examJourneyUrl, payExam, examDetail, type ExamOrder } from '@/api/gateway-exams'
-import { confirmAction, timestamp, isCurrent, requirePatient } from '@/pages/billing/shared'
+import { examStatus, examJourneyUrl, examDetail, type ExamOrder } from '@/api/gateway-exams'
+import { billingOrderUrl } from '@/api/patient-visit-guidance'
+import { timestamp, isCurrent, requirePatient } from '@/pages/billing/shared'
 import { formatCareId, getExaminationDetail, parseCareId, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
@@ -207,15 +234,63 @@ const order = ref<ExamOrder>()
 const busy = ref(false)
 const error = ref('')
 const isPaidExam = computed(() => Boolean(order.value?.exam_id.startsWith('EXAM_') && ['PAID', 'ACCEPTED', 'PERFORMED'].includes(order.value.status)))
+const isHistoricalReceipt = computed(() => Boolean(order.value?.receipt_no?.startsWith('SIM_')))
+const isBillingRefunded = computed(() => order.value?.billing_status === 'REFUNDED')
+const isBillingRefunding = computed(() => order.value?.billing_status === 'REFUNDING')
+const isBillingCancelled = computed(() => order.value?.billing_status === 'CANCELLED')
+const canOpenUnifiedBill = computed(() => Boolean(order.value?.order_no)
+  && !isHistoricalReceipt.value
+  && !isBillingRefunded.value
+  && !isBillingCancelled.value)
+const unifiedBillingUrl = computed(() => order.value?.order_no ? billingOrderUrl(order.value.order_no) : '')
+const billingEntryLabel = computed(() => {
+  switch (order.value?.billing_status) {
+    case 'PAYING': return '查看支付进度'
+    case 'REFUNDING': return '查看退款进度'
+    case 'PAID':
+    case 'DISPENSE_PENDING':
+    case 'PICKED_UP': return '查看统一账单'
+    case 'UNPAID':
+    case 'FAILED': return order.value?.status === 'PAID' ? '查看统一账单' : '前往统一账单缴费'
+    default: return '前往统一账单缴费'
+  }
+})
+const billingPaymentHint = computed(() => {
+  switch (order.value?.billing_status) {
+    case 'PAYING': return '检查费正在支付处理中，可在账单详情查看进度。'
+    case 'PAID':
+    case 'DISPENSE_PENDING':
+    case 'PICKED_UP': return '检查费已支付，可在检验科受理前申请退款。'
+    case 'REFUNDING': return '退款处理中，可在账单详情查看进度。'
+    default: return '检查费通过门诊统一账单结算，可在账单详情中支付或取消。'
+  }
+})
 let owner: string | undefined
-let timer: ReturnType<typeof setInterval> | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
 let lastCalledAt: number | null | undefined
+let visible = false
+
+const billingStatuses: Record<string, string> = {
+  UNPAID: '待缴费',
+  CANCELLED: '已取消',
+  PAYING: '支付处理中',
+  DISPENSE_PENDING: '已支付',
+  PAID: '已支付',
+  PICKED_UP: '已支付',
+  REFUNDING: '退款处理中',
+  REFUNDED: '已退款',
+  FAILED: '支付失败',
+}
+
+function billingStatusLabel(status?: string | null) {
+  return status ? billingStatuses[status] || status : ''
+}
 
 function openJourney() {
   uni.navigateTo({ url: examJourneyUrl })
 }
 
-async function request(payment: boolean) {
+async function request() {
   if (!examId.value || busy.value) return
   const token = requirePatient()
   if (owner !== token) {
@@ -227,11 +302,7 @@ async function request(payment: boolean) {
   busy.value = true
   error.value = ''
   try {
-    if (payment) {
-      if (!order.value || order.value.status !== 'UNPAID') return
-      if (!await confirmAction('确认检查缴费', order.value.name + '　' + money(order.value.price_cents) + '，本次为模拟支付。', '确认缴费') || !isCurrent(token)) return
-    }
-    const next = await (payment ? payExam : examDetail)(examId.value)
+    const next = await examDetail(examId.value)
     if (next.exam_id !== examId.value) throw Error('检查编号不符，请重新打开。')
     if (isCurrent(token)) {
       order.value = next
@@ -246,10 +317,30 @@ async function request(payment: boolean) {
   } finally {
     if (!isCurrent(token)) order.value = undefined
     busy.value = false
+    if (visible) schedulePoll()
   }
 }
-const refresh = () => request(false)
-const pay = () => request(true)
+const refresh = () => request()
+
+function pollDelay() {
+  const current = order.value
+  if (!current || isHistoricalReceipt.value) return 0
+  if (current.status === 'UNPAID' && !current.order_no) return 3000
+  if (current.billing_status === 'PAYING' || current.billing_status === 'REFUNDING') return 3000
+  if (['PAID', 'ACCEPTED', 'PERFORMED', 'PUBLISHED'].includes(current.status)) return 10000
+  return 0
+}
+
+function schedulePoll() {
+  clearTimeout(timer)
+  timer = undefined
+  const delay = pollDelay()
+  if (!delay || !visible) return
+  timer = setTimeout(() => {
+    timer = undefined
+    if (visible) void refresh()
+  }, delay)
+}
 
 onLoad(async (query) => {
   if (USE_UNIFIED_GATEWAY && query?.examId) {
@@ -264,14 +355,16 @@ onLoad(async (query) => {
     showError(e)
   }
 })
-function stop() { clearInterval(timer) }
+function stop() {
+  visible = false
+  clearTimeout(timer)
+  timer = undefined
+}
 onShow(() => {
   stop()
   if (!examId.value) return
+  visible = true
   void refresh()
-  timer = setInterval(() => {
-    if (order.value && ['PAID','ACCEPTED','PERFORMED','PUBLISHED'].includes(order.value.status)) void refresh()
-  }, 10000)
 })
 onHide(stop)
 onUnload(stop)
@@ -288,6 +381,7 @@ onUnload(stop)
 .called-card { margin-top: 16rpx; padding: 20rpx; border: 1rpx solid #d6b36a; border-radius: 8rpx; background: #fff8e7; }
 .called-title { display: block; color: #8a5a12; font-size: 28rpx; font-weight: 700; }
 .journey-button { margin-top: 16rpx; border-radius: 8rpx; background: #477F6B; color: #fff; font-size: 25rpx; font-weight: 700; }
+.billing-link { display: block; padding: 20rpx 24rpx; text-align: center; }
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-canvas); color: var(--yn-ink); }
 .hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); background: transparent; color: var(--yn-ink); }
 .tag, .title, .sub { display: block; }

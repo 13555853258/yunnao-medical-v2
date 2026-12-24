@@ -7,25 +7,31 @@
     </view>
 
     <template v-else-if="order">
-      <view class="heading">
-        <view class="heading-copy">
-          <text class="title">{{ prescriptionSource(order) }}</text>
-          <text class="metadata">开单时间　{{ timestamp(order.created_at_ms) }}</text>
-        </view>
-        <text class="status" :class="{ done: order.status === 'PAID', pending: order.status === 'UNPAID' }">
-          {{ orderStatusLabel(order.status) }}
-        </text>
+      <view v-if="isExamOrder(order)" class="state">
+        <text>此订单为检查费，不属于处方。</text>
+        <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">查看检查费订单</navigator>
       </view>
-      <text v-if="order.status === 'CANCELLED' || order.status === 'REFUNDED'" class="inactive">
-        此订单已失效，无法继续缴费或取药。请从本次病历核对最新处方。
-      </text>
-      <PrescriptionItems :prescription="order">
-        <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">
-          {{ order.status === 'UNPAID' || order.status === 'FAILED' ? '前往缴费' : order.status === 'PAID' ? '查看取药码' : '查看药费订单' }}
-        </navigator>
-      </PrescriptionItems>
-      <MedicationSheet :key="order.order_no" :order="order" />
-      <navigator v-if="order.session_id" class="action-button" :url="recordDetailUrl(order.session_id, order.source === 'OUTPATIENT' ? 'outpatient' : 'consult')">查看本次病历</navigator>
+      <template v-else>
+        <view class="heading">
+          <view class="heading-copy">
+            <text class="title">{{ prescriptionSource(order) }}</text>
+            <text class="metadata">开单时间　{{ timestamp(order.created_at_ms) }}</text>
+          </view>
+          <text class="status" :class="{ done: order.status === 'PAID', pending: order.status === 'UNPAID' }">
+            {{ orderStatusLabel(order.status) }}
+          </text>
+        </view>
+        <text v-if="order.status === 'CANCELLED' || order.status === 'REFUNDED'" class="inactive">
+          此订单已失效，无法继续缴费或取药。请从本次病历核对最新处方。
+        </text>
+        <PrescriptionItems :prescription="order">
+          <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">
+            {{ order.status === 'UNPAID' || order.status === 'FAILED' ? '前往缴费' : order.status === 'PAID' ? '查看取药码' : '查看药费订单' }}
+          </navigator>
+        </PrescriptionItems>
+        <MedicationSheet :key="order.order_no" :order="order" />
+        <navigator v-if="order.session_id" class="action-button" :url="recordDetailUrl(order.session_id, order.source === 'OUTPATIENT' ? 'outpatient' : 'consult')">查看本次病历</navigator>
+      </template>
     </template>
 
     <template v-else-if="prescription">
@@ -70,7 +76,7 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import MedicationSheet from '@/components/MedicationSheet.vue'
 import PrescriptionItems from '@/components/PrescriptionItems.vue'
-import { getOrder, orderDetailUrl, orderStatusLabel, type BillingOrder } from '@/api/gateway-billing'
+import { getOrder, isExamOrder, orderDetailUrl, orderStatusLabel, type BillingOrder } from '@/api/gateway-billing'
 import { prescriptionSource } from '@/api/gateway-prescriptions'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import { isCurrent, requirePatient, timestamp } from '../billing/shared'

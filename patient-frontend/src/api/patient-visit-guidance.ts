@@ -44,6 +44,8 @@ export interface VisitExam {
   performed_at_ms?: number | null
   published_at_ms?: number | null
   reviewed_at_ms?: number | null
+  order_no?: string | null
+  billing_status?: string | null
 }
 
 export interface VisitExamDetail {
@@ -52,6 +54,8 @@ export interface VisitExamDetail {
   performed_at_ms: number | null
   appointment_id: string
   encounter_id: string
+  order_no?: string | null
+  billing_status?: string | null
 }
 
 export type BillingOrderStatus =
@@ -64,6 +68,9 @@ export interface VisitBillingOrder {
   status: BillingOrderStatus
   total_amount_cents: number
   created_at_ms: number
+  order_type?: 'EXAMINATION' | 'MEDICATION'
+  exam_id?: string
+  exam_name?: string
 }
 
 export interface VisitOutpatientRecord {

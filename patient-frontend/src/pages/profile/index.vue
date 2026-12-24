@@ -21,7 +21,7 @@
     </view>
 
     <view class="card">
-      <view v-if="USE_UNIFIED_GATEWAY" @tap="openPatientPage('/pages/billing/orders')"><text>缴费取药</text><view class="row-action"><text>查看药费订单</text><image class="icon-svg row-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view>
+      <view v-if="USE_UNIFIED_GATEWAY" @tap="openPatientPage('/pages/billing/orders')"><text>门诊缴费</text><view class="row-action"><text>药费与检查费订单</text><image class="icon-svg row-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view>
       <view v-if="USE_UNIFIED_GATEWAY" @tap="openPatientPage('/pages/billing/wallet')"><text>预存钱包</text><view class="row-action"><text>余额与收支明细</text><image class="icon-svg row-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view>
       <view @tap="openPatientPage('/pages/profile/health-timeline')"><text>健康档案</text><view class="row-action"><text>查看健康记录时间线</text><image class="icon-svg row-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view>
       <view @tap="openPatientPage('/pages/registrations/list')"><text>挂号记录</text><view class="row-action"><text>查看全部记录</text><image class="icon-svg row-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view>

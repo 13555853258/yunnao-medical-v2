@@ -45,28 +45,86 @@ it('filters reports to the booking encounter and opens a real exam instead of a 
   page.unmount()
 })
 
-it('pays the selected exam, polls for release and stops when hidden', async () => {
-  vi.useFakeTimers()
+it('opens the unified billing order instead of paying the examination directly', async () => {
   vi.mocked(uni.getStorageSync).mockReturnValue('patient')
-  uni.showModal = vi.fn((options?: UniApp.ShowModalOptions) => {
-    options?.success?.({ confirm: true, cancel: false })
-  })
-  fetch
-    .mockResolvedValueOnce(row)
-    .mockResolvedValueOnce({ ...row, status: 'PAID', receipt_no: 'receipt-11' })
-    .mockResolvedValueOnce({ ...row, status: 'PUBLISHED', summary: '摘要', report_text: '检验结果全文' })
+  fetch.mockResolvedValueOnce({ ...row, order_no: 'ORD_EXAM', billing_status: 'UNPAID' })
   const page = mount(Detail, { global: { stubs } })
   await flushPromises()
-  await page.get('.interpret-button').trigger('tap')
+  expect(page.get('.billing-link').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
+  expect(page.text()).toContain('前往统一账单缴费')
+  expect(page.text()).not.toContain('模拟缴费')
+  expect(fetch).not.toHaveBeenCalledWith(expect.objectContaining({ url: '/v1/ai-triage/exam-orders/EXAM_1/pay' }))
+  page.unmount()
+})
+
+it('refreshes an unbound examination order until the billing order appears', async () => {
+  vi.useFakeTimers()
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient')
+  fetch
+    .mockResolvedValueOnce({ ...row, order_no: null, billing_status: null })
+    .mockResolvedValueOnce({ ...row, order_no: 'ORD_EXAM', billing_status: 'UNPAID' })
+  const page = mount(Detail, { global: { stubs } })
   await flushPromises()
-  expect(fetch).toHaveBeenLastCalledWith({ url: '/v1/ai-triage/exam-orders/EXAM_1/pay', method: 'POST' })
-  expect(page.text()).toContain('receipt-11')
+  expect(page.text()).toContain('缴费订单正在生成')
+  expect(page.find('.billing-link').exists()).toBe(false)
+  await vi.advanceTimersByTimeAsync(3000)
+  await flushPromises()
+  expect(page.get('.billing-link').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
+  page.unmount()
+})
+
+it('keeps historical SIM receipts read-only', async () => {
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient')
+  fetch.mockResolvedValueOnce({ ...row, status: 'PAID', receipt_no: 'SIM_LEGACY' })
+  const page = mount(Detail, { global: { stubs } })
+  await flushPromises()
+  expect(page.text()).toContain('历史缴费凭据')
+  expect(page.text()).toContain('历史缴费记录仅可查看')
+  expect(page.find('.billing-link').exists()).toBe(false)
+  expect(page.text()).not.toContain('前往统一账单缴费')
+  page.unmount()
+})
+
+it('shows refunded examinations as cancelled without a payment entry', async () => {
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient')
+  fetch.mockResolvedValueOnce({ ...row, status: 'CANCELLED', order_no: 'ORD_EXAM', billing_status: 'REFUNDED' })
+  const page = mount(Detail, { global: { stubs } })
+  await flushPromises()
+  expect(page.text()).toContain('检查费已退款，检查申请已撤销')
+  expect(page.find('.billing-link').exists()).toBe(false)
+  page.unmount()
+})
+
+it('offers the unified bill for a pre-acceptance refund but removes it after acceptance', async () => {
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient')
+  fetch
+    .mockResolvedValueOnce({ ...row, status: 'PAID', order_no: 'ORD_EXAM', billing_status: 'PAID' })
+    .mockResolvedValueOnce({ ...row, status: 'ACCEPTED', order_no: 'ORD_EXAM', billing_status: 'PAID' })
+  const page = mount(Detail, { global: { stubs } })
+  await flushPromises()
+  expect(page.get('.billing-link').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
+  expect(page.text()).toContain('检验科受理前申请退款')
+  hooks.show()
+  await flushPromises()
+  expect(page.find('.billing-link').exists()).toBe(false)
+  expect(page.text()).toContain('检验科已受理')
+  page.unmount()
+})
+
+it('polls paid examinations, updates the report and stops when hidden', async () => {
+  vi.useFakeTimers()
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient')
+  fetch
+    .mockResolvedValueOnce({ ...row, status: 'PAID', order_no: 'ORD_EXAM', billing_status: 'PAID' })
+    .mockResolvedValueOnce({ ...row, status: 'PUBLISHED', order_no: 'ORD_EXAM', billing_status: 'PAID', summary: '摘要', report_text: '检验结果全文' })
+  const page = mount(Detail, { global: { stubs } })
+  await flushPromises()
   await vi.advanceTimersByTimeAsync(10000)
+  await flushPromises()
   expect(page.text()).toContain('检验结果全文')
-  expect(page.find('.interpret-button').exists()).toBe(false)
   hooks.hidden()
   await vi.advanceTimersByTimeAsync(10000)
-  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(fetch).toHaveBeenCalledTimes(2)
   page.unmount()
 })
 
@@ -108,5 +166,14 @@ it('renders performed status in the examination list', async () => {
   const page = mount(Reports, { global: { stubs } })
   await flushPromises()
   expect(page.text()).toContain('已采样待出报告')
+  page.unmount()
+})
+
+it('opens the unified bill from an unpaid examination list row', async () => {
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient')
+  fetch.mockResolvedValueOnce({ items: [{ ...row, order_no: 'ORD_EXAM', billing_status: 'UNPAID' }], total: 1 })
+  const page = mount(Reports, { global: { stubs } })
+  await flushPromises()
+  expect(page.get('.report-card').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
   page.unmount()
 })

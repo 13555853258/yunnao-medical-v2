@@ -2,6 +2,8 @@ import { createPinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { requestGateway } from '@/utils/request'
+import type { BillingOrder } from '@/api/gateway-billing'
+import { prescriptionDetailUrl, prescriptionSource } from '@/api/gateway-prescriptions'
 import PrescriptionList from '@/pages/prescriptions/list.vue'
 import PrescriptionDetail from '@/pages/prescriptions/detail.vue'
 import RecordDetail from '@/pages/medical-records/detail.vue'
@@ -31,6 +33,13 @@ const order = {
   ...prescription, order_no: 'ORD_1', source: 'OUTPATIENT', session_id: 'ENC_1',
   status: 'UNPAID', created_at_ms: 1798070400000,
 }
+const examOrder: BillingOrder = {
+  order_no: 'ORD_EXAM', order_type: 'EXAMINATION', exam_id: 'EXAM_1', exam_name: '胸部CT',
+  source: 'OUTPATIENT', session_id: 'ENC_1', prescription_id: '', items: [],
+  status: 'UNPAID', created_at_ms: 1798070400000, paid_at_ms: 0, total_amount_cents: 32000,
+  balance_paid_cents: 0, channel_paid_cents: 0, current_balance_cents: 0,
+  channel: '', channel_trade_no: '', pickup_code: '',
+}
 const visit = { id: 'ENC_1', appointment_id: 'APPT_1', demo: false, created_at_ms: 1798070400000 }
 
 beforeEach(() => {
@@ -44,7 +53,7 @@ afterEach(() => {
 })
 
 it('lists live prescriptions first with separate archive links and no sample checkout', async () => {
-  api.mockResolvedValueOnce({ total: 2, orders: [order, { ...order, order_no: 'ORD_2', source: 'ONLINE' }] })
+  api.mockResolvedValueOnce({ total: 2, orders: [order, { ...order, order_no: 'ORD_2', source: 'ONLINE', order_type: 'MEDICATION' }] })
     .mockResolvedValueOnce({ total: 1, items: [
       { id: 'DEMO_1', demo: true, status: 'DISPENSED', drugs: [], created_at_ms: 1798070400000 },
     ] })
@@ -62,6 +71,29 @@ it('lists live prescriptions first with separate archive links and no sample che
   wrapper.unmount()
 })
 
+it('keeps examination fees out of prescriptions and advances by the raw billing offset', async () => {
+  api.mockResolvedValueOnce({
+    total: 21,
+    orders: Array.from({ length: 20 }, (_, index) => ({ ...examOrder, order_no: 'ORD_EXAM_' + index })),
+  }).mockResolvedValueOnce({ total: 21, orders: [order] })
+  const wrapper = mount(PrescriptionList, { global: { stubs, plugins: [createPinia()] } })
+  await flushPromises()
+  expect(api).toHaveBeenNthCalledWith(1, { url: '/v1/billing/orders', data: { limit: 20, offset: 0 } })
+  expect(wrapper.findAll('.prescription-card')).toHaveLength(0)
+  await wrapper.get('.load-more').trigger('tap')
+  await flushPromises()
+  expect(api).toHaveBeenNthCalledWith(2, { url: '/v1/billing/orders', data: { limit: 20, offset: 20 } })
+  expect(wrapper.findAll('.prescription-card')).toHaveLength(1)
+  expect(wrapper.text()).toContain('共 1 张处方')
+  expect(wrapper.text()).not.toContain('胸部CT')
+  wrapper.unmount()
+})
+
+it('labels an examination order separately from a prescription', () => {
+  expect(prescriptionDetailUrl(examOrder)).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
+  expect(prescriptionSource(examOrder)).toBe('检查费订单')
+})
+
 it('uses the billing order for dose, amount, and the latest status after returning from payment', async () => {
   page.query = { orderNo: 'ORD_1' }
   api.mockResolvedValueOnce(order).mockResolvedValueOnce({ ...order, status: 'PAID' })
@@ -75,6 +107,19 @@ it('uses the billing order for dose, amount, and the latest status after returni
   page.show()
   await flushPromises()
   expect(wrapper.get('.primary').text()).toBe('查看取药码')
+  wrapper.unmount()
+})
+
+it('shows an examination fee as a billing order instead of a prescription or pickup order', async () => {
+  page.query = { orderNo: 'ORD_EXAM' }
+  api.mockResolvedValueOnce(examOrder)
+  const wrapper = mount(PrescriptionDetail, { global: { stubs } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('此订单为检查费，不属于处方')
+  expect(wrapper.text()).not.toContain('处方明细')
+  expect(wrapper.text()).not.toContain('用药说明单')
+  expect(wrapper.text()).not.toContain('查看取药码')
+  expect(wrapper.get('navigator').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
   wrapper.unmount()
 })
 
