@@ -243,23 +243,17 @@ function chooseVisit(items: VisitAppointment[], queues: Map<string, AppointmentQ
     })[0]
 }
 
-function examTarget(exam: VisitExam) {
-  const planTask = journey.value?.plan?.exam_sequence.find(task => task.task_id === exam.exam_id)
-  const currentTask = journey.value?.current_task?.task_id === exam.exam_id
-    ? journey.value.current_task : undefined
-  return planTask?.room_id || currentTask?.room_id || journey.value?.queue?.location_id || undefined
-}
-
-function examRoomName(exam: VisitExam) {
-  const target = examTarget(exam)
-  const planTask = journey.value?.plan?.exam_sequence.find(task => task.task_id === exam.exam_id)
-  const currentTask = journey.value?.current_task?.task_id === exam.exam_id
-    ? journey.value.current_task : undefined
-  return planTask?.room_name
-    || currentTask?.room_name
-    || journey.value?.locations?.find(location => location.id === target)?.name
-    || journey.value?.queue?.location_name
-    || '检查室'
+function examRoom(examId: string) {
+  const currentJourney = journey.value
+  const plannedTask = currentJourney?.plan?.exam_sequence.find(task => task.task_id === examId)
+  const currentTask = currentJourney?.current_task?.task_id === examId ? currentJourney.current_task : undefined
+  const roomId = plannedTask?.room_id || currentTask?.room_id
+    || (currentTask ? currentJourney?.queue?.location_id : undefined)
+  const roomName = plannedTask?.room_name || currentTask?.room_name
+    || currentJourney?.locations?.find(location => location.id === roomId)?.name
+    || (roomId && currentTask && currentJourney?.queue?.location_id === roomId
+      ? currentJourney.queue.location_name : undefined)
+  return { id: roomId, name: roomName }
 }
 
 function money(cents: number) {
@@ -295,8 +289,11 @@ function examAction(exam: VisitExam, billingOrder?: VisitBillingOrder): Guidance
   if (billingOrder?.status === 'REFUNDING' && current.status === 'PAID') {
     return examBillingAction(billingOrder.status, billingOrder.order_no, billingOrder.total_amount_cents, name)
   }
+  const room = examRoom(current.exam_id)
+  const journeyUrl = examJourneyUrl(room.id)
   if (isExamOrderCalled(current)) {
-    return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `请前往${examRoomName(current)}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: examJourneyUrl(examTarget(current)), linkLabel: '前往检查室', tone: 'called', priority: 0 }
+    const destination = room.id ? `请前往${room.name || '检查室'}` : '请核对检查地点'
+    return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `${destination}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: journeyUrl, linkLabel: room.id ? '前往检查室' : '查看检查安排', tone: 'called', priority: 0 }
   }
   switch (current.status) {
     case 'UNPAID': {
@@ -305,10 +302,12 @@ function examAction(exam: VisitExam, billingOrder?: VisitBillingOrder): Guidance
       }
       return { key: `exam-${current.exam_id}`, title: `${name}待缴费`, detail: `检查费用 ${money(current.price_cents)}，缴费订单正在生成`, url: examReportUrl(current.exam_id), linkLabel: '查看订单', tone: 'primary', priority: 10 }
     }
-    case 'PAID':
-      return { key: `exam-${current.exam_id}`, title: `${name}已缴费，等待叫号`, detail: `请前往${examRoomName(current)}候检，叫号后将在此提醒`, url: examJourneyUrl(examTarget(current)), linkLabel: '检查导航', tone: 'exam', priority: 20 }
+    case 'PAID': {
+      const destination = room.id ? `请前往${room.name || '检查室'}候检` : '请查看检查安排'
+      return { key: `exam-${current.exam_id}`, title: `${name}已缴费，等待叫号`, detail: `${destination}，叫号后将在此提醒`, url: journeyUrl, linkLabel: room.id ? '检查导航' : '查看检查安排', tone: 'exam', priority: 20 }
+    }
     case 'ACCEPTED':
-      return { key: `exam-${current.exam_id}`, title: `${name}已受理`, detail: '检验科正在安排采样或检查，请留意现场叫号', url: examJourneyUrl(examTarget(current)), linkLabel: '检查导航', tone: 'exam', priority: 25 }
+      return { key: `exam-${current.exam_id}`, title: `${name}已受理`, detail: '检验科正在安排采样或检查，请留意现场叫号', url: journeyUrl, linkLabel: room.id ? '检查导航' : '查看检查安排', tone: 'exam', priority: 25 }
     case 'PERFORMED':
       return { key: `exam-${current.exam_id}`, title: `${name}采样已完成`, detail: '正式报告正在生成，可查看报告进度', url: examReportUrl(current.exam_id), linkLabel: '报告进度', tone: 'exam', priority: 30 }
     case 'PUBLISHED':
@@ -341,16 +340,15 @@ function billingAction(order: VisitBillingOrder): GuidanceAction | undefined {
 
 const actions = computed<GuidanceAction[]>(() => {
   const items: GuidanceAction[] = []
-  const hasFormalJourney = Boolean(
-    journey.value?.tasks?.some(task => isFormalTask(task))
-    || isFormalTask(journey.value?.current_task),
-  )
-  if (journey.value?.status === 'COMPLETED' && hasFormalJourney && queue.value?.location_id) {
+  const examIds = new Set(exams.value.map(exam => exam.exam_id))
+  const returnQueue = queue.value
+  if (journey.value?.status === 'COMPLETED' && returnQueue?.location_id
+    && journey.value.tasks?.some(task => isFormalTask(task) && examIds.has(task.task_id))) {
     items.push({
       key: 'return-clinic',
       title: '返回原诊室复诊',
-      detail: `请返回${queue.value.location_name || '原诊室'}，按医嘱继续本次就诊`,
-      url: examJourneyUrl(queue.value.location_id),
+      detail: `请返回${returnQueue.location_name || '原诊室'}，按医嘱继续本次就诊`,
+      url: examJourneyUrl(returnQueue.location_id),
       linkLabel: '回诊导航',
       tone: 'primary',
       priority: 1,
@@ -363,7 +361,6 @@ const actions = computed<GuidanceAction[]>(() => {
     if (order.exam_id) examOrderByExamId.set(order.exam_id, order)
     examOrderByOrderNo.set(order.order_no, order)
   }
-  const examIds = new Set(exams.value.map(exam => exam.exam_id))
   const examOrderNos = new Set(exams.value
     .map(exam => exam.order_no)
     .filter((orderNo): orderNo is string => Boolean(orderNo)))
@@ -678,10 +675,12 @@ async function loadRelated(item: VisitAppointment, requestToken: string, request
     followUpPlans.value = []
   }
 
-  if (!hasActiveJourneyExam()) {
-    journey.value = undefined
-  } else {
+  const canReturnToClinic = item.status === 'IN_PROGRESS'
+    && nextExams.some(exam => exam.status === 'PUBLISHED' || exam.status === 'REVIEWED')
+  if (hasActiveJourneyExam() || canReturnToClinic) {
     await refreshJourney(requestToken, requestRevision)
+  } else {
+    journey.value = undefined
   }
 }
 

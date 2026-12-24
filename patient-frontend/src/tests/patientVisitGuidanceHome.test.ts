@@ -70,6 +70,7 @@ const journey = {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-24T04:00:00Z'))
   storage.clear()
   storage.set('patient-token', 'token-one')
   vi.mocked(uni.getStorageSync).mockImplementation(key => storage.get(key))
@@ -126,6 +127,51 @@ describe('首页本次就诊引导', () => {
     expect(wrapper.text()).toContain('血常规已缴费，等待叫号')
     expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/exam-journey/index?mode=normal&target=DOC_001')).toBe(true)
     expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('多项检查中只有当前项目可以使用当前队列的房间', async () => {
+    const anotherExam = { ...exam, exam_id: 'EXAM_2', name: '胸部CT' }
+    vi.mocked(listEncounterExams).mockResolvedValue([exam, anotherExam])
+    vi.mocked(getVisitJourney).mockResolvedValue({
+      ...journey,
+      plan: null,
+      current_task: { task_id: exam.exam_id, is_formal: true },
+      queue: { location_id: 'LAB_001', location_name: '采血室', my_position: 2 },
+    })
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    const actions = wrapper.findAll('navigator.guide-action')
+    const bloodTest = actions.find(action => action.text().includes('血常规'))
+    const chestScan = actions.find(action => action.text().includes('胸部CT'))
+    expect(bloodTest?.attributes('url')).toBe('/pages/exam-journey/index?mode=normal&target=LAB_001')
+    expect(bloodTest?.text()).toContain('采血室')
+    expect(chestScan?.attributes('url')).toBe('/pages/exam-journey/index?mode=exam')
+    expect(chestScan?.text()).toContain('查看检查安排')
+    expect(chestScan?.text()).not.toContain('采血室')
+    wrapper.unmount()
+  })
+
+  it('报告发布后重新进入首页，在诊患者仍能回到本次就诊的诊室', async () => {
+    vi.mocked(listOwnAppointments).mockResolvedValue([{ ...firstAppointment, status: 'IN_PROGRESS' }])
+    vi.mocked(getAppointmentQueue).mockResolvedValue({ ...calledQueue, queue_status: 'IN_PROGRESS' })
+    vi.mocked(listEncounterExams).mockResolvedValue([{ ...exam, status: 'PUBLISHED' }])
+    const completedJourney = { ...journey, status: 'COMPLETED' as const, plan: null, current_task: null, queue: null }
+    vi.mocked(getVisitJourney).mockResolvedValue(completedJourney)
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    const returnAction = wrapper.findAll('navigator.guide-action').find(action => action.text().includes('回诊导航'))
+    expect(returnAction?.attributes('url')).toBe('/pages/exam-journey/index?mode=normal&target=DOC_001')
+    expect(wrapper.text()).toContain('血常规报告已发布')
+
+    vi.mocked(getVisitJourney).mockResolvedValue({
+      ...completedJourney, tasks: [{ task_id: 'EXAM_OTHER_VISIT', is_formal: true }],
+    })
+    await vi.advanceTimersByTimeAsync(60000)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('回诊导航')
     wrapper.unmount()
   })
 
@@ -317,7 +363,6 @@ describe('首页本次就诊引导', () => {
   })
 
   it('只查询今日未完成在诊挂号的队列，不并发读取已完成历史', async () => {
-    vi.setSystemTime(new Date('2026-12-24T04:00:00Z'))
     const completedHistory = Array.from({ length: 9 }, (_, index) => ({
       ...firstAppointment,
       appointment_id: `HISTORY_${index}`,
