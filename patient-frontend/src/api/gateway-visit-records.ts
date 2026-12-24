@@ -1,3 +1,4 @@
+import type { OutpatientPrescription } from './gateway-prescriptions'
 import { requestGateway } from '@/utils/request'
 
 interface PatientPage<T> {
@@ -9,6 +10,7 @@ export interface OutpatientRecord {
   id: string
   appointment_id?: string | null
   diagnosis?: string
+  prescription?: OutpatientPrescription | null
   doctor_name?: string
   chief_complaint?: string
   present_illness?: string

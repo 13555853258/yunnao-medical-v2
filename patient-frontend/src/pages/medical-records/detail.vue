@@ -38,6 +38,8 @@
         </view>
         <view v-if="!sections.length" class="section section-empty">暂无病历正文</view>
       </view>
+      <RecordPrescription v-if="visit?.prescription && !visit.demo" :prescription="visit.prescription" :encounter-id="visit.id" />
+      <RecordPrescription v-else-if="consultation?.prescription" :prescription="consultation.prescription" />
       <view v-if="messages.length" class="sections">
         <view class="section">
           <text class="section-title">问诊对话</text>
@@ -54,6 +56,7 @@
 </template>
 
 <script setup lang="ts">
+import RecordPrescription from '@/components/RecordPrescription.vue'
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { gatewayRecordStateLabel, getGatewayRecordDetail } from '@/api/gateway-records'

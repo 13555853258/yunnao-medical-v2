@@ -100,6 +100,8 @@
         <text>{{ session.fsm_state === 'S_WAIT_DOCTOR' ? '等待医生回复，消息将自动更新。' : '正在处理本次问诊。' }}</text>
         <button class="link" :disabled="busy" @tap="refresh">刷新</button>
       </view>
+      <navigator v-else-if="session.prescription?.pay_order_no" class="primary"
+        :url="orderDetailUrl(session.prescription.pay_order_no)">查看药费订单</navigator>
       <navigator v-else :url="recordDetailUrl(session.session_id, 'consult')" class="primary">查看问诊记录</navigator>
     </view>
   </view>
@@ -113,6 +115,8 @@ import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { gatewayRecordStateLabel } from '@/api/gateway-records'
 import type { GatewayRecordSummary } from '@/api/gateway-records'
 import { hospitalDate, newBookingRequestId } from '@/api/gateway-triage'
+import { orderDetailUrl } from '@/api/gateway-billing'
+import type { OnlinePrescription } from '@/api/gateway-prescriptions'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import { requestGateway } from '@/utils/request'
 import { useAuthStore } from '@/stores/auth'
@@ -122,6 +126,7 @@ interface ConsultStep {
   fsm_state: GatewayRecordSummary['final_state']
   doctor_name: string
   reply_text: string
+  prescription?: OnlinePrescription
 }
 
 const auth = useAuthStore()

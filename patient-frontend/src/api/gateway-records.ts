@@ -1,3 +1,4 @@
+import type { OnlinePrescription } from './gateway-prescriptions'
 import { requestGateway } from '@/utils/request'
 
 const sessionStateLabels = {
@@ -39,6 +40,7 @@ export interface GatewayRecordDetail {
     media_ids: string[] | null
   }[] | null
   diagnosis?: string
+  prescription?: OnlinePrescription | null
   advice?: string
   exam_advice?: {
     preliminary_judgment: string
