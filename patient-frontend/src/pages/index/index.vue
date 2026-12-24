@@ -19,6 +19,7 @@
           </button>
         </view>
         <template v-else>
+        <PatientVisitGuidance v-if="consultInboxVisible && USE_UNIFIED_GATEWAY" />
         <ConsultInbox v-if="consultInboxVisible" />
         <view class="core-services">
           <view class="section-heading"><view class="html-h2">核心服务</view><text class="heading-en">Core Services</text></view>
@@ -246,6 +247,8 @@
 import { ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import ConsultInbox from '@/components/ConsultInbox.vue'
+import PatientVisitGuidance from '@/components/PatientVisitGuidance.vue'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { useTeammatePatientUi } from './teammate-patient-ui'
 
 const consultInboxVisible = ref(false)

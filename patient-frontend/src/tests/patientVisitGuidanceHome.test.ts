@@ -1,0 +1,353 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import PatientVisitGuidance from '@/components/PatientVisitGuidance.vue'
+import {
+  getAppointmentQueue,
+  getExamOrder,
+  getVisitJourney,
+  getVisitOutpatientRecord,
+  listEncounterExams,
+  listOwnAppointments,
+  listPendingVisitFollowUps,
+  listSessionBillingOrders,
+  listVisitFollowUpPlans,
+  shouldNotifyExamOrderCall,
+  shouldNotifyQueueCall,
+} from '@/api/patient-visit-guidance'
+
+vi.mock('@/utils/patient-api-config', () => ({
+  USE_UNIFIED_GATEWAY: true,
+  PATIENT_TOKEN_KEY: 'patient-token',
+}))
+
+vi.mock('@/api/patient-visit-guidance', async () => {
+  const actual = await vi.importActual<typeof import('@/api/patient-visit-guidance')>('@/api/patient-visit-guidance')
+  return {
+    ...actual,
+    listOwnAppointments: vi.fn(),
+    getAppointmentQueue: vi.fn(),
+    getExamOrder: vi.fn(),
+    listEncounterExams: vi.fn(),
+    listSessionBillingOrders: vi.fn(),
+    getVisitOutpatientRecord: vi.fn(),
+    listPendingVisitFollowUps: vi.fn(),
+    listVisitFollowUpPlans: vi.fn(),
+    getVisitJourney: vi.fn(),
+    shouldNotifyExamOrderCall: vi.fn(),
+    shouldNotifyQueueCall: vi.fn(),
+  }
+})
+
+const storage = new Map<string, unknown>()
+const firstAppointment = {
+  appointment_id: 'APPT_1', doctor_name: '林医生', department: '呼吸内科', date: '2026-12-24',
+  time_slot: 'AM' as const, status: 'BOOKED' as const, checked_in_at_ms: 1000, encounter_id: 'ENC_1',
+}
+const secondAppointment = {
+  appointment_id: 'APPT_2', doctor_name: '周医生', department: '消化内科', date: '2026-12-24',
+  time_slot: 'PM' as const, status: 'BOOKED' as const, checked_in_at_ms: 2000, encounter_id: 'ENC_2',
+}
+const calledQueue = {
+  appointment_id: 'APPT_1', queue_no: 'A012', current_no: 'A010', ahead_count: 2, estimated_minutes: 5,
+  queue_status: 'CALLED' as const, called_at_ms: 1700000000000, location_id: 'DOC_001', location_name: '呼吸内科诊室',
+}
+const secondQueue = {
+  appointment_id: 'APPT_2', queue_no: 'B002', current_no: 'B001', ahead_count: 1, estimated_minutes: 3,
+  queue_status: 'WAITING' as const, called_at_ms: null, location_id: 'DOC_004', location_name: '消化内科诊室',
+}
+const exam = {
+  exam_id: 'EXAM_1', encounter_id: 'ENC_1', appointment_id: 'APPT_1', name: '血常规', price_cents: 2500,
+  created_at_ms: 1, status: 'PAID' as const,
+}
+const journey = {
+  status: 'ACTIVE' as const,
+  locations: [{ id: 'DOC_001', name: '呼吸内科诊室' }],
+  plan: { exam_sequence: [{ task_id: 'EXAM_1', room_id: 'DOC_001', room_name: '呼吸内科诊室' }] },
+  current_task: { task_id: 'EXAM_1', source_system: 'outpatient', is_formal: true, is_demo: false, room_id: 'DOC_001', room_name: '呼吸内科诊室' },
+  tasks: [{ task_id: 'EXAM_1', source_system: 'outpatient', is_formal: true, is_demo: false }],
+  queue: { location_id: 'DOC_001', location_name: '呼吸内科诊室', my_position: 2 },
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  storage.clear()
+  storage.set('patient-token', 'token-one')
+  vi.mocked(uni.getStorageSync).mockImplementation(key => storage.get(key))
+  vi.mocked(uni.setStorageSync).mockImplementation((key, value) => { storage.set(key, value) })
+  vi.mocked(uni.removeStorageSync).mockImplementation(key => { storage.delete(key) })
+  vi.mocked(uni.showToast).mockReset()
+  vi.mocked(listOwnAppointments).mockReset()
+  vi.mocked(getAppointmentQueue).mockReset()
+  vi.mocked(getExamOrder).mockReset()
+  vi.mocked(listEncounterExams).mockReset()
+  vi.mocked(listSessionBillingOrders).mockReset()
+  vi.mocked(getVisitOutpatientRecord).mockReset()
+  vi.mocked(listPendingVisitFollowUps).mockReset()
+  vi.mocked(listVisitFollowUpPlans).mockReset()
+  vi.mocked(getVisitJourney).mockReset()
+  vi.mocked(shouldNotifyExamOrderCall).mockReset().mockReturnValue(false)
+  vi.mocked(shouldNotifyQueueCall).mockReset().mockReturnValue(false)
+
+  vi.mocked(listOwnAppointments).mockImplementation(async () => [
+    storage.get('patient-token') === 'token-one' ? firstAppointment : secondAppointment,
+  ])
+  vi.mocked(getAppointmentQueue).mockImplementation(async id => id === 'APPT_1' ? calledQueue : secondQueue)
+  vi.mocked(getExamOrder).mockResolvedValue({ status: 'PAID', called_at_ms: null, performed_at_ms: null, appointment_id: 'APPT_1', encounter_id: 'ENC_1' })
+  vi.mocked(listEncounterExams).mockImplementation(async encounterId => encounterId === 'ENC_1' ? [exam] : [])
+  vi.mocked(listSessionBillingOrders).mockResolvedValue([])
+  vi.mocked(getVisitOutpatientRecord).mockImplementation(async encounterId => {
+    if (encounterId === 'ENC_1') return { id: 'ENC_1', appointment_id: 'APPT_1', diagnosis: '上呼吸道感染', created_at_ms: 1 }
+    throw new Error('暂无病历')
+  })
+  vi.mocked(listPendingVisitFollowUps).mockResolvedValue([])
+  vi.mocked(listVisitFollowUpPlans).mockResolvedValue([])
+  vi.mocked(getVisitJourney).mockResolvedValue(journey)
+})
+
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
+})
+
+describe('首页本次就诊引导', () => {
+  it('优先展示叫号、当前号、前方人数和预计等待，并复用诊室 target 导航', async () => {
+    vi.mocked(shouldNotifyQueueCall).mockReturnValueOnce(true).mockReturnValue(false)
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('本次就诊')
+    expect(wrapper.text()).toContain('已叫号')
+    expect(wrapper.text()).toContain('A012')
+    expect(wrapper.text()).toContain('A010')
+    expect(wrapper.text()).toContain('2 人')
+    expect(wrapper.text()).toContain('约 5 分钟')
+    expect(wrapper.text()).toContain('呼吸内科诊室')
+    expect(wrapper.text()).toContain('血常规已缴费，等待叫号')
+    expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/exam-journey/index?mode=normal&target=DOC_001')).toBe(true)
+    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('检验叫号复用列表 called_at_ms，不逐项读取详情并只提醒一次', async () => {
+    vi.mocked(getAppointmentQueue).mockResolvedValue({ ...calledQueue, queue_status: 'WAITING', called_at_ms: null })
+    vi.mocked(listEncounterExams).mockResolvedValue([{
+      ...exam, status: 'ACCEPTED', called_at_ms: 1700000001000, performed_at_ms: null,
+    }])
+    vi.mocked(shouldNotifyExamOrderCall).mockReturnValueOnce(true).mockReturnValue(false)
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+
+    expect(listEncounterExams).toHaveBeenCalledWith('ENC_1')
+    expect(getExamOrder).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('血常规已叫号')
+    expect(vi.mocked(uni.showToast)).toHaveBeenCalledWith(expect.objectContaining({ title: '检验科已叫号，请前往检查室' }))
+    expect(wrapper.text()).not.toContain('我的号码')
+
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+    expect(listEncounterExams).toHaveBeenCalledTimes(2)
+    expect(getExamOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('就诊中不请求未签署病历，签署完成后病历可见', async () => {
+    let signed = false
+    vi.mocked(listOwnAppointments).mockImplementation(async () => [
+      { ...firstAppointment, status: signed ? 'COMPLETED' : 'IN_PROGRESS' },
+    ])
+    vi.mocked(getAppointmentQueue).mockResolvedValue({ ...calledQueue, queue_status: 'IN_PROGRESS', called_at_ms: null })
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('医生正在接诊')
+    expect(getVisitOutpatientRecord).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('本次门诊病历已生成')
+
+    signed = true
+    await vi.advanceTimersByTimeAsync(60000)
+    await flushPromises()
+    await flushPromises()
+
+    expect(getVisitOutpatientRecord).toHaveBeenCalledTimes(1)
+    expect(getVisitOutpatientRecord).toHaveBeenCalledWith('ENC_1')
+    expect(wrapper.text()).toContain('本次门诊病历已生成')
+    expect(wrapper.text()).toContain('上呼吸道感染')
+    wrapper.unmount()
+  })
+
+  it('叫号结束后刷新挂号状态并展示已签署病历', async () => {
+    let signed = false
+    vi.mocked(listOwnAppointments).mockImplementation(async () => [
+      { ...firstAppointment, status: signed ? 'COMPLETED' : 'IN_PROGRESS' },
+    ])
+    vi.mocked(getAppointmentQueue).mockImplementation(async () => signed
+      ? { ...calledQueue, queue_status: 'COMPLETED' as const }
+      : { ...calledQueue, queue_status: 'IN_PROGRESS' as const })
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+    expect(getVisitOutpatientRecord).not.toHaveBeenCalled()
+
+    signed = true
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    await flushPromises()
+
+    expect(getVisitOutpatientRecord).toHaveBeenCalledWith('ENC_1')
+    expect(wrapper.text()).toContain('本次门诊病历已生成')
+    wrapper.unmount()
+  })
+
+  it('重复轮询同一叫号不重复提醒，页面卸载后停止请求', async () => {
+    vi.mocked(shouldNotifyQueueCall).mockReturnValueOnce(true).mockReturnValue(false)
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    expect(vi.mocked(getAppointmentQueue)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+
+    const callsBeforeUnmount = vi.mocked(getAppointmentQueue).mock.calls.length
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(70000)
+    expect(vi.mocked(getAppointmentQueue)).toHaveBeenCalledTimes(callsBeforeUnmount)
+  })
+
+  it('账号切换时清理旧患者数据并重新读取新账号当前就诊', async () => {
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text()).toContain('A012')
+
+    storage.set('patient-token', 'token-two')
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('消化内科')
+    expect(wrapper.text()).toContain('B002')
+    expect(wrapper.text()).not.toContain('A012')
+    expect(wrapper.text()).not.toContain('呼吸内科诊室')
+    wrapper.unmount()
+  })
+
+  it('多预约轮询时按叫号优先级切换到另一位患者预约', async () => {
+    let firstCalled = true
+    vi.mocked(listOwnAppointments).mockResolvedValue([firstAppointment, secondAppointment])
+    vi.mocked(getAppointmentQueue).mockImplementation(async id => {
+      if (id === 'APPT_1') return firstCalled ? calledQueue : { ...calledQueue, queue_status: 'WAITING', called_at_ms: null }
+      return firstCalled ? secondQueue : { ...secondQueue, queue_status: 'CALLED', called_at_ms: 1700000002000 }
+    })
+    vi.mocked(listEncounterExams).mockImplementation(async encounterId => encounterId === 'ENC_1' ? [exam] : [])
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text()).toContain('呼吸内科')
+
+    firstCalled = false
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text()).toContain('消化内科')
+    expect(wrapper.text()).toContain('B002')
+    expect(wrapper.text()).not.toContain('A012')
+    wrapper.unmount()
+  })
+
+  it('已完成就诊的随访请求延迟一秒且不阻塞病历展示', async () => {
+    vi.mocked(listOwnAppointments).mockResolvedValue([
+      { ...firstAppointment, status: 'COMPLETED' },
+    ])
+    vi.mocked(listEncounterExams).mockResolvedValue([])
+    vi.mocked(listPendingVisitFollowUps).mockResolvedValue([{
+      id: 'TASK_1', plan_id: 'PLAN_1', encounter_id: 'ENC_1', due_at_ms: 1700000000000,
+    }])
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('本次门诊病历已生成')
+    expect(listPendingVisitFollowUps).not.toHaveBeenCalled()
+    expect(listVisitFollowUpPlans).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(999)
+    expect(listPendingVisitFollowUps).not.toHaveBeenCalled()
+    expect(listVisitFollowUpPlans).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    await flushPromises()
+    expect(listPendingVisitFollowUps).toHaveBeenCalledTimes(1)
+    expect(listVisitFollowUpPlans).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('有待填写的随访')
+    wrapper.unmount()
+  })
+
+  it('已完成就诊随访延迟期间切换账号后丢弃旧患者请求', async () => {
+    vi.mocked(listOwnAppointments).mockImplementation(async () => [
+      storage.get('patient-token') === 'token-one'
+        ? { ...firstAppointment, status: 'COMPLETED' }
+        : secondAppointment,
+    ])
+    vi.mocked(listEncounterExams).mockResolvedValue([])
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+    expect(listPendingVisitFollowUps).not.toHaveBeenCalled()
+
+    storage.set('patient-token', 'token-two')
+    await vi.advanceTimersByTimeAsync(1000)
+    await flushPromises()
+    await flushPromises()
+
+    expect(listPendingVisitFollowUps).not.toHaveBeenCalled()
+    expect(listVisitFollowUpPlans).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('消化内科')
+    wrapper.unmount()
+  })
+
+  it('只查询今日未完成在诊挂号的队列，不并发读取已完成历史', async () => {
+    vi.setSystemTime(new Date('2026-12-24T04:00:00Z'))
+    const completedHistory = Array.from({ length: 9 }, (_, index) => ({
+      ...firstAppointment,
+      appointment_id: `HISTORY_${index}`,
+      encounter_id: `HISTORY_ENC_${index}`,
+      date: '2026-12-20',
+      status: 'COMPLETED' as const,
+    }))
+    const completedToday = {
+      ...firstAppointment,
+      appointment_id: 'TODAY_DONE',
+      encounter_id: 'TODAY_DONE_ENC',
+      status: 'COMPLETED' as const,
+    }
+    vi.mocked(listOwnAppointments).mockResolvedValue([
+      ...completedHistory,
+      completedToday,
+      firstAppointment,
+    ])
+
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    await flushPromises()
+
+    expect(vi.mocked(getAppointmentQueue).mock.calls.map(([id]) => id)).toEqual(['APPT_1'])
+    expect(wrapper.text()).toContain('呼吸内科')
+
+    await vi.advanceTimersByTimeAsync(10000)
+    await flushPromises()
+    await flushPromises()
+    expect(vi.mocked(getAppointmentQueue).mock.calls.map(([id]) => id)).toEqual(['APPT_1', 'APPT_1'])
+    wrapper.unmount()
+  })
+})

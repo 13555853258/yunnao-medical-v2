@@ -22,6 +22,8 @@
           <text class="value-text">预约编号　{{ order.appointment_id }}</text>
           <text v-if="order.note" class="value-text">医嘱　{{ order.note }}</text>
           <text v-if="order.paid_at_ms" class="value-text">缴费时间　{{ timestamp(order.paid_at_ms) }}</text>
+          <text v-if="order.called_at_ms" class="value-text">叫号时间　{{ timestamp(order.called_at_ms) }}</text>
+          <text v-if="order.performed_at_ms" class="value-text">采样完成　{{ timestamp(order.performed_at_ms) }}</text>
           <text v-if="order.receipt_no" class="value-text">缴费凭据　{{ order.receipt_no }}</text>
         </view>
         <template v-if="order.status === 'UNPAID'">
@@ -36,8 +38,13 @@
           <text class="report-text" selectable>{{ order.report_text }}</text>
         </view>
         <view v-else class="section">
-          {{ order.status === 'CANCELLED' ? '医生已撤销申请，无需缴费。' : order.status === 'PAID' ? '缴费成功，等待检验科受理。' : '检验科已受理，报告发布后可在这里查看。' }}
+          {{ order.status === 'CANCELLED' ? '医生已撤销申请，无需缴费。' : order.status === 'PAID' ? '缴费成功，等待检验科叫号受理。' : order.status === 'PERFORMED' ? '采样已完成，等待检验科发布报告。' : '检验科已受理，报告发布后可在这里查看。' }}
         </view>
+        <view v-if="order.status === 'PAID' && order.called_at_ms" class="called-card" role="status">
+          <text class="called-title">检验科已叫号</text>
+          <text class="value-text">请尽快前往检查室，可在检查导航中查看具体位置和排队信息。</text>
+        </view>
+        <button v-if="isPaidExam" class="journey-button" @tap="openJourney">查看检查位置与排队</button>
       </template>
     </template>
     <template v-else>
@@ -107,7 +114,7 @@ import { markViewed } from '@/utils/timeline-notices'
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { money } from '@/api/gateway-billing'
-import { examStatus, payExam, examDetail, type ExamOrder } from '@/api/gateway-exams'
+import { examStatus, examJourneyUrl, payExam, examDetail, type ExamOrder } from '@/api/gateway-exams'
 import { confirmAction, timestamp, isCurrent, requirePatient } from '@/pages/billing/shared'
 import { formatCareId, getExaminationDetail, parseCareId, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
@@ -201,8 +208,14 @@ const examId = ref('')
 const order = ref<ExamOrder>()
 const busy = ref(false)
 const error = ref('')
+const isPaidExam = computed(() => Boolean(order.value?.exam_id.startsWith('EXAM_') && ['PAID', 'ACCEPTED', 'PERFORMED'].includes(order.value.status)))
 let owner: string | undefined
 let timer: ReturnType<typeof setInterval> | undefined
+let lastCalledAt: number | null | undefined
+
+function openJourney() {
+  uni.navigateTo({ url: examJourneyUrl })
+}
 
 async function request(payment: boolean) {
   if (!examId.value || busy.value) return
@@ -210,6 +223,7 @@ async function request(payment: boolean) {
   if (owner !== token) {
     order.value = undefined
     owner = token
+    lastCalledAt = undefined
   }
   if (!token) return
   busy.value = true
@@ -223,6 +237,10 @@ async function request(payment: boolean) {
     if (next.exam_id !== examId.value) throw Error('检查编号不符，请重新打开。')
     if (isCurrent(token)) {
       order.value = next
+      if (next.status === 'PAID' && next.called_at_ms && next.called_at_ms !== lastCalledAt) {
+        lastCalledAt = next.called_at_ms
+        uni.showToast?.({ title: '检验科已叫号，请前往检查室', icon: 'none', duration: 5000 })
+      }
       if (next.status === 'PUBLISHED' || next.status === 'REVIEWED') markViewed('exam:' + next.exam_id)
     }
   } catch (e) {
@@ -254,7 +272,7 @@ onShow(() => {
   if (!examId.value) return
   void refresh()
   timer = setInterval(() => {
-    if (order.value && ['PAID','ACCEPTED','PUBLISHED'].includes(order.value.status)) void refresh()
+    if (order.value && ['PAID','ACCEPTED','PERFORMED','PUBLISHED'].includes(order.value.status)) void refresh()
   }, 10000)
 })
 onHide(stop)
@@ -269,6 +287,9 @@ onUnload(stop)
 .report-text { border-top:1rpx solid var(--yn-line); padding-top:18rpx; }
 
 .interpret-button { margin-top: 20rpx; border-radius: 4rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-size: 25rpx; font-weight: 700; }
+.called-card { margin-top: 16rpx; padding: 20rpx; border: 1rpx solid #d6b36a; border-radius: 8rpx; background: #fff8e7; }
+.called-title { display: block; color: #8a5a12; font-size: 28rpx; font-weight: 700; }
+.journey-button { margin-top: 16rpx; border-radius: 8rpx; background: #477F6B; color: #fff; font-size: 25rpx; font-weight: 700; }
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-canvas); color: var(--yn-ink); }
 .hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); background: transparent; color: var(--yn-ink); }
 .tag, .title, .sub { display: block; }
