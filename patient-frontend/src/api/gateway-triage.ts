@@ -36,6 +36,7 @@ interface GatewayAppointment {
   time_slot: GatewayTimeSlot
   status: AppointmentStatus
   checked_in_at_ms: number | null
+  encounter_id?: string | null
 }
 
 interface GatewayTriageReply {
@@ -54,6 +55,7 @@ export interface BookingAvailability extends ScheduleAvailability {
 export type BookingRecord = Pick<Registration, 'patientName' | 'departmentName' | 'doctorName' | 'registrationDate' | 'timeSlot' | 'status'> & {
   id: number | string
   checkedInAtMs?: number | null
+  signedRecordId?: string
 }
 
 export interface BookingReply {
@@ -92,6 +94,10 @@ export function bookingConfirmationUrl(doctorId: number | string, slot: BookingA
   return '/pages/booking/confirm?' + fields.join('&')
 }
 
+export function bookingStatus(record: BookingRecord) {
+  return record.status === '待就诊' && record.checkedInAtMs != null ? '已报到，候诊中' : record.status
+}
+
 export function canCheckIn(record: BookingRecord) {
   return record.status === '待就诊' && record.checkedInAtMs == null && record.registrationDate === hospitalDate()
 }
@@ -106,6 +112,8 @@ function toBooking(appointment: GatewayAppointment): BookingRecord {
     timeSlot: periodName(appointment.time_slot),
     status: appointmentStatuses[appointment.status],
     checkedInAtMs: appointment.checked_in_at_ms,
+    signedRecordId: appointment.status === 'COMPLETED' && appointment.encounter_id
+      ? appointment.encounter_id : undefined,
   }
 }
 

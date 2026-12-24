@@ -7,6 +7,7 @@ interface PatientPage<T> {
 
 export interface OutpatientRecord {
   id: string
+  appointment_id?: string | null
   diagnosis?: string
   doctor_name?: string
   chief_complaint?: string
@@ -35,6 +36,15 @@ export interface PatientFollowUpTask {
 }
 
 const root = '/v1/ai-triage'
+
+export function recordDetailUrl(id: string | number, type: 'outpatient' | 'consult') {
+  return `/pages/medical-records/detail?id=${encodeURIComponent(id)}&type=${type}`
+}
+
+export function outpatientStatus(record: OutpatientRecord) {
+  if (record.demo) return '演示病历'
+  return record.appointment_id ? '已签署' : '已归档'
+}
 
 export function getOutpatientRecords(limit: number, offset: number) {
   return requestGateway<PatientPage<OutpatientRecord>>({ url: `${root}/outpatient-records`, data: { limit, offset } })

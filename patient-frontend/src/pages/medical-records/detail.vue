@@ -9,7 +9,7 @@
     <template v-else-if="record || consultation">
       <view class="heading">
         <text class="title">{{ consultation ? consultation.diagnosis || '问诊记录' : record?.diagnosis || '门诊病历' }}</text>
-        <text class="status">{{ consultation ? gatewayRecordStateLabel(consultation.final_state) : demo ? '演示病历' : '已归档' }}</text>
+        <text class="status" :class="{ demo: visit?.demo }">{{ consultation ? gatewayRecordStateLabel(consultation.final_state) : visit ? outpatientStatus(visit) : '已归档' }}</text>
       </view>
 
       <view class="record-info">
@@ -17,13 +17,17 @@
           <text class="info-label">{{ consultation ? '问诊编号' : '病历编号' }}</text>
           <text>{{ consultation ? consultation.session_id : USE_UNIFIED_GATEWAY ? recordId : `MR${String(recordId).padStart(6, '0')}` }}</text>
         </view>
+        <view v-if="appointmentId" class="info-row">
+          <text class="info-label">预约编号</text>
+          <text>{{ appointmentId }}</text>
+        </view>
         <view class="info-row">
           <text class="info-label">接诊医生</text>
           <text>{{ consultation?.doctor_name || record?.doctorName || (consultation?.consult_mode === 'AI' ? 'AI 问诊' : '未记录') }}</text>
         </view>
         <view v-if="record" class="info-row">
-          <text class="info-label">记录日期</text>
-          <text>{{ record.createTime?.slice(0, 10) || '未记录' }}</text>
+          <text class="info-label">{{ appointmentId ? '签署时间' : '记录日期' }}</text>
+          <text>{{ record.createTime?.slice(0, appointmentId ? 16 : 10).replace('T', ' ') || '未记录' }}</text>
         </view>
       </view>
 
@@ -54,7 +58,7 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { gatewayRecordStateLabel, getGatewayRecordDetail } from '@/api/gateway-records'
 import type { GatewayRecordDetail } from '@/api/gateway-records'
-import { getOutpatientRecord } from '@/api/gateway-visit-records'
+import { getOutpatientRecord, outpatientStatus, type OutpatientRecord } from '@/api/gateway-visit-records'
 import { getMedicalRecordDetail } from '@/api/patient'
 import type { MedicalRecord } from '@/types/api'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
@@ -62,7 +66,8 @@ import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 const recordId = ref<number | string>()
 const record = ref<Partial<MedicalRecord>>()
 const outpatient = ref(false)
-const demo = ref(false)
+const visit = ref<OutpatientRecord>()
+const appointmentId = computed(() => !visit.value?.demo && visit.value?.appointment_id)
 const consultation = ref<GatewayRecordDetail>()
 const loading = ref(false)
 const errorMessage = ref('')
@@ -84,7 +89,7 @@ const sections = computed(() => {
     { title: '现病史', content: record.value?.presentIllness },
     { title: '既往史', content: record.value?.pastHistory },
     { title: '体格检查', content: record.value?.physicalExamination },
-    { title: '治疗建议', content: record.value?.treatment },
+    { title: appointmentId.value ? '医嘱' : '治疗建议', content: record.value?.treatment },
   ]
   return entries.filter(section => section.content?.trim())
 })
@@ -96,7 +101,7 @@ async function load() {
   try {
     if (typeof recordId.value === 'string' && outpatient.value) {
       const item = await getOutpatientRecord(recordId.value)
-      demo.value = item.demo
+      visit.value = item
       record.value = {
         diagnosis: item.diagnosis, doctorName: item.doctor_name, chiefComplaint: item.chief_complaint,
         presentIllness: item.present_illness, pastHistory: item.past_history, physicalExamination: item.physical_examination,
@@ -145,8 +150,9 @@ onLoad(query => {
 .heading { display: flex; align-items: flex-start; gap: 16rpx; padding: 4rpx 0 22rpx; border-bottom: 2rpx solid var(--yn-line); }
 .title { display: block; flex: 1; min-width: 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 36rpx; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
 .status { flex: none; padding: 6rpx 11rpx; border-radius: 4rpx; background: var(--yn-teal-light); color: var(--yn-teal-mark); font-size: 22rpx; font-weight: 650; }
+.status.demo { color: #825813; background: #FFF4DC; }
 .record-info, .sections, .state { margin-top: 18rpx; padding: 0 22rpx; border: 1rpx solid var(--yn-line); border-radius: 10rpx; background: var(--yn-paper); }
-.info-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16rpx; padding: 17rpx 0; border-bottom: 1rpx solid var(--yn-line); font-size: 25rpx; text-align: right; }
+.info-row { overflow-wrap: anywhere; display: flex; align-items: baseline; justify-content: space-between; gap: 16rpx; padding: 17rpx 0; border-bottom: 1rpx solid var(--yn-line); font-size: 25rpx; text-align: right; }
 .info-label { flex: none; color: var(--yn-muted); }
 .section { padding: 22rpx 0; border-bottom: 1rpx solid var(--yn-line); }
 .info-row:last-child, .section:last-child { border-bottom: 0; }

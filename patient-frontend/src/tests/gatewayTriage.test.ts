@@ -4,6 +4,7 @@ import {
   canCheckIn, confirmGatewayTriage, listGatewayBookings, sendGatewayTriageMessage, updateGatewayBooking,
 } from '@/api/gateway-triage'
 import BookingConfirm from '@/pages/booking/confirm.vue'
+import Triage from '@/pages/triage/index.vue'
 
 vi.mock('@/utils/patient-api-config', () => ({
   USE_UNIFIED_GATEWAY: true,
@@ -95,6 +96,24 @@ describe('联合网关导诊和挂号', () => {
       { session_id: triageSessionId, slot_id: 'SLOT_SELECTED' },
     ])
     expect(confirmed.booking).toMatchObject({ id: 'APPT_BOOKED', timeSlot: '上午' })
+  })
+
+  it('患者选号后可在确认前核对接诊医生将收到的首条主诉', async () => {
+    respond({ session_id: triageSessionId, text: '还有其他症状吗？', state: 'ASKING', slots: [], booking: null })
+    respond({ session_id: triageSessionId, text: '以下为可选时段', state: 'SELECT_SLOT', department: '内科', slots: [slot], booking: null })
+    const wrapper = mount(Triage)
+    for (const message of ['  测试主诉  ', '补充回答']) {
+      await wrapper.get('textarea').setValue(message)
+      await wrapper.get('.composer button').trigger('tap')
+      await flushPromises()
+    }
+    expect(wrapper.find('.complaint').exists()).toBe(false)
+    await wrapper.get('.slot').trigger('tap')
+    expect(wrapper.get('.complaint .message').text()).toBe('测试主诉')
+    expect(requestMock).toHaveBeenCalledTimes(2)
+    await wrapper.get('.secondary').trigger('tap')
+    expect(wrapper.text()).not.toContain('测试主诉')
+    wrapper.unmount()
   })
 
   it('当天待就诊预约可以报到，报到后保留服务端状态', async () => {

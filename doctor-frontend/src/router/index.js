@@ -9,10 +9,16 @@ const routes = [
     meta: { requiresAuth: false }
   },
   ...(unified ? [{
-    path: '/online',
-    alias: '/',
-    name: 'OnlineConsult',
-    component: () => import('../views/doctor/OnlineConsultView.vue')
+    path: '/',
+    component: () => import('../views/doctor/UnifiedLayout.vue'),
+    redirect: '/workbench',
+    children: [
+      { path: 'workbench', name: 'Workbench', component: () => import('../views/doctor/WorkbenchUnified.vue') },
+      { path: 'outpatient', name: 'OutpatientQueue', component: () => import('../views/doctor/OutpatientQueue.vue') },
+      { path: 'outpatient/:id', name: 'OutpatientVisit', component: () => import('../views/doctor/OutpatientVisit.vue') },
+      { path: 'history', name: 'History', component: () => import('../views/doctor/OutpatientQueue.vue') },
+      { path: 'online', name: 'OnlineConsult', component: () => import('../views/doctor/OnlineConsultView.vue') },
+    ],
   }] : [{
     path: '/',
     component: () => import('../views/doctor/LayoutView.vue'),
@@ -72,7 +78,7 @@ const router = createRouter({
 router.beforeEach((to, from, next) => {
   const token = unified ? sessionStorage.getItem(tokenKey) : localStorage.getItem('token')
   if (to.meta.requiresAuth !== false && !token) {
-    next('/login')
+    next(unified ? { path: '/login', query: { next: to.fullPath } } : '/login')
   } else {
     next()
   }

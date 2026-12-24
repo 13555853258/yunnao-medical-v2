@@ -118,7 +118,9 @@ const handleLogin = async () => {
     else localStorage.removeItem('doctor_username')
     ElMessage.success('登录成功，欢迎回来')
     if (!unified) await afterLoginSuccess()
-    router.push(unified ? '/online' : '/')
+    const next = router.currentRoute.value.query.next
+    const resume = unified && typeof next === 'string' && /^\/(online|outpatient|history|workbench)(?:[/?]|$)/.test(next)
+    router.replace(resume ? next : '/')
   } catch (error) {
     if (unified) ElMessage.error(error.message)
     else throw error

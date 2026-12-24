@@ -32,7 +32,9 @@ export async function gateway(path, { method = 'GET', data, requestId, image = f
     throw Error('当前账号无权执行此操作')
   }
   if (!response.ok || result?.code !== 0)
-    throw Error(result?.message || result?.msg || '请求失败，请稍后重试')
+    throw Object.assign(Error(result?.message || result?.msg || '请求失败，请稍后重试'), {
+      code: result?.code,
+    })
   return result.data
 }
 

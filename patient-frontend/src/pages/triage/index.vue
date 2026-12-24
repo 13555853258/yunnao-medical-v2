@@ -14,15 +14,19 @@
     </view>
 
     <view v-if="reply?.department && !reply.booking" class="options">
-      <text class="section-title">{{ reply.department.name }} · 可预约时段</text>
+      <text class="section-title">{{ reply.department.name }}可预约时段</text>
       <text v-if="!reply.slots.length" class="muted">当前没有可预约时段。可以补充其他就诊日期。</text>
       <view v-for="slot in reply.slots" :key="slot.slotId" class="slot" :class="{ selected: selected === slot.slotId }"
         @tap="selectSlot(slot.slotId)">
         <view>
           <text class="slot-name">{{ slot.doctorName }} {{ slot.title || '' }}</text>
-          <text class="muted">{{ slot.date }} · {{ slot.timeSlot }}</text>
+          <text class="muted">{{ slot.date }}　{{ slot.timeSlot }}</text>
         </view>
         <text class="remaining">余 {{ slot.remaining }} 号</text>
+      </view>
+      <view v-if="USE_UNIFIED_GATEWAY && selectedSlot && complaint" class="complaint">
+        <text class="muted">确认挂号后，接诊医生将看到以下主诉</text>
+        <text selectable class="message">{{ complaint }}</text>
       </view>
       <button v-if="selectedSlot" class="primary" :loading="busy" :disabled="busy" @tap="confirm">
         {{ pendingConfirmation ? '重试确认' : '确认挂号' }}
@@ -37,7 +41,7 @@
 
     <view v-if="reply?.booking" class="receipt">
       <text class="section-title">预约编号 {{ reply.booking.id }}</text>
-      <text>{{ reply.booking.doctorName }} · {{ reply.booking.date }} {{ reply.booking.timeSlot }}</text>
+      <text>{{ reply.booking.doctorName }}　{{ reply.booking.date }} {{ reply.booking.timeSlot }}</text>
       <button class="primary" @tap="openBooking">查看挂号详情</button>
     </view>
 
@@ -62,6 +66,7 @@ import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-conf
 
 const first = { role: 'agent', text: '你好。你哪里不舒服？可以说说症状和大概持续多久。' }
 const history = ref([first])
+const complaint = computed(() => history.value.find(message => message.role === 'patient')?.text)
 const reply = ref<BookingReply>()
 const draft = ref('')
 const busy = ref(false)
@@ -116,7 +121,7 @@ async function confirm() {
     const accepted = await new Promise<boolean>(resolve => uni.showModal({
       confirmColor: '#8D452F',
       title: '确认挂号',
-      content: `${slot.doctorName} · ${slot.date} ${slot.timeSlot}`,
+      content: `${slot.doctorName}　${slot.date} ${slot.timeSlot}` + (USE_UNIFIED_GATEWAY && complaint.value ? '\n确认后将把上方主诉提供给接诊医生。' : ''),
       confirmText: '确认预约',
       success: result => resolve(result.confirm),
       fail: () => resolve(false),

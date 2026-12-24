@@ -7,10 +7,10 @@
     <view v-for="r in list" :key="r.id" class="card" @tap="open(r.id)">
       <view class="head">
         <text>{{ r.departmentName }}</text>
-        <text class="status">{{ r.status === '待就诊' && r.checkedInAtMs != null ? '已报到' : r.status }}</text>
+        <text class="status">{{ bookingStatus(r) }}</text>
       </view>
       <text class="doctor">{{ r.doctorName }} 医生</text>
-      <view class="time">{{ r.registrationDate }} · {{ r.timeSlot }}</view>
+      <view class="time">{{ r.registrationDate }}　{{ r.timeSlot }}</view>
       <view class="foot">
         预约编号 {{ typeof r.id === 'number' ? 'YN' + String(r.id).padStart(6, '0') : r.id }}
         <text>{{ checkingIn && canCheckIn(r) ? '去报到 ›' : '查看详情 ›' }}</text>
@@ -29,7 +29,7 @@
 import { storeToRefs } from 'pinia'
 import { ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { appointmentDetailUrl, canCheckIn } from '@/api/gateway-triage'
+import { appointmentDetailUrl, bookingStatus, canCheckIn } from '@/api/gateway-triage'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 import { useRegistrationsStore } from '@/stores/registrations'

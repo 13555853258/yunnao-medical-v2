@@ -24,15 +24,16 @@
     <navigator
       v-for="item in records"
       :key="item.id"
-      :url="`/pages/medical-records/detail?id=${encodeURIComponent(item.id)}&type=${recordType}`"
+      :url="recordDetailUrl(item.id, recordType)"
       class="record-card"
       hover-class="record-pressed"
     >
       <view class="record-title">
         <text class="record-name">{{ item.title }}</text>
-        <text class="record-meta">{{ item.doctorName }} · {{ item.date }}</text>
+        <text class="record-meta">{{ item.doctorName }}　{{ item.date }}</text>
+        <text v-if="item.appointmentId" class="record-meta">预约编号 {{ item.appointmentId }}</text>
       </view>
-      <text class="status">{{ item.status }}</text>
+      <text class="status" :class="{ demo: item.demo }">{{ item.status }}</text>
       <text class="detail-arrow" aria-hidden="true">›</text>
     </navigator>
 
@@ -43,7 +44,7 @@
     </view>
     <view v-else-if="!records.length" class="empty">
       <text class="empty-title">暂无电子病历</text>
-      <text>{{ recordType === 'consult' ? '在线问诊记录会显示在这里。' : '医生保存的病历会显示在这里。' }}</text>
+      <text>{{ recordType === 'consult' ? '在线问诊记录会显示在这里。' : '医生签署后，门诊病历会显示在这里。' }}</text>
     </view>
 
     <button v-if="hasMore" class="load-more" :loading="loading" @tap="loadData">加载更多</button>
@@ -54,7 +55,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { gatewayRecordStateLabel, getGatewayRecords } from '@/api/gateway-records'
-import { getOutpatientRecords } from '@/api/gateway-visit-records'
+import { getOutpatientRecords, outpatientStatus, recordDetailUrl } from '@/api/gateway-visit-records'
 import { getMedicalRecords } from '@/api/patient'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
@@ -65,6 +66,8 @@ interface RecordListItem {
   doctorName: string
   date: string
   status: string
+  demo?: boolean
+  appointmentId?: string
 }
 
 const pageSize = 10
@@ -96,7 +99,8 @@ async function loadData() {
       records.value = records.value.concat(result.items.map(item => ({
         id: item.id, title: item.diagnosis || '门诊病历', doctorName: item.doctor_name || '接诊医生未记录',
         date: item.created_at_ms > 0 ? new Date(item.created_at_ms + 8 * 3600000).toISOString().slice(0, 10) : '暂无时间',
-        status: item.demo ? '演示病历' : '已归档',
+        status: outpatientStatus(item), demo: item.demo,
+        appointmentId: !item.demo && item.appointment_id || undefined,
       })))
       hasMore.value = offset + result.items.length < result.total
     } else if (USE_UNIFIED_GATEWAY) {
@@ -158,8 +162,9 @@ onMounted(loadData)
 .record-pressed { background: var(--yn-hover); }
 .record-title { flex: 1; min-width: 0; }
 .record-name { display: block; overflow: hidden; font-size: 32rpx; font-weight: 750; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-.record-meta { display: block; margin-top: 6rpx; color: var(--yn-muted); font-size: 24rpx; line-height: 1.4; }
+.record-meta { display: block; overflow-wrap: anywhere; margin-top: 6rpx; color: var(--yn-muted); font-size: 24rpx; line-height: 1.4; }
 .status { flex: none; padding: 6rpx 11rpx; border-radius: 4rpx; background: var(--yn-teal-light); color: var(--yn-teal-mark); font-size: 22rpx; font-weight: 650; }
+.status.demo { color: #825813; background: #FFF4DC; }
 .detail-arrow { flex: none; color: var(--yn-teal-mark); font-size: 36rpx; line-height: 1; }
 .empty { margin-top: 18rpx; padding: 42rpx 24rpx; color: var(--yn-muted); text-align: center; font-size: 23rpx; line-height: 1.65; }
 .empty-title { display: block; margin-bottom: 8rpx; color: var(--yn-ink); font-size: 28rpx; font-weight: 700; }
