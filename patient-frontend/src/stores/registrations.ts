@@ -25,7 +25,10 @@ export const useRegistrationsStore = defineStore('patient-registrations', () => 
       loading.value = false
       return
     }
-    if (activeStatus.value !== status) records.value = []
+    if (!append || activeStatus.value !== status) {
+      records.value = []
+      hasMore.value = false
+    }
     loading.value = true
     activeStatus.value = status
     try {

@@ -15,8 +15,8 @@ export type DirectoryDoctor = Omit<Doctor, 'id'> & { id: string | number }
 
 export const DEMO_REGISTRATION_FEE_CNY = 35
 
-export async function listGatewayDoctors() {
-  const result = await requestGateway<{ doctors: GatewayDoctorInfo[] | null }>({ url: '/v1/doctors' })
+export async function listGatewayDoctors(onlineOnly = false) {
+  const result = await requestGateway<{ doctors: GatewayDoctorInfo[] | null }>({ url: onlineOnly ? '/v1/doctors?online_only=true' : '/v1/doctors' })
   return (result.doctors ?? []).map(doctor => ({
     id: doctor.doctor_id,
     name: doctor.name,

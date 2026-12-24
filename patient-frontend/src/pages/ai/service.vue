@@ -105,6 +105,8 @@
         <navigator url="/pages/reports/list">检查报告 ›</navigator>
         <navigator url="/pages/prescriptions/list">我的处方 ›</navigator>
         <navigator url="/pages/ai/followup">智能随访 ›</navigator>
+        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/orders">缴费取药 ›</navigator>
+        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/wallet">预存钱包 ›</navigator>
       </view>
     </view>
   </view>

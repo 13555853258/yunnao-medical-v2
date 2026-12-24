@@ -185,8 +185,8 @@ const patientHealthInfo = computed(() => {
   if (!USE_UNIFIED_GATEWAY) return localHealthInfo.value
   const profile = auth.gatewayProfile
   return {
-    age: profile?.is_initialized ? profile.age : null,
-    gender: profile?.gender || '',
+    age: profile?.is_initialized && profile.age > 0 ? profile.age : null,
+    gender: profile?.gender === 'MALE' ? '男' : profile?.gender === 'FEMALE' ? '女' : profile?.gender === 'UNKNOWN' ? '' : profile?.gender || '',
     pastHistory: profile?.chronic_diseases?.join('、') || '',
     allergyHistory: profile?.allergies?.join('、') || '',
   }
@@ -200,7 +200,7 @@ const patientMeta = computed(() => {
   const details = []
   if (patientHealthInfo.value.gender) details.push(patientHealthInfo.value.gender)
   if (patientHealthInfo.value.age !== null) details.push(String(patientHealthInfo.value.age) + '岁')
-  return details.join(' · ')
+  return details.join('　')
 })
 const avatarUrl = computed(() => {
   return doctor.value ? doctorAvatarUrl(doctor.value.id, doctor.value.avatar, API_BASE_URL) : ''

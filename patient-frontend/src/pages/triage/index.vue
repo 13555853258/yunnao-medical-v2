@@ -15,7 +15,7 @@
     </view>
 
     <view v-if="reply?.department && !reply.booking" class="options">
-      <text class="section-title">{{ reply.department.name }} · 可预约时段</text>
+      <text class="section-title">{{ reply.department.name }}可预约时段</text>
       <text v-if="!reply.slots.length" class="muted">当前没有可预约时段。可以补充其他就诊日期。</text>
       <view v-for="slot in reply.slots" :key="slot.slotId" class="slot" :class="{ selected: selected === slot.slotId }"
         @tap="selectSlot(slot.slotId)">
@@ -28,13 +28,17 @@
         </view>
         <text class="remaining">余 {{ slot.remaining }} 号</text>
       </view>
+      <view v-if="USE_UNIFIED_GATEWAY && selectedSlot && complaint" class="complaint">
+        <text class="muted">确认挂号后，接诊医生将看到以下主诉</text>
+        <text selectable class="message">{{ complaint }}</text>
+      </view>
       <button v-if="selectedSlot && !confirmationOpen" class="primary" :loading="busy"
         :disabled="busy || recording || transcribing" @tap="confirm">
         {{ pendingConfirmation ? '重试确认' : '确认挂号' }}
       </button>
       <view v-if="confirmationOpen && selectedSlot" class="confirmation-panel">
         <text class="confirmation-title">请核对预约信息</text>
-        <text>{{ selectedSlot.doctorName }} · {{ selectedSlot.date }} {{ selectedSlot.timeSlot }}</text>
+        <text>{{ selectedSlot.doctorName }}　{{ selectedSlot.date }} {{ selectedSlot.timeSlot }}</text>
         <text class="confirmation-fee">挂号费 ￥{{ DEMO_REGISTRATION_FEE_CNY }}</text>
         <view class="confirmation-actions">
           <button class="secondary" :disabled="busy || pendingConfirmation" @tap="cancelConfirmation">返回修改</button>
@@ -53,7 +57,7 @@
 
     <view v-if="reply?.booking" class="receipt">
       <text class="section-title">预约编号 {{ reply.booking.id }}</text>
-      <text>{{ reply.booking.doctorName }} · {{ reply.booking.date }} {{ reply.booking.timeSlot }}</text>
+      <text>{{ reply.booking.doctorName }}　{{ reply.booking.date }} {{ reply.booking.timeSlot }}</text>
       <button class="primary" @tap="openBooking">查看挂号详情</button>
     </view>
 
@@ -97,6 +101,7 @@ import { renderTriageRichText } from '@/utils/triage-rich-text'
 
 const first = { role: 'agent', text: '你好。你哪里不舒服？可以说说症状和大概持续多久。' }
 const history = ref([first])
+const complaint = computed(() => history.value.find(message => message.role === 'patient')?.text)
 const reply = ref<BookingReply>()
 const draft = ref('')
 const busy = ref(false)
