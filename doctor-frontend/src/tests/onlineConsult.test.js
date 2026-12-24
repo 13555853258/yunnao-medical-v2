@@ -26,7 +26,7 @@ it('keeps drafts separate and only accepts decisions on the doctor turn', async 
   })
   const wrapper = mount(OnlineConsult, {
     global: {
-      stubs: { ElButton: true, ElAlert: true, ElEmpty: true, ElDialog: true, OnlineThread: true },
+      stubs: { ElButton: { template: '<button type="button"><slot /></button>' }, ElAlert: true, ElEmpty: true, ElDialog: true, OnlineThread: true },
     },
   })
   try {

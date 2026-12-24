@@ -24,6 +24,15 @@ describe('online consultation', () => {
     )
   })
 
+  it.each([
+    ['/auth/doctor/login', '医生工号或密码错误，请重新输入'],
+    ['/doctor/sessions/SES_1', '当前账号无权执行此操作'],
+  ])('translates unauthorized for %s', async (path, message) => {
+    vi.stubGlobal('sessionStorage', { getItem: () => 'doctor' })
+    vi.stubGlobal('fetch', async () => new Response('{"code":40101,"msg":"unauthorized"}', { status: 401 }))
+    await expect(gateway(path)).rejects.toThrow(message)
+  })
+
   it('preserves the gateway reason for a rejected prescription', async () => {
     vi.stubGlobal('sessionStorage', { getItem: () => 'doctor' })
     vi.stubGlobal('fetch', async () => ({

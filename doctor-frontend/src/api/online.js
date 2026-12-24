@@ -15,6 +15,9 @@ export async function gateway(path, { method = 'GET', data, requestId, image = f
   })
   if (image && response.ok) return response.blob()
   const result = await response.json().catch(() => null)
+  if (response.status === 401 && path === '/auth/doctor/login') {
+    throw Error('医生工号或密码错误，请重新输入')
+  }
   if (
     response.status === 401 &&
     response.headers.get('WWW-Authenticate')?.startsWith('Bearer') &&
@@ -22,7 +25,11 @@ export async function gateway(path, { method = 'GET', data, requestId, image = f
     token === sessionStorage.getItem(tokenKey)
   ) {
     sessionStorage.removeItem(tokenKey)
-    location.replace(import.meta.env.BASE_URL + 'login')
+    location.replace(import.meta.env.BASE_URL + 'login?expired=1')
+    throw Error('登录已过期，请重新登录')
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw Error('当前账号无权执行此操作')
   }
   if (!response.ok || result?.code !== 0)
     throw Error(result?.message || result?.msg || '请求失败，请稍后重试')

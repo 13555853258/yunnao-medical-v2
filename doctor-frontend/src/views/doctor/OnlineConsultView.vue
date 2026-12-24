@@ -266,9 +266,15 @@ async function submit() {
                   <td>{{ updated(r) }}</td>
                   <td :class="{ pending: waiting(r) }">{{ waiting(r) ? '待我回复' : '等待患者' }}</td>
                   <td>
-                    <button class="patient" :disabled="busy" @click="run((version) => load(r, version))">
+                    <el-button
+                      class="patient"
+                      :type="waiting(r) ? 'primary' : 'default'"
+                      size="small"
+                      :disabled="busy"
+                      @click="run((version) => load(r, version))"
+                    >
                       {{ waiting(r) ? '接诊' : '查看' }}
-                    </button>
+                    </el-button>
                   </td>
                 </tr>
                 <tr v-if="!filtered.length">
@@ -535,7 +541,14 @@ th:nth-last-child(-n + 3) {
   width: 122px;
 }
 th:last-child {
-  width: 80px;
+  width: 100px;
+}
+.queue :is(th, td):last-child {
+  text-align: center;
+}
+.queue .el-button {
+  min-width: 60px;
+  height: 28px;
 }
 .queue tbody tr:hover {
   background: var(--yn-hover);
@@ -546,12 +559,10 @@ th:last-child {
   text-align: center;
   background: white;
 }
-.queue button,
 .history,
 summary {
   color: var(--yn-teal-text);
 }
-.queue button:hover,
 .history:hover,
 .portal-links button:hover {
   text-decoration: underline;
