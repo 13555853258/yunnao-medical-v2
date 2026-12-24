@@ -17,7 +17,7 @@
         <button class="avatar-button" :open-type="USE_UNIFIED_GATEWAY ? undefined : 'chooseAvatar'" @chooseavatar="chooseAvatar" @tap="selectGatewayAvatar">
           <image v-if="previewUrl" class="avatar" :src="previewUrl" mode="aspectFill" />
           <view v-else class="avatar avatar-placeholder">{{ name.slice(0, 1) || '我' }}</view>
-          <view class="camera">＋</view>
+          <view class="camera"><image class="camera-icon" src="/static/icons/portal/camera.svg" mode="aspectFit" aria-hidden="true" /></view>
         </button>
         <text class="avatar-tip">点击更换头像</text>
 
@@ -477,8 +477,10 @@ onLoad(async query => {
   border: 3rpx solid #fff;
   border-radius: 50%;
   background: var(--yn-teal-mark);
-  color: #fff;
-  font-size: 25rpx;
+}
+.camera-icon {
+  width: 24rpx;
+  height: 24rpx;
 }
 
 .avatar-tip {

@@ -1,7 +1,6 @@
 <template>
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <view class="hero">
-      <text class="tag">REPORTS</text>
       <text class="title">检查报告</text>
       <text class="sub">{{ USE_UNIFIED_GATEWAY ? '查看检查申请，缴纳检查费并查阅已发布的报告。' : '查看医生开立的检查检验记录、报告状态和检查结果。' }}</text>
     </view>
@@ -9,14 +8,14 @@
     <view v-if="USE_UNIFIED_GATEWAY" class="record-types">
       <button size="mini" :class="{ selected: !archive }" @tap="changeTab(false)">{{ encounterId ? '本次检查' : '门诊检查' }}</button>
       <button v-if="!encounterId" size="mini" :class="{ selected: archive }" @tap="changeTab(true)">存档与演示</button>
-      <navigator v-else url="/pages/reports/list">全部检查 ›</navigator>
+      <navigator v-else url="/pages/reports/list" class="all-link"><text>全部检查</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </view>
     <template v-if="!archive">
       <view class="list-heading">
         <text>共 {{ orderTotal }} 项检查</text>
         <button size="mini" :disabled="syncing" @tap="loadOrders(false)">刷新</button>
       </view>
-      <navigator v-for="row in orders" :key="row.exam_id" :url="examUrl(row.exam_id)" class="report-card">
+      <navigator v-for="row in orders" :key="row.exam_id" :url="examEntryUrl(row)" class="report-card">
         <view class="report-head">
           <view class="report-title">
             <text class="report-name">{{ row.name }}</text>
@@ -24,7 +23,7 @@
             <text class="report-meta">{{ timestamp(row.created_at_ms) }}　{{ money(row.price_cents) }}</text>
           </view>
           <text class="status" :class="{pending: row.status === 'UNPAID', done: row.published_at_ms}">{{ examStatus[row.status] }}</text>
-          <text class="detail-arrow" aria-hidden="true">›</text>
+          <image class="detail-arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
         </view>
         <view v-if="row.summary" class="result-summary"><text>{{ row.summary }}</text></view>
       </navigator>
@@ -52,10 +51,10 @@
       <view class="report-head">
         <view class="report-title">
           <text class="report-name">{{ cleanName(item.itemName) }}</text>
-          <text class="report-meta">{{ item.type || '检查检验' }} · {{ formatTime(item.completeTime || item.createTime) }}</text>
+          <view class="report-meta report-meta-row"><text>{{ item.type || '检查检验' }}</text><text>{{ formatTime(item.completeTime || item.createTime) }}</text></view>
         </view>
         <text :class="['status', item.status === '已完成' ? 'done' : 'pending']">{{ item.status || '待检查' }}</text>
-        <text class="detail-arrow" aria-hidden="true">›</text>
+        <image class="detail-arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
       </view>
 
       <view v-if="item.result" class="result-summary">
@@ -81,6 +80,7 @@ import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { isCurrent, requirePatient, timestamp } from '@/pages/billing/shared'
 import { money } from '@/api/gateway-billing'
 import { examStatus, examUrl, listExamOrders, type ExamOrder } from '@/api/gateway-exams'
+import { billingOrderUrl } from '@/api/patient-visit-guidance'
 import { getPatientExaminations, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
 
@@ -147,6 +147,15 @@ const error = ref('')
 let owner = ''
 let revision = 0
 
+function examEntryUrl(row: ExamOrder) {
+  const orderNo = row.order_no
+  const historical = Boolean(row.receipt_no?.startsWith('SIM_'))
+  const billClosed = ['CANCELLED', 'REFUNDED'].includes(row.billing_status || '')
+  return row.status === 'UNPAID' && orderNo && !historical && !billClosed
+    ? billingOrderUrl(orderNo)
+    : examUrl(row.exam_id)
+}
+
 async function loadOrders(more: boolean) {
   const token = requirePatient()
   if (!token || token !== owner) {
@@ -186,6 +195,8 @@ onShow(() => changeTab(archive.value))
 .list-heading { justify-content:space-between; color:var(--yn-muted); }
 .record-types button, .list-heading button { margin:0; border-radius:6rpx; background:#fff; color:var(--yn-teal-text); border:1rpx solid var(--yn-line); }
 .record-types .selected { background:var(--yn-accent); color:#fff; }
+.all-link { display: flex; align-items: center; gap: 6rpx; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-canvas); color: var(--yn-ink); }
 .hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); background: transparent; color: var(--yn-ink); }
@@ -204,10 +215,11 @@ onShow(() => changeTab(archive.value))
 .report-title { flex: 1; min-width: 0; }
 .report-name { display: block; color: #202621; font-size: 36rpx; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
 .report-meta { display: block; margin-top: 8rpx; color: #4D5751; font-size: 24rpx; line-height: 1.4; }
+.report-meta-row { display: flex; flex-wrap: wrap; gap: 6rpx 14rpx; }
 .status { flex: none; padding: 6rpx 11rpx; border-radius: 3rpx; font-size: 22rpx; font-weight: 650; }
 .status.done { background: #EAF3ED; color: var(--yn-teal-mark); }
 .status.pending { background: #FBF1E1; color: #A96C20; }
-.detail-arrow { flex: none; color: #477F6B; font-size: 36rpx; line-height: 1; }
+.detail-arrow { width: 28rpx; height: 28rpx; flex: none; display: block; }
 .result-summary { margin-top: 16rpx; padding-top: 17rpx; border-top: 1rpx solid var(--yn-line); }
 .result-summary text { display: block; overflow: hidden; font-size: 24rpx; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .empty { margin-top: 18rpx; padding: 42rpx 24rpx; border: 1rpx solid var(--yn-line); background: var(--yn-paper); color: var(--yn-muted); text-align: center; }

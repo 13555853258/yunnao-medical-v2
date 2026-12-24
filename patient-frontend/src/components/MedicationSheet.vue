@@ -27,14 +27,14 @@
       <view v-if="opened" class="settings">
         <text class="meta">请按医嘱自行选择每次时间。仅在本机打开此页时显示到时提醒，不发送系统通知。</text>
         <picker :range="options" range-key="drug_name" :value="index" @change="index = Number($event.detail.value)">
-          <view class="field">药品　{{ options[index]?.drug_name }}　{{ options[index]?.spec }}　›</view>
+          <view class="field picker-field"><text>药品　{{ options[index]?.drug_name }}　{{ options[index]?.spec }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
         </picker>
         <view class="row">
           <picker mode="date" :start="today" :value="date" @change="date = $event.detail.value">
-            <view class="field">{{ date }}　›</view>
+            <view class="field picker-field"><text>{{ date }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
           </picker>
           <picker mode="time" :value="time" @change="time = $event.detail.value">
-            <view class="field">{{ time || '选择时间' }}　›</view>
+            <view class="field picker-field"><text>{{ time || '选择时间' }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
           </picker>
           <button class="link" :disabled="!time" @tap="add">添加</button>
         </view>
@@ -59,7 +59,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { getActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
-import { getWallet, type BillingOrder } from '@/api/gateway-billing'
+import { getWallet, isExamOrder, type BillingOrder } from '@/api/gateway-billing'
 import { prescriptionSource } from '@/api/gateway-prescriptions'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import { timestamp } from '@/pages/billing/shared'
@@ -68,7 +68,7 @@ interface Reminder { drugId: number; at: number; done: boolean }
 const props = defineProps<{ order: BillingOrder }>()
 const options = computed(() => (props.order.items || []).filter(item =>
   item.drug_name && item.dosage && item.frequency && item.duration))
-const eligible = computed(() => ['PAID', 'PICKED_UP'].includes(props.order.status) && options.value.length > 0)
+const eligible = computed(() => !isExamOrder(props.order) && ['PAID', 'PICKED_UP'].includes(props.order.status) && options.value.length > 0)
 const paper = ref<{ $el?: HTMLElement } | HTMLElement>()
 const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
 const opened = ref(false)
@@ -102,7 +102,7 @@ function close() {
   index.value = 0
 }
 
-watch(() => [props.order.status, props.order.order_no, props.order.prescription_id].join('/'), close)
+watch(() => [props.order.status, props.order.order_no, props.order.prescription_id, props.order.order_type ?? ''].join('/'), close)
 onUnmounted(close)
 
 function current() {
@@ -199,6 +199,9 @@ function printSheet() {
 .link { padding: 8rpx 0; margin: 0; background: none; color: var(--yn-teal-mark); font-size: 26rpx; line-height: 1.5; }
 .link::after { border: none; }
 .reminder-toggle, .field { margin: 16rpx 0 0; border: 1rpx solid var(--yn-line); border-radius: 6rpx; padding: 12rpx; background: var(--yn-hover); font-size: 26rpx; line-height: 1.6; }
+.picker-field { display: flex; align-items: center; gap: 8rpx; }
+.picker-field text { flex: 1; min-width: 0; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .reminder-toggle { color: var(--yn-teal-mark); }
 .due, .error { display: block; color: #a13d24; }
 .print-title { display: none; }

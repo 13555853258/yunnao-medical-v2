@@ -2,7 +2,15 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { inbox } from '../../api/outpatient-exams'
-import { listAppointments, startVisit } from '../../api/outpatient'
+import {
+  callAppointment,
+  callNextPatient,
+  listAppointments,
+  listCallQueue,
+  requeueAppointment,
+  skipAppointment,
+  startVisit,
+} from '../../api/outpatient'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,28 +26,76 @@ const pageSize = 20
 const page = ref(1)
 const rows = ref([])
 const total = ref(0)
+const queueItems = ref([])
 const loading = ref(false)
 const opening = ref('')
+const actionBusy = ref('')
 const error = ref('')
 const openError = ref('')
+const queueError = ref('')
+const actionError = ref('')
+const notice = ref('')
 const checkedTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   timeStyle: 'short',
   hour12: false,
 })
 const states = { COMPLETED: '已完成', IN_PROGRESS: '接诊中', CANCELLED: '已取消' }
+const queueStates = {
+  WAITING: '候诊',
+  CALLED: '已叫号',
+  SKIPPED: '已过号',
+  IN_PROGRESS: '接诊中',
+  COMPLETED: '已完成',
+}
+const queueStatusText = {
+  WAITING: '候诊中',
+  CALLED: '已叫号',
+  SKIPPED: '已过号',
+  IN_PROGRESS: '接诊中',
+  COMPLETED: '已完成',
+}
+const queueByAppointment = computed(
+  () => new Map(queueItems.value.map((item) => [item.appointment_id, item])),
+)
+const currentCalled = computed(() =>
+  queueItems.value.find((item) => item.queue_status === 'CALLED'),
+)
+const hasWaiting = computed(() =>
+  queueItems.value.some((item) => item.queue_status === 'WAITING'),
+)
+
+const queueFor = (row) => queueByAppointment.value.get(row.appointment_id)
 
 function status(row) {
-  return row.status === 'BOOKED' ? (row.checked_in_at_ms ? '候诊中' : '未报到') : states[row.status]
+  if (row.status !== 'BOOKED') return states[row.status] || row.status
+  if (!row.checked_in_at_ms) return '未报到'
+  return queueStatusText[queueFor(row)?.queue_status] || '候诊中'
 }
 
 function action(row) {
   if (row.status === 'IN_PROGRESS') return '继续接诊'
   if (row.status === 'COMPLETED') return row.encounter_id ? '查看病历' : ''
-  return row.status === 'BOOKED' && row.checked_in_at_ms ? '接诊' : ''
+  if (row.status !== 'BOOKED' || !row.checked_in_at_ms) return ''
+  return queueFor(row)?.queue_status === 'SKIPPED' ? '' : '接诊'
+}
+
+const queueMeta = (row) => {
+  const item = queueFor(row)
+  if (!item) return ''
+  const status = queueStates[item.queue_status] || item.queue_status
+  if (item.queue_status !== 'WAITING') return status
+  return status + '，前方 ' + item.ahead_count + ' 人，约 ' + item.estimated_minutes + ' 分钟'
+}
+const canCall = (row) => {
+  const item = queueFor(row)
+  if (!item) return false
+  if (item.queue_status === 'CALLED') return true
+  return item.queue_status === 'WAITING' && !currentCalled.value
 }
 
 const startIds = new Map()
+let callNextRequestId
 let revision = 0
 let timer
 async function refresh() {
@@ -48,13 +104,30 @@ async function refresh() {
   loading.value = true
   try {
     const offset = (page.value - 1) * pageSize
-    const data =
+    const wantsQueue = !history.value && scope.value !== 'reports'
+    const [appointmentsResult, queueResult] = await Promise.allSettled([
       scope.value === 'reports'
-        ? await inbox(pageSize, offset)
-        : await listAppointments(scope.value, pageSize, offset)
+        ? inbox(pageSize, offset)
+        : listAppointments(scope.value, pageSize, offset),
+      wantsQueue ? listCallQueue() : Promise.resolve([]),
+    ])
     if (current !== revision) return
+    if (appointmentsResult.status === 'rejected') throw appointmentsResult.reason
+    const data = appointmentsResult.value
     total.value = data.total
     rows.value = data.appointments || data.items || []
+    if (wantsQueue) {
+      if (queueResult.status === 'fulfilled') {
+        queueItems.value = queueResult.value
+        queueError.value = ''
+      } else {
+        queueItems.value = []
+        queueError.value = queueResult.reason?.message || '叫号队列读取失败'
+      }
+    } else {
+      queueItems.value = []
+      queueError.value = ''
+    }
     error.value = ''
     if (page.value > 1 && !rows.value.length) page.value = 1
   } catch (e) {
@@ -89,7 +162,7 @@ onUnmounted(() => {
 })
 
 async function open(row) {
-  if (opening.value || !action(row)) return
+  if (opening.value || actionBusy.value || !action(row)) return
   opening.value = row.appointment_id
   openError.value = ''
   const origin = route.fullPath
@@ -109,6 +182,39 @@ async function open(row) {
     opening.value = ''
   }
 }
+
+async function runQueueAction(kind, row) {
+  if (opening.value || actionBusy.value) return
+  const key = kind + ':' + (row?.appointment_id || 'next')
+  actionBusy.value = key
+  actionError.value = ''
+  notice.value = ''
+  try {
+    let result
+    if (kind === 'next') {
+      if (!callNextRequestId) callNextRequestId = crypto.randomUUID()
+      result = await callNextPatient(callNextRequestId)
+      callNextRequestId = undefined
+      notice.value = result?.queue_no ? '已叫号 ' + result.queue_no : '已叫下一位'
+    } else if (kind === 'call') {
+      result = await callAppointment(row.appointment_id)
+      notice.value =
+        (queueFor(row)?.queue_status === 'CALLED' ? '已重呼 ' : '已叫号 ') +
+        (result?.queue_no || row.appointment_id)
+    } else if (kind === 'skip') {
+      result = await skipAppointment(row.appointment_id)
+      notice.value = '已过号 ' + (result?.queue_no || row.appointment_id)
+    } else {
+      result = await requeueAppointment(row.appointment_id)
+      notice.value = '已重新排队 ' + (result?.queue_no || row.appointment_id)
+    }
+    await refresh()
+  } catch (e) {
+    actionError.value = e.message || '叫号操作失败，请重试'
+  } finally {
+    actionBusy.value = ''
+  }
+}
 </script>
 
 <template>
@@ -116,7 +222,20 @@ async function open(row) {
     <header class="business-page-heading">
       <h1>{{ history ? '门诊历史' : '门诊接诊' }}</h1>
       <span>共 {{ total }} 条</span>
-      <el-button :loading="loading" @click="refresh">刷新列表</el-button>
+      <div class="heading-actions">
+        <span v-if="currentCalled" class="current-call">当前叫号 {{ currentCalled.queue_no }}</span>
+        <el-button
+          v-if="!history && scope !== 'reports'"
+          type="primary"
+          :loading="actionBusy === 'next:next'"
+          :disabled="
+            !!opening || !!actionBusy || !!error || !hasWaiting || !!currentCalled
+          "
+          @click="runQueueAction('next')"
+          >叫下一位</el-button
+        >
+        <el-button :loading="loading" @click="refresh">刷新列表</el-button>
+      </div>
     </header>
     <nav v-if="!history" aria-label="选择门诊列表">
       <router-link to="/outpatient" :class="{ selected: scope === 'today' }">今日预约</router-link>
@@ -127,7 +246,13 @@ async function open(row) {
         >待阅报告</router-link
       >
     </nav>
-    <el-alert v-if="error || openError" :title="error || openError" type="error" :closable="false" />
+    <el-alert
+      v-if="error || openError || actionError || queueError"
+      :title="error || openError || actionError || queueError"
+      type="error"
+      :closable="false"
+    />
+    <p v-if="notice" class="action-notice" role="status">{{ notice }}</p>
     <div class="table-wrap">
       <table v-if="scope === 'reports'">
         <thead>
@@ -177,6 +302,7 @@ async function open(row) {
             <th>预约编号</th>
             <th>科室</th>
             <th>报到时间</th>
+            <th>叫号</th>
             <th>状态</th>
             <th>操作</th>
           </tr>
@@ -189,25 +315,68 @@ async function open(row) {
             <td class="id">{{ row.appointment_id }}</td>
             <td>{{ row.department }}</td>
             <td>{{ row.checked_in_at_ms ? checkedTime.format(row.checked_in_at_ms) : '—' }}</td>
-            <td :class="{ waiting: row.status === 'BOOKED' && row.checked_in_at_ms }">
+            <td>
+              <template v-if="queueFor(row)">
+                <strong>{{ queueFor(row).queue_no }}</strong>
+                <small class="queue-meta">{{ queueMeta(row) }}</small>
+              </template>
+              <span v-else>—</span>
+            </td>
+            <td :class="{ waiting: status(row) === '候诊中' }">
               {{ status(row) }}
             </td>
             <td>
-              <el-button
-                v-if="action(row)"
-                size="small"
-                :type="row.status === 'COMPLETED' ? 'default' : 'primary'"
-                :loading="opening === row.appointment_id"
-                :disabled="!!opening || !!error"
-                @click="open(row)"
-              >
-                {{ action(row) }}
-              </el-button>
-              <span v-else>{{ row.status === 'COMPLETED' ? '暂无病历' : '—' }}</span>
+              <div class="row-actions">
+                <el-button
+                  v-if="canCall(row)"
+                  size="small"
+                  :type="queueFor(row).queue_status === 'CALLED' ? 'default' : 'primary'"
+                  :loading="actionBusy === 'call:' + row.appointment_id"
+                  :disabled="!!opening || !!actionBusy || !!error"
+                  @click="runQueueAction('call', row)"
+                  >{{ queueFor(row).queue_status === 'CALLED' ? '重呼' : '叫号' }}</el-button
+                >
+                <el-button
+                  v-if="queueFor(row)?.queue_status === 'CALLED'"
+                  size="small"
+                  type="danger"
+                  :loading="actionBusy === 'skip:' + row.appointment_id"
+                  :disabled="!!opening || !!actionBusy || !!error"
+                  @click="runQueueAction('skip', row)"
+                  >过号</el-button
+                >
+                <el-button
+                  v-if="queueFor(row)?.queue_status === 'SKIPPED'"
+                  size="small"
+                  :loading="actionBusy === 'requeue:' + row.appointment_id"
+                  :disabled="!!opening || !!actionBusy || !!error"
+                  @click="runQueueAction('requeue', row)"
+                  >重新排队</el-button
+                >
+                <el-button
+                  v-if="action(row)"
+                  size="small"
+                  :type="row.status === 'COMPLETED' ? 'default' : 'primary'"
+                  :loading="opening === row.appointment_id"
+                  :disabled="!!opening || !!actionBusy || !!error"
+                  @click="open(row)"
+                >
+                  {{ action(row) }}
+                </el-button>
+                <span
+                  v-if="
+                    !action(row) &&
+                    !canCall(row) &&
+                    queueFor(row)?.queue_status !== 'CALLED' &&
+                    queueFor(row)?.queue_status !== 'SKIPPED'
+                  "
+                  >{{ row.status === 'COMPLETED' ? '暂无病历' : '—' }}</span
+                >
+              </div>
             </td>
           </tr>
           <tr v-if="!rows.length">
-            <td class="empty" colspan="8">
+            <td class="empty" colspan="9">
               {{ loading ? '正在获取预约' : error ? '未能获取预约' : '暂无门诊记录' }}
             </td>
           </tr>
@@ -232,6 +401,22 @@ async function open(row) {
 .business-page-heading button {
   margin-left: auto;
 }
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.heading-actions button {
+  margin-left: 0;
+}
+.current-call {
+  color: var(--yn-teal-text);
+  font-weight: 600;
+}
+.action-notice {
+  color: var(--yn-teal-text);
+}
 nav {
   display: flex;
   gap: 4px 18px;
@@ -253,7 +438,7 @@ nav .selected {
 }
 table {
   width: 100%;
-  min-width: 820px;
+  min-width: 1040px;
   text-align: left;
   border-collapse: collapse;
 }
@@ -273,8 +458,20 @@ th {
 }
 th:last-child,
 td:last-child {
-  width: 120px;
+  min-width: 220px;
   text-align: center;
+}
+.queue-meta {
+  display: block;
+  margin-top: 3px;
+  color: var(--yn-muted);
+  font-size: 12px;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
 }
 td.empty {
   height: 150px;

@@ -1,7 +1,6 @@
 <template>
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <view class="hero">
-      <text class="tag">PRESCRIPTIONS</text>
       <text class="title">我的处方</text>
       <text class="sub">查看用药说明、药费与取药状态。</text>
     </view>
@@ -13,7 +12,7 @@
 
     <template v-if="!archive">
       <view class="list-heading">
-        <text>共 {{ orderTotal }} 张处方</text>
+        <text>{{ hasMoreOrders ? '已加载' : '共' }} {{ orders.length }} 张处方</text>
         <button class="refresh" :disabled="loadingOrders" @tap="loadOrders(false)">刷新</button>
       </view>
       <navigator v-for="order in orders" :key="order.order_no" :url="prescriptionDetailUrl(order)"
@@ -24,12 +23,12 @@
           <text class="prescription-meta">{{ timestamp(order.created_at_ms) }}　{{ money(order.total_amount_cents) }}</text>
         </view>
         <text class="status" :class="{ done: order.status === 'PAID', pending: order.status === 'UNPAID' }">{{ orderStatusLabel(order.status) }}</text>
-        <text class="detail-arrow" aria-hidden="true">›</text>
+        <image class="detail-arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
       </navigator>
       <view v-if="ordersError" class="empty" role="alert">{{ ordersError }}</view>
       <view v-else-if="!orders.length" class="empty">{{ loadingOrders ? '正在查询处方…' : '暂无已生成药费订单的处方。' }}</view>
-      <button v-if="orders.length < orderTotal" class="load-more" :loading="loadingOrders" :disabled="loadingOrders" @tap="loadOrders(true)">加载更多</button>
-      <navigator class="record-link" url="/pages/medical-records/list">刚签署的门诊处方可在本次病历中查看 ›</navigator>
+      <button v-if="hasMoreOrders" class="load-more" :loading="loadingOrders" :disabled="loadingOrders" @tap="loadOrders(true)">加载更多</button>
+      <navigator class="record-link" url="/pages/medical-records/list"><text>刚签署的门诊处方可在本次病历中查看</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </template>
     <template v-else>
       <view class="summary">
@@ -61,7 +60,7 @@
         <text class="status" :class="{ done: item.status === '已发药', pending: !item.status || item.status === '待发药' }">
           {{ item.status || '待发药' }}
         </text>
-        <text class="detail-arrow" aria-hidden="true">›</text>
+        <image class="detail-arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
       </navigator>
 
       <view v-if="!loading && !prescriptions.length" class="empty">
@@ -78,7 +77,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { listOrders, orderStatusLabel, money, type BillingOrder } from '@/api/gateway-billing'
+import { isExamOrder, listOrders, orderStatusLabel, money, type BillingOrder } from '@/api/gateway-billing'
 import { prescriptionDetailUrl, prescriptionSource } from '@/api/gateway-prescriptions'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { isCurrent, requirePatient, timestamp } from '../billing/shared'
@@ -101,7 +100,8 @@ async function loadMore() {
 }
 const archive = ref(!USE_UNIFIED_GATEWAY)
 const orders = ref<BillingOrder[]>([])
-const orderTotal = ref(0)
+const orderOffset = ref(0)
+const hasMoreOrders = ref(false)
 const loadingOrders = ref(false)
 const ordersError = ref('')
 
@@ -113,24 +113,28 @@ async function loadOrders(append: boolean) {
   if (loadingOrders.value) return
   if (!append) {
     orders.value = []
-    orderTotal.value = 0
+    orderOffset.value = 0
+    hasMoreOrders.value = false
   }
   const token = requirePatient()
   if (!token) return
   loadingOrders.value = true
   ordersError.value = ''
   try {
-    const result = await listOrders(20, orders.value.length)
+    const result = await listOrders(20, orderOffset.value)
     if (!isCurrent(token)) return
-    const merged = [...orders.value, ...(result.orders ?? [])]
+    const rows = result.orders ?? []
+    const merged = [...orders.value, ...rows.filter(order => !isExamOrder(order))]
     orders.value = Array.from(new Map(merged.map(order => [order.order_no, order])).values())
-    orderTotal.value = result.total
+    orderOffset.value += rows.length
+    hasMoreOrders.value = rows.length > 0 && orderOffset.value < (result.total ?? orderOffset.value)
   } catch (error) {
     ordersError.value = error instanceof Error ? error.message : '加载处方失败，请刷新重试。'
   } finally {
     if (!isCurrent(token)) {
       orders.value = []
-      orderTotal.value = 0
+      orderOffset.value = 0
+      hasMoreOrders.value = false
     }
     loadingOrders.value = false
   }
@@ -151,7 +155,8 @@ onShow(() => switchList(archive.value))
 .list-heading { justify-content: space-between; margin-top: 20rpx; color: var(--yn-muted); font-size: 25rpx; }
 .refresh, .record-link { background: transparent; padding: 0; color: var(--yn-teal-mark); font-size: 25rpx; margin: 0; }
 .refresh::after { border: 0; }
-.record-link { margin-top: 28rpx; text-align: center; }
+.record-link { display: flex; align-items: center; justify-content: center; gap: 6rpx; margin-top: 28rpx; text-align: center; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-hover); color: var(--yn-ink); }
 .hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); }
 .tag, .title, .sub { display: block; }
@@ -172,7 +177,7 @@ onShow(() => switchList(archive.value))
 .status { flex: none; padding: 6rpx 11rpx; border-radius: 4rpx; background: var(--yn-neutral); color: var(--yn-muted); font-size: 22rpx; font-weight: 650; }
 .status.done { background: var(--yn-teal-light); color: var(--yn-teal-mark); }
 .status.pending { background: #FBF1E1; color: #A96C20; }
-.detail-arrow { flex: none; color: var(--yn-teal-mark); font-size: 36rpx; line-height: 1; }
+.detail-arrow { width: 28rpx; height: 28rpx; flex: none; display: block; }
 .empty { margin-top: 18rpx; padding: 42rpx 24rpx; color: var(--yn-muted); text-align: center; font-size: 23rpx; line-height: 1.65; }
 .empty-title { display: block; margin-bottom: 8rpx; color: var(--yn-ink); font-size: 28rpx; font-weight: 700; }
 .load-more { margin: 20rpx 0 0; border-radius: 8rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-weight: 700; }

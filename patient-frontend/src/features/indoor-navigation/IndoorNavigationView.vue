@@ -1,7 +1,7 @@
 <template>
   <view class="navigation-page">
     <view class="navigation-heading">
-      <view><text class="title">West Riverside</text><text class="wing">北区 · 门诊楼</text></view>
+      <view><text class="title">院内导航</text><view class="wing"><text>北区</text><text>门诊楼</text></view></view>
     </view>
 
     <view class="navigation-layout">
@@ -10,13 +10,13 @@
           <text class="dot start-dot" />
           <text class="field-label">起点</text>
           <text class="field-value" :class="{ placeholder: !start }">{{ start ? placeName(start) : '确认我的位置' }}</text>
-          <text class="chevron">›</text>
+          <image class="chevron-icon" src="/static/icons/nav/chevron-right.svg" mode="aspectFit" />
         </button>
         <button class="place-field" @tap="openPicker('end')">
           <text class="dot end-dot" />
           <text class="field-label">目的地</text>
           <text class="field-value" :class="{ placeholder: !stops.length }">{{ destinationLabel || '搜索科室或地点' }}</text>
-          <text class="chevron">›</text>
+          <image class="chevron-icon" src="/static/icons/nav/chevron-right.svg" mode="aspectFit" />
         </button>
 
         <LocationPicker v-if="picker" :key="picker" :locations="catalog"
@@ -85,7 +85,7 @@
         </view>
         <view class="map-footer">
           <view class="map-hints">
-            <text class="map-hint">{{ flat || panMode ? '拖动平移 · 双指缩放' : '单指旋转/俯仰 · 双指平移/缩放' }}</text>
+            <text class="map-hint">{{ flat || panMode ? '拖动平移，双指缩放' : '单指旋转/俯仰，双指平移/缩放' }}</text>
             <!-- #ifdef MP-WEIXIN -->
             <text v-if="expanded && !landscape" class="map-hint">旋转手机可切到横屏</text>
             <!-- #endif -->
@@ -98,7 +98,7 @@
           </view>
         </view>
         <view v-if="expanded && !route && !selected" class="simulation">
-          <text class="sim-title">{{ feedback || (start ? placeName(start) : '请选择起点') + ' → ' + (destinationLabel || '请选择目的地') }}</text>
+          <text class="sim-title">{{ feedback || '从 ' + (start ? placeName(start) : '请选择起点') + ' 到 ' + (destinationLabel || '请选择目的地') }}</text>
           <button v-if="!feedback" class="play" @tap="buildRoute">规划路线</button>
         </view>
         <view v-else-if="route && !selected" class="simulation">
@@ -114,8 +114,8 @@
           </template>
         </view>
         <view v-if="selected && !embedded" class="map-selection">
-          <button class="close-selection" aria-label="关闭" @tap="selected = undefined">×</button><text class="selection-name">{{ placeName(selected) }}</text>
-          <text v-if="selected.navigable === false" class="selection-zone">{{ zones[selected.zone].name }} · 仅显示位置</text>
+          <button class="close-selection" aria-label="关闭" @tap="selected = undefined"><image class="icon-close" src="/static/icons/nav/close.svg" mode="aspectFit" /></button><text class="selection-name">{{ placeName(selected) }}</text>
+          <text v-if="selected.navigable === false" class="selection-zone">{{ zones[selected.zone].name }}，仅显示位置</text>
           <template v-else>
             <button class="chip" @tap="useSelected('start')">设为起点</button>
             <button class="chip active" @tap="useSelected('end')">设为目的地</button>
@@ -130,19 +130,19 @@
         </view>
         <template v-if="route && start">
           <button class="direction-step" @tap="showFloor(start.floor)">
-            <text class="step-marker origin-marker">起</text>
+            <view class="step-marker origin-marker"><image class="step-icon" src="/static/icons/nav/flag-start.svg" mode="aspectFit" aria-label="起点" /></view>
             <text class="step-text">{{ placeName(start) }}出发</text>
-            <text class="step-floor">{{ start.floor }}F ›</text>
+            <view class="step-floor"><text>{{ start.floor }}F</text><image class="step-chevron" src="/static/icons/nav/chevron-right.svg" mode="aspectFit" /></view>
           </button>
           <button v-for="(step, index) in route.steps" :key="index" class="direction-step"
             @tap="showFloor(step.to)"
           >
-            <text class="step-marker" :class="{ transfer: step.kind !== 'walk' }">{{ step.kind === 'walk' ? index + 1 : '⇅' }}</text>
+            <view class="step-marker" :class="{ transfer: step.kind !== 'walk' }"><text v-if="step.kind === 'walk'">{{ index + 1 }}</text><image v-else class="step-icon" src="/static/icons/nav/transfer.svg" mode="aspectFit" aria-label="换层" /></view>
             <view class="step-text">
               <text>{{ step.kind === 'walk' ? '步行至' + step.name : (step.kind === 'elevator' ? '乘电梯' : '走楼梯') + '至 ' + step.to + 'F' }}</text>
-              <text class="step-note">{{ step.kind === 'walk' ? '约 ' + Math.round(step.distance) + ' 米' : step.from + 'F → ' + step.to + 'F' }}</text>
+              <text class="step-note">{{ step.kind === 'walk' ? '约 ' + Math.round(step.distance) + ' 米' : step.from + 'F 至 ' + step.to + 'F' }}</text>
             </view>
-            <text class="step-floor">{{ step.to }}F ›</text>
+            <view class="step-floor"><text>{{ step.to }}F</text><image class="step-chevron" src="/static/icons/nav/chevron-right.svg" mode="aspectFit" /></view>
           </button>
         </template>
         <text v-else class="empty-directions">确认你所在的位置，再选择要去的地点。</text>
@@ -150,13 +150,14 @@
     </view>
     <view class="source">
       <button class="source-toggle" :aria-expanded="sourceExpanded" @tap="sourceExpanded = !sourceExpanded">
-        <text>地图说明</text><text aria-hidden="true">{{ sourceExpanded ? '收起 −' : '展开 ＋' }}</text>
+        <text>地图说明</text><view class="source-toggle-state" aria-hidden="true"><text>{{ sourceExpanded ? '收起' : '展开' }}</text><image class="source-chevron" :src="sourceExpanded ? '/static/icons/nav/chevron-up.svg' : '/static/icons/nav/chevron-down.svg'" mode="aspectFit" /></view>
       </button>
       <view v-if="sourceExpanded" class="source-details">
         <text>浅棕色短线为门洞，蓝色标记为换层点。功能分区与房间标注用于演示，以现场标识为准。</text>
         <text>West Riverside Hospital IFC Models，由 W. Solihin 提供，收录于奥克兰大学 OpenIFC Model Repository。本项目作了楼层裁切与导航标注。</text>
         <text selectable>模型来源：https://openifcmodel.cs.auckland.ac.nz/</text>
-        <text selectable>许可：CC BY 3.0 · https://creativecommons.org/licenses/by/3.0/</text>
+        <text selectable>许可：CC BY 3.0</text>
+        <text selectable>https://creativecommons.org/licenses/by/3.0/</text>
       </view>
     </view>
   </view>
@@ -262,7 +263,7 @@ async function loadServerRoute(){
 }
 const floorName = computed(() => floors.find(item => item.id === floor.value)?.name)
 const floorLegend = computed(() => areaLabels(floor.value))
-const destinationLabel = computed(() => stops.value.map(placeName).join(' → '))
+const destinationLabel = computed(() => stops.value.map(placeName).join('、'))
 const route = computed(() => props.embedded ? props.examRoute ?? null : (planning.value ? ordinaryRoute.value ?? null : null))
 const routeFloors = computed(() => new Set(route.value?.points.map(point => point.floor)))
 const feedback = computed(() => notice.value || (planning.value && !route.value ? '所选方式无法到达，请更换跨楼层方式。' : ''))
@@ -735,7 +736,7 @@ onUnload(() => {
 .field-label{width:44px;flex-shrink:0;color:var(--yn-muted);font-size:13px}
 .field-value{flex:1;font-size:15px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
 .field-value.placeholder{color:var(--yn-muted);font-weight:400}
-.chevron{font-size:22px;color:var(--yn-muted)}
+.chevron-icon{width:16px;height:16px;flex-shrink:0}
 .planner-actions{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin-top:8px}
 .modes{display:flex;flex:1;align-items:stretch;min-height:42px;background:var(--yn-neutral);border-radius:6px;padding:3px}
 .navigation-page .mode{justify-content:center;flex:1;padding:0 7px;white-space:nowrap;font-size:13px;color:var(--yn-muted);border-radius:6px}
@@ -783,12 +784,12 @@ onUnload(() => {
 .summary{font-size:12px;color:var(--patient-primary);font-weight:700}
 .empty-directions{display:block;padding:5px 0 3px;line-height:1.6}
 .navigation-page .direction-step{width:100%;min-height:46px;gap:8px;padding:5px 1px;border-top:1px solid var(--yn-line)}
-.step-marker{display:flex;justify-content:center;align-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:var(--yn-teal-light);color:var(--patient-primary-dark);font-size:12px;font-weight:700}
+.step-marker{display:flex;justify-content:center;align-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:var(--yn-teal-light);color:var(--patient-primary-dark);font-size:12px;font-weight:700}.step-icon{width:13px;height:13px}
 .step-marker.origin-marker{background:#fae8e7;color:#9f383a}
 .step-marker.transfer{background:#e1edf5;color:#2c5b77}
 .step-text{flex:1;min-width:0;font-size:15px;font-weight:600}
 .step-note{display:block;margin-top:2px;color:var(--yn-muted);font-size:12px;font-weight:400}
-.step-floor{color:var(--patient-primary-dark);font-size:12px;white-space:nowrap}
+.step-floor{display:flex;align-items:center;gap:2px;color:var(--patient-primary-dark);font-size:12px;white-space:nowrap}.step-chevron{width:12px;height:12px;flex-shrink:0}
 @media (min-width: 760px){
   .navigation-page{padding:24px}
   .navigation-layout{grid-template-columns:minmax(265px,0.85fr) minmax(0,1.6fr)}
@@ -796,7 +797,7 @@ onUnload(() => {
   .directions{grid-column:1}
   .map-surface{height:370px}
 }
-.wing{display:block;font-size:13px;color:var(--yn-muted);margin-top:3px}
+.wing{display:flex;gap:6px;font-size:13px;color:var(--yn-muted);margin-top:3px}
 .source{margin:16px 4px 0;color:var(--yn-muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
 .source text{display:block}
 .map-title{flex:1}
@@ -809,7 +810,7 @@ onUnload(() => {
 .navigation-page .play{flex-shrink:0;background:var(--patient-primary);color:#fff;padding:0 15px;min-height:40px;border-radius:6px;font-size:14px;font-weight:700}
 .navigation-page .play[disabled]{background:var(--yn-neutral);color:var(--yn-muted)}
 .navigation-page .restart{color:var(--patient-primary-dark);font-size:13px;min-height:40px}
-.navigation-page .close-selection{font-size:22px;padding:0 4px}
+.navigation-page .close-selection{justify-content:center;width:36px;height:36px;padding:0}.icon-close{width:18px;height:18px}
 .map-card.expanded{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:0;top:var(--window-top,0px);z-index:99;border:0;border-radius:0;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .expanded .map-surface{flex:1;min-width:0;min-height:0;height:auto;touch-action:none}
 .map-card.expanded.wide-layout{display:grid;grid-template-columns:84px minmax(0,1fr) 70px;grid-template-rows:minmax(0,1fr) auto auto}
@@ -838,6 +839,6 @@ onUnload(() => {
   .directions{grid-column:1}
 }
 .source-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:36px;padding:6px 0;background:transparent;color:var(--yn-muted);font-size:12px;line-height:1.5;text-align:left}
-.source-toggle::after{border:0}
+.source-toggle::after{border:0}.source-toggle-state{display:flex;align-items:center;gap:3px;flex-shrink:0}.source-chevron{width:14px;height:14px;flex-shrink:0}
 .source-details{display:flex;flex-direction:column;gap:6px;padding:6px 0 4px;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
 </style>

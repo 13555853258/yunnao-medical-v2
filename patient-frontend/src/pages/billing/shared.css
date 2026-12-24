@@ -34,7 +34,10 @@
 .muted { margin-top: 6rpx; }
 .error { color: #a63525; margin-top: 16rpx; }
 .amount { font-size: 38rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
-.text-link { display: inline-block; color: var(--yn-teal-mark); font-size: 26rpx; }
+.text-link { display: inline-flex; align-items: center; gap: 6rpx; color: var(--yn-teal-mark); font-size: 26rpx; }
+.navigator-inline { display: inline-flex; align-items: center; gap: 6rpx; max-width: 100%; vertical-align: middle; }
+.navigator-inline > text { min-width: 0; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .page button { margin: 0; line-height: 76rpx; background: white; border: 1rpx solid var(--yn-teal-border); color: var(--patient-primary-dark); font-size: 28rpx; border-radius: 6rpx; }
 .page button::after { border: none; }
 .page .primary { background: var(--yn-accent); color: white; border-color: var(--yn-accent); font-weight: 650; }

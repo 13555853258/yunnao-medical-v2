@@ -19,5 +19,7 @@ vi.mock('@element-plus/icons-vue', () => ({
   Lock: { template: '<span class="icon"></span>' },
   Right: { template: '<span class="icon"></span>' },
   CircleCheckFilled: { template: '<span class="icon"></span>' },
-  ArrowRight: { template: '<span class="icon"></span>' }
+  ArrowRight: { template: '<span class="icon"></span>' },
+  ArrowLeft: { template: '<span class="icon"></span>' },
+  Refresh: { template: '<span class="icon"></span>' }
 }))

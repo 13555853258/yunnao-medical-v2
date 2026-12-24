@@ -7,6 +7,7 @@ export const examLabels = {
   UNPAID: '待缴费',
   PAID: '待受理',
   ACCEPTED: '检验中',
+  PERFORMED: '已采样',
   PUBLISHED: '待阅报告',
   REVIEWED: '已阅报告',
   CANCELLED: '已撤销',

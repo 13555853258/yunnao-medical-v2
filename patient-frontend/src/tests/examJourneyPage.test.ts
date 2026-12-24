@@ -3,13 +3,39 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent } from 'vue'
 const hooks = vi.hoisted(() => ({ show: undefined as undefined | (() => void), hide: undefined as undefined | (() => void), load: undefined as undefined | ((options:Record<string,string>)=>void) }))
 vi.mock('@dcloudio/uni-app', () => ({ onShow: (fn: () => void) => { hooks.show = fn }, onLoad:(fn:(options:Record<string,string>)=>void)=>{hooks.load=fn},onHide:(fn:()=>void)=>{hooks.hide=fn} }))
-vi.mock('@/features/indoor-navigation/IndoorNavigationView.vue', () => ({ default: defineComponent({ name: 'IndoorNavigation', props: ['examPosition', 'examProgress', 'simulationStarted', 'overlayOpen', 'simulationDisabled'], emits: ['restart-simulation'], template: '<div class="persistent-map" />' }) }))
-vi.mock('@/features/exam-journey/api', () => ({ getJourney: vi.fn(), getExamPath: vi.fn(), taskAction: vi.fn(), startJourney: vi.fn(), replanJourney: vi.fn(), restartJourney:vi.fn() }))
+vi.mock('@/features/indoor-navigation/IndoorNavigationView.vue', () => ({ default: defineComponent({ name: 'IndoorNavigation', props: ['embedded', 'examRoute', 'examPosition', 'examProgress', 'simulationStarted', 'overlayOpen', 'simulationDisabled', 'examStart', 'examTarget', 'examLocations', 'examStartName', 'examTargetName'], emits: ['simulation-ended', 'restart-simulation'], template: '<div class="persistent-map" />' }) }))
+vi.mock('@/features/exam-journey/api', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/exam-journey/api')>()
+  return {
+    ...actual,
+    getJourney: vi.fn(),
+    getExamOrder: vi.fn(),
+    getAppointmentQueue: vi.fn(),
+    getExamPath: vi.fn(),
+    taskAction: vi.fn(),
+    startJourney: vi.fn(),
+    replanJourney: vi.fn(),
+    restartJourney: vi.fn(),
+  }
+})
+vi.mock('@/features/indoor-navigation/api', () => ({ getNavigationLocations: vi.fn(), getNavigationPath: vi.fn() }))
 import Page from '@/pages/exam-journey/index.vue'
 import * as api from '@/features/exam-journey/api'
-beforeEach(() => { vi.clearAllMocks(); vi.mocked(uni.getStorageSync).mockReturnValue('patient-session') })
+import * as navigationApi from '@/features/indoor-navigation/api'
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient-session')
+  vi.mocked(api.getExamOrder).mockResolvedValue({
+    status: 'PAID', called_at_ms: null, performed_at_ms: null,
+    appointment_id: 'APPT_1', encounter_id: 'ENC_1',
+  })
+  vi.mocked(api.getAppointmentQueue).mockResolvedValue({
+    location_id: 'DOC_1', location_name: '呼吸内科诊室',
+  })
+})
+afterEach(() => { vi.useRealTimers() })
 describe('patient journey experience', () => {
-  it('keeps map visible, bounds queue display, and requires a location for arrival', async () => {
+  it('keeps map visible, bounds queue display, requires a location for arrival, and does not report arrival at simulation end', async () => {
     const current = { task_id: 'T1', exam_item_id: 'ITEM_CT', room_id: 'ct', exam_name:'后端新检查',room_name:'后端新检查室',floor:2,arrived_at_ms: null, estimated_wait_s: 300 }
     vi.mocked(api.getJourney).mockResolvedValue({ status: 'ACTIVE', current_location: 'lobby', current_location_name:'大厅', locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'ct',name:'CT室',floor:2,x:1,z:1}], plan: { plan_id: 'P', revision: 1, navigation_cost_version: 'plan-v1', exam_sequence: [current] }, current_task: current, tasks: [{ task_id: 'T1', exam_item_id: 'ITEM_CT', exam_name:'CT检查', status: 'PENDING' }], queue: { location_id: 'ct', location_name:'CT室', waiting_count: 30, in_service_count: 1, my_position: null, entries: Array.from({ length: 30 }, (_, i) => ({ ticket: 'PRIVATE-' + i, status: 'WAITING', is_me: false })), updated_at_ms: Date.now() } })
     vi.mocked(api.getExamPath).mockResolvedValue({ points: [], steps: [], walking: 0 })
@@ -19,6 +45,7 @@ describe('patient journey experience', () => {
     const map = page.findComponent({ name: 'IndoorNavigation' })
     expect(map.exists()).toBe(true)
     expect(page.findAll('button').find(button => button.text() === '我已到达检查室')!.attributes('disabled')).toBeDefined()
+    map.vm.$emit('simulation-ended'); await flushPromises()
     expect(api.taskAction).not.toHaveBeenCalled()
     expect(page.find('.persistent-map').exists()).toBe(true)
     expect(page.text()).toContain('30')
@@ -50,7 +77,8 @@ describe('patient journey experience', () => {
     await page.find('button.location').trigger('tap')
     await page.find('.location-result').trigger('tap')
     expect(page.find('.location-picker').exists()).toBe(false)
-    expect(page.find('button.location').text()).toContain('门诊服务台 · 2楼')
+    expect(page.find('button.location').text()).toContain('门诊服务台')
+    expect(page.find('button.location').text()).toContain('2楼')
     expect(startButton().attributes('disabled')).toBeUndefined()
     await startButton().trigger('tap'); await flushPromises()
     expect(api.startJourney).toHaveBeenCalledWith('api-origin')
@@ -93,6 +121,193 @@ describe('patient journey experience', () => {
     await restart.trigger('tap');modal.mock.calls[1][0].success({confirm:true});await flushPromises()
     expect(api.restartJourney).toHaveBeenCalledOnce()
     expect(page.find('.persistent-map').exists()).toBe(true)
+    page.unmount()
+  })
+
+  it('waits for the laboratory on formal tasks, hides reset and completion, then offers return navigation',async()=>{
+    vi.useFakeTimers()
+    const task={task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',room_id:'blood',estimated_wait_s:120}
+    const active={status:'ACTIVE' as const,can_restart:true,current_location:'lobby',current_location_name:'大厅',locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'blood',name:'采血处',floor:1,x:1,z:1}],plan:{plan_id:'P',revision:1,exam_sequence:[task]},current_task:{...task,exam_name:'血常规',room_name:'采血处',floor:1},tasks:[{task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',exam_name:'血常规',status:'PENDING'}],queue:null}
+    const completed={...active,status:'COMPLETED' as const,current_task:null,tasks:[{task_id:'EXAM_1',exam_item_id:'CBC',exam_name:'血常规',status:'COMPLETED'}]}
+    vi.mocked(api.getJourney).mockResolvedValueOnce(active).mockResolvedValueOnce(active).mockResolvedValue(completed)
+    vi.mocked(api.getExamOrder)
+      .mockResolvedValueOnce({status:'PAID',called_at_ms:null,performed_at_ms:null,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+      .mockResolvedValue({status:'PERFORMED',called_at_ms:1000,performed_at_ms:2000,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    expect(page.text()).toContain('前往检查室')
+    expect(page.text()).toContain('我已到达检查室')
+    expect(page.text()).not.toContain('已到达检验区域')
+    expect(page.text()).not.toContain('我已完成这项检查')
+    expect(page.text()).not.toContain('重新开始')
+    await vi.advanceTimersByTimeAsync(5000);await flushPromises()
+    expect(page.text()).toContain('采样已完成')
+    expect(page.text()).toContain('回诊导航')
+    expect(api.getAppointmentQueue).toHaveBeenCalledWith('APPT_1')
+    expect(page.text()).toContain('请按医嘱返回诊室复诊')
+    page.unmount()
+  })
+
+  it('lets a formal task confirm arrival before showing waiting status, without completing it',async()=>{
+    const task={task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',room_id:'blood',estimated_wait_s:120}
+    const active={status:'ACTIVE' as const,can_restart:true,current_location:'lobby',current_location_name:'大厅',locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'blood',name:'采血处',floor:1,x:1,z:1}],plan:{plan_id:'P',revision:1,exam_sequence:[task]},current_task:{...task,exam_name:'血常规',room_name:'采血处',floor:1,arrived_at_ms:null},tasks:[{task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',exam_name:'血常规',status:'PENDING'}],queue:null}
+    const arrived={...active,current_task:{...active.current_task,arrived_at_ms:Date.now()}}
+    vi.mocked(api.getJourney).mockResolvedValueOnce(active).mockResolvedValue(arrived)
+    vi.mocked(api.taskAction).mockResolvedValue(arrived)
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const modal=vi.fn();Object.assign(uni,{showModal:modal})
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    expect(page.text()).toContain('前往检查室')
+    expect(page.text()).toContain('我已到达检查室')
+    expect(page.text()).not.toContain('已到达检验区域')
+    expect(page.text()).not.toContain('我已完成这项检查')
+    const arrive=page.findAll('button').find(button=>button.text()==='我已到达检查室')!
+    await arrive.trigger('tap')
+    expect(api.taskAction).not.toHaveBeenCalled()
+    expect(modal.mock.calls[0][0].confirmText).toBe('确认到达')
+    modal.mock.calls[0][0].success({confirm:true});await flushPromises()
+    expect(api.taskAction).toHaveBeenCalledWith(expect.objectContaining({current_task:expect.objectContaining({task_id:'EXAM_1'})}),'arrivals')
+    expect(page.text()).toContain('已到达检查区域')
+    expect(page.text()).toContain('等待检验科叫号')
+    expect(page.text()).not.toContain('我已到达检查室')
+    expect(page.text()).not.toContain('我已完成这项检查')
+    expect(page.text()).not.toContain('重新开始')
+    page.unmount()
+  })
+
+  it('reminds a called formal task that has not arrived and still allows arrival',async()=>{
+    const task={task_id:'EXAM_CALLED',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',room_id:'blood'}
+    vi.mocked(api.getJourney).mockResolvedValue({status:'ACTIVE',current_location:'lobby',current_location_name:'大厅',locations:[],plan:{plan_id:'P',revision:1,exam_sequence:[task]},current_task:{...task,exam_name:'血常规',room_name:'采血处',floor:1,arrived_at_ms:null},tasks:[{task_id:'EXAM_CALLED',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',exam_name:'血常规',status:'PENDING'}],queue:null})
+    vi.mocked(api.getExamOrder).mockResolvedValue({status:'PAID',called_at_ms:1000,performed_at_ms:null,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    expect(page.text()).toContain('检验科已叫号')
+    expect(page.text()).toContain('我已到达检查室')
+    expect(page.text()).not.toContain('我已完成这项检查')
+    page.unmount()
+  })
+
+  it('shows in progress once the laboratory accepts the order and keeps polling until return navigation',async()=>{
+    vi.useFakeTimers()
+    const task={task_id:'EXAM_ACCEPTED',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',room_id:'blood'}
+    const active={status:'ACTIVE' as const,can_restart:true,current_location:'lobby',current_location_name:'大厅',locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'blood',name:'采血处',floor:1,x:1,z:1}],plan:{plan_id:'P',revision:1,exam_sequence:[task]},current_task:{...task,exam_name:'血常规',room_name:'采血处',floor:1,arrived_at_ms:1000},tasks:[{task_id:'EXAM_ACCEPTED',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',exam_name:'血常规',status:'ACCEPTED'}],queue:{location_id:'blood',location_name:'采血处',waiting_count:3,in_service_count:1,my_position:null,entries:[],updated_at_ms:1}}
+    const completed={...active,status:'COMPLETED' as const,current_task:null,tasks:[{task_id:'EXAM_ACCEPTED',exam_item_id:'CBC',exam_name:'血常规',status:'COMPLETED'}],return_location_id:'DOC_1',return_location_name:'呼吸内科诊室'}
+    vi.mocked(api.getJourney).mockResolvedValueOnce(active).mockResolvedValueOnce(active).mockResolvedValue(completed)
+    vi.mocked(api.getExamOrder)
+      .mockResolvedValueOnce({status:'ACCEPTED',called_at_ms:1000,performed_at_ms:null,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+      .mockResolvedValue({status:'PERFORMED',called_at_ms:1000,performed_at_ms:2000,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const toast=vi.mocked(uni.showToast);toast.mockClear()
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    expect(page.text()).toContain('检查中')
+    expect(page.text()).not.toContain('等待检验科叫号')
+    expect(page.text()).not.toContain('已到达检查区域')
+    expect(page.text()).not.toContain('我已到达检查室')
+    expect(page.text()).not.toContain('候检位置更新中')
+    expect(page.text()).not.toContain('检验科已叫号')
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({title:expect.stringContaining('已叫号')}))
+    await vi.advanceTimersByTimeAsync(5000);await flushPromises()
+    expect(api.getExamOrder).toHaveBeenCalledWith('EXAM_ACCEPTED')
+    expect(page.text()).toContain('请按医嘱返回诊室复诊')
+    expect(page.text()).toContain('回诊导航')
+    page.unmount()
+  })
+
+  it('keeps return navigation for a completed formal journey without tasks and hides reset',async()=>{
+    vi.mocked(api.getJourney).mockResolvedValue({status:'COMPLETED',can_restart:true,current_location:'lobby',current_location_name:'大厅',return_location_id:'DOC_1',return_location_name:'呼吸内科诊室',locations:[],plan:null,current_task:null,tasks:[],queue:null})
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    expect(page.text()).toContain('请按医嘱返回诊室复诊')
+    expect(page.text()).toContain('回诊导航')
+    expect(page.text()).not.toContain('重新开始')
+    page.unmount()
+  })
+
+  it('polls the examination order and announces a call without repeating the same reminder',async()=>{
+    vi.useFakeTimers()
+    const task={task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',room_id:'blood',estimated_wait_s:120}
+    const journey={status:'ACTIVE' as const,current_location:'lobby',current_location_name:'大厅',locations:[],plan:{plan_id:'P',revision:1,exam_sequence:[task]},current_task:{...task,exam_name:'血常规',room_name:'采血处',floor:1},tasks:[{task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false,exam_item_id:'CBC',exam_name:'血常规',status:'PENDING'}],queue:{location_id:'blood',location_name:'采血处',waiting_count:3,in_service_count:1,my_position:2,entries:[],updated_at_ms:1}}
+    vi.mocked(api.getJourney).mockResolvedValue(journey)
+    vi.mocked(api.getExamOrder)
+      .mockResolvedValueOnce({status:'PAID',called_at_ms:null,performed_at_ms:null,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+      .mockResolvedValue({status:'PAID',called_at_ms:1000,performed_at_ms:null,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const toast=vi.mocked(uni.showToast);toast.mockClear()
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000);await flushPromises()
+    expect(api.getExamOrder).toHaveBeenCalledWith('EXAM_1')
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({title:'检验科已叫号，请前往采血处'}))
+    expect(page.text()).toContain('检验科已叫号')
+    expect(page.text()).not.toContain('我的号码')
+    await vi.advanceTimersByTimeAsync(5000);await flushPromises()
+    expect(toast).toHaveBeenCalledTimes(1)
+    page.unmount()
+  })
+
+  it('does not treat triage-demo tasks as formal laboratory orders',async()=>{
+    const task={task_id:'EXAM_DEMO_CT',source_system:'triage-demo',is_formal:false,is_demo:true,room_id:'ct'}
+    vi.mocked(api.getJourney).mockResolvedValue({status:'ACTIVE',current_location:'lobby',current_location_name:'大厅',locations:[{id:'ct',name:'CT室',floor:2,x:0,z:0}],plan:{plan_id:'P',revision:1,exam_sequence:[task]},current_task:{...task,exam_name:'演示 CT',room_name:'CT室'},tasks:[task],queue:null})
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    expect(api.getExamOrder).not.toHaveBeenCalled()
+    expect(page.text()).toContain('我已到达检查室')
+    expect(page.text()).not.toContain('等待检验科叫号')
+    page.unmount()
+  })
+
+  it('uses the examination order appointment id and queue location when opening a completed journey',async()=>{
+    const task={task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false}
+    vi.mocked(api.getJourney).mockResolvedValue({status:'COMPLETED',current_location:'lobby',current_location_name:'大厅',locations:[],plan:null,current_task:null,tasks:[{...task,status:'COMPLETED'}],queue:null})
+    vi.mocked(api.getExamOrder).mockResolvedValue({status:'PERFORMED',called_at_ms:1000,performed_at_ms:2000,appointment_id:'APPT_9',encounter_id:'ENC_9'})
+    vi.mocked(api.getAppointmentQueue).mockResolvedValue({location_id:'DOC_9',location_name:'原诊室'})
+    const page=mount(Page);hooks.show?.();await flushPromises();await flushPromises()
+    expect(api.getExamOrder).toHaveBeenCalledWith('EXAM_1')
+    expect(api.getAppointmentQueue).toHaveBeenCalledWith('APPT_9')
+    expect(page.text()).toContain('回诊导航')
+    page.unmount()
+  })
+
+  it('advances to the next station after the current laboratory order is performed',async()=>{
+    vi.useFakeTimers()
+    const first={task_id:'EXAM_1',source_system:'outpatient',is_formal:true,is_demo:false,room_id:'blood'}
+    const second={task_id:'EXAM_2',source_system:'outpatient',is_formal:true,is_demo:false,room_id:'ct'}
+    const journey=(task:typeof first)=>({status:'ACTIVE' as const,current_location:'lobby',current_location_name:'大厅',locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'blood',name:'采血处',floor:1,x:1,z:1},{id:'ct',name:'CT室',floor:2,x:2,z:2}],plan:{plan_id:'P',revision:1,exam_sequence:[first,second]},current_task:{...task,exam_name:task.task_id,room_name:task.room_id},tasks:[{...first,status:'PENDING'},{...second,status:'PENDING'}],queue:{location_id:task.room_id,location_name:task.room_id,waiting_count:1,in_service_count:0,my_position:1,entries:[],updated_at_ms:1}})
+    vi.mocked(api.getJourney).mockResolvedValueOnce(journey(first)).mockResolvedValueOnce(journey(first)).mockResolvedValue(journey(second))
+    vi.mocked(api.getExamOrder)
+      .mockResolvedValueOnce({status:'PAID',called_at_ms:null,performed_at_ms:null,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+      .mockResolvedValueOnce({status:'PERFORMED',called_at_ms:1000,performed_at_ms:2000,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+      .mockResolvedValue({status:'PAID',called_at_ms:null,performed_at_ms:null,appointment_id:'APPT_1',encounter_id:'ENC_1'})
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const page=mount(Page);hooks.show?.();await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000);await flushPromises()
+    expect(api.getExamOrder).toHaveBeenCalledWith('EXAM_2')
+    expect(api.getExamPath).toHaveBeenLastCalledWith('lobby','ct',undefined)
+    expect(page.text()).toContain('EXAM_2')
+    page.unmount()
+  })
+
+  it('supports a normal-mode return target without loading the examination journey',async()=>{
+    vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'demo-1-10',name:'呼吸内科诊室',floor:1,x:1,z:1}],navigation_cost_version:'nav-v2'})
+    vi.mocked(navigationApi.getNavigationPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const page=mount(Page)
+    hooks.load?.({mode:'normal',target:'demo-1-10'});hooks.show?.();await flushPromises()
+    expect(api.getJourney).not.toHaveBeenCalled()
+    expect(page.text()).toContain('回诊导航')
+    expect(page.text()).toContain('呼吸内科诊室')
+    await page.find('button.location').trigger('tap')
+    await page.find('.location-result').trigger('tap')
+    await page.findAll('button').find(button=>button.text()==='规划回诊路线')!.trigger('tap')
+    await flushPromises()
+    expect(navigationApi.getNavigationPath).toHaveBeenCalledWith('lobby','demo-1-10','nav-v2')
+    page.unmount()
+  })
+
+  it('keeps ordinary navigation usable when the return target service is unavailable',async()=>{
+    vi.mocked(navigationApi.getNavigationLocations).mockRejectedValue(new Error('offline'))
+    const page=mount(Page)
+    hooks.load?.({mode:'normal',target:'demo-1-10'});hooks.show?.();await flushPromises()
+    expect(page.text()).toContain('回诊导航服务暂不可用')
+    expect(page.find('.persistent-map').exists()).toBe(true)
+    expect(api.getJourney).not.toHaveBeenCalled()
     page.unmount()
   })
 

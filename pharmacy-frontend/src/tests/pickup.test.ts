@@ -52,7 +52,7 @@ it('lists paid items under the pharmacy identity and requires a fresh manual che
     expect(send.mock.calls[0][1].headers.Authorization).toBe('Bearer test-credential')
     await wrapper.get('tbody button').trigger('click')
     expect(wrapper.text()).toContain('测试药品')
-    await wrapper.get('.pickup-code').setValue('pick-21DFFG')
+    await wrapper.get('.pickup-code input').setValue('pick-21DFFG')
     await wrapper.get('form').trigger('submit')
     expect(ask).not.toHaveBeenCalled()
     for (const item of wrapper.findAll('input[type=checkbox]')) await item.setValue(true)

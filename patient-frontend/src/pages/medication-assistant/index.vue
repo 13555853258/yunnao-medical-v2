@@ -11,7 +11,7 @@
     </view>
     <view v-else-if="!signedIn" class="state-card">
       <text>{{ pageError || '登录后可以查询药品资料并提问。' }}</text>
-      <navigator class="login-link" url="/pages/auth/index">前往登录 ›</navigator>
+      <navigator class="login-link" url="/pages/auth/index"><text>前往登录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </view>
     <template v-else>
       <view class="panel search-panel">
@@ -85,7 +85,7 @@
               <view v-for="section in medicineSections(detailById[summary.id])" :key="section.key" class="detail-item">
                 <button class="detail-toggle" @tap="toggleSection(summary.id, section.key)">
                   <text>{{ section.label }}</text>
-                  <text class="toggle-mark">{{ isSectionOpen(summary.id, section.key) ? '−' : '+' }}</text>
+                  <image class="toggle-icon" :src="isSectionOpen(summary.id, section.key) ? '/static/icons/care/chevron-up.svg' : '/static/icons/care/chevron-down.svg'" mode="aspectFit" aria-hidden="true" />
                 </button>
                 <view v-if="isSectionOpen(summary.id, section.key)" class="detail-content">
                   <text v-for="(line, index) in section.lines" :key="`${section.key}-${index}`" selectable>{{ line }}</text>
@@ -95,7 +95,7 @@
             </view>
 
             <view class="source-block">
-              <text class="source-label">资料来源 · {{ detailById[summary.id].source_title }}</text>
+              <view class="source-label source-label-row"><text>资料来源</text><text>{{ detailById[summary.id].source_title }}</text></view>
               <text v-if="detailById[summary.id].source_note" class="source-note" selectable>{{ detailById[summary.id].source_note }}</text>
               <button v-if="detailById[summary.id].source_url" class="text-button" @tap="copySource(detailById[summary.id].source_url!)">复制来源链接</button>
             </view>
@@ -141,7 +141,7 @@
           <view v-if="item.reply.sources.length" class="answer-sources">
             <text class="source-label">回答来源</text>
             <view v-for="(source, sourceIndex) in item.reply.sources" :key="`${source.medicine_id}-${source.version}-${sourceIndex}`" class="answer-source">
-              <text>{{ source.generic_name }} · {{ source.title }}</text>
+              <view class="answer-source-heading"><text>{{ source.generic_name }}</text><text>{{ source.title }}</text></view>
               <text v-if="source.note" class="source-note">{{ source.note }}</text>
               <button v-if="source.url" class="text-button" @tap="copySource(source.url)">复制来源链接</button>
             </view>
@@ -319,7 +319,7 @@ function removeMedicine(id: string) {
 function medicineMeta(medicine: MedicineSelection) {
   return [medicine.brand_names?.[0], medicine.strength, medicine.dosage_form, medicine.route]
     .filter((item): item is string => Boolean(item?.trim()))
-    .join(' · ') || '已审核药品资料'
+    .join('，') || '已审核药品资料'
 }
 
 function medicineSections(medicine: PublishedMedicineKnowledge): MedicineSection[] {
@@ -397,6 +397,8 @@ onShow(() => {
 .state-card, .panel { margin-bottom: 16rpx; padding: 22rpx; border: 1rpx solid #d5dad6; border-radius: 8rpx; background: #fff; }
 .state-card { color: #4d5751; font-size: 26rpx; line-height: 1.6; }
 .login-link, .text-button { display: inline-block; margin-top: 10rpx; color: #477f6b; font-size: 25rpx; }
+.login-link { display: inline-flex; align-items: center; gap: 6rpx; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .panel-title { display: block; color: #202621; font-size: 30rpx; font-weight: 750; }
 .search-row, .question-row { display: flex; align-items: stretch; gap: 12rpx; margin-top: 16rpx; }
 .search-actions { display: flex; align-items: center; gap: 14rpx; margin-top: 14rpx; }
@@ -428,12 +430,13 @@ onShow(() => {
 .inline-state { display: flex; align-items: center; gap: 10rpx; margin-top: 17rpx; color: #4d5751; font-size: 24rpx; }
 .directions-block { margin-top: 18rpx; padding: 17rpx; border-left: 5rpx solid #477f6b; background: #f5f7f5; }
 .directions-label, .source-label { display: block; color: #477f6b; font-size: 23rpx; font-weight: 750; }
+.source-label-row { display: flex; flex-wrap: wrap; gap: 6rpx 12rpx; }
 .directions-copy { display: block; margin-top: 8rpx; color: #202621; font-size: 27rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-list { margin-top: 15rpx; border-top: 1rpx solid #e6e9e6; }
 .detail-item { border-bottom: 1rpx solid #e6e9e6; }
 .detail-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 0; padding: 15rpx 0; border: 0; background: #fff; color: #202621; font-size: 25rpx; text-align: left; }
 .detail-toggle::after { border: 0; }
-.toggle-mark { color: #477f6b; font-size: 30rpx; font-weight: 700; }
+.toggle-icon { width: 28rpx; height: 28rpx; flex: none; display: block; }
 .detail-content { display: flex; flex-direction: column; gap: 8rpx; padding: 0 0 17rpx; color: #4d5751; font-size: 24rpx; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source-block { margin-top: 16rpx; padding-top: 14rpx; border-top: 1rpx solid #e6e9e6; }
 .source-note { display: block; margin-top: 6rpx; }
@@ -453,4 +456,5 @@ onShow(() => {
 .answer-copy { display: block; margin-top: 12rpx; color: #202621; font-size: 26rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer-sources { margin-top: 16rpx; padding-top: 13rpx; border-top: 1rpx solid #e6e9e6; }
 .answer-source { display: flex; flex-direction: column; gap: 5rpx; margin-top: 10rpx; color: #4d5751; font-size: 23rpx; line-height: 1.5; }
+.answer-source-heading { display: flex; flex-wrap: wrap; gap: 4rpx 10rpx; }
 </style>

@@ -7,10 +7,10 @@
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <el-table v-loading="loading" :data="articles" row-key="id" empty-text="暂无知识条目">
       <el-table-column label="问题" min-width="220">
-        <template #default="{ row }"><strong>{{ row.question }}</strong><small>{{ knowledgeCategories[row.category as KnowledgeEntry['category']] }} · {{ row.source_title }}</small></template>
+        <template #default="{ row }"><strong>{{ row.question }}</strong><small>{{ knowledgeCategories[row.category as KnowledgeEntry['category']] }}，来源：{{ row.source_title }}</small></template>
       </el-table-column>
       <el-table-column label="版本及状态" min-width="170">
-        <template #default="{ row }"><span>第 {{ row.version }} 版 · {{ statusName[row.status as ManagedKnowledge['status']] }}</span><small v-if="row.published_version">患者端可见第 {{ row.published_version }} 版</small><small v-if="row.review_note">{{ row.review_note }}</small></template>
+        <template #default="{ row }"><span>第 {{ row.version }} 版，{{ statusName[row.status as ManagedKnowledge['status']] }}</span><small v-if="row.published_version">患者端可见第 {{ row.published_version }} 版</small><small v-if="row.review_note">{{ row.review_note }}</small></template>
       </el-table-column>
       <el-table-column label="操作" min-width="250">
         <template #default="{ row }">

@@ -66,7 +66,7 @@
             <div v-for="name in combinedDepartments" :key="name" class="combined-department">
               <strong>{{ name }}的候选医生</strong>
               <el-select v-model="combinedCandidates[name]" multiple filterable :multiple-limit="40" placeholder="默认纳入本科室全部医生" :aria-label="`${name}的候选医生`" :disabled="busy !== ''">
-                <el-option v-for="doctor in directory" :key="doctor.doctor_id" :label="`${doctor.name} · ${doctor.department}`" :value="doctor.doctor_id" />
+                <el-option v-for="doctor in directory" :key="doctor.doctor_id" :label="`${doctor.name} ${doctor.department}`" :value="doctor.doctor_id" />
               </el-select>
             </div>
           </details>
@@ -97,7 +97,7 @@
           <p v-else-if="combinedCanManage && combinedChanged" class="unsaved" role="status">设置有变更，重新生成草稿后可发布。</p>
           <p v-if="combinedPlan?.status === 'SPLIT'" class="split-notice" role="status">全院结果已拆分为各科室草稿。各科室修改完成后，返回全院总表核对，再统一发布全部科室。</p>
           <div v-if="combinedPlan" class="combined-result">
-            <strong>{{ combinedPlan.status === 'PUBLISHED' ? '全院排班已发布' : combinedPlan.status === 'SPLIT' ? '已拆分为科室草稿' : '全院排班草稿' }} · 第 {{ combinedPlan.plan_revision }} 版</strong>
+            <strong>{{ combinedPlan.status === 'PUBLISHED' ? '全院排班已发布' : combinedPlan.status === 'SPLIT' ? '已拆分为科室草稿' : '全院排班草稿' }}，第 {{ combinedPlan.plan_revision }} 版</strong>
             <span v-for="schedule in combinedPlan.schedules" :key="schedule.department">{{ schedule.department }}：{{ schedule.slots.length }} 个班次</span>
           </div>
         </div>
@@ -121,7 +121,7 @@
               <el-option
                 v-for="doctor in departmentDoctors"
                 :key="doctor.doctor_id"
-                :label="`${doctor.name}${doctor.title ? ` · ${doctor.title}` : ''}`"
+                :label="`${doctor.name}${doctor.title ? ` ${doctor.title}` : ''}`"
                 :value="doctor.doctor_id"
               />
             </el-select>
@@ -186,7 +186,7 @@
         </div>
         <div v-if="current" class="schedule-version-actions">
           <span class="status" :class="{ published: current.status === 'PUBLISHED' }">
-            {{ current.status === 'PUBLISHED' ? '已发布' : '草稿' }} · 第 {{ current.revision }} 版
+            {{ current.status === 'PUBLISHED' ? '已发布' : '草稿' }}，第 {{ current.revision }} 版
           </span>
           <el-button :disabled="busy !== ''" @click="toggleHistory">版本历史</el-button>
         </div>
@@ -344,7 +344,7 @@
             <li v-for="(slot, index) in revisionDiff.added" :key="`added-${index}`" class="diff-added">新增：{{ slotSummary(slot) }}</li>
             <li v-for="(slot, index) in revisionDiff.removed" :key="`removed-${index}`" class="diff-removed">移除：{{ slotSummary(slot) }}</li>
             <li v-for="(item, index) in revisionDiff.changed" :key="`changed-${index}`" class="diff-changed">
-              调整：{{ slotSummary(item.before) }} → {{ slotSummary(item.after) }}
+              调整：由 {{ slotSummary(item.before) }} 调整为 {{ slotSummary(item.after) }}
             </li>
           </ul>
         </div>
@@ -952,18 +952,18 @@ function toggleSlotLock(slot: ScheduleSlot) {
 
 function slotSummary(slot: ScheduleSlot) {
   const period = slot.time_slot === 'AM' ? '上午' : '下午'
-  return `${slot.date} ${period} · ${doctorName(slot.doctor_id)} · ${slot.capacity} 个号`
+  return `${slot.date} ${period}，${doctorName(slot.doctor_id)}，共 ${slot.capacity} 个号`
 }
 
 function revisionLabel(item: ScheduleRevision) {
   const createdAt = item.created_at_ms ? new Date(item.created_at_ms).toLocaleString('zh-CN') : '时间未知'
   const status = item.status === 'PUBLISHED' ? '已发布' : '草稿'
-  return `第 ${item.revision} 版 · ${status} · ${createdAt} · ${item.created_by || '管理员未知'}`
+  return `第 ${item.revision} 版，${status}，${createdAt}，创建人：${item.created_by || '管理员未知'}`
 }
 
 function revisionMetaLabel(item: ScheduleRevision) {
   const createdAt = item.created_at_ms ? new Date(item.created_at_ms).toLocaleString('zh-CN') : '时间未知'
-  return `${createdAt} · ${item.created_by || '管理员未知'}`
+  return `${createdAt}，创建人：${item.created_by || '管理员未知'}`
 }
 
 function toggleHistory() {

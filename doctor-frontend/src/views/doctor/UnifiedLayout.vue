@@ -2,6 +2,7 @@
 import { onMounted, provide, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { FirstAidKit } from '@element-plus/icons-vue'
 import { gateway, tokenKey } from '../../api/online'
 
 const router = useRouter()
@@ -55,7 +56,7 @@ async function logout() {
       </div>
       <div class="portal-main-nav">
         <router-link to="/workbench" class="portal-brand">
-          <span class="portal-brand-mark">✚</span><strong>云脑医疗</strong><small>医生工作站</small>
+          <span class="portal-brand-mark"><el-icon><FirstAidKit /></el-icon></span><strong>云脑医疗</strong><small>医生工作站</small>
         </router-link>
         <nav class="portal-top-nav" aria-label="医生工作站导航">
           <router-link to="/workbench" active-class="active">工作台</router-link>
@@ -103,6 +104,9 @@ async function logout() {
 }
 .portal-brand strong {
   color: #287c39;
+}
+.portal-brand-mark .el-icon {
+  font-size: 22px;
 }
 .portal-links button {
   color: inherit;

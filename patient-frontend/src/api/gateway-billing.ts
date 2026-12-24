@@ -46,6 +46,9 @@ export interface BillingOrder {
   created_at_ms: number
   items: OrderItem[] | null
   order_no: string
+  order_type?: 'EXAMINATION' | 'MEDICATION'
+  exam_id?: string
+  exam_name?: string
   prescription_id: string
   session_id: string
   total_amount_cents: number
@@ -59,7 +62,13 @@ export interface BillingOrder {
   paid_at_ms: number
 }
 
-export function orderStatusLabel(status: string) {
+export function isExamOrder(order?: Pick<BillingOrder, 'order_type'> | null) {
+  return order?.order_type === 'EXAMINATION'
+}
+
+export function orderStatusLabel(status: string, order?: Pick<BillingOrder, 'order_type'> | null) {
+  // Examination orders are settled once paid; only drug orders wait for pickup.
+  if (status === 'PAID' && isExamOrder(order)) return '已缴费'
   return statuses[status as OrderStatus] || '状态待确认'
 }
 
@@ -94,10 +103,20 @@ export function transfer({ action, cents, requestId }: Transfer) {
   })
 }
 
-export function listOrders(limit = 20, offset = 0, sessionId = '') {
+export type OrderCategory = 'unpaid' | 'paid' | 'pickup' | 'refunded'
+const orderCategories: OrderCategory[] = ['unpaid', 'paid', 'pickup', 'refunded']
+
+export function listOrders(limit = 20, offset = 0, sessionId = '', category?: OrderCategory | '') {
+  if (category && !orderCategories.includes(category)) {
+    return Promise.reject(new Error('invalid parameter'))
+  }
   return requestGateway<{ orders: BillingOrder[]; total: number }>({
     url: root + '/orders',
-    data: { limit, offset, ...(sessionId ? { session_id: sessionId } : {}) },
+    data: {
+      limit, offset,
+      ...(sessionId ? { session_id: sessionId } : {}),
+      ...(category ? { category } : {}),
+    },
   })
 }
 

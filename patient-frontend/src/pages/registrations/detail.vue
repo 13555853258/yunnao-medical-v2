@@ -6,13 +6,20 @@
       <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '就诊中'" class="status-tip">医生签署后，您可以在这里查看本次门诊病历。</text>
       <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '已就诊' && !item.signedRecordId" class="status-tip">本次就诊暂无门诊病历。</text>
       <text v-if="errorText" class="sync-error">{{ errorText }}</text>
-      <button v-if="tracking" class="refresh" size="mini" :disabled="loading" @tap="load">刷新进度</button>
+      <button v-if="tracking" class="refresh" size="mini" :disabled="loading" @tap="refreshProgress">刷新进度</button>
     </view>
+
+    <AppointmentQueueCard
+      v-if="showQueuePanel"
+      :queue="queue"
+      :loading="queueLoading || (!queue && !queueError)"
+      :error="queue ? '' : queueError"
+    />
 
     <PrevisitForm v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs != null"
       :key="item.id" :appointment-id="String(item.id)" />
     <view class="visit-time">
-      <view class="time-icon">诊</view>
+      <view class="time-icon"><image class="icon-svg" src="/static/icons/portal/visit.svg" mode="aspectFit" aria-hidden="true" /></view>
       <view class="time-content">
         <text class="time-label">就诊时间</text>
         <text class="time-date">{{ item.registrationDate }}</text>
@@ -49,11 +56,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
 import PrevisitForm from '@/components/PrevisitForm.vue'
 import { bookingStatus, canCheckIn, getGatewayBooking, updateGatewayBooking } from '@/api/gateway-triage'
 import { examListUrl } from '@/api/gateway-exams'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import type { BookingRecord } from '@/api/gateway-triage'
+import { getAppointmentQueue, shouldNotifyQueueCall } from '@/api/patient-visit-guidance'
+import type { AppointmentQueue } from '@/api/patient-visit-guidance'
 import { cancelRegistration, getRegistrationDetail } from '@/api/patient'
 import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
@@ -62,38 +72,100 @@ const item = ref<BookingRecord>()
 const id = ref<string | number>()
 const busy = ref(false)
 const errorText = ref('')
+const queue = ref<AppointmentQueue>()
+const queueLoading = ref(false)
+const queueError = ref('')
 
 const loading = ref(false)
 const tracking = computed(() => USE_UNIFIED_GATEWAY && (
   item.value?.status === '就诊中'
   || (item.value?.status === '待就诊' && item.value.checkedInAtMs != null)
 ))
+const showQueuePanel = computed(() => USE_UNIFIED_GATEWAY
+  && item.value?.status === '待就诊'
+  && item.value.checkedInAtMs != null)
 let timer: ReturnType<typeof setInterval> | undefined
+let queueRequest = false
+let lastQueueAttemptAt = 0
+let sessionToken = String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
 
-async function load() {
+async function loadQueue(booking: BookingRecord, requestToken: string) {
+  if (queueRequest || typeof booking.id !== 'string' || booking.status !== '待就诊' || booking.checkedInAtMs == null) return
+  queueRequest = true
+  queueLoading.value = true
+  lastQueueAttemptAt = Date.now()
+  try {
+    const next = await getAppointmentQueue(booking.id)
+    if (requestToken !== uni.getStorageSync(PATIENT_TOKEN_KEY) || id.value !== booking.id) return
+    queue.value = next
+    queueError.value = ''
+    if (shouldNotifyQueueCall(next)) {
+      uni.showToast({ title: '医生正在叫号，请前往诊室', icon: 'none', duration: 5000 })
+    }
+  } catch (error) {
+    if (requestToken !== uni.getStorageSync(PATIENT_TOKEN_KEY) || id.value !== booking.id) return
+    if (!queue.value) queueError.value = error instanceof Error ? error.message : '叫号信息暂时无法更新，请稍后重试。'
+  } finally {
+    queueRequest = false
+    queueLoading.value = false
+  }
+}
+
+async function load(forceQueue = false) {
   const key = id.value
   if (loading.value || !key) return
   const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
+  let accountChanged = false
+  if (String(token || '') !== sessionToken) {
+    sessionToken = String(token || '')
+    accountChanged = true
+    item.value = undefined
+    queue.value = undefined
+    queueError.value = ''
+    lastQueueAttemptAt = 0
+  }
+  const hadBooking = item.value?.id === key
   loading.value = true
   try {
     const booking = typeof key === 'string' ? await getGatewayBooking(key) : await getRegistrationDetail(key)
     if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) {
       item.value = undefined
+      queue.value = undefined
+      queueError.value = ''
       errorText.value = '登录信息已变化，请重新打开挂号记录。'
       return
     }
     item.value = booking
     errorText.value = ''
+    const checkedInAtMs = 'checkedInAtMs' in booking ? booking.checkedInAtMs : null
+    if (!USE_UNIFIED_GATEWAY || typeof key !== 'string' || booking.status !== '待就诊' || checkedInAtMs == null) {
+      queue.value = undefined
+      queueError.value = ''
+      return
+    }
+    const queueDue = forceQueue || queue.value == null || Date.now() - lastQueueAttemptAt >= 10000
+    if ((hadBooking || accountChanged) && queueDue) await loadQueue(booking as BookingRecord, token)
   } catch (error) {
-    if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) item.value = undefined
+    if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) {
+      item.value = undefined
+      queue.value = undefined
+      queueError.value = ''
+    }
     errorText.value = error instanceof Error ? error.message : '暂时无法加载预约详情'
   } finally {
     loading.value = false
   }
 }
 
+function refreshProgress() {
+  void load(true)
+}
+
 function stopTracking() {
   clearInterval(timer)
+  queue.value = undefined
+  queueError.value = ''
+  lastQueueAttemptAt = 0
 }
 
 onLoad((query) => {
@@ -124,7 +196,12 @@ async function checkIn() {
   if (busy.value || typeof key !== 'string' || !item.value || !canCheckIn(item.value)) return
   busy.value = true
   try {
-    item.value = await updateGatewayBooking(key, 'check-in')
+    const checkedIn = await updateGatewayBooking(key, 'check-in')
+    item.value = checkedIn
+    queue.value = undefined
+    queueError.value = ''
+    lastQueueAttemptAt = 0
+    if (USE_UNIFIED_GATEWAY) void loadQueue(checkedIn, String(uni.getStorageSync(PATIENT_TOKEN_KEY)))
     uni.showToast({ title: '报到成功' })
   } catch (error) {
     showError(error)
@@ -170,7 +247,8 @@ function cancel() {
 .sync-error { color: #B7413A; font-size: 24rpx; }
 .refresh { margin-top: 18rpx; background: #fff; color: #477F6B; }
 .visit-time { display: flex; align-items: center; margin-bottom: 18rpx; padding: 24rpx; border: 1rpx solid var(--yn-line); border-left: 6rpx solid var(--yn-teal-mark); background: var(--yn-paper); color: var(--yn-ink); }
-.time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; margin-right: 19rpx; border-radius: 50%; background: #EAF3ED; color: var(--yn-teal-mark); font-size: 27rpx; font-weight: 700; }
+.time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; flex: none; margin-right: 19rpx; border-radius: 50%; background: #EAF3ED; }
+.time-icon .icon-svg { width: 32rpx; height: 32rpx; }
 .time-content { flex: 1; }
 .time-content text { display: block; }
 .time-label { margin-bottom: 7rpx; color: var(--yn-muted); font-size: 22rpx; }

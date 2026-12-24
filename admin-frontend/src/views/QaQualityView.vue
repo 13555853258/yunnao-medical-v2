@@ -211,7 +211,7 @@ function rateText(value: number | null | undefined) {
 }
 
 function feedbackText(count: number, rate: number | null) {
-  return count ? `${count} · ${rateText(rate)}` : '暂无'
+  return count ? `${count} 条，适宜率 ${rateText(rate)}` : '暂无'
 }
 
 onMounted(load)

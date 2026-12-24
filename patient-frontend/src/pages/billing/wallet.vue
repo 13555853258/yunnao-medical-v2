@@ -10,7 +10,9 @@
       <view class="panel">
         <view class="header">
           <text class="label">可用余额</text>
-          <navigator class="text-link" url="/pages/billing/orders">药费订单 ›</navigator>
+          <navigator class="text-link" url="/pages/billing/orders">
+            <view class="navigator-inline"><text>门诊缴费</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+          </navigator>
         </view>
         <text class="amount">{{ money(account.balance_cents) }}</text>
         <view class="actions">
@@ -39,8 +41,8 @@
         </view>
         <view class="row settings">
           <view>
-            <text>药费自动扣款</text>
-            <text class="muted">开启后，开具处方时余额充足将直接扣款。余额不足时需手动缴费。</text>
+            <text>缴费自动扣款</text>
+            <text class="muted">开启后，开具处方或检查时余额充足将直接扣款。余额不足时需手动缴费。</text>
           </view>
           <button class="link" :disabled="busy" @tap="toggle">{{ account.auto_deduct ? '关闭' : '开启' }}</button>
         </view>
@@ -52,7 +54,9 @@
           <view>
             <text>{{ ledgerTitle[entry.change_type] || '余额变动' }}</text>
             <text class="muted">{{ timestamp(entry.created_at_ms) }}</text>
-            <navigator v-if="entry.related_order_no" :url="orderDetailUrl(entry.related_order_no)" class="text-link">查看订单 ›</navigator>
+            <navigator v-if="entry.related_order_no" :url="orderDetailUrl(entry.related_order_no)" class="text-link">
+              <view class="navigator-inline"><text>查看订单</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+            </navigator>
           </view>
           <view class="value">
             <text class="delta">{{ entry.delta_cents > 0 ? '+' : '−' }}{{ money(Math.abs(entry.delta_cents)) }}</text>
@@ -75,8 +79,8 @@ import { confirmAction, isCurrent, requirePatient, timestamp, billingError } fro
 
 const labels = { recharge: '充值', withdraw: '提现' }
 const ledgerTitle: Record<string, string> = {
-  RECHARGE: '钱包充值', BALANCE_WITHDRAW: '余额提现', ORDER_PAY: '药费支出',
-  ORDER_REFUND: '药费退款', ORDER_PAY_ROLLBACK: '支付撤回',
+  RECHARGE: '钱包充值', BALANCE_WITHDRAW: '余额提现', ORDER_PAY: '缴费支出',
+  ORDER_REFUND: '缴费退款', ORDER_PAY_ROLLBACK: '支付撤回',
 }
 const account = ref<Wallet>()
 const mode = ref<Transfer['action']>()
@@ -166,8 +170,8 @@ function toggle() {
   return run(async token => {
     if (!account.value) return
     const next = !account.value.auto_deduct
-    const title = next ? '开启药费自动扣款' : '关闭药费自动扣款'
-    const message = next ? '余额充足时，新处方将自动从钱包扣款。' : '新处方需手动支付，已结算的订单不受影响。'
+    const title = next ? '开启缴费自动扣款' : '关闭缴费自动扣款'
+    const message = next ? '余额充足时，新处方或检查申请将自动从钱包扣款。' : '新处方或检查申请需手动支付，已结算的订单不受影响。'
     if (!await confirmAction(title, message, '确认') || !isCurrent(token)) return
     account.value = await setAutoDeduct(next)
     uni.showToast({ title: '设置已更新' })

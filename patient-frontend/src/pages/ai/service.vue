@@ -3,7 +3,7 @@
     <view v-if="!USE_UNIFIED_GATEWAY" class="notice">医院知识库通过联合网关提供。</view>
     <view v-else-if="!signedIn" class="notice">
       <text>{{ status || '登录后查看医院审核发布的就医说明。' }}</text>
-      <navigator class="notice-link" url="/pages/auth/index">前往登录 ›</navigator>
+      <navigator class="notice-link" url="/pages/auth/index"><text>前往登录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </view>
     <template v-else>
       <view class="search-row">
@@ -27,13 +27,15 @@
           <text v-if="needsExam" class="exam-hint">请按检查单上的项目名称查询准备说明。</text>
           <navigator v-for="order in matchingOrders" :key="order.id" class="order-link"
             :url="`/pages/reports/detail?id=${encodeURIComponent(order.id)}`">
-            {{ cleanExamName(order.itemName) }} · 查看检查单 ›
+            <text>{{ cleanExamName(order.itemName) }}</text>
+            <text class="link-tail">查看检查单</text>
+            <image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
           </navigator>
           <view v-if="needsExam && examOptions.length" class="category-list exam-options">
             <button v-for="option in examOptions" :key="option" class="category"
               @tap="selectExam(option)">{{ option }}</button>
           </view>
-          <navigator v-if="needsExam" class="notice-link" url="/pages/reports/list">查看我的检查单 ›</navigator>
+          <navigator v-if="needsExam" class="notice-link" url="/pages/reports/list"><text>查看我的检查单</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
         </view>
         <view v-if="!articles.length && !needsExam" class="notice">
           {{ query ? '没有找到相关的已发布说明，试试输入检查名称或其他关键词。' : '该分类暂无已发布说明。' }}
@@ -47,7 +49,7 @@
           <text class="answer" selectable>{{ article.answer }}</text>
           <view class="source">
             <view class="source-info">
-              <text class="source-name">来源 · {{ article.source_title }}</text>
+              <view class="source-name"><text>来源</text><text>{{ article.source_title }}</text></view>
               <text class="metadata">更新时间 {{ formatPatientDate(article.updated_at_ms) }}</text>
             </view>
             <button class="text-button" @tap="toggleSource(article)">
@@ -60,7 +62,7 @@
             <button v-if="article.source_url" class="text-button" @tap="copySource(article.source_url)">复制来源链接</button>
           </view>
           <view v-if="article.category === 'REPORT_PICKUP'" class="article-links">
-            <navigator class="notice-link" url="/pages/reports/list">查看检查报告 ›</navigator>
+            <navigator class="notice-link" url="/pages/reports/list"><text>查看检查报告</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
           </view>
           <view class="feedback">
             <text>{{ feedbackSent[articleKey(article)] ? '已收到你的反馈' : '这条说明有帮助吗？' }}</text>
@@ -92,7 +94,7 @@
         <text class="history-label">最近提交</text>
         <view v-for="request in assistanceRequests.slice(0, 3)" :key="request.id" class="history-row">
           <text class="history-question">{{ request.question }}</text>
-          <text class="history-status">{{ assistanceStatus(request.status) }} · {{ formatPatientDate(request.updated_at_ms) }}</text>
+          <view class="history-status"><text>{{ assistanceStatus(request.status) }}</text><text>{{ formatPatientDate(request.updated_at_ms) }}</text></view>
         </view>
       </view>
     </view>
@@ -100,13 +102,13 @@
     <view class="quick-links">
       <text class="section-title">常用入口</text>
       <view class="links">
-        <navigator url="/pages/doctors/list">预约挂号 ›</navigator>
-        <navigator url="/pages/registrations/list">挂号记录 ›</navigator>
-        <navigator url="/pages/reports/list">检查报告 ›</navigator>
-        <navigator url="/pages/prescriptions/list">我的处方 ›</navigator>
-        <navigator url="/pages/ai/followup">智能随访 ›</navigator>
-        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/orders">缴费取药 ›</navigator>
-        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/wallet">预存钱包 ›</navigator>
+        <navigator url="/pages/doctors/list"><text>预约挂号</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+        <navigator url="/pages/registrations/list"><text>挂号记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+        <navigator url="/pages/reports/list"><text>检查报告</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+        <navigator url="/pages/prescriptions/list"><text>我的处方</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+        <navigator url="/pages/ai/followup"><text>智能随访</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/orders"><text>缴费取药</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/wallet"><text>预存钱包</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
       </view>
     </view>
   </view>
@@ -329,7 +331,10 @@ onShow(loadKnowledge)
 .exam-panel { border-left: 6rpx solid var(--yn-accent); }
 .section-title { display: block; color: var(--yn-ink); font-size: 29rpx; font-weight: 700; }
 .exam-hint { display: block; margin-top: 8rpx; }
-.order-link, .notice-link { display: block; margin-top: 12rpx; color: var(--yn-accent-hover); font-size: 25rpx; line-height: 1.5; }
+.order-link, .notice-link { display: flex; align-items: center; gap: 6rpx; margin-top: 12rpx; color: var(--yn-accent-hover); font-size: 25rpx; line-height: 1.5; }
+.order-link { flex-wrap: wrap; }
+.link-tail { color: var(--yn-accent-hover); }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .exam-options { margin-bottom: 0; }
 .article-head, .source { display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; }
 .title { min-width: 0; font-size: 31rpx; font-weight: 750; line-height: 1.4; }
@@ -338,7 +343,7 @@ onShow(loadKnowledge)
 .answer { display: block; margin: 12rpx 0 18rpx; color: var(--yn-ink); font-size: 28rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source, .feedback { padding-top: 14rpx; border-top: 1rpx solid var(--yn-line); }
 .source-info { flex: 1; min-width: 0; }
-.source-name { color: var(--yn-muted); font-size: 23rpx; line-height: 1.45; }
+.source-name { display: flex; flex-wrap: wrap; gap: 6rpx; color: var(--yn-muted); font-size: 23rpx; line-height: 1.45; }
 .source-detail { margin-top: 12rpx; padding: 13rpx 16rpx; background: var(--yn-hover); color: var(--yn-muted); font-size: 24rpx; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-button { flex: none; display: inline-block; box-sizing: border-box; margin: 0; padding: 0 8rpx; background: transparent; color: var(--yn-accent-hover); font-size: 24rpx; line-height: 46rpx; }
 .notice .text-button, .source-detail .text-button { display: block; }
@@ -346,7 +351,7 @@ onShow(loadKnowledge)
 .feedback text { margin-right: auto; }
 .quick-links { margin-top: 30rpx; }
 .links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10rpx; margin-top: 12rpx; }
-.links navigator { padding: 13rpx 14rpx; border: 1rpx solid var(--yn-line); border-radius: 8rpx; color: var(--yn-accent-hover); font-size: 25rpx; }
+.links navigator { display: flex; align-items: center; gap: 6rpx; padding: 13rpx 14rpx; border: 1rpx solid var(--yn-line); border-radius: 8rpx; color: var(--yn-accent-hover); font-size: 25rpx; }
 .assistance-panel { margin-top: 28rpx; padding: 22rpx; border: 1rpx solid var(--yn-line); border-left: 6rpx solid var(--yn-accent); border-radius: 10rpx; background: var(--yn-paper); }
 .assistance-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; }
 .assistance-hint { display: block; margin-top: 7rpx; color: var(--yn-muted); font-size: 23rpx; line-height: 1.5; }
@@ -362,5 +367,5 @@ onShow(loadKnowledge)
 .history-label { color: var(--yn-muted); font-size: 22rpx; }
 .history-row { display: flex; flex-direction: column; gap: 5rpx; padding: 12rpx 0 0; }
 .history-question { color: var(--yn-ink); font-size: 24rpx; line-height: 1.45; }
-.history-status { color: var(--yn-muted); font-size: 21rpx; }
+.history-status { display: flex; flex-wrap: wrap; gap: 4rpx 12rpx; color: var(--yn-muted); font-size: 21rpx; }
 </style>

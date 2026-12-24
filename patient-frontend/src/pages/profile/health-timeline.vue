@@ -2,13 +2,13 @@
   <view class="page">
     <view v-if="!signedIn" class="state">
       <text>请先登录患者账号查看健康档案。</text>
-      <navigator class="link" url="/pages/auth/index">前往登录 ›</navigator>
+      <navigator class="link" url="/pages/auth/index"><text>前往登录</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </view>
     <template v-else>
       <view class="summary">
         <view class="heading">
           <text class="section-title">健康概况</text>
-          <navigator class="link" url="/pages/profile/edit">编辑资料 ›</navigator>
+          <navigator class="link" url="/pages/profile/edit"><text>编辑资料</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
         </view>
         <view v-if="profileError" class="state profile-state">
           <text>基本资料暂时无法加载</text>
@@ -28,12 +28,12 @@
         <view class="summary-row">
           <text class="label">近期处方用药</text>
           <navigator v-if="latestMedication" class="medication-link" :url="latestMedication.url">
-            {{ latestMedication.medicines?.join('、') }} ›
+            <text>{{ latestMedication.medicines?.join('、') }}</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
           </navigator>
           <text v-else>{{ records.prescriptions.failed ? '处方暂时无法加载' : loading ? '正在读取处方…' : '暂无用药记录' }}</text>
-          <text v-if="latestMedication" class="metadata">
-            记录来源 {{ formatPatientDate(latestMedication.date) }}处方{{ latestMedication.demo ? ' · 演示数据' : '' }}
-          </text>
+          <view v-if="latestMedication" class="metadata">
+            <text>记录来源 {{ formatPatientDate(latestMedication.date) }}处方</text><text v-if="latestMedication.demo" class="demo-tag">演示数据</text>
+          </view>
         </view>
       </view>
 
@@ -51,11 +51,11 @@
         <view class="date-records">
           <navigator v-for="event in group.items" :key="event.key" :url="event.url" class="event">
             <view class="event-info">
-              <text class="kind">{{ event.sourceLabel }}{{ event.demo ? ' · 演示数据' : '' }}</text>
+              <view class="kind-row"><text class="kind">{{ event.sourceLabel }}</text><text v-if="event.demo" class="demo-tag">演示数据</text></view>
               <text class="event-title">{{ event.title }}</text>
               <text v-if="event.detail" class="metadata">{{ event.detail }}</text>
             </view>
-            <text class="arrow" aria-hidden="true">›</text>
+            <image class="icon-svg arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
           </navigator>
         </view>
       </view>
@@ -192,12 +192,15 @@ onShow(() => {
 .summary { padding: 18rpx 22rpx; border: 1rpx solid var(--yn-line); border-left: 6rpx solid var(--yn-accent); border-radius: 10rpx; background: var(--yn-paper); }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; padding-bottom: 8rpx; }
 .section-title { display: block; font-size: 32rpx; font-weight: 750; }
-.link { flex: none; color: var(--yn-accent-hover); font-size: 25rpx; line-height: 1.55; }
+.link { display: inline-flex; flex: none; align-items: center; gap: 4rpx; color: var(--yn-accent-hover); font-size: 25rpx; line-height: 1.55; }
+.link-arrow { width: 24rpx; height: 24rpx; }
 .summary-row { padding: 15rpx 0; border-top: 1rpx solid var(--yn-line); font-size: 27rpx; line-height: 1.55; overflow-wrap: anywhere; }
 .summary-row:last-child { padding-bottom: 4rpx; }
 .label, .metadata { display: block; color: var(--yn-muted); }
+.metadata { display: flex; align-items: baseline; gap: 8rpx; }
 .label { margin-bottom: 5rpx; font-size: 24rpx; }
-.medication-link { color: var(--yn-accent-hover); }
+.medication-link { display: inline-flex; align-items: center; gap: 4rpx; color: var(--yn-accent-hover); }
+.demo-tag { color: #8a968f; font-size: 20rpx; font-weight: 500; }
 .metadata { margin-top: 5rpx; font-size: 23rpx; line-height: 1.45; }
 .timeline-heading { margin: 28rpx 0 14rpx; }
 .date-group { margin-top: 16rpx; }
@@ -206,11 +209,12 @@ onShow(() => {
 .event { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 14rpx 12rpx; border-bottom: 1rpx solid var(--yn-line); }
 .event-info { flex: 1; min-width: 0; }
 .kind, .event-title { display: block; overflow-wrap: anywhere; }
+.kind-row { display: flex; align-items: baseline; gap: 8rpx; }
 .kind { color: var(--yn-accent-hover); font-size: 23rpx; font-weight: 650; }
 .event-title { margin-top: 4rpx; font-size: 28rpx; font-weight: 700; line-height: 1.45; }
-.arrow { flex: none; color: var(--yn-accent-hover); font-size: 36rpx; }
+.arrow { flex: none; width: 28rpx; height: 28rpx; }
 .state { padding: 16rpx; border: 1rpx solid var(--yn-line); border-radius: 8rpx; color: var(--yn-muted); font-size: 25rpx; line-height: 1.55; }
-.state .link { display: block; margin-top: 8rpx; }
+.state .link { margin-top: 8rpx; }
 .profile-state { margin: 8rpx 0; color: var(--yn-muted); font-size: 24rpx; }
 .error-state { background: var(--yn-hover); }
 .text-button { display: inline-block; margin: 0 0 0 8rpx; padding: 0 8rpx; background: transparent; color: var(--yn-accent-hover); font-size: 24rpx; line-height: 42rpx; }

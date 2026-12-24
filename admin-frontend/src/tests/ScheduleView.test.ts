@@ -89,7 +89,7 @@ describe('combined scheduling workbench', () => {
       expect(wrapper.get('.global-scope').text()).toContain('本周将覆盖 2 个科室、3 位医生')
       expect(wrapper.get('.department-summary').text()).toContain('全科')
       expect(wrapper.get('.department-summary').text()).toContain('皮肤科')
-      expect(wrapper.get('[aria-label="全科的候选医生"]').text()).toContain('周明 · 皮肤科')
+      expect(wrapper.get('[aria-label="全科的候选医生"]').text()).toContain('周明 皮肤科')
       expect(wrapper.findAllComponents(SelectStub).map(item => item.props('modelValue'))).toEqual([
         ['全科', '皮肤科'], ['DOC_001', 'DOC_002'], ['DOC_002'],
       ])

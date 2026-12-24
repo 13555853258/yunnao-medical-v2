@@ -3,7 +3,7 @@
   <view v-if="notices.length" class="consult-inbox">
     <navigator v-for="notice in notices" :key="notice.id" :url="notice.url" class="notice"
       @tap="read(notice.id)">
-      <text>{{ notice.doctor }} 已回复您的问诊</text><text>查看 ›</text>
+      <text>{{ notice.doctor }} 已回复您的问诊</text><view class="notice-action"><text>查看</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
     </navigator>
   </view>
 </template>
@@ -57,5 +57,6 @@ onUnmounted(stop)
 <style scoped>
 .consult-inbox { margin-bottom: 20rpx; border: 1rpx solid var(--yn-teal-border); background: var(--yn-teal-light); }
 .notice { display: flex; gap: 12rpx; justify-content: space-between; align-items: center; padding: 18rpx; color: var(--yn-ink); font-size: 26rpx; }
-.notice text:last-child { flex: none; color: var(--yn-teal-mark); }
+.notice-action { display: flex; align-items: center; gap: 6rpx; flex: none; color: var(--yn-teal-mark); }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 </style>

@@ -88,6 +88,7 @@ it('only starts checked-in appointments and reuses the request ID after a lost r
         { appointment_id: 'APPT_2', status: 'BOOKED', checked_in_at_ms: 1000 },
       ],
     })
+    .mockResolvedValueOnce({ items: [] })
     .mockRejectedValueOnce(Error('timeout'))
     .mockResolvedValueOnce(encounter)
   await render(Queue)
@@ -97,20 +98,23 @@ it('only starts checked-in appointments and reuses the request ID after a lost r
   expect(push).not.toHaveBeenCalled()
   await wrapper.get('td button').trigger('click')
   await flushPromises()
-  expect(gateway.mock.calls[1]).toEqual([
+  expect(gateway.mock.calls[2]).toEqual([
     root + '/appointments/APPT_2/start',
     { method: 'POST', requestId: expect.any(String) },
   ])
-  expect(gateway.mock.calls[2]).toEqual(gateway.mock.calls[1])
+  expect(gateway.mock.calls[3]).toEqual(gateway.mock.calls[2])
   expect(push).toHaveBeenCalledWith('/outpatient/ENC_1')
 })
 
 it('opens a previous encounter without starting a new appointment', async () => {
   route.query = { scope: 'active' }
-  gateway.mockResolvedValueOnce({ total: 1, appointments: [encounter] })
+  gateway
+    .mockResolvedValueOnce({ total: 1, appointments: [encounter] })
+    .mockResolvedValueOnce({ items: [] })
   await render(Queue)
   await wrapper.get('td button').trigger('click')
-  expect(gateway).toHaveBeenCalledExactlyOnceWith(root + '/appointments?scope=active&limit=20&offset=0')
+  expect(gateway).toHaveBeenCalledWith(root + '/appointments?scope=active&limit=20&offset=0')
+  expect(gateway).toHaveBeenCalledWith(root + '/call-queue')
   expect(push).toHaveBeenCalledWith('/outpatient/ENC_1')
 })
 

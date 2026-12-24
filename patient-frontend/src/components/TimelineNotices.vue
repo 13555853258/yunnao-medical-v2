@@ -2,7 +2,7 @@
   <navigator v-if="alerts.length" class="alerts" url="/pages/timeline/index?unread=1">
     <view class="line">
       <text class="summary">{{ alerts[0].notice }}{{ alerts.length > 1 ? '，另有 ' + (alerts.length - 1) + ' 条未读动态' : '' }}</text>
-      <text class="link">查看 ›</text>
+      <view class="link"><text>查看</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
     </view>
   </navigator>
 </template>
@@ -46,5 +46,6 @@ onUnmounted(stop)
 <style scoped>
 .line { display: flex; align-items: center; gap: 12rpx; justify-content: space-between; }
 .alerts { padding: 18rpx 20rpx; margin-bottom: 20rpx; border: 1rpx solid var(--yn-teal-border); background: var(--yn-teal-light); color: var(--yn-ink); font-size: 26rpx; }
-.link { color: var(--yn-teal-mark); flex: none; }
+.link { display: flex; align-items: center; gap: 6rpx; color: var(--yn-teal-mark); flex: none; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 </style>

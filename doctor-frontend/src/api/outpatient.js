@@ -14,6 +14,22 @@ export function startVisit(appointmentId, requestId) {
   })
 }
 
+export async function listCallQueue() {
+  const result = await gateway(root + '/call-queue')
+  return result?.items || []
+}
+
+const appointmentAction = (appointmentId, action) =>
+  gateway(root + '/appointments/' + encodeURIComponent(appointmentId) + '/' + action, {
+    method: 'POST',
+  })
+
+export const callAppointment = (appointmentId) => appointmentAction(appointmentId, 'call')
+export const skipAppointment = (appointmentId) => appointmentAction(appointmentId, 'skip')
+export const requeueAppointment = (appointmentId) => appointmentAction(appointmentId, 'requeue')
+export const callNextPatient = (requestId) =>
+  gateway(root + '/call-next', { method: 'POST', requestId })
+
 export const getVisit = (id) => gateway(visitPath(id))
 export const getChart = async (id) => (await gateway(visitPath(id) + '/chart')).record
 export const saveDraft = (id, data, requestId) =>

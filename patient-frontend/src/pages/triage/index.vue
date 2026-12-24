@@ -22,7 +22,7 @@
         <view>
           <text class="slot-name">{{ slot.doctorName }} {{ slot.title || '' }}</text>
           <view class="slot-meta">
-            <text class="muted">{{ slot.date }} · {{ slot.timeSlot }}</text>
+            <text class="muted">{{ slot.date }}　{{ slot.timeSlot }}</text>
             <text class="slot-fee">挂号费 ￥{{ DEMO_REGISTRATION_FEE_CNY }}</text>
           </view>
         </view>
