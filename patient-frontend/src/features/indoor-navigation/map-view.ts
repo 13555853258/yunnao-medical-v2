@@ -428,7 +428,8 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
     ctx.stroke()
   }
 
-  function marker(p: Position, color: string, label: string) {
+  type MarkerIcon = 'start' | 'stop' | 'transfer' | 'position' | number
+  function marker(p: Position, color: string, icon: MarkerIcon) {
     if (p.floor !== floor) return
     const [x, y] = point(p.x, p.z)
     ctx.beginPath()
@@ -438,9 +439,54 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
     ctx.lineWidth = 2
     ctx.strokeStyle = '#fff'
     ctx.stroke()
+    ctx.save()
+    ctx.strokeStyle = '#fff'
     ctx.fillStyle = '#fff'
-    ctx.font = 'bold 10px sans-serif'
-    ctx.fillText(label, x, y)
+    ctx.lineWidth = 1.6
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    if (icon === 'start') {
+      ctx.beginPath()
+      ctx.moveTo(x - 3.5, y + 4)
+      ctx.lineTo(x - 3.5, y - 4.5)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(x - 3.5, y - 4.5)
+      ctx.lineTo(x + 3.5, y - 2.5)
+      ctx.lineTo(x - 3.5, y - .5)
+      ctx.closePath()
+      ctx.fill()
+    } else if (icon === 'stop') {
+      ctx.beginPath()
+      ctx.arc(x, y, 3.2, 0, 2 * Math.PI)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x, y, 1.2, 0, 2 * Math.PI)
+      ctx.fill()
+    } else if (icon === 'transfer') {
+      ctx.beginPath()
+      ctx.moveTo(x - 2.8, y + 4)
+      ctx.lineTo(x - 2.8, y - 4)
+      ctx.moveTo(x - 5, y - 1.2)
+      ctx.lineTo(x - 2.8, y - 4)
+      ctx.lineTo(x - .6, y - 1.2)
+      ctx.moveTo(x + 2.8, y - 4)
+      ctx.lineTo(x + 2.8, y + 4)
+      ctx.moveTo(x + .6, y + 1.2)
+      ctx.lineTo(x + 2.8, y + 4)
+      ctx.lineTo(x + 5, y + 1.2)
+      ctx.stroke()
+    } else if (icon === 'position') {
+      ctx.beginPath()
+      ctx.arc(x, y, 3.2, 0, 2 * Math.PI)
+      ctx.fill()
+    } else {
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 10px sans-serif'
+      ctx.fillText(String(icon), x, y)
+    }
+    ctx.restore()
   }
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -455,19 +501,19 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
   }
   for (let i = 1; i < route.length; i++) {
     if (route[i].floor !== route[i - 1].floor) {
-      marker(route[i - 1], '#437493', '⇅')
-      marker(route[i], '#437493', '⇅')
+      marker(route[i - 1], '#437493', 'transfer')
+      marker(route[i], '#437493', 'transfer')
     }
   }
-  stops.forEach((room, index) => marker(room, '#00806e', stops.length > 1 ? String(index + 1) : '终'))
-  if (start) marker(start, '#d64d4a', '起')
+  stops.forEach((room, index) => marker(room, '#00806e', stops.length > 1 ? index + 1 : 'stop'))
+  if (start) marker(start, '#d64d4a', 'start')
   if (frame && frame.position.floor === floor) {
     const [x, y] = point(frame.position.x, frame.position.z)
     ctx.beginPath()
     ctx.arc(x, y, 15, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(234,79,56,.24)'
     ctx.fill()
-    marker(frame.position, '#eb5039', '●')
+    marker(frame.position, '#eb5039', 'position')
   }
   return labels
 }

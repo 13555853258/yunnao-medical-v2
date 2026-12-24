@@ -2,7 +2,7 @@
   <view class="page">
     <view class="header">
       <text class="title">药费订单</text>
-      <navigator class="text-link" url="/pages/billing/wallet">预存钱包 ›</navigator>
+      <navigator class="text-link" url="/pages/billing/wallet"><text>预存钱包</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </view>
     <view class="header">
       <text class="muted">共 {{ total }} 笔订单，按开单时间排序</text>
@@ -19,7 +19,7 @@
       <text class="muted">订单编号　{{ order.order_no }}</text>
       <view class="row">
         <text class="price">{{ money(order.total_amount_cents) }}</text>
-        <text class="text-link">{{ order.status === 'PAID' ? '查看取药码' : ['UNPAID','FAILED'].includes(order.status) ? '去缴费' : '查看详情' }} ›</text>
+        <view class="text-link"><text>{{ order.status === 'PAID' ? '查看取药码' : ['UNPAID','FAILED'].includes(order.status) ? '去缴费' : '查看详情' }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
       </view>
     </navigator>
     <view v-if="!orders.length && !error" class="empty">{{ loading ? '正在查询药费订单…' : '暂无药费订单' }}</view>

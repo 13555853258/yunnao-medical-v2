@@ -10,7 +10,7 @@
       <view class="panel">
         <view class="header">
           <text class="label">可用余额</text>
-          <navigator class="text-link" url="/pages/billing/orders">药费订单 ›</navigator>
+          <navigator class="text-link" url="/pages/billing/orders"><text>药费订单</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
         </view>
         <text class="amount">{{ money(account.balance_cents) }}</text>
         <view class="actions">
@@ -52,7 +52,7 @@
           <view>
             <text>{{ ledgerTitle[entry.change_type] || '余额变动' }}</text>
             <text class="muted">{{ timestamp(entry.created_at_ms) }}</text>
-            <navigator v-if="entry.related_order_no" :url="orderDetailUrl(entry.related_order_no)" class="text-link">查看订单 ›</navigator>
+            <navigator v-if="entry.related_order_no" :url="orderDetailUrl(entry.related_order_no)" class="text-link"><text>查看订单</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
           </view>
           <view class="value">
             <text class="delta">{{ entry.delta_cents > 0 ? '+' : '−' }}{{ money(Math.abs(entry.delta_cents)) }}</text>

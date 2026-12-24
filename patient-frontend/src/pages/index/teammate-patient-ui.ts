@@ -49,18 +49,18 @@ interface TeammateSlot extends ScheduleAvailabilityWithTriage {
 }
 
 const quickServices = [
-  { name: '检查导航', desc: '检查进度与排队导航', tone: 'mint', mark: '检' },
-  { name: '预约挂号', desc: '选择医生与时段', tone: 'blue', icon: '005', aliases: ['门诊排班'] },
-  { name: '就诊报到', desc: '到院快速签到', tone: 'orange', icon: '006' },
-  { name: '我的处方', desc: '查看处方与用药', tone: 'purple', mark: '方' },
-  { name: '报告查询', desc: USE_UNIFIED_GATEWAY ? '检查缴费与报告' : '检验检查结果', tone: 'cyan', icon: '008', aliases: ['检查报告', '检查缴费'] },
-  { name: '预约记录', desc: '查看预约详情', tone: 'pink', icon: '009', aliases: ['挂号记录'] },
-  { name: '危急值提醒', desc: '查看检验预警', tone: 'danger', mark: '!' },
-  ...(USE_UNIFIED_GATEWAY ? [{ name: '缴费取药', desc: '药费与取药码', tone: 'purple', icon: '007', aliases: ['自助缴费', '取药', '支付', '退款'] }] : []),
-  { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: USE_UNIFIED_GATEWAY ? [] : ['自助缴费', '取药'] },
-  { name: '智能随访', desc: '查看随访计划', tone: 'cyan', mark: '随', aliases: ['AI智能随访'] },
-  { name: '用药助手', desc: '查药品资料并咨询用药问题', tone: 'purple', mark: '药', aliases: ['药品识别', '用药问答'] },
-  { name: '院内导航', desc: '查找科室和路线', tone: 'mint', mark: '⌖' },
+  { name: '检查导航', desc: '检查进度与排队导航', tone: 'mint', icon: '/static/icons/portal/route.svg' },
+  { name: '预约挂号', desc: '选择医生与时段', tone: 'blue', icon: '/static/teammate/icons/line-icon-005.svg', aliases: ['门诊排班'] },
+  { name: '就诊报到', desc: '到院快速签到', tone: 'orange', icon: '/static/teammate/icons/line-icon-006.svg' },
+  { name: '我的处方', desc: '查看处方与用药', tone: 'purple', icon: '/static/icons/portal/prescription.svg' },
+  { name: '报告查询', desc: USE_UNIFIED_GATEWAY ? '检查缴费与报告' : '检验检查结果', tone: 'cyan', icon: '/static/teammate/icons/line-icon-008.svg', aliases: ['检查报告', '检查缴费'] },
+  { name: '预约记录', desc: '查看预约详情', tone: 'pink', icon: '/static/teammate/icons/line-icon-009.svg', aliases: ['挂号记录'] },
+  { name: '危急值提醒', desc: '查看检验预警', tone: 'danger', icon: '/static/icons/portal/alert.svg' },
+  ...(USE_UNIFIED_GATEWAY ? [{ name: '缴费取药', desc: '药费与取药码', tone: 'purple', icon: '/static/teammate/icons/line-icon-007.svg', aliases: ['自助缴费', '取药', '支付', '退款'] }] : []),
+  { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', icon: '/static/icons/portal/help.svg', aliases: USE_UNIFIED_GATEWAY ? [] : ['自助缴费', '取药'] },
+  { name: '智能随访', desc: '查看随访计划', tone: 'cyan', icon: '/static/icons/portal/followup.svg', aliases: ['AI智能随访'] },
+  { name: '用药助手', desc: '查药品资料并咨询用药问题', tone: 'purple', icon: '/static/icons/portal/medicine.svg', aliases: ['药品识别', '用药问答'] },
+  { name: '院内导航', desc: '查找科室和路线', tone: 'mint', icon: '/static/icons/portal/compass.svg' },
 ]
 
 const searchableServices = [
@@ -127,7 +127,7 @@ function doctorCard(doctor: Doctor, departmentName: string): TeammateDoctor {
     ...doctor,
     avatar: doctorAvatarUrl(doctor.id, avatar, API_BASE_URL),
     fee: doctor.fee ?? DEMO_REGISTRATION_FEE_CNY,
-    hospital: '云脑医疗 · ' + departmentName,
+    hospital: '云脑医疗，' + departmentName,
     dept: departmentName,
     intro: doctor.introduction || doctor.specialty || '门诊医生',
   }
@@ -150,7 +150,7 @@ function mapTriageDoctor(
     departmentName: doctor?.departmentName || departmentName,
     specialty: doctor?.specialty || '',
     introduction: doctor?.introduction || '',
-    hospital: '云脑医疗 · ' + departmentName,
+    hospital: '云脑医疗，' + departmentName,
     dept: departmentName,
     intro: doctor?.introduction || doctor?.specialty || '',
     triageSlotId: slot.slotId,
@@ -628,7 +628,7 @@ export function useTeammatePatientUi() {
     categories, visibleDepartments, dateOptions, filteredSlots,
     coreCards: [
       { key: 'online', label: '专业医生在线服务', title: '在线就诊', desc: '在线咨询医生', link: '立即咨询', tone: 'mint' },
-      { key: 'ai', label: '智能分诊 · 就医建议', title: 'AI 导诊', desc: '描述症状，获取就诊建议', link: '开始导诊', tone: 'peach' },
+      { key: 'ai', label: '智能分诊与就医建议', title: 'AI 导诊', desc: '描述症状，获取就诊建议', link: '开始导诊', tone: 'peach' },
     ],
     quickServices,
     showToast, goDepartments, openFeature, openDoctor, startAiGuide, bookDoctor,

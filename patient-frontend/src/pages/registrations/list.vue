@@ -10,10 +10,13 @@
         <text class="status">{{ bookingStatus(r) }}</text>
       </view>
       <text class="doctor">{{ r.doctorName }} 医生</text>
-      <view class="time">{{ r.registrationDate }}　{{ r.timeSlot }}</view>
+      <view class="time"><text>{{ r.registrationDate }}</text><text class="time-slot">{{ r.timeSlot }}</text></view>
       <view class="foot">
-        预约编号 {{ typeof r.id === 'number' ? 'YN' + String(r.id).padStart(6, '0') : r.id }}
-        <text>{{ checkingIn && canCheckIn(r) ? '去报到 ›' : '查看详情 ›' }}</text>
+        <text>预约编号 {{ typeof r.id === 'number' ? 'YN' + String(r.id).padStart(6, '0') : r.id }}</text>
+        <view class="foot-link">
+          <text>{{ checkingIn && canCheckIn(r) ? '去报到' : '查看详情' }}</text>
+          <image class="icon-svg foot-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+        </view>
       </view>
     </view>
     <view v-if="loading && !list.length" class="empty">正在查询预约</view>
@@ -73,9 +76,12 @@ onShow(load)
 .head { display: flex; justify-content: space-between; gap: 16rpx; color: var(--yn-ink); font-size: 25rpx; font-weight: 700; }
 .status { flex: none; padding: 6rpx 12rpx; border-radius: 4rpx; background: #EAF3ED; color: var(--yn-teal-mark); font-size: 20rpx; }
 .doctor { display: block; margin: 20rpx 0 11rpx; color: var(--yn-ink); font-size: 30rpx; font-weight: 700; }
-.time { color: var(--yn-teal-text); font-size: 24rpx; }
-.foot { margin-top: 20rpx; padding-top: 17rpx; border-top: 1rpx solid var(--yn-line); color: var(--yn-muted); font-size: 20rpx; }
-.foot text { float: right; color: var(--yn-teal-mark); }
+.time { display: flex; align-items: baseline; gap: 12rpx; color: var(--yn-teal-text); font-size: 24rpx; }
+.time-slot { color: var(--yn-muted); }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 20rpx; padding-top: 17rpx; border-top: 1rpx solid var(--yn-line); color: var(--yn-muted); font-size: 20rpx; }
+.foot-link { display: inline-flex; flex: none; align-items: center; gap: 4rpx; }
+.foot-link text { color: var(--yn-teal-mark); }
+.foot-arrow { width: 22rpx; height: 22rpx; }
 .empty { padding: 170rpx 0; color: var(--yn-muted); text-align: center; font-size: 23rpx; }
 .check-in-note { margin-bottom: 16rpx; color: var(--yn-teal-text); font-size: 24rpx; }
 .load-more { margin: 20rpx auto 0; background: var(--yn-accent); color: var(--yn-accent-ink); font-size: 25rpx; }
@@ -89,7 +95,7 @@ onShow(load)
 .status { border-radius: 4rpx; background: #E6F0EA; color: #477F6B; }
 .time { color: #202621; }
 .foot { border-top-color: #D5DAD6; color: #4D5751; }
-.foot text { color: #477F6B; }
+.foot-link text { color: #477F6B; }
 .empty { color: #4D5751; }
 </style>
 

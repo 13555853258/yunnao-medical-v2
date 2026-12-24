@@ -41,7 +41,7 @@
 
       <view v-for="group in groupedPending" :key="group.planId" class="task-group">
         <view class="group-head" @tap="toggleGroup(group.planId)">
-          <view class="group-icon">访</view>
+          <view class="group-icon"><image class="care-icon" src="/static/icons/care/calendar-check.svg" mode="aspectFit" aria-hidden="true" /></view>
           <view class="group-main">
             <text class="group-title">{{ group.name }}</text>
             <text class="group-desc">{{ group.items.length }} 次待填写</text>
@@ -79,11 +79,11 @@
       <text class="section-desc">这里显示医生安排的随访节奏，以及你已经完成了多少次。</text>
 
       <view v-for="item in plans" :key="item.id" class="plan-card">
-        <view class="plan-icon">访</view>
+        <view class="plan-icon"><image class="care-icon" src="/static/icons/care/calendar-check.svg" mode="aspectFit" aria-hidden="true" /></view>
         <view class="plan-main">
           <text class="plan-name">{{ displayPlanName(item.disease) }}</text>
           <text class="plan-meta">{{ displayPlanType(item.planType) }}　共 {{ item.totalTimes || 0 }} 次{{ item.demo ? '（演示）' : '' }}</text>
-          <navigator v-if="item.encounterId" class="source-visit" :url="recordDetailUrl(item.encounterId, 'outpatient')">查看对应门诊病历 ›</navigator>
+          <navigator v-if="item.encounterId" class="source-visit" :url="recordDetailUrl(item.encounterId, 'outpatient')"><text>查看对应门诊病历</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
           <view class="progress">
             <i :style="{ width: progress(item) + '%' }"></i>
           </view>
@@ -320,7 +320,9 @@ onMounted(loadData)
 </script>
 
 <style scoped>
-.source-visit { color: var(--yn-teal-mark); margin-top: 12rpx; font-size: 25rpx; }
+.source-visit { display: flex; align-items: center; gap: 6rpx; color: var(--yn-teal-mark); margin-top: 12rpx; font-size: 25rpx; }
+.care-icon { width: 30rpx; height: 30rpx; display: block; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .page{height:100vh;background:var(--yn-canvas);color:var(--yn-teal-ink);box-sizing:border-box;padding:28rpx}
 .hero{padding:34rpx;border-radius:34rpx;background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}
 .tag,.title,.sub{display:block}.tag,.section-tag{font-size:19rpx;letter-spacing:3rpx;opacity:.75}.title{font-size:42rpx;font-weight:850;margin:12rpx 0}.sub{font-size:24rpx;line-height:1.7}

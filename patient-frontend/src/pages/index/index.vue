@@ -4,8 +4,8 @@
     <template v-if="view === 'home'">
       <view class="hero-header"><image class="hero-header-image" src="/static/teammate/R.jpg" mode="aspectFill" /><view class="hero-header-mask"></view><view class="hero-header-inner">
         <view class="status-bar" aria-hidden="true"></view>
-        <view class="search-row"><view class="location"><image class="icon-svg" src="/static/teammate/icons/line-icon-001.svg" mode="aspectFit" />云脑医院<text class="down">▾</text></view><view class="search-box"><input v-model="homeSearchText" placeholder="搜索医生、科室、疾病或服务" confirm-type="search" @confirm="submitHomeSearch"/><button aria-label="搜索" @tap="submitHomeSearch"><image class="icon-svg" src="/static/teammate/icons/line-icon-002.svg" mode="aspectFit" /></button></view><button class="message-btn" @tap="showToast('暂无新消息')"><image class="icon-svg" src="/static/teammate/icons/line-icon-003.svg" mode="aspectFit" /><text class="message-dot"></text></button></view>
-        <view class="hero-title-box"><view class="hero-copy"><view class="html-p">云脑医疗 · 您身边的健康管家</view><view class="html-h1">健康服务<br/>从这里开始</view><text>便捷就医，让关怀触手可及</text></view></view>
+        <view class="search-row"><view class="location"><image class="icon-svg" src="/static/teammate/icons/line-icon-001.svg" mode="aspectFit" />云脑医院<image class="icon-svg location-arrow" src="/static/teammate/icons/line-icon-016.svg" mode="aspectFit" /></view><view class="search-box"><input v-model="homeSearchText" placeholder="搜索医生、科室、疾病或服务" confirm-type="search" @confirm="submitHomeSearch"/><button aria-label="搜索" @tap="submitHomeSearch"><image class="icon-svg" src="/static/teammate/icons/line-icon-002.svg" mode="aspectFit" /></button></view><button class="message-btn" @tap="showToast('暂无新消息')"><image class="icon-svg" src="/static/teammate/icons/line-icon-003.svg" mode="aspectFit" /><text class="message-dot"></text></button></view>
+        <view class="hero-title-box"><view class="hero-copy"><view class="html-p">云脑医疗，您身边的健康管家</view><view class="html-h1">健康服务<br/>从这里开始</view><text>便捷就医，让关怀触手可及</text></view></view>
       </view></view>
       <view class="main-content">
         <view v-if="homeServiceResults.length" class="quick-section">
@@ -22,31 +22,30 @@
         <PatientVisitGuidance v-if="consultInboxVisible && USE_UNIFIED_GATEWAY" />
         <ConsultInbox v-if="consultInboxVisible" />
         <view class="core-services">
-          <view class="section-heading"><view class="html-h2">核心服务</view><text class="heading-en">Core Services</text></view>
+          <view class="section-heading"><view class="html-h2">核心服务</view></view>
           <view class="core-grid">
-            <button class="core-card mint" @tap="openFeature('在线就诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">专业医生在线服务</text><text class="round-arrow">↗</text></view><view class="html-h3">在线就诊</view><view class="html-p">在线咨询医生</view><text class="card-bottom-link">立即咨询 <text class="html-b">→</text></text></view></button>
-            <button class="core-card peach" @tap="openFeature('AI 导诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">智能分诊 · 就医建议</text><text class="round-arrow">↗</text></view><view class="html-h3">AI 导诊</view><view class="html-p">描述症状，获取就诊建议</view><text class="card-bottom-link">开始导诊 <text class="html-b">→</text></text></view></button>
+            <button class="core-card mint" @tap="openFeature('在线就诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">专业医生在线服务</text><image class="icon-svg round-arrow" src="/static/icons/portal/arrow-up-right.svg" mode="aspectFit" aria-hidden="true" /></view><view class="html-h3">在线就诊</view><view class="html-p">在线咨询医生</view><view class="card-bottom-link">立即咨询<image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view></button>
+            <button class="core-card peach" @tap="openFeature('AI 导诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">智能分诊与就医建议</text><image class="icon-svg round-arrow" src="/static/icons/portal/arrow-up-right.svg" mode="aspectFit" aria-hidden="true" /></view><view class="html-h3">AI 导诊</view><view class="html-p">描述症状，获取就诊建议</view><view class="card-bottom-link">开始导诊<image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view></button>
           </view>
         </view>
-        <view class="quick-section"><view class="section-heading"><view class="html-h2">便捷服务</view><text class="heading-en">Quick Access</text></view><view class="quick-grid">
+        <view class="quick-section"><view class="section-heading"><view class="html-h2">便捷服务</view></view><view class="quick-grid">
           <button v-for="service in quickServices" :key="service.name" class="quick-item" @tap="openFeature(service.name)">
             <view class="quick-icon" :class="service.tone" aria-hidden="true">
-              <image v-if="service.icon" class="icon-svg" :src="`/static/teammate/icons/line-icon-${service.icon}.svg`" mode="aspectFit" />
-              <text v-else class="quick-mark">{{ service.mark }}</text>
+              <image v-if="service.icon" class="icon-svg" :src="service.icon" mode="aspectFit" />
             </view>
             <view class="html-strong">{{ service.name }}</view>
             <text class="html-small">{{ service.desc }}</text>
           </button>
           <button class="quick-item" @tap="openPostVisitFeedback">
-            <view class="quick-icon feedback" aria-hidden="true"><text class="quick-mark">评</text></view>
+            <view class="quick-icon mint" aria-hidden="true"><image class="icon-svg" src="/static/icons/portal/feedback.svg" mode="aspectFit" /></view>
             <view class="html-strong">就诊后反馈</view>
             <text class="html-small">{{ feedbackCandidates.length ? '待提交反馈' : '完成后评价' }}</text>
           </button>
         </view></view>
         <view v-if="feedbackExpanded" class="post-visit-feedback">
-          <view class="section-heading"><view class="html-h2">就诊后反馈</view><text class="heading-en">VISIT FEEDBACK</text></view>
+          <view class="section-heading"><view class="html-h2">就诊后反馈</view></view>
           <view v-if="feedbackCandidates.length" class="feedback-context">
-            <text>{{ feedbackCandidates[0].doctorName }} · {{ feedbackCandidates[0].department }}</text>
+            <view class="feedback-context-main"><text>{{ feedbackCandidates[0].doctorName }}</text><text class="feedback-dept">{{ feedbackCandidates[0].department }}</text></view>
             <text class="feedback-time">{{ feedbackCandidates[0].date }} {{ feedbackCandidates[0].timeSlot }}</text>
           </view>
           <text v-if="!feedbackCandidates.length" class="feedback-empty">完成一次就诊后，可以在这里评价导诊推荐是否合适。</text>
@@ -78,7 +77,7 @@
       <view class="subpage-header" :class="{ 'ai-subpage-header': view==='ai' }" :style="subpageHeaderStyle">
         <view class="subpage-status-spacer" :style="subpageStatusStyle"></view>
         <view class="subpage-nav-row" :style="subpageNavStyle">
-          <button class="back-button" @tap="back" aria-label="返回"><text class="back-arrow" aria-hidden="true">‹</text></button>
+          <button class="back-button" @tap="back" aria-label="返回"><image class="icon-svg back-arrow" src="/static/teammate/icons/line-icon-014.svg" mode="aspectFit" /></button>
           <view class="html-strong">{{ view==='departments' ? '预约挂号' : view==='ai' ? 'AI 导诊' : '医生主页' }}</view>
           <text class="header-placeholder"></text>
         </view>
@@ -98,7 +97,7 @@
                     <image class="icon-svg" src="/static/teammate/icons/line-icon-017.svg" mode="aspectFit" v-else />
                   </view>
                   <view class="doctor-mini-info"><view class="html-strong">{{ doctor.name }} <text class="html-small">{{ doctor.title }}</text></view><text class="html-em">{{ doctor.specialty }}</text></view>
-                  <text class="mini-arrow">›</text>
+                  <image class="icon-svg mini-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
                 </button>
               </view>
             </view>
@@ -159,7 +158,7 @@
                   </view>
                   <view class="ai-slot-summary">
                     <view v-for="slot in doctor.triageSlots" :key="slot.slotId" class="ai-slot-row">
-                      <text>{{ slot.date }} · {{ slot.timeSlot }}</text><text>剩余 {{ slot.remaining }} 个号源</text>
+                      <view class="ai-slot-when"><text>{{ slot.date }}</text><text class="ai-slot-time">{{ slot.timeSlot }}</text></view><text>剩余 {{ slot.remaining }} 个号源</text>
                     </view>
                   </view>
                   <view class="ai-doctor-bottom">
@@ -217,11 +216,11 @@
             </button>
           </view>
           <view class="booking-filters">
-            <button v-for="filter in ['全部时段','上午','下午']" :key="filter" :class="{active:selectedTime===filter}" @tap="selectedTime=filter">{{ filter }} <text v-if="filter!=='全部时段'">⌄</text></button>
+            <button v-for="filter in ['全部时段','上午','下午']" :key="filter" :class="{active:selectedTime===filter}" @tap="selectedTime=filter">{{ filter }}<image v-if="filter!=='全部时段'" class="icon-svg filter-arrow" src="/static/teammate/icons/line-icon-016.svg" mode="aspectFit" aria-hidden="true" /></button>
           </view>
           <view class="booking-notice">请选择有号日期及就诊时段，提交后生成预约记录。</view>
           <view class="slot-list">
-            <view class="slot-list-title"><view class="html-strong">{{ selectedDoctor?.dept }} · 预约号源</view><text>{{ dateOptions[selectedDate]?.date }} {{ dateOptions[selectedDate]?.week }}</text></view>
+            <view class="slot-list-title"><view class="html-strong"><text>{{ selectedDoctor?.dept }}</text><text class="slot-dept-label">预约号源</text></view><text>{{ dateOptions[selectedDate]?.date }} {{ dateOptions[selectedDate]?.week }}</text></view>
             <view v-for="slot in filteredSlots" :key="slot.date+slot.period" class="slot-card">
               <view class="slot-main"><view class="html-strong">{{ slot.period }}门诊</view><text class="slot-remaining">{{ slot.left>0 ? `剩余 ${slot.left} 个号源` : '暂时约满' }}</text></view>
               <view class="slot-price">￥{{ selectedDoctor?.fee ?? 35 }}</view>
@@ -233,11 +232,11 @@
         </view>
       </view>
 
-      <view v-if="view==='departments'" class="subpage-footer"><text>云脑医疗 · 便捷预约每一次安心就诊</text></view>
+      <view v-if="view==='departments'" class="subpage-footer"><text>云脑医疗</text></view>
     </template>
 
-    <view v-if="showBookingConfirm" class="modal-mask" @tap.self="showBookingConfirm=false"><view class="booking-modal"><view class="modal-handle"></view><view class="html-h3">确认预约信息</view><view class="modal-subtitle html-p">请核对本次挂号信息</view><view class="confirm-row"><text>就诊医生</text><view class="html-strong">{{ selectedDoctor?.name }} · {{ selectedDoctor?.title }}</view></view><view class="confirm-row"><text>就诊科室</text><view class="html-strong">{{ selectedDoctor?.dept }}</view></view><view class="confirm-row"><text>就诊日期与时段</text><view class="html-strong">{{ selectedSlot?.date }} · {{ selectedSlot?.timeSlot }}</view></view><view class="confirm-row"><text>挂号费用</text><view class="fee-text html-strong">￥{{ selectedDoctor?.fee ?? 35 }}</view></view><view class="modal-actions"><button class="cancel-button" @tap="showBookingConfirm=false">再看看</button><button class="confirm-button" :disabled="bookingSubmitting" @tap="confirmBooking">{{ bookingSubmitting ? '提交中…' : '确认预约' }}</button></view></view></view>
-    <view v-if="bookingDone" class="success-mask"><view class="success-card"><view class="success-check">✓</view><view class="html-h3">预约提交成功</view><view class="html-p">已为您生成挂号记录</view><button @tap="bookingDone=false;view='home'">返回首页</button><button class="view-record" @tap="viewBookingRecord">完成</button></view></view>
+    <view v-if="showBookingConfirm" class="modal-mask" @tap.self="showBookingConfirm=false"><view class="booking-modal"><view class="modal-handle"></view><view class="html-h3">确认预约信息</view><view class="modal-subtitle html-p">请核对本次挂号信息</view><view class="confirm-row"><text>就诊医生</text><view class="html-strong confirm-pair"><text>{{ selectedDoctor?.name }}</text><text>{{ selectedDoctor?.title }}</text></view></view><view class="confirm-row"><text>就诊科室</text><view class="html-strong">{{ selectedDoctor?.dept }}</view></view><view class="confirm-row"><text>就诊日期与时段</text><view class="html-strong confirm-pair"><text>{{ selectedSlot?.date }}</text><text>{{ selectedSlot?.timeSlot }}</text></view></view><view class="confirm-row"><text>挂号费用</text><view class="fee-text html-strong">￥{{ selectedDoctor?.fee ?? 35 }}</view></view><view class="modal-actions"><button class="cancel-button" @tap="showBookingConfirm=false">再看看</button><button class="confirm-button" :disabled="bookingSubmitting" @tap="confirmBooking">{{ bookingSubmitting ? '提交中…' : '确认预约' }}</button></view></view></view>
+    <view v-if="bookingDone" class="success-mask"><view class="success-card"><view class="success-check"><image class="icon-svg" src="/static/icons/portal/check.svg" mode="aspectFit" aria-hidden="true" /></view><view class="html-h3">预约提交成功</view><view class="html-p">已为您生成挂号记录</view><button @tap="bookingDone=false;view='home'">返回首页</button><button class="view-record" @tap="viewBookingRecord">完成</button></view></view>
     <transition name="toast"><view v-if="toast" class="toast">{{ toast }}</view></transition>
   </view></view>
 

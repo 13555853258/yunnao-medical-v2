@@ -1,7 +1,7 @@
 <template>
   <view class="journey-page">
     <view class="page-header">
-      <button class="header-action" @tap="home">‹ 返回首页</button>
+      <button class="header-action" @tap="home"><image class="header-icon" src="/static/teammate/icons/line-icon-014.svg" mode="aspectFit" /><text>返回首页</text></button>
       <button class="header-action" :disabled="busy || !loggedIn" @tap="refreshCurrent">{{ navigationMode === 'exam' ? '刷新进度' : '刷新地点' }}</button>
     </view>
     <view class="navigation-tabs">
@@ -13,9 +13,9 @@
       <view class="section-title"><text class="heading">回诊导航</text><text class="hint">前往诊室</text></view>
       <text v-if="normalTargetError" class="error" role="alert">{{ normalTargetError }}</text>
       <template v-if="normalTarget">
-        <text class="destination">{{ normalTarget.name }} · {{ normalTarget.floor }}楼</text>
+        <view class="destination-row"><text class="destination">{{ normalTarget.name }}</text><text class="destination-floor">{{ normalTarget.floor }}楼</text></view>
         <text class="hint">请选择您当前所在位置，再规划前往回诊诊室的路线。</text>
-        <button class="location" :disabled="normalBusy" @tap="normalPickerOpen = !normalPickerOpen">{{ normalStart ? '当前位置：' + normalStart.name + ' · ' + normalStart.floor + '楼' : '选择您当前所在的位置' }} ›</button>
+        <button class="location" :disabled="normalBusy" @tap="normalPickerOpen = !normalPickerOpen"><text v-if="normalStart" class="location-text">当前位置：{{ normalStart.name }}<text class="location-floor">{{ normalStart.floor }}楼</text></text><text v-else class="location-text">选择您当前所在的位置</text><image class="location-arrow" src="/static/icons/nav/chevron-down.svg" mode="aspectFit" /></button>
         <LocationPicker v-if="normalPickerOpen" :locations="normalLocations" title="选择您当前的位置" hint="请对照身边的科室或地标确认位置。" :selected-id="normalStartId" @select="selectNormalStart" @close="normalPickerOpen = false" />
         <button :disabled="normalBusy || !normalStart" @tap="planNormalRoute">{{ normalRoute ? '重新规划回诊路线' : '规划回诊路线' }}</button>
       </template>
@@ -30,7 +30,7 @@
         <template v-if="journey.status === 'EMPTY'">
           <text v-if="!hasPending" class="hint">暂时没有待检查项目，医生开单后会显示在这里。</text>
           <template v-else><text class="hint">请选择您实际所在的位置，开始安排检查。</text>
-            <button class="location" :disabled="busy" @tap="originPickerOpen = !originPickerOpen">{{ selectedLocation ? '当前位置：' + selectedLocation.name + ' · ' + selectedLocation.floor + '楼' : '选择您附近的地点' }} ›</button>
+            <button class="location" :disabled="busy" @tap="originPickerOpen = !originPickerOpen"><text v-if="selectedLocation" class="location-text">当前位置：{{ selectedLocation.name }}<text class="location-floor">{{ selectedLocation.floor }}楼</text></text><text v-else class="location-text">选择您附近的地点</text><image class="location-arrow" src="/static/icons/nav/chevron-down.svg" mode="aspectFit" /></button>
             <LocationPicker v-if="originPickerOpen" :locations="locations" title="选择您附近的地标" hint="请对照身边的科室或地标确认位置。" :selected-id="selectedLocationId" @select="selectOrigin" @close="originPickerOpen = false" />
             <button :disabled="busy || !selectedLocation" @tap="start">安排检查路线</button>
           </template>
@@ -69,7 +69,7 @@
           <text v-if="journey.queue.queue_status">排队状态　{{ queueStatusText }}</text>
         </view>
         <view v-if="journey.queue.waiting_count != null || journey.queue.in_service_count != null" class="queue-summary"><view v-if="journey.queue.waiting_count != null"><text class="number">{{ journey.queue.waiting_count }}</text><text>候检人数</text></view><view v-if="journey.queue.in_service_count != null"><text class="number">{{ journey.queue.in_service_count }}</text><text>检查中</text></view></view>
-        <text v-if="journey.queue.my_position != null" class="mine">我的候检位置：第 {{ journey.queue.my_position }} 位 · 前方约 {{ Math.max(0, journey.queue.my_position - 1) }} 人候检</text>
+        <text v-if="journey.queue.my_position != null" class="mine">我的候检位置：第 {{ journey.queue.my_position }} 位，前方约 {{ Math.max(0, journey.queue.my_position - 1) }} 人候检</text>
         <text v-else class="hint">{{ journey.current_task?.arrived_at_ms ? '候检位置更新中，请关注现场叫号。' : '您尚未登记到达，确认到达后查看自己的候检位置。' }}</text>
         <text class="hint">这里只展示人数与您的位置，不展示其他患者名单。现场叫号可能按检查优先级调整。</text>
       </view>
@@ -235,7 +235,7 @@ const currentDestinationName = computed(() => journey.value?.current_task?.room_
   || '检查室')
 const destinationTitle = computed(() => {
   const task = journey.value?.current_task
-  return [...new Set([task?.exam_name?.trim(), task?.room_name?.trim(), journey.value?.queue?.location_name?.trim()].filter(Boolean))].join(' · ')
+  return [...new Set([task?.exam_name?.trim(), task?.room_name?.trim(), journey.value?.queue?.location_name?.trim()].filter(Boolean))].join('，')
     || currentDestinationName.value
 })
 const destinationFloor = computed(() => journey.value?.current_task?.floor != null ? `${journey.value.current_task.floor}楼` : '请核对现场位置')
@@ -243,7 +243,7 @@ const destinationHint = computed(() => {
   const task = journey.value?.current_task
   if (!task) return ''
   if (typeof task.estimated_wait_s === 'number') {
-    return `${destinationFloor.value} · 预计等待约 ${Math.max(0, Math.ceil(task.estimated_wait_s / 60))} 分钟，实际以现场叫号为准`
+    return `${destinationFloor.value}，预计等待约 ${Math.max(0, Math.ceil(task.estimated_wait_s / 60))} 分钟，实际以现场叫号为准`
   }
   if (currentIsFormal.value) return '检验叫号信息以检验科最新状态为准'
   return destinationFloor.value
@@ -449,12 +449,12 @@ onUnmounted(stopPolling)
 </script>
 <style scoped>
 .journey-page{max-width:1140px;margin:auto;padding:12px 16px 32px;color:var(--yn-ink,#233d35);background:var(--yn-neutral,#f4f8f5)}
-.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.panel{display:flex;flex-direction:column;gap:14px;padding:18px;margin:14px 0;background:white;border:1px solid #dde7e1;border-radius:12px}.map-panel{border-radius:12px;overflow:hidden;background:white}.map-note{display:block;padding:0 18px 14px;font-size:12px;color:#60746a}.heading{font-size:18px;font-weight:700}.destination{font-size:20px;font-weight:700}.hint{font-size:12px;color:#60746a;line-height:1.6}.error{padding:12px;background:#fff1ec;color:#a83131;margin-bottom:12px;border-radius:8px}.task{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e6ede8}.mine{color:#277056;font-weight:700}.location{width:100%;padding:12px;border:1px solid #cbdcd2;border-radius:8px;background:white;color:#233d35;text-align:left;line-height:1.6}.location::after{border:0}button{margin:0;background:#477f6b;color:white;font-size:14px}.queue-summary{display:flex;gap:40px}.queue-summary>view{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#60746a}.number{font-size:28px;color:#233d35;font-weight:700}
+.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.panel{display:flex;flex-direction:column;gap:14px;padding:18px;margin:14px 0;background:white;border:1px solid #dde7e1;border-radius:12px}.map-panel{border-radius:12px;overflow:hidden;background:white}.map-note{display:block;padding:0 18px 14px;font-size:12px;color:#60746a}.heading{font-size:18px;font-weight:700}.destination-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}.destination{font-size:20px;font-weight:700}.destination-floor{font-size:14px;font-weight:600;color:#60746a}.hint{font-size:12px;color:#60746a;line-height:1.6}.error{padding:12px;background:#fff1ec;color:#a83131;margin-bottom:12px;border-radius:8px}.task{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e6ede8}.mine{color:#277056;font-weight:700}.location{display:flex;align-items:center;gap:8px;width:100%;padding:12px;border:1px solid #cbdcd2;border-radius:8px;background:white;color:#233d35;text-align:left;line-height:1.6}.location::after{border:0}.location-text{flex:1;min-width:0}.location-floor{margin-left:6px;color:#60746a;font-size:13px}.location-arrow{width:16px;height:16px;flex-shrink:0}button{margin:0;background:#477f6b;color:white;font-size:14px}.queue-summary{display:flex;gap:40px}.queue-summary>view{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#60746a}.number{font-size:28px;color:#233d35;font-weight:700}
 .called-card{display:flex;flex-direction:column;gap:4px;padding:14px;border:1px solid #d6b36a;border-radius:10px;background:#fff8e7;color:#7c5212;font-size:14px;line-height:1.6}.called-title{font-size:18px;font-weight:700}.queue-detail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px 14px;border:1px solid #dce7e1;border-radius:8px;background:#f7faf8;font-size:13px;color:#38574a}.normal-target-panel{margin-top:0}
 
 /* Navigation controls retain separate destinations; the active segment is a page label. */
 .page-header{display:flex;align-items:center;justify-content:space-between;padding:2px 0 12px;gap:12px}
-.header-action{display:flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;border:1px solid #dbe5df;border-radius:18px;background:#fff;color:#496557;font-size:13px;line-height:1.4}
+.header-action{display:flex;align-items:center;justify-content:center;gap:4px;min-height:36px;padding:0 12px;border:1px solid #dbe5df;border-radius:18px;background:#fff;color:#496557;font-size:13px;line-height:1.4}.header-icon{width:15px;height:15px;flex-shrink:0}
 .header-action::after,.nav-pill::after{border:0}
 .navigation-tabs{display:flex;align-items:stretch;gap:5px;padding:5px;margin:0 0 18px;border:1px solid #d8e3dc;border-radius:14px;background:#e9efeb}
 .nav-pill{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-width:0;min-height:44px;padding:10px 12px;border:0;border-radius:10px;font-size:15px;font-weight:500;line-height:1.4}

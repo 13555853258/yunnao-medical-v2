@@ -1,6 +1,6 @@
 <template>
   <view class="previsit">
-    <button class="toggle" @tap="toggle">候诊预问诊（选填）<text>{{ expanded ? '收起' : '填写或查看 ›' }}</text></button>
+    <button class="toggle" @tap="toggle">候诊预问诊（选填）<view class="toggle-action"><text>{{ expanded ? '收起' : '填写或查看' }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></button>
     <view v-if="expanded" class="form">
       <text class="hint">接诊前可以补充近况。只有确认后的摘要会交给接诊医生，不影响排队。急症请立即联系现场医护人员。</text>
       <template v-if="saved">
@@ -131,6 +131,8 @@ button { margin: 0; border-radius: 6rpx; color: var(--yn-teal-mark); background:
 button::after { border: 0; }
 .toggle { background: #fff; padding: 0 22rpx; color: var(--yn-ink); font-size: 28rpx; font-weight: 650; }
 .toggle text { color: var(--yn-teal-mark); font-weight: 400; font-size: 24rpx; }
+.toggle-action { display: flex; align-items: center; gap: 6rpx; flex: none; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .form { padding: 0 22rpx 24rpx; font-size: 26rpx; line-height: 1.55; }
 .hint, .error, .label { display: block; margin: 12rpx 0; }
 .hint { font-size: 24rpx; color: var(--yn-muted); }

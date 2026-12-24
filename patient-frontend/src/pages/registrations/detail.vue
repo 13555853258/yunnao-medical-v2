@@ -19,7 +19,7 @@
     <PrevisitForm v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs != null"
       :key="item.id" :appointment-id="String(item.id)" />
     <view class="visit-time">
-      <view class="time-icon">诊</view>
+      <view class="time-icon"><image class="icon-svg" src="/static/icons/portal/visit.svg" mode="aspectFit" aria-hidden="true" /></view>
       <view class="time-content">
         <text class="time-label">就诊时间</text>
         <text class="time-date">{{ item.registrationDate }}</text>
@@ -247,7 +247,8 @@ function cancel() {
 .sync-error { color: #B7413A; font-size: 24rpx; }
 .refresh { margin-top: 18rpx; background: #fff; color: #477F6B; }
 .visit-time { display: flex; align-items: center; margin-bottom: 18rpx; padding: 24rpx; border: 1rpx solid var(--yn-line); border-left: 6rpx solid var(--yn-teal-mark); background: var(--yn-paper); color: var(--yn-ink); }
-.time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; margin-right: 19rpx; border-radius: 50%; background: #EAF3ED; color: var(--yn-teal-mark); font-size: 27rpx; font-weight: 700; }
+.time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; flex: none; margin-right: 19rpx; border-radius: 50%; background: #EAF3ED; }
+.time-icon .icon-svg { width: 32rpx; height: 32rpx; }
 .time-content { flex: 1; }
 .time-content text { display: block; }
 .time-label { margin-bottom: 7rpx; color: var(--yn-muted); font-size: 22rpx; }

@@ -4,14 +4,13 @@
     <template v-else>
       <text role="alert" class="error">{{ error }}</text>
       <button :disabled="busy" class="primary" @tap="resume">重新加载</button>
-      <navigator :url="recordDetailUrl(resumeId, 'consult')" class="tip">查看已有问诊记录 ›</navigator>
+      <navigator :url="recordDetailUrl(resumeId, 'consult')" class="tip tip-link"><text>查看已有问诊记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </template>
   </view>
   <view v-else-if="!session" class="page intake">
     <view class="banner">
       <image src="/static/teammate/core-online.jpg" mode="aspectFill" class="banner-photo" />
       <view class="banner-copy">
-        <text class="tag">ONLINE CONSULTATION</text>
         <text class="title">在线问诊</text>
         <text class="sub">{{ loadingDoctors ? '正在查询在线医生' : doctors.length ? '当前有 ' + doctors.length + ' 位医生在线' : '真人医生在线接诊' }}</text>
       </view>
@@ -41,7 +40,7 @@
             <text class="sub">{{ doctor ? doctor.departmentName + '　' + doctor.title : '从在线医生中选择' }}</text>
           </view>
           <text class="change">{{ showDoctors ? '收起' : doctor ? '更换' : '选择' }}</text>
-          <text class="arrow" :class="{ expanded: showDoctors }">›</text>
+          <image class="arrow" :src="showDoctors ? '/static/icons/care/chevron-up.svg' : '/static/icons/care/chevron-down.svg'" mode="aspectFit" aria-hidden="true" />
         </button>
         <scroll-view v-if="showDoctors" class="directory" scroll-y>
           <button v-for="item in doctors" :key="item.id" class="choice option"
@@ -86,13 +85,13 @@
         <text class="name">{{ doctorLabel }}</text>
         <text class="status">{{ gatewayRecordStateLabel(session.fsm_state) }}</text>
       </view>
-      <navigator :url="recordDetailUrl(session.session_id, 'consult')" class="record-link">问诊记录 <text class="arrow">›</text></navigator>
+      <navigator :url="recordDetailUrl(session.session_id, 'consult')" class="record-link"><text>问诊记录</text><image class="arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     </view>
     <view v-if="ai && session.fsm_state !== 'S_EMERGENCY'" class="handoff-bar">
       <text class="sub">需要医生进一步判断？</text>
       <button class="link transfer" :disabled="busy" @tap="openHandoff">转真人问诊</button>
     </view>
-    <navigator v-if="origin" class="origin" :url="recordDetailUrl(origin, 'consult')">查看转诊前的 AI 问诊记录 ›</navigator>
+    <navigator v-if="origin" class="origin" :url="recordDetailUrl(origin, 'consult')"><text>查看转诊前的 AI 问诊记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
     <scroll-view class="messages" scroll-y :scroll-into-view="'turn-' + (history.length - 1)">
       <view v-for="(line, index) in history" :id="'turn-' + index" :key="index" class="turn" :class="{ mine: line.from !== '接诊' }">
         <text class="speaker">{{ line.from === '接诊' ? doctorLabel : line.from }}</text>
@@ -116,7 +115,7 @@
           <input v-model="examName" :disabled="busy" placeholder="填写检查项目" placeholder-class="placeholder" />
         </label>
         <picker mode="date" :value="examDate" :end="hospitalDate()" :disabled="busy" @change="examDate = $event.detail.value">
-          <view class="exam-row"><text>报告日期</text><text>{{ examDate }}</text><text class="arrow">›</text></view>
+          <view class="exam-row"><text>报告日期</text><text>{{ examDate }}</text><image class="arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
         </picker>
         <textarea v-model="summary" class="input report" :disabled="busy" :maxlength="2000" placeholder="填写报告结果" placeholder-class="placeholder" />
         <button class="primary" :loading="busy" :disabled="busy || !validExam" @tap="submitExam">{{ ai ? '提交结果' : '提交给医生' }}</button>
@@ -485,7 +484,8 @@ onLoad(async (query) => {
 .name { font-size: 30rpx; font-weight: 650; }
 .sub { margin-top: 4rpx; }
 .choice.manual, .choice.manual-auto { border-top: 1rpx solid var(--yn-rail); }
-.arrow { font-size: 36rpx; line-height: 1; }
+.arrow { width: 28rpx; height: 28rpx; flex: none; display: block; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .specialty { padding: 0 0 22rpx 48rpx; }
 .notice { padding: 28rpx 0; }
 .count, .speaker { font-size: 23rpx; color: var(--yn-subtle); }
@@ -506,12 +506,13 @@ onLoad(async (query) => {
 .primary[disabled] { background: #e5eae7; color: var(--yn-muted); }
 .primary[loading] { background: var(--yn-accent); color: white; }
 .tip { margin-top: 18rpx; text-align: center; }
+.tip-link { display: flex; align-items: center; justify-content: center; gap: 6rpx; }
 .error { color: #a33123; margin: 16rpx 0; font-size: 26rpx; }
 .conversation { display: flex; flex-direction: column; height: calc(100vh - var(--window-top, 0px)); }
 .doctor-bar, .bottom { flex: none; background: var(--yn-paper); padding: 20rpx 24rpx; }
 .handoff-bar, .origin { flex: none; padding: 8rpx 24rpx; background: var(--yn-teal-light); color: var(--yn-teal-text); font-size: 25rpx; }
 .handoff-bar { display: flex; align-items: center; justify-content: space-between; }
-.origin { padding-block: 16rpx; }
+.origin { display: flex; align-items: center; gap: 6rpx; padding-block: 16rpx; }
 .doctor-bar { border-bottom: 1rpx solid var(--yn-line); }
 .avatar { width: 82rpx; height: 82rpx; line-height: 82rpx; text-align: center; font-weight: 700; font-size: 34rpx; color: var(--yn-teal-mark); background: var(--yn-teal-light); border-radius: 50%; }
 .record-link { gap: 6rpx; }

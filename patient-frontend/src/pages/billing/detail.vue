@@ -21,12 +21,12 @@
         <view class="header">
           <text class="amount">{{ money(order.total_amount_cents) }}</text>
           <navigator class="text-link" :url="recordDetailUrl(order.session_id, order.source === 'OUTPATIENT' ? 'outpatient' : 'consult')">
-            {{ order.source === 'OUTPATIENT' ? '门诊病历' : '在线问诊记录' }} ›
+            <text>{{ order.source === 'OUTPATIENT' ? '门诊病历' : '在线问诊记录' }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
           </navigator>
         </view>
         <template v-if="canPay">
           <view class="row">
-            <navigator class="text-link" url="/pages/billing/wallet">预存余额 {{ money(order.current_balance_cents) }} ›</navigator>
+            <navigator class="text-link" url="/pages/billing/wallet"><text>预存余额 {{ money(order.current_balance_cents) }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
             <label class="toggle">
               <text>优先抵扣</text>
               <switch color="#477F6B" :checked="useBalance" :disabled="busy || !order.current_balance_cents" @change="useBalance = !useBalance" />

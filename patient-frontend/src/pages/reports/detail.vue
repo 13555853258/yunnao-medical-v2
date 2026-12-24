@@ -2,7 +2,6 @@
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <template v-if="examId">
       <view class="hero">
-        <text class="tag">EXAMINATION</text>
         <text class="title">{{ order?.name || '门诊检查' }}</text>
         <view class="exam-line"><text class="sub">{{ order && examStatus[order.status] }}</text>
           <button size="mini" class="refresh" :disabled="busy" @tap="refresh">刷新状态</button>
@@ -49,9 +48,8 @@
     </template>
     <template v-else>
     <view class="hero">
-      <text class="tag">REPORT DETAIL</text>
       <text class="title">{{ cleanName(report?.itemName) }}</text>
-      <text class="sub">{{ report?.type || '检查检验' }} · {{ formatTime(report?.completeTime || report?.createTime) }}</text>
+      <view class="sub sub-row"><text>{{ report?.type || '检查检验' }}</text><text>{{ formatTime(report?.completeTime || report?.createTime) }}</text></view>
     </view>
 
     <view class="base-card">
@@ -296,6 +294,7 @@ onUnload(stop)
 .tag { color: var(--yn-muted); font-size: 18rpx; letter-spacing: 2rpx; }
 .title { margin: 8rpx 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); color: var(--yn-ink); font-size: 34rpx; font-weight: 750; }
 .sub { color: var(--yn-muted); font-size: 22rpx; line-height: 1.6; }
+.sub-row { display: flex; flex-wrap: wrap; gap: 6rpx 14rpx; }
 .base-card, .section { margin-top: 16rpx; padding: 22rpx; border: 1rpx solid var(--yn-line); background: var(--yn-paper); }
 .base-card { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
 .base-card view { position: relative; text-align: center; }
