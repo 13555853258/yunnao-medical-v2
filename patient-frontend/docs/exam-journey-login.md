@@ -10,7 +10,7 @@
 
 显式 VITE_LEGACY_BACKEND_ENABLED=true 时保留原 /api/patient/* 协议，不混用令牌。默认 Go 模式不需要启动旧 Java 业务后端。微信真实登录仍需要后端按原要求配置微信凭证和绑定。
 
-默认网关由 VITE_EXAM_API_BASE_URL 指定，小程序必须设置可访问绝对URL；未设置时使用 VITE_API_BASE_URL 或 localhost:8080。本地测试账号 patient_zhang 对应服务端 P10001，以后端实际数据为准。
+默认网关由 VITE_EXAM_API_BASE_URL 指定，小程序必须设置可访问绝对URL；未设置时使用 VITE_API_BASE_URL 或 localhost:8080。本地测试账号 patient 对应服务端 P10001，以后端实际数据为准。
 
 检查页读取 /v1/ai-triage/journey/view 的 exam_name、room_name、floor、locations 等字段；写入后重新读取展示视图。常规导航也从 navigation/locations 获取地点，使用 navigation/path 获取路线，travel_mode=auto/elevator/stairs。前端不维护项目ID到名字的对照表。既有三维模型仍是渲染资源，建筑几何不是业务名录。
 

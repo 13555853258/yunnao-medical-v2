@@ -315,8 +315,8 @@ function canUseTriage() {
 .confirmation-actions .secondary{flex:1}
 .composer textarea{width:100%;min-height:75rpx;line-height:1.5;font-size:28rpx}
 .composer textarea{box-sizing:border-box;padding:14rpx}
-.composer-actions{justify-content:space-between;margin-top:16rpx}
-.composer-actions .primary{margin:0 0 0 auto}
+.composer-actions{display:flex;gap:16rpx;margin-top:16rpx}
+.composer-actions button{flex:1;min-width:0;margin:0}
 .voice-hold{background:var(--yn-teal-light);color:var(--yn-ink);font-size:28rpx;font-weight:650;touch-action:none;user-select:none}
 .voice-hold.recording{background:var(--yn-accent);color:var(--yn-accent-ink)}
 .primary,.secondary,.manual{border-radius:16rpx;font-size:25rpx}
