@@ -309,7 +309,7 @@ export function mapLabels(camera: Camera, floor: number, project: Project, measu
     if (!anchor) continue
     const [x, anchorY] = anchor
     const width = Math.ceil(measure(name, !room || active)) + 12
-    const height = room && !active ? 17 : 21
+    const height = room && !active ? 19 : 22
     if (x - width / 2 < 3 || x + width / 2 > camera.width - 3) continue
     for (const y of active ? [anchorY - 18, anchorY + 18, anchorY - 36, anchorY + 36] : [anchorY]) {
       if (y - height / 2 < 2 || y + height / 2 > camera.height - 2) continue
@@ -483,17 +483,17 @@ function navigationMarkers(route: Position[], start?: Room, stops: Room[] = [], 
 }
 
 function labelFont(prominent: boolean) {
-  return prominent ? 'bold 12px sans-serif' : '11px sans-serif'
+  return prominent ? 'bold 13px sans-serif' : '12px sans-serif'
 }
 
 function paintLabel(ctx: CanvasRenderingContext2D, label: MapLabel, x = label.x, y = label.y) {
   const prominent = label.active || !label.room
-  ctx.fillStyle = label.active ? label.ink : prominent ? label.color : '#fffdf8'
+  ctx.fillStyle = label.active ? '#356554' : prominent ? label.color : '#ffffff'
   ctx.fillRect(x - label.width / 2, y - label.height / 2, label.width, label.height)
-  ctx.strokeStyle = label.ink
+  ctx.strokeStyle = prominent ? label.ink : '#d5dad6'
   ctx.lineWidth = .8
   ctx.strokeRect(x - label.width / 2 + .5, y - label.height / 2 + .5, label.width - 1, label.height - 1)
-  ctx.fillStyle = label.active ? '#fff' : label.ink
+  ctx.fillStyle = label.active ? '#fff' : prominent ? label.ink : '#202621'
   ctx.font = labelFont(prominent)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

@@ -4,7 +4,7 @@ import { areaLabels, demoConnections, destinationsAt, doorCenter, roomAtPoint, r
 import type { Position } from '@/features/indoor-navigation/layout'
 import { buildFloorModel, cameraBounds, floorFixtures, hitRoom, mapLabels } from '@/features/indoor-navigation/map-view'
 import { createMapGesture, maxMapZoom } from '@/features/indoor-navigation/map-gesture'
-import { orderedStops, planRoute, searchRooms } from '@/features/indoor-navigation/routing'
+import { orderedStops, planRoute, searchRooms } from '@/features/indoor-navigation/mock/routing'
 import { simulationFrame } from '@/features/indoor-navigation/simulation'
 
 const lobby = roomById.get('lobby')!

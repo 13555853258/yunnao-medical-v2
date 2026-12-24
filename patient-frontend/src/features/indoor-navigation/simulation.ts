@@ -1,4 +1,4 @@
-import type { Route } from './routing'
+import type { Route } from './types'
 import { heightBetween } from './layout'
 
 export function simulationFrame(route: Route, progress: number) {

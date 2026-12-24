@@ -1,9 +1,10 @@
-import { demoConnections, destinations, doorCenter, heightBetween, roomById, zones } from './layout'
-import type { Position, Room } from './layout'
+// Historical local routing fixtures. Never imported by the live navigation page.
+import { demoConnections, destinations, doorCenter, heightBetween, roomById, zones } from '../layout'
+import type { Position, Room } from '../layout'
 
 type Connection = 'elevator' | 'stairs'
 type EdgeKind = 'walk' | Connection
-export type TravelMode = 'auto' | Connection
+import type { Route, RouteStep, TravelMode } from '../types'
 interface Node extends Position { id: string }
 interface Edge { to: Node; kind: EdgeKind; distance: number; weight: number }
 
@@ -108,21 +109,6 @@ function shortestPath(start: Room, end: Room, mode: TravelMode): Edge[] | null {
     }
   }
   return null
-}
-
-export interface RouteStep {
-  kind: EdgeKind
-  from: number
-  to: number
-  name: string
-  distance: number
-  endIndex: number
-}
-
-export interface Route {
-  steps: RouteStep[]
-  points: Position[]
-  walking: number
 }
 
 export function planRoute(start: Room, stops: Room[], mode: TravelMode): Route | null {

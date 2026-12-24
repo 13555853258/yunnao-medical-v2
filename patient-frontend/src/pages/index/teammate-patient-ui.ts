@@ -42,6 +42,7 @@ interface TeammateSlot extends ScheduleAvailabilityWithTriage {
 }
 
 const quickServices = [
+  { name: '检查导航', desc: '检查进度与排队导航', tone: 'mint', mark: '检' },
   { name: '预约挂号', desc: '选择医生与时段', tone: 'blue', icon: '005', aliases: ['门诊排班'] },
   { name: '就诊报到', desc: '到院快速签到', tone: 'orange', icon: '006' },
   { name: '我的处方', desc: '查看处方与用药', tone: 'purple', mark: '方' },
@@ -61,7 +62,8 @@ const searchableServices = [
 ]
 
 const featureRoutes: Partial<Record<string, string>> = {
-  '院内导航': '/pages/indoor-navigation/index',
+  '检查导航': '/pages/exam-journey/index?mode=exam',
+  '院内导航': '/pages/exam-journey/index?mode=normal',
   '预约记录': '/pages/registrations/list',
   '报告查询': '/pages/reports/list',
   '我的处方': '/pages/prescriptions/list',
@@ -530,6 +532,9 @@ export function useTeammatePatientUi() {
   }
 
   onShow(() => {
+    // The original homepage remains visible with either deployment.
+    // Do not send a Go patient token to the optional legacy business backend.
+    if (import.meta.env.VITE_LEGACY_BACKEND_ENABLED !== 'true') return
     void loadDepartments()
     if (auth.isLoggedIn()) void auth.loadProfile().catch(() => undefined)
   })

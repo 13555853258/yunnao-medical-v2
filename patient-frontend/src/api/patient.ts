@@ -1,3 +1,5 @@
+import { gatewayAccountLogin, gatewayWxLogin, gatewayPatientInfo, gatewayUpdatePatient, gatewayUploadAvatar } from '@/features/patient-session/api'
+const legacyPatientApi = () => import.meta.env.VITE_LEGACY_BACKEND_ENABLED === 'true'
 import { API_BASE_URL, request } from '@/utils/request'
 import type { ApiResult, Department, Doctor, PageData, Patient, Registration, MedicalRecord, TriageResult, TriageRecord, AiChatResult, AiChatRecord, MedicationGuide, Prescription, Examination, ExaminationInterpretation, CriticalValueWarning, FollowUpPlan, FollowUpRecord } from '@/types/api'
 
@@ -31,12 +33,12 @@ export const sendTriageMessage = (text: string, sessionId?: string) =>
   request<TriageReply>({ url: '/api/triage-agent/message', method: 'POST', data: { text, sessionId } })
 export const confirmTriageAppointment = (sessionId: string, slotId: number) =>
   request<TriageReply>({ url: '/api/triage-agent/confirm', method: 'POST', data: { sessionId, slotId } })
-export const wxLogin = (code: string) => request<{ token: string; patientId: number; name: string; phone?: string; needCompleteInfo: boolean }>({ url: `/api/patient/wx-login?code=${encodeURIComponent(code)}`, method: 'POST', auth: false })
-export const testPatientLogin = (account: string, password: string) => request<{ token: string; patientId: number; name: string; phone?: string; needCompleteInfo: boolean }>({ url: '/api/patient/test-login', method: 'POST', data: { account, password }, auth: false })
+export const wxLogin = async (code: string) => !legacyPatientApi() ? gatewayWxLogin(code) : request<{ token: string; patientId: number; name: string; phone?: string; needCompleteInfo: boolean }>({ url: `/api/patient/wx-login?code=${encodeURIComponent(code)}`, method: 'POST', auth: false })
+export const testPatientLogin = async (account: string, password: string) => !legacyPatientApi() ? gatewayAccountLogin(account,password) : request<{ token: string; patientId: number; name: string; phone?: string; needCompleteInfo: boolean }>({ url: '/api/patient/test-login', method: 'POST', data: { account, password }, auth: false })
 export const devPatientLogin = () => request<{ token: string; patientId: number; name: string; phone?: string; needCompleteInfo: boolean }>({ url: '/api/dev/patient-login', method: 'POST', auth: false })
-export const getPatientInfo = () => request<Patient>({ url: '/api/patient/info' })
-export const updatePatientInfo = (data: Partial<Patient>) => request<string>({ url: '/api/patient/update', method: 'PUT', data })
-export const uploadAvatar = (filePath: string) => new Promise<string>((resolve, reject) => {
+export const getPatientInfo = () => !legacyPatientApi() ? gatewayPatientInfo() : request<Patient>({ url: '/api/patient/info' })
+export const updatePatientInfo = (data: Partial<Patient>) => !legacyPatientApi() ? gatewayUpdatePatient(data) : request<string>({ url: '/api/patient/update', method: 'PUT', data })
+export const uploadAvatar = (filePath: string) => !legacyPatientApi() ? gatewayUploadAvatar(filePath) : new Promise<string>((resolve, reject) => {
   const token = uni.getStorageSync('patient_token') as string
   uni.uploadFile({
     url: `${API_BASE_URL}/api/file/upload`, filePath, name: 'file',

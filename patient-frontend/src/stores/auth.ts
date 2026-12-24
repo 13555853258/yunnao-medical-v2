@@ -51,6 +51,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   function logout() {
     uni.removeStorageSync('patient_token')
+    uni.removeStorageSync('gateway_patient_id')
+    uni.removeStorageSync('gateway_patient_username')
     patient.value = null
   }
 
