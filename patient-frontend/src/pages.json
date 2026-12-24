@@ -23,6 +23,9 @@
     { "path": "pages/ai/report-detail", "style": { "navigationBarTitleText": "AI报告解读详情" } },
     { "path": "pages/ai/critical", "style": { "navigationBarTitleText": "危急值预警" } },
     { "path": "pages/ai/followup", "style": { "navigationBarTitleText": "AI智能随访" } },
+    { "path": "pages/billing/orders", "style": { "navigationBarTitleText": "缴费取药" } },
+    { "path": "pages/billing/detail", "style": { "navigationBarTitleText": "药费详情" } },
+    { "path": "pages/billing/wallet", "style": { "navigationBarTitleText": "预存钱包" } },
     { "path": "pages/profile/index", "style": { "navigationBarTitleText": "个人中心" } },
     { "path": "pages/profile/edit", "style": { "navigationBarTitleText": "就诊人资料" } }
   ],

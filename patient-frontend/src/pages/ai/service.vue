@@ -9,12 +9,16 @@
 </template>
 
 <script setup lang="ts">
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+
 const topics = [
   { title: '怎么挂号？', answer: '可以按科室选医生，查看出诊日期和余号后预约。需要科室建议时，从首页进入 AI 导诊。', url: '/pages/doctors/list', link: '预约挂号' },
   { title: '在哪里看预约或取消？', answer: '打开挂号记录，点进预约详情。待就诊的预约可以取消。', url: '/pages/registrations/list', link: '挂号记录' },
+  USE_UNIFIED_GATEWAY ? { title: '处方开出后怎么取药？', answer: '在缴费取药中打开待取药订单，核对取药码后可模拟取药。已取药订单不能退款。', url: '/pages/billing/orders', link: '缴费取药' } :
   { title: '处方开出后怎么取药？', answer: '先在我的处方查看发药状态，线下取药按院内药房窗口指引办理。已发药的处方可以查看用药指导。', url: '/pages/prescriptions/list', link: '我的处方' },
   { title: '在哪里查检查报告？', answer: '检验科出结果后，在检查报告列表打开对应报告。报告详情里提供通俗解读入口。', url: '/pages/reports/list', link: '检查报告' },
   { title: '如何提交随访？', answer: '在个人中心打开智能随访，选择待填写任务并提交恢复情况。', url: '/pages/ai/followup', link: '智能随访' },
+  USE_UNIFIED_GATEWAY ? { title: '如何缴费？', answer: '在缴费取药中打开药费订单，可选择余额抵扣或全额模拟支付。在预存钱包中可设置余额充足时自动扣款。', url: '/pages/billing/wallet', link: '预存钱包' } :
   { title: '如何缴费？', answer: '当前演示系统支持在线预约。线下就诊费用请按医院收费窗口或自助设备的指引办理。' },
 ]
 function open(url: string) {

@@ -49,11 +49,13 @@ const quickServices = [
   { name: '报告查询', desc: '检验检查结果', tone: 'cyan', icon: '008', aliases: ['检查报告'] },
   { name: '预约记录', desc: '查看预约详情', tone: 'pink', icon: '009', aliases: ['挂号记录'] },
   { name: '危急值提醒', desc: '查看检验预警', tone: 'danger', mark: '!' },
-  { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: ['自助缴费', '取药'] },
+  ...(USE_UNIFIED_GATEWAY ? [{ name: '缴费取药', desc: '药费与取药码', tone: 'purple', icon: '007', aliases: ['自助缴费', '取药', '支付', '退款'] }] : []),
+  { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: USE_UNIFIED_GATEWAY ? [] : ['自助缴费', '取药'] },
 ]
 
 const searchableServices = [
   ...quickServices,
+  ...(USE_UNIFIED_GATEWAY ? [{ name: '预存钱包', desc: '查看余额与收支明细', aliases: ['充值', '提现'] }] : []),
   { name: '在线就诊', desc: '在线咨询医生' },
   { name: 'AI 导诊', desc: '根据症状了解就诊方向', aliases: ['智能分诊'] },
   { name: 'AI 健康顾问', desc: '咨询就医流程和健康常识' },
@@ -67,6 +69,8 @@ const featureRoutes: Partial<Record<string, string>> = {
   '就诊报到': USE_UNIFIED_GATEWAY ? '/pages/registrations/list?checkIn=1' : '/pages/registrations/list',
   '报告查询': '/pages/reports/list',
   '我的处方': '/pages/prescriptions/list',
+  '缴费取药': USE_UNIFIED_GATEWAY ? '/pages/billing/orders' : undefined,
+  '预存钱包': USE_UNIFIED_GATEWAY ? '/pages/billing/wallet' : undefined,
   '危急值提醒': '/pages/ai/critical',
   '就医帮助': '/pages/ai/service',
   '电子病历': '/pages/medical-records/list',
