@@ -1,7 +1,9 @@
 import type { ScheduleAvailability, TriageReply, TriageSlot } from '@/api/patient'
 import { listGatewayDoctors } from '@/api/gateway-doctors'
 import type { Registration, RegistrationStatus } from '@/types/api'
-import { requestGateway } from '@/utils/request'
+import { API_BASE_URL, requestGateway } from '@/utils/request'
+import { localDoctorAvatar } from '@/utils/doctor-avatar'
+import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 
 const triageUrl = '/v1/ai-triage'
 const appointmentStatuses = {
@@ -40,11 +42,21 @@ interface GatewayAppointment {
 
 interface GatewayTriageReply {
   session_id: string
+  recommendation_id?: string | null
   text: string
   state: TriageReply['state']
   department: string | null
   slots: GatewaySlot[]
   booking: GatewayAppointment | null
+}
+
+export interface TriageFeedbackCandidate {
+  recommendationId: string
+  appointmentId: string
+  department: string
+  doctorName: string
+  date: string
+  timeSlot: string
 }
 
 export interface BookingAvailability extends ScheduleAvailability {
@@ -58,6 +70,7 @@ export type BookingRecord = Pick<Registration, 'patientName' | 'departmentName' 
 
 export interface BookingReply {
   sessionId: string
+  recommendationId?: string
   text: string
   state: TriageReply['state']
   department?: { name: string }
@@ -113,6 +126,7 @@ function toReply(reply: GatewayTriageReply): BookingReply {
   const booking = reply.booking ? toBooking(reply.booking) : undefined
   return {
     sessionId: reply.session_id,
+    ...(reply.recommendation_id ? { recommendationId: reply.recommendation_id } : {}),
     text: reply.text,
     state: reply.state,
     department: reply.department ? { name: reply.department } : undefined,
@@ -159,7 +173,12 @@ export async function getGatewayDoctorBooking(doctorId: string) {
   const slots = published.status === 'fulfilled' ? published.value : []
   const slot = slots[0]
   const doctor = (directory.status === 'fulfilled' ? directory.value.find(profile => profile.id === doctorId) : undefined)
-    ?? (slot ? { id: slot.doctorId, name: slot.doctorName, departmentName: slot.department } : undefined)
+    ?? (slot ? {
+      id: slot.doctorId,
+      name: slot.doctorName,
+      departmentName: slot.department,
+      avatar: localDoctorAvatar(slot.doctorId),
+    } : undefined)
   if (!doctor) {
     if (directory.status === 'rejected') throw directory.reason
     if (published.status === 'rejected') throw published.reason
@@ -179,11 +198,78 @@ export async function sendGatewayTriageMessage(text: string, sessionId?: string)
   }))
 }
 
+export interface TriageFeedback {
+  suitable: boolean
+  reason: string | null
+}
+
+export function saveGatewayTriageFeedback(recommendationId: string, suitable: boolean, reason: string) {
+  return requestGateway<TriageFeedback>({
+    url: triageUrl + '/recommendations/' + encodeURIComponent(recommendationId) + '/feedback',
+    method: 'PUT',
+    data: { suitable, ...(reason ? { reason } : {}) },
+  })
+}
+
+export async function listGatewayTriageFeedbackCandidates() {
+  const candidates = await requestGateway<{
+    recommendation_id: string
+    appointment_id: string
+    department: string
+    doctor_name: string
+    date: string
+    time_slot: GatewayTimeSlot
+  }[]>({ url: triageUrl + '/recommendations/feedback-candidates' })
+  return candidates.map(candidate => ({
+    recommendationId: candidate.recommendation_id,
+    appointmentId: candidate.appointment_id,
+    department: candidate.department,
+    doctorName: candidate.doctor_name,
+    date: candidate.date,
+    timeSlot: periodName(candidate.time_slot),
+  }))
+}
+
+export function transcribeGatewayTriageAudio(filePath: string): Promise<string> {
+  const token = uni.getStorageSync(PATIENT_TOKEN_KEY) as string
+  if (!token) return Promise.reject(new Error('请登录后再使用语音输入。'))
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: API_BASE_URL + triageUrl + '/transcriptions',
+      filePath,
+      name: 'file',
+      header: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      success: ({ statusCode, data }) => {
+        let result: { code?: number; msg?: string; data?: { text?: unknown } } | null
+        try {
+          result = JSON.parse(data)
+        } catch {
+          result = null
+        }
+        if (statusCode === 401 || result?.code === 40101) {
+          if (uni.getStorageSync(PATIENT_TOKEN_KEY) === token) uni.removeStorageSync(PATIENT_TOKEN_KEY)
+          reject(new Error('登录已过期，请重新登录。'))
+          return
+        }
+        const message = result?.data?.text
+        if (statusCode >= 200 && statusCode < 300 && result?.code === 0) {
+          if (typeof message === 'string' && message.trim()) resolve(message.trim())
+          else reject(new Error('没有识别到清晰的语音，请重试。'))
+          return
+        }
+        reject(new Error(result?.msg || '语音转写暂时不可用。'))
+      },
+      fail: () => reject(new Error('无法上传录音，请检查网络。')),
+    })
+  })
+}
+
 export async function confirmGatewayTriage(sessionId: string, slotId: string) {
   return toReply(await requestGateway<GatewayTriageReply>({
     url: triageUrl + '/confirm',
     method: 'POST',
     data: { session_id: sessionId, slot_id: slotId },
+    timeout: 15000,
   }))
 }
 

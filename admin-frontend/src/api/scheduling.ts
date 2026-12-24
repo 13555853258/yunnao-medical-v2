@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-export const schedulingMode = import.meta.env.VITE_ADMIN_API_MODE === 'unified-scheduling'
+export const schedulingMode = import.meta.env.VITE_ADMIN_API_MODE !== 'legacy'
 export const schedulingTokenKey = 'schedule_admin_token'
 export const schedulingAccountKey = 'schedule_admin_id'
 export const schedulingHome = '/schedules'
@@ -73,7 +73,7 @@ interface CombinedRestConstraints {
 export interface CombinedSchedulePlan {
   week_start: string
   plan_revision: number
-  status: 'DRAFT' | 'PUBLISHED'
+  status: 'DRAFT' | 'PUBLISHED' | 'SPLIT'
   rule_text: string
   rest_constraints: CombinedRestConstraints
   preferences: SchedulePreference[]
@@ -225,6 +225,14 @@ export function getCombinedSchedule(week_start: string) {
 export function publishCombinedSchedulePlan(request: { week_start: string; plan_revision: number }) {
   return gateway(client.post<GatewayReply<CombinedScheduleReply>>(
     '/v1/admin/schedules/combined/publish',
+    request,
+    { headers: authorization() },
+  ))
+}
+
+export function splitCombinedScheduleDraft(request: { week_start: string; plan_revision: number }) {
+  return gateway(client.post<GatewayReply<CombinedScheduleReply>>(
+    '/v1/admin/schedules/combined/split',
     request,
     { headers: authorization() },
   ))

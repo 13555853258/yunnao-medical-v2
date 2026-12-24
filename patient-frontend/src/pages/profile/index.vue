@@ -21,6 +21,7 @@
     </view>
 
     <view class="card">
+      <view @tap="openPatientPage('/pages/profile/health-timeline')"><text>健康档案</text><text>查看健康记录时间线 ›</text></view>
       <view @tap="openPatientPage('/pages/registrations/list')"><text>挂号记录</text><text>查看全部记录 ›</text></view>
       <view @tap="openPatientPage('/pages/medical-records/list')"><text>电子病历</text><text>查看就诊病历 ›</text></view>
       <view @tap="openPatientPage('/pages/reports/list')"><text>检查报告</text><text>查看检查结果 ›</text></view>

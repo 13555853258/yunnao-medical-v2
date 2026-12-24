@@ -10,7 +10,8 @@
 
     <view v-for="(message, index) in history" :key="index" class="bubble" :class="message.role">
       <text class="speaker">{{ message.role === 'patient' ? '你' : '导诊助手' }}</text>
-      <text selectable class="message">{{ message.text }}</text>
+      <rich-text v-if="message.role === 'agent'" class="message rich-message" :nodes="renderTriageRichText(message.text)" />
+      <text v-else selectable class="message">{{ message.text }}</text>
     </view>
 
     <view v-if="reply?.department && !reply.booking" class="options">
@@ -20,13 +21,28 @@
         @tap="selectSlot(slot.slotId)">
         <view>
           <text class="slot-name">{{ slot.doctorName }} {{ slot.title || '' }}</text>
-          <text class="muted">{{ slot.date }} · {{ slot.timeSlot }}</text>
+          <view class="slot-meta">
+            <text class="muted">{{ slot.date }} · {{ slot.timeSlot }}</text>
+            <text class="slot-fee">挂号费 ￥{{ DEMO_REGISTRATION_FEE_CNY }}</text>
+          </view>
         </view>
         <text class="remaining">余 {{ slot.remaining }} 号</text>
       </view>
-      <button v-if="selectedSlot" class="primary" :loading="busy" :disabled="busy" @tap="confirm">
+      <button v-if="selectedSlot && !confirmationOpen" class="primary" :loading="busy"
+        :disabled="busy || recording || transcribing" @tap="confirm">
         {{ pendingConfirmation ? '重试确认' : '确认挂号' }}
       </button>
+      <view v-if="confirmationOpen && selectedSlot" class="confirmation-panel">
+        <text class="confirmation-title">请核对预约信息</text>
+        <text>{{ selectedSlot.doctorName }} · {{ selectedSlot.date }} {{ selectedSlot.timeSlot }}</text>
+        <text class="confirmation-fee">挂号费 ￥{{ DEMO_REGISTRATION_FEE_CNY }}</text>
+        <view class="confirmation-actions">
+          <button class="secondary" :disabled="busy || pendingConfirmation" @tap="cancelConfirmation">返回修改</button>
+          <button class="primary" :loading="busy" :disabled="busy || recording || transcribing" @tap="confirm">
+            {{ pendingConfirmation ? '重试预约' : '确认预约' }}
+          </button>
+        </view>
+      </view>
     </view>
 
     <view v-if="reply?.state === 'URGENT'" class="urgent" role="alert">
@@ -45,20 +61,39 @@
     <text v-if="busy" class="working">导诊助手正在处理，请稍候…</text>
 
     <view v-if="!reply?.booking && reply?.state !== 'URGENT' && !pendingConfirmation" class="composer">
-      <textarea v-model="draft" auto-height :maxlength="800" :disabled="busy"
+      <textarea v-if="!voiceMode" v-model="draft" auto-height :maxlength="800" :disabled="busy"
         placeholder="例如，咳嗽三天，今天开始有点发热" />
-      <button class="primary" :disabled="busy || !draft.trim()" @tap="send">发送</button>
+      <button v-else class="voice-hold" :class="{ recording }" hover-class="none"
+        :disabled="busy || transcribing" @touchstart.stop.prevent="beginVoice"
+        @touchend.stop.prevent="finishVoice" @touchcancel.stop.prevent="discardVoice">
+        {{ transcribing ? '正在转写…' : recording ? '松手转成文字' : '按住说话' }}
+      </button>
+      <text v-if="voiceError" class="muted" role="alert">{{ voiceError }}</text>
+      <text v-else-if="voiceNotice" class="muted" role="status">{{ voiceNotice }}</text>
+      <view class="composer-actions">
+        <!-- #ifdef MP-WEIXIN -->
+        <button v-if="voiceAvailable" class="secondary" :disabled="busy || recording || transcribing"
+          @tap="switchInputMode">{{ voiceMode ? '切换到文字' : '语音输入' }}</button>
+        <!-- #endif -->
+        <button v-if="!voiceMode" class="primary" :disabled="busy || !draft.trim()" @tap="send">发送</button>
+      </view>
     </view>
     <button v-if="reply?.state !== 'URGENT'" class="manual" @tap="manualBooking">手动挂号</button>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { appointmentDetailUrl, confirmGatewayTriage, sendGatewayTriageMessage } from '@/api/gateway-triage'
+import { onHide } from '@dcloudio/uni-app'
+import { computed, onUnmounted, ref } from 'vue'
+import {
+  appointmentDetailUrl, confirmGatewayTriage, sendGatewayTriageMessage, transcribeGatewayTriageAudio,
+} from '@/api/gateway-triage'
 import type { BookingReply } from '@/api/gateway-triage'
+import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
 import { confirmTriageAppointment, sendTriageMessage, triageDisplayText } from '@/api/patient'
 import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import { startTriageRecording } from './voice-recorder'
+import { renderTriageRichText } from '@/utils/triage-rich-text'
 
 const first = { role: 'agent', text: '你好。你哪里不舒服？可以说说症状和大概持续多久。' }
 const history = ref([first])
@@ -66,16 +101,91 @@ const reply = ref<BookingReply>()
 const draft = ref('')
 const busy = ref(false)
 const pendingConfirmation = ref(false)
+const confirmationOpen = ref(false)
 const selected = ref<number | string>()
 const errorText = ref('')
 const selectedSlot = computed(() => reply.value?.slots.find(slot => slot.slotId === selected.value))
+const voiceAvailable = USE_UNIFIED_GATEWAY && typeof uni.getRecorderManager === 'function'
+const voiceMode = ref(false)
+const recording = ref(false)
+const transcribing = ref(false)
+const voiceError = ref('')
+const voiceNotice = ref('')
+let capture: ReturnType<typeof startTriageRecording> | undefined
+let voiceAttempt = 0
 
 function receive(result: BookingReply, text = result.text) {
+  const recommendationId = result.recommendationId
+    || (result.booking && result.sessionId === reply.value?.sessionId ? reply.value.recommendationId : undefined)
   history.value.push({ role: 'agent', text })
-  reply.value = result
+  reply.value = { ...result, recommendationId }
   selected.value = undefined
   pendingConfirmation.value = false
+  confirmationOpen.value = false
 }
+
+function switchInputMode() {
+  voiceMode.value = !voiceMode.value
+  voiceError.value = ''
+  voiceNotice.value = ''
+}
+
+function finishVoice() {
+  capture?.stop()
+}
+
+function discardVoice() {
+  capture?.cancel()
+}
+
+async function beginVoice() {
+  if (!voiceMode.value || !voiceAvailable || busy.value || recording.value || transcribing.value || !canUseTriage()) return
+  const attempt = ++voiceAttempt
+  voiceError.value = ''
+  voiceNotice.value = ''
+  recording.value = true
+  try {
+    capture = startTriageRecording()
+    const audio = await capture.audio
+    if (attempt !== voiceAttempt || !audio) return
+    capture = undefined
+    recording.value = false
+    if (audio.duration != null && audio.duration < 500) {
+      voiceNotice.value = '录音太短，请按住按钮后再说话。'
+      return
+    }
+    transcribing.value = true
+    const text = await transcribeGatewayTriageAudio(audio.tempFilePath)
+    if (attempt !== voiceAttempt) return
+    const previous = draft.value
+    const separator = previous && !/\s$/.test(previous) ? '\n' : ''
+    const available = Math.max(0, 800 - previous.length - separator.length)
+    if (available > 0) draft.value = previous + separator + text.slice(0, available)
+    voiceMode.value = false
+    voiceNotice.value = text.length > available ? '输入已接近 800 字上限，请核对保留下来的文字。' : '请核对转写文字，再点击发送。'
+  } catch (error) {
+    if (attempt !== voiceAttempt) return
+    const message = error instanceof Error ? error.message : '语音识别失败。'
+    voiceError.value = `${message}你也可以切换到文字输入。`
+  } finally {
+    if (attempt === voiceAttempt) {
+      capture = undefined
+      recording.value = false
+      transcribing.value = false
+    }
+  }
+}
+
+function cancelVoice() {
+  voiceAttempt++
+  capture?.cancel()
+  capture = undefined
+  recording.value = false
+  transcribing.value = false
+}
+
+onHide(cancelVoice)
+onUnmounted(cancelVoice)
 
 async function send() {
   const text = draft.value.trim()
@@ -83,6 +193,7 @@ async function send() {
   if (!canUseTriage()) return
   busy.value = true
   errorText.value = ''
+  voiceNotice.value = ''
   try {
     const sessionId = reply.value?.sessionId
     if (USE_UNIFIED_GATEWAY) {
@@ -103,32 +214,25 @@ async function send() {
 }
 
 function selectSlot(slotId: number | string) {
-  if (!busy.value && !pendingConfirmation.value) selected.value = slotId
+  if (!busy.value && !pendingConfirmation.value) {
+    selected.value = slotId
+    confirmationOpen.value = false
+  }
 }
 
 async function confirm() {
   const slot = selectedSlot.value
   const sessionId = reply.value?.sessionId
-  if (!slot || !sessionId || busy.value) return
+  if (!slot || !sessionId || busy.value || recording.value || transcribing.value) return
   if (!canUseTriage()) return
-  busy.value = true
-  if (!pendingConfirmation.value) {
-    const accepted = await new Promise<boolean>(resolve => uni.showModal({
-      confirmColor: '#8D452F',
-      title: '确认挂号',
-      content: `${slot.doctorName} · ${slot.date} ${slot.timeSlot}`,
-      confirmText: '确认预约',
-      success: result => resolve(result.confirm),
-      fail: () => resolve(false),
-    }))
-    if (!accepted) {
-      busy.value = false
-      return
-    }
+  if (!confirmationOpen.value && !pendingConfirmation.value) {
+    confirmationOpen.value = true
+    return
   }
-  pendingConfirmation.value = true
+  busy.value = true
   errorText.value = ''
   try {
+    pendingConfirmation.value = true
     if (typeof slot.slotId === 'string') {
       receive(await confirmGatewayTriage(sessionId, slot.slotId))
     } else {
@@ -142,14 +246,24 @@ async function confirm() {
   }
 }
 
+function cancelConfirmation() {
+  if (busy.value || pendingConfirmation.value) return
+  confirmationOpen.value = false
+}
+
 function reset() {
   if (busy.value) return
+  cancelVoice()
+  voiceMode.value = false
+  voiceError.value = ''
+  voiceNotice.value = ''
   reply.value = undefined
   history.value = [first]
   draft.value = ''
   errorText.value = ''
   selected.value = undefined
   pendingConfirmation.value = false
+  confirmationOpen.value = false
 }
 
 function openBooking() {
@@ -180,11 +294,31 @@ function canUseTriage() {
 .bubble.patient{margin:16rpx 0 16rpx 48rpx;background:var(--yn-teal-light)}
 .speaker{font-size:21rpx;font-weight:700;color:var(--yn-teal-ink);margin-bottom:8rpx}
 .message{white-space:pre-wrap;line-height:1.65;font-size:28rpx;overflow-wrap:anywhere}
+.rich-message{white-space:normal}
+.rich-message :deep(.triage-paragraph){display:block;margin:0 0 14rpx;line-height:1.65}
+.rich-message :deep(.triage-paragraph:last-child){margin-bottom:0}
+.rich-message :deep(.triage-bold){font-weight:800;color:var(--yn-ink)}
+.rich-message :deep(.triage-list){display:block;margin:0 0 14rpx;padding-left:34rpx}
+.rich-message :deep(.triage-list-item){display:list-item;margin:6rpx 0;line-height:1.6}
 .options,.receipt,.composer{margin-top:22rpx}
 .slot{display:flex;align-items:center;justify-content:space-between;gap:12rpx;margin:12rpx 0;padding:18rpx;border:2rpx solid var(--yn-teal-border);border-radius:16rpx}
 .slot.selected{border-color:var(--yn-teal-mark);background:var(--yn-neutral)}
 .slot-name{font-size:27rpx;font-weight:700}.remaining{color:var(--yn-teal-ink);font-size:23rpx;white-space:nowrap}
+.slot-meta{display:flex;flex-wrap:wrap;align-items:center;gap:16rpx;margin-top:8rpx}
+.slot-meta .muted{margin-top:0}
+.slot-fee{color:#B17A3B;font-size:22rpx;font-weight:700;white-space:nowrap}
+.confirmation-panel{margin-top:20rpx;padding:20rpx;border:1rpx solid var(--yn-teal-border);border-radius:16rpx;background:var(--yn-teal-light)}
+.confirmation-title{display:block;margin-bottom:12rpx;font-size:27rpx;font-weight:750}
+.confirmation-fee{display:block;margin-top:10rpx;color:#B17A3B;font-size:25rpx;font-weight:700}
+.confirmation-actions{display:flex;align-items:center;gap:14rpx;margin-top:12rpx}
+.confirmation-actions .primary{flex:1;margin:0}
+.confirmation-actions .secondary{flex:1}
 .composer textarea{width:100%;min-height:75rpx;line-height:1.5;font-size:28rpx}
+.composer textarea{box-sizing:border-box;padding:14rpx}
+.composer-actions{justify-content:space-between;margin-top:16rpx}
+.composer-actions .primary{margin:0 0 0 auto}
+.voice-hold{background:var(--yn-teal-light);color:var(--yn-ink);font-size:28rpx;font-weight:650;touch-action:none;user-select:none}
+.voice-hold.recording{background:var(--yn-accent);color:var(--yn-accent-ink)}
 .primary,.secondary,.manual{border-radius:16rpx;font-size:25rpx}
 .primary{background:var(--yn-accent);color:var(--yn-accent-ink);margin-top:16rpx}.primary[disabled]{background:var(--yn-teal);color:var(--yn-teal-text)}
 .secondary,.manual{background:var(--yn-hover);color:var(--yn-teal-ink)}.secondary{margin:0;flex:none}

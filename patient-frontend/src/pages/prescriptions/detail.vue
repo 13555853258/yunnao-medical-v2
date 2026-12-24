@@ -46,8 +46,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { formatCareId, getPrescriptionDetail, parseCareId, type CareId, type CarePrescription } from '@/api/gateway-care'
-import type { PrescriptionDrug } from '@/types/api'
+import { formatCareId, getPrescriptionDetail, parseCareId, parsePrescriptionDrugs, type CareId, type CarePrescription } from '@/api/gateway-care'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const prescription = ref<CarePrescription>()
@@ -55,16 +54,7 @@ const prescriptionId = ref<CareId>()
 const loading = ref(false)
 const errorMessage = ref('')
 
-const drugs = computed<PrescriptionDrug[]>(() => {
-  try {
-    const parsed: unknown = JSON.parse(prescription.value?.drugs || '[]')
-    return Array.isArray(parsed)
-      ? parsed.filter(drug => drug && typeof drug === 'object' && !Array.isArray(drug))
-      : []
-  } catch {
-    return []
-  }
-})
+const drugs = computed(() => parsePrescriptionDrugs(prescription.value?.drugs))
 
 const totalAmount = computed(() => {
   const amount = prescription.value?.totalAmount

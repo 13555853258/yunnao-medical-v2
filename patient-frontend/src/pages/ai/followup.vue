@@ -1,7 +1,6 @@
 <template>
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <view class="hero">
-      <text class="tag">AI FOLLOW-UP</text>
       <text class="title">智能随访</text>
       <text class="sub">就诊后按计划填写恢复情况，提交后可查看随访反馈。</text>
     </view>
@@ -24,7 +23,6 @@
     <view v-if="lastResult" :class="['result-card', lastResult.abnormalFlag === 1 ? 'danger' : 'safe']">
       <view class="result-head">
         <view>
-          <text class="section-tag">LATEST AI RESULT</text>
           <text class="section-title">最近一次随访反馈</text>
         </view>
         <text class="result-badge">{{ lastResult.abnormalFlag === 1 ? '请留意反馈' : '已提交' }}</text>
@@ -35,7 +33,6 @@
     <view class="section">
       <view class="section-head">
         <view>
-          <text class="section-tag">PENDING TASKS</text>
           <text class="section-title">待填写随访</text>
           <text class="section-desc">请按时填写，医生和系统会根据你的反馈判断是否需要复诊。</text>
         </view>
@@ -78,15 +75,14 @@
     </view>
 
     <view class="section">
-      <text class="section-tag">MY PLANS</text>
       <text class="section-title">我的随访计划</text>
       <text class="section-desc">这里显示医生安排的随访节奏，以及你已经完成了多少次。</text>
 
       <view v-for="item in plans" :key="item.id" class="plan-card">
         <view class="plan-icon">访</view>
         <view class="plan-main">
-          <text class="plan-name">{{ item.disease || '康复随访计划' }}</text>
-          <text class="plan-meta">{{ item.planType || 'AI智能随访' }} · 共 {{ item.totalTimes || 0 }} 次</text>
+          <text class="plan-name">{{ displayPlanName(item.disease) }}</text>
+          <text class="plan-meta">{{ displayPlanType(item.planType) }} · 共 {{ item.totalTimes || 0 }} 次</text>
           <view class="progress">
             <i :style="{ width: progress(item) + '%' }"></i>
           </view>
@@ -105,7 +101,6 @@
     </view>
 
     <view class="flow-card">
-      <text class="section-tag">HOW IT WORKS</text>
       <text class="section-title">随访流程</text>
       <view class="flow-row"><b>1</b><text>医生创建随访计划</text></view>
       <view class="flow-row"><b>2</b><text>患者按提醒填写恢复情况</text></view>
@@ -118,7 +113,6 @@
       <view class="form-sheet">
         <view class="form-head">
           <view>
-            <text>FOLLOW-UP FORM</text>
             <b>恢复情况反馈</b>
             <em>{{ current ? planName(current.planId) : '随访任务' }}</em>
           </view>
@@ -149,6 +143,11 @@
 
           <label>伤口情况</label>
           <input v-model="form.wound" placeholder="如无伤口请填写“无”" />
+
+          <view class="safety-tip">
+            <b>需要及时联系医生的情况</b>
+            <text>报告体温达到 39℃、症状加重或自行停药时会标记为需要关注。若出现呼吸困难、剧烈胸痛或大量出血等紧急症状，请立即拨打 120 或前往急诊。</text>
+          </view>
 
           <view class="scroll-space"></view>
         </scroll-view>
@@ -208,7 +207,12 @@ const groupedPending = computed(() => {
 })
 
 const progress = (x: Plan) => Math.min(100, Math.round(((x.completedTimes || 0) / Math.max(1, x.totalTimes || 1)) * 100))
-const planName = (id?: TaskId) => plans.value.find(x => x.id === id)?.disease || '康复情况随访'
+const displayPlanName = (name?: string) => (name || '康复随访计划').replace(/[（(]演示[）)]/g, '')
+const displayPlanType = (type?: string) => (type || '智能随访')
+  .replace(/^AI\s*/i, '')
+  .replace(/[（(]演示[）)]/g, '')
+  .trim() || '智能随访'
+const planName = (id?: TaskId) => displayPlanName(plans.value.find(x => x.id === id)?.disease || '康复情况随访')
 const groupTaskOrder = (group: { items: Task[] }, x: Task) => group.items.findIndex(y => y.id === x.id) + 1 || 1
 const toDate = (v?: string) => (v ? new Date(v) : new Date())
 const day = (v?: string) => String(toDate(v).getDate()).padStart(2, '0')
@@ -447,6 +451,29 @@ input, textarea {
   --yn-floating-shadow: none;
   color: #202621;
   background: #FFFFFF;
+}
+
+.form-sheet .options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.form-sheet .options text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56rpx;
+  margin: 0;
+  padding: 0 18rpx;
+  border: 1rpx solid var(--yn-line);
+  border-radius: 8rpx;
+  box-sizing: border-box;
 }
 
 .hero, .top-card, .intro {

@@ -42,6 +42,8 @@ dist/
 *.tsbuildinfo
 **/node_modules/
 **/dist/
+**/.env.local
+**/.env.*.local
 
 ### Coverage ###
 */coverage/

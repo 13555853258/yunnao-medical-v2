@@ -15,6 +15,12 @@ import type { Department, Doctor, Registration } from '@/types/api'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { useAuthStore } from '@/stores/auth'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
+import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
+import {
+  listGatewayTriageFeedbackCandidates, saveGatewayTriageFeedback,
+} from '@/api/gateway-triage'
+import type { TriageFeedbackCandidate } from '@/api/gateway-triage'
 
 interface TeammateDoctor extends Doctor {
   hospital: string
@@ -50,6 +56,8 @@ const quickServices = [
   { name: '预约记录', desc: '查看预约详情', tone: 'pink', icon: '009', aliases: ['挂号记录'] },
   { name: '危急值提醒', desc: '查看检验预警', tone: 'danger', mark: '!' },
   { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: ['自助缴费', '取药'] },
+  { name: '智能随访', desc: '查看随访计划', tone: 'cyan', mark: '随', aliases: ['AI智能随访'] },
+  { name: '用药助手', desc: '查药品资料并咨询用药问题', tone: 'purple', mark: '药', aliases: ['药品识别', '用药问答'] },
 ]
 
 const searchableServices = [
@@ -57,7 +65,6 @@ const searchableServices = [
   { name: '在线就诊', desc: '在线咨询医生' },
   { name: 'AI 导诊', desc: '根据症状了解就诊方向', aliases: ['智能分诊'] },
   { name: 'AI 健康顾问', desc: '咨询就医流程和健康常识' },
-  { name: '智能随访', desc: '填写恢复情况，查看随访反馈', aliases: ['AI智能随访'] },
   { name: '电子病历', desc: '查看既往就诊记录', aliases: ['健康档案'] },
   { name: '个人中心', desc: '管理个人资料与健康档案', aliases: ['我的'] },
 ]
@@ -73,6 +80,7 @@ const featureRoutes: Partial<Record<string, string>> = {
   '个人中心': '/pages/profile/index',
   'AI 健康顾问': '/pages/ai/chat',
   '智能随访': '/pages/ai/followup',
+  '用药助手': '/pages/medication-assistant/index',
   '在线就诊': USE_UNIFIED_GATEWAY ? '/pages/consult/index' : undefined,
 }
 
@@ -103,17 +111,12 @@ function formatWeek(value: string, index: number) {
   return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][weekday]
 }
 
-function localDoctorAvatar(doctorId: number) {
-  const photoNumber = ((Math.max(1, doctorId) - 1) % 7) + 1
-  return `/static/teammate/doctor/d${photoNumber}.jpg`
-}
-
 function doctorCard(doctor: Doctor, departmentName: string): TeammateDoctor {
   const avatar = doctor.avatar
   return {
     ...doctor,
-    avatar: avatar ? (avatar.startsWith('/') ? API_BASE_URL + avatar : avatar) : localDoctorAvatar(doctor.id),
-    fee: doctor.fee ?? 35,
+    avatar: doctorAvatarUrl(doctor.id, avatar, API_BASE_URL),
+    fee: doctor.fee ?? DEMO_REGISTRATION_FEE_CNY,
     hospital: '云脑医疗 · ' + departmentName,
     dept: departmentName,
     intro: doctor.introduction || doctor.specialty || '门诊医生',
@@ -131,9 +134,9 @@ function mapTriageDoctor(
     ...doctor,
     id: slot.doctorId,
     name: slot.doctorName,
-    avatar: avatar ? (avatar.startsWith('/') ? API_BASE_URL + avatar : avatar) : '',
+    avatar: doctorAvatarUrl(slot.doctorId, avatar, API_BASE_URL),
     title: slot.title || doctor?.title || '',
-    fee: doctor?.fee ?? 35,
+    fee: doctor?.fee ?? DEMO_REGISTRATION_FEE_CNY,
     departmentName: doctor?.departmentName || departmentName,
     specialty: doctor?.specialty || '',
     introduction: doctor?.introduction || '',
@@ -167,6 +170,12 @@ export function useTeammatePatientUi() {
   const bookingDone = ref(false)
   const bookingSubmitting = ref(false)
   const bookingRecord = ref<Registration>()
+  const feedbackCandidates = ref<TriageFeedbackCandidate[]>([])
+  const feedbackChoice = ref<boolean | null>(null)
+  const feedbackReason = ref('')
+  const feedbackBusy = ref(false)
+  const feedbackError = ref('')
+  const feedbackExpanded = ref(false)
   const symptomText = ref('')
   const aiStep = ref('input')
   const aiBusy = ref(false)
@@ -218,6 +227,50 @@ export function useTeammatePatientUi() {
     toast.value = message
     if (toastTimer.value) clearTimeout(toastTimer.value)
     toastTimer.value = setTimeout(() => { toast.value = '' }, 1800)
+  }
+
+  async function loadPostVisitFeedback() {
+    if (!USE_UNIFIED_GATEWAY || !auth.isLoggedIn()) {
+      feedbackCandidates.value = []
+      return
+    }
+    try {
+      feedbackCandidates.value = await listGatewayTriageFeedbackCandidates()
+      if (!feedbackCandidates.value.length) {
+        feedbackChoice.value = null
+        feedbackReason.value = ''
+        feedbackError.value = ''
+        feedbackExpanded.value = false
+      }
+    } catch {
+      // The home page remains usable when the optional feedback list is unavailable.
+    }
+  }
+
+  async function submitPostVisitFeedback() {
+    const candidate = feedbackCandidates.value[0]
+    if (!candidate || feedbackChoice.value === null || feedbackBusy.value) return
+    feedbackBusy.value = true
+    feedbackError.value = ''
+    try {
+      await saveGatewayTriageFeedback(candidate.recommendationId, feedbackChoice.value, feedbackReason.value.trim())
+      feedbackCandidates.value = feedbackCandidates.value.filter(item => item.recommendationId !== candidate.recommendationId)
+      feedbackChoice.value = null
+      feedbackReason.value = ''
+      showToast('感谢你的反馈')
+    } catch (error) {
+      feedbackError.value = error instanceof Error ? error.message : '反馈提交失败，请重试。'
+    } finally {
+      feedbackBusy.value = false
+    }
+  }
+
+  function openPostVisitFeedback() {
+    if (!feedbackCandidates.value.length) {
+      showToast('完成就诊后才可以提交反馈')
+      return
+    }
+    feedbackExpanded.value = !feedbackExpanded.value
   }
 
   async function loadDepartments() {
@@ -549,13 +602,18 @@ export function useTeammatePatientUi() {
 
   onShow(() => {
     if (!USE_UNIFIED_GATEWAY) void loadDepartments()
-    if (auth.isLoggedIn()) void auth.loadProfile().catch(() => undefined)
+    if (auth.isLoggedIn()) {
+      void auth.loadProfile().catch(() => undefined)
+      void loadPostVisitFeedback()
+    }
   })
 
   return {
     view, homeSearchText, homeServiceResults, searchText, toast, selectedCategory, expandedDepartment,
     loading, selectedDoctor, selectedDate, selectedTime, selectedSlot, showBookingConfirm,
-    bookingDone, bookingSubmitting, bookingRecord, symptomText, aiStep, aiBusy, aiError,
+    bookingDone, bookingSubmitting, bookingRecord, feedbackCandidates, feedbackChoice, feedbackReason,
+    feedbackBusy, feedbackError, feedbackExpanded, submitPostVisitFeedback, openPostVisitFeedback, loadPostVisitFeedback,
+    symptomText, aiStep, aiBusy, aiError,
     aiMessages, aiReply, aiResult, aiSymptomSummary, aiScrollAnchor,
     categories, visibleDepartments, dateOptions, filteredSlots,
     coreCards: [

@@ -55,9 +55,9 @@
         >
           <view class="doctor-main" @tap="openDoctor(entry.doctor.id)">
             <image
-              v-if="doctorAvatar(entry.doctor.avatar)"
+              v-if="doctorAvatar(entry.doctor)"
               class="doctor-avatar"
-              :src="doctorAvatar(entry.doctor.avatar)"
+              :src="doctorAvatar(entry.doctor)"
               mode="aspectFill"
             />
             <view v-else class="doctor-avatar avatar-fallback">{{ entry.doctor.name.slice(0, 1) }}</view>
@@ -93,6 +93,7 @@
                 </text>
               </view>
               <view class="slot-actions">
+                <text class="slot-fee">￥{{ entry.doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
                 <text v-if="slot.remaining <= 0" class="full-badge">已挂满</text>
                 <button
                   v-if="slot.remaining > 0"
@@ -150,7 +151,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { listGatewayDoctors } from '@/api/gateway-doctors'
+import { DEMO_REGISTRATION_FEE_CNY, listGatewayDoctors } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { bookingConfirmationUrl, getGatewaySlots, hospitalDate } from '@/api/gateway-triage'
 import type { BookingAvailability } from '@/api/gateway-triage'
@@ -161,6 +162,7 @@ import {
 } from '@/api/patient'
 import type { ScheduleAvailability } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import type { Doctor } from '@/types/api'
 
@@ -331,9 +333,8 @@ function periodOrder(period: string) {
   return period === '上午' ? 0 : 1
 }
 
-function doctorAvatar(avatar?: string) {
-  if (!avatar) return ''
-  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+function doctorAvatar(doctor: DirectoryDoctor) {
+  return doctorAvatarUrl(doctor.id, doctor.avatar, API_BASE_URL)
 }
 
 function openFilter(key: FilterKey) {
@@ -718,6 +719,13 @@ onLoad(query => {
   display: flex;
   align-items: center;
   gap: 12rpx;
+}
+
+.slot-fee {
+  color: #B17A3B;
+  font-size: 21rpx;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .slot-date {

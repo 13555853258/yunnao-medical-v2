@@ -87,7 +87,12 @@ const router = useRouter()
 const auth = schedulingMode ? null : useAuthStore()
 const home = schedulingHome
 const navigationItems = computed(() => schedulingMode
-  ? [{ path: '/schedules', label: '门诊排班' }]
+  ? [
+      { path: '/schedules', label: '门诊排班' },
+      { path: '/hospital-knowledge', label: '医院知识库' },
+      { path: '/medicine-knowledge', label: '药品知识库' },
+      { path: '/qa-quality', label: '问答质量' },
+    ]
   : [
       { path: '/dashboard', label: '数据概览' },
       { path: '/departments', label: '科室管理' },

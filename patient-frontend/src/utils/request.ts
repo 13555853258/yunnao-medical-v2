@@ -17,6 +17,7 @@ interface RequestOptions {
   data?: Record<string, unknown>
   auth?: boolean
   requestId?: string
+  timeout?: number
 }
 
 export function request<T>(options: RequestOptions): Promise<T> {
@@ -73,6 +74,7 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
       method,
       data: options.data,
       header,
+      timeout: options.timeout,
       success: (response) => {
         const result = response.data as GatewayResult<T> | null
         if (authenticated && (response.statusCode === 401 || result?.code === 40101)) {
@@ -88,7 +90,13 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
         }
         reject(new Error(result?.msg || '联合网关请求失败，请稍后重试'))
       },
-      fail: () => reject(new Error('无法连接联合网关，请检查服务地址和网络')),
+      fail: (error) => {
+        if (options.timeout && error.errMsg?.toLowerCase().includes('timeout')) {
+          reject(new Error('确认挂号请求超时，请点击“重试确认”查询预约结果。'))
+          return
+        }
+        reject(new Error('无法连接联合网关，请检查服务地址和网络'))
+      },
     })
   })
 }
