@@ -4,6 +4,7 @@ import { splitNames } from '../api/online'
 import { findDrugs, validBoxes } from '../api/outpatient'
 
 const items = defineModel({ type: Array, required: true })
+defineProps({ reissue: Boolean })
 const query = ref('')
 const results = ref()
 const loading = ref(false)
@@ -45,15 +46,19 @@ function add(drug) {
 <template>
   <div class="rx">
     <div class="rx-head">
-      <h3>门诊处方</h3>
+      <h3>{{ reissue ? '重新开方' : '门诊处方' }}</h3>
       <span v-if="items.length && total !== null"
         >共 {{ items.length }} 项　预计药费 ￥{{ (total / 100).toFixed(2) }}</span
       >
       <span v-else-if="items.length" role="alert">请核对药品盒数</span>
-      <span v-else>无需开药时可直接签署病历</span>
+      <span v-else-if="!reissue">无需开药时可直接签署病历</span>
     </div>
     <p v-if="items.length" class="local-note">
-      处方仅保留在本页，保存草稿只保存病历。请核对用药信息后随病历一起签署。
+      {{
+        reissue
+          ? '重新开方不会改写已签署的病历。请核对当前处方，离开本页不会保存未签药品。'
+          : '药品随病历草稿保存，签署时将再次核对药价、库存与过敏史。'
+      }}
     </p>
     <div class="lookup">
       <input
@@ -89,7 +94,7 @@ function add(drug) {
         <span v-if="validBoxes(item)"
           >￥{{ ((item.unit_price_cents * item.boxes) / 100).toFixed(2) }}</span
         >
-        <span v-else role="alert">可开 1 至 {{ Math.min(999, item.stock) }} 盒</span>
+        <span v-else role="alert">可开 1 至 {{ Math.min(999, item.stock ?? 999) }} 盒</span>
         <el-button
           native-type="button"
           type="danger"
@@ -104,7 +109,7 @@ function add(drug) {
             v-model.number="item.boxes"
             type="number"
             min="1"
-            :max="Math.min(999, item.stock)"
+            :max="Math.min(999, item.stock ?? 999)"
             step="1"
         /></label>
         <label>用量<input maxlength="100" v-model="item.dosage" placeholder="每次用量" /></label>

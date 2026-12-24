@@ -44,6 +44,8 @@ async function render(page) {
         },
         ElAlert: { template: '<div><slot /></div>' },
         ElPagination: true,
+        OutpatientExams: true,
+        PatientPrevisit: true,
       },
     },
   })
@@ -59,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 it('keeps unavailable workbench metrics distinct from empty queues', async () => {
@@ -218,7 +221,7 @@ async function selectDrug() {
   await wrapper.get('.result button').trigger('click')
 }
 
-it('checks pharmacy availability, keeps the draft local, and signs the confirmed payload with the saved version', async () => {
+it('checks pharmacy availability, persists the selected medication, and signs the confirmed payload with the saved version', async () => {
   const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
   gateway
     .mockResolvedValueOnce({ ...encounter, ...initialNote })
@@ -226,7 +229,7 @@ it('checks pharmacy availability, keeps the draft local, and signs the confirmed
     .mockResolvedValueOnce({
       drugs: [drug, { ...drug, drug_id: 2, stock: 0 }, { ...drug, drug_id: 3, status: 0 }],
     })
-    .mockResolvedValueOnce({ ...encounter, ...initialNote, present_illness: '已填写', version: 1 })
+    .mockImplementationOnce(async (url, { data }) => ({ ...encounter, ...data, version: 1 }))
     .mockRejectedValueOnce(Object.assign(Error('禁忌过敏原：青霉素'), { code: 40001 }))
     .mockResolvedValueOnce(signedNote)
     .mockResolvedValueOnce({
@@ -256,8 +259,10 @@ it('checks pharmacy availability, keeps the draft local, and signs the confirmed
   await wrapper.get('[name=present_illness]').setValue('已填写')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(gateway.mock.calls.at(-1)[1].data).not.toHaveProperty('rx_items')
-  expect(wrapper.text()).toContain('处方仅保留在本页')
+  expect(gateway.mock.calls.at(-1)[1].data.rx_items).toMatchObject([
+    { drug_id: 1, drug_name: '演示药物', boxes: 2, duration: '测试疗程', spec: '测试规格' },
+  ])
+  expect(wrapper.text()).toContain('药品随病历草稿保存')
   await sign()
   expect(confirm.mock.calls[0][0]).toContain('￥15.00')
   expect(wrapper.text()).toContain('禁忌过敏原：青霉素')
@@ -280,7 +285,8 @@ it('checks pharmacy availability, keeps the draft local, and signs the confirmed
   expect(wrapper.find('form').exists()).toBe(false)
   await wrapper.get('.signed-rx button').trigger('click')
   await flushPromises()
-  expect(gateway).toHaveBeenLastCalledWith(path)
+  expect(gateway).toHaveBeenCalledWith(path)
+  expect(gateway).toHaveBeenLastCalledWith(path + '/order-status')
   expect(wrapper.text()).toContain('ORD_1')
   expect(wrapper.text()).not.toContain('已支付')
 })
@@ -310,4 +316,167 @@ it('shows failed billing on the immutable signed prescription without initiating
   expect(wrapper.text()).toContain('药品已售罄')
   expect(wrapper.find('.signed-rx button').exists()).toBe(false)
   expect(gateway).toHaveBeenCalledExactlyOnceWith(path)
+})
+
+it('allows prescription-only drafts with unfinished directions and restores them after reopening', async () => {
+  gateway
+    .mockResolvedValueOnce(encounter)
+    .mockResolvedValueOnce(chart)
+    .mockResolvedValueOnce({ drugs: [drug] })
+    .mockImplementationOnce(async (url, { data }) => ({ ...encounter, ...data, version: 1 }))
+  await render(Visit)
+  await selectDrug()
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  const draft = gateway.mock.calls.at(-1)[1].data
+  expect(draft.rx_items).toEqual([
+    {
+      drug_id: drug.drug_id,
+      drug_name: drug.name,
+      spec: drug.spec,
+      boxes: 1,
+      unit_price_cents: drug.unit_price_cents,
+      dosage: '',
+      frequency: '',
+      duration: '',
+    },
+  ])
+  wrapper.unmount()
+  gateway.mockResolvedValueOnce({ ...encounter, ...draft, version: 1 }).mockResolvedValueOnce(chart)
+  await render(Visit)
+  expect(wrapper.get('.item').text()).toContain(drug.name)
+  await wrapper.get('.item button').trigger('click')
+  gateway.mockResolvedValueOnce({ ...encounter, version: 2, rx_items: [] })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(gateway.mock.calls.at(-1)[1].data.rx_items).toEqual([])
+})
+
+const paidNote = {
+  ...signedNote,
+  prescription: { ...signedNote.prescription, status: 'ORDERED', order_no: 'ORD_1' },
+}
+const paidStatus = {
+  prescription_id: 'RX_1',
+  order_status: 'PAID',
+  order_no: 'ORD_1',
+  total_amount_cents: 1500,
+}
+it('shows the refund warning, withdraws the current signed prescription and can reissue without changing the note', async () => {
+  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  const withdrawn = {
+    ...paidNote,
+    version: 2,
+    prescription: null,
+    prescription_history: [
+      { prescription: paidNote.prescription, withdrawn_at_ms: 1798100000000, reason: '需要重新开方' },
+    ],
+  }
+  gateway
+    .mockResolvedValueOnce(paidNote)
+    .mockResolvedValueOnce(paidStatus)
+    .mockResolvedValueOnce(withdrawn)
+    .mockResolvedValueOnce({ drugs: [drug] })
+    .mockResolvedValueOnce({
+      ...withdrawn,
+      version: 3,
+      prescription: { ...signedNote.prescription, prescription_id: 'RX_2' },
+    })
+  await render(Visit)
+  expect(wrapper.text()).toContain('已付款，待取药')
+  await wrapper.get('[aria-label=撤方原因]').setValue('需要重新开方')
+  await wrapper.get('.rx-actions input + button').trigger('click')
+  await flushPromises()
+  expect(confirm.mock.calls.at(-1)[0]).toContain('退款')
+  expect(gateway).toHaveBeenLastCalledWith(path + '/withdraw', {
+    method: 'POST',
+    requestId: expect.any(String),
+    data: { version: 1, prescription_id: 'RX_1', reason: '需要重新开方' },
+  })
+  expect(wrapper.get('details').text()).toContain('需要重新开方')
+  await selectDrug()
+  for (const field of wrapper.findAll('.fields input').slice(1)) await field.setValue('示例')
+  await wrapper.get('.rx-actions form').trigger('submit')
+  await flushPromises()
+  expect(gateway).toHaveBeenLastCalledWith(path + '/reissue', {
+    method: 'POST',
+    requestId: expect.any(String),
+    data: {
+      version: 2,
+      rx_items: [
+        {
+          drug_id: 1,
+          boxes: 1,
+          unit_price_cents: 750,
+          dosage: '示例',
+          frequency: '示例',
+          duration: '示例',
+        },
+      ],
+    },
+  })
+  expect(wrapper.text()).toContain('RX_2')
+  expect(wrapper.text()).toContain('RX_1')
+  expect(wrapper.find('form').exists()).toBe(false)
+})
+
+it('never offers withdrawal after pickup and refreshes status before printing', async () => {
+  const print = vi.fn()
+  vi.stubGlobal('print', print)
+  gateway
+    .mockResolvedValueOnce(paidNote)
+    .mockResolvedValueOnce({ ...paidStatus, order_status: 'PICKED_UP' })
+    .mockResolvedValueOnce({ ...paidStatus, order_status: 'REFUNDED' })
+  await render(Visit)
+  expect(wrapper.find('[aria-label=撤方原因]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('已取药')
+  await wrapper.get('.rx-actions .row button:last-child').trigger('click')
+  await flushPromises()
+  expect(print).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('已退款')
+})
+
+it('disables signing but leaves draft editing available for outstanding lab orders', async () => {
+  gateway.mockResolvedValueOnce(encounter).mockResolvedValueOnce(chart)
+  await render(Visit)
+  wrapper.findComponent({ name: 'OutpatientExams' }).vm.$emit('blocked', true)
+  await flushPromises()
+  expect(wrapper.get('footer button:last-child').element.disabled).toBe(true)
+  await wrapper.get('[name=diagnosis]').setValue('待复核')
+  expect(wrapper.get('footer button:first-child').element.disabled).toBe(false)
+})
+
+it('prints only the refreshed prescription and removes the temporary print copy', async () => {
+  const print = vi.fn(() => {
+    const copy = document.body.querySelector(':scope > .print-copy')
+    expect(copy.textContent).toContain('RX_1')
+    expect(copy.textContent).not.toContain('撤销处方')
+    expect(copy.textContent).not.toContain('来自导诊的摘要')
+  })
+  vi.stubGlobal('print', print)
+  gateway.mockResolvedValueOnce(paidNote).mockResolvedValueOnce(paidStatus).mockResolvedValueOnce(paidStatus)
+  await render(Visit)
+  await wrapper.get('.rx-actions .row button:last-child').trigger('click')
+  await flushPromises()
+  expect(print).toHaveBeenCalledOnce()
+  expect(document.body.querySelector('.print-copy')).toBeNull()
+})
+
+it('creates a follow-up only on explicitly selected signature, never on draft', async () => {
+  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  const note = { ...encounter, chief_complaint: '症状', diagnosis: '诊断', treatment: '记录' }
+  gateway.mockResolvedValueOnce(note).mockResolvedValueOnce(chart)
+    .mockResolvedValueOnce({ ...note, treatment: '医嘱', version: 1 })
+    .mockResolvedValueOnce({ ...note, version: 2, status: 'COMPLETED', follow_up_due_at_ms: 1800000000000 })
+  await render(Visit)
+  await wrapper.get('.follow-up input').setValue(true)
+  await wrapper.get('[name=treatment]').setValue('医嘱')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(gateway.mock.calls.at(-1)[1].data).not.toHaveProperty('follow_up')
+  await wrapper.get('footer button:last-child').trigger('click')
+  await flushPromises()
+  expect(confirm.mock.calls[0][0]).toContain('安排一次 7 天随访')
+  expect(gateway.mock.calls.at(-1)[1].data.follow_up).toBe(true)
+  expect(wrapper.text()).toContain('随访时间')
 })

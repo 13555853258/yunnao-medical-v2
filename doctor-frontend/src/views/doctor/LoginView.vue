@@ -119,7 +119,7 @@ const handleLogin = async () => {
     ElMessage.success('登录成功，欢迎回来')
     if (!unified) await afterLoginSuccess()
     const next = router.currentRoute.value.query.next
-    const resume = unified && typeof next === 'string' && /^\/(online|outpatient|history|workbench)(?:[/?]|$)/.test(next)
+    const resume = unified && typeof next === 'string' && /^\/(online|outpatient|history|workbench|inventory)(?:[/?]|$)/.test(next)
     router.replace(resume ? next : '/')
   } catch (error) {
     if (unified) ElMessage.error(error.message)

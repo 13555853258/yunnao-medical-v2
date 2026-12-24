@@ -27,7 +27,7 @@ export async function findDrugs(names) {
 }
 
 export function validBoxes({ boxes, stock }) {
-  return Number.isInteger(boxes) && boxes > 0 && boxes <= Math.min(999, stock)
+  return Number.isInteger(boxes) && boxes > 0 && boxes <= Math.min(999, stock ?? 999)
 }
 
 // Price is echoed for the gateway to detect changes, never used to set the charge.
@@ -35,7 +35,7 @@ export function prescriptionItems(drugs) {
   if (drugs.length > 20) throw Error('一张处方最多可开 20 项药品')
   return drugs.map(({ name, stock, drug_id, boxes, unit_price_cents, dosage, frequency, duration }) => {
     if (!validBoxes({ boxes, stock }))
-      throw Error(name + ' 的盒数须为 1 至 ' + Math.min(999, stock) + ' 之间的整数')
+      throw Error(name + ' 的盒数须为 1 至 ' + Math.min(999, stock ?? 999) + ' 之间的整数')
     if (![dosage, frequency, duration].every((text) => text.trim() && text.length <= 100))
       throw Error('请填写' + name + '的用量、频次和疗程，每项不超过 100 字')
     return {
@@ -47,4 +47,27 @@ export function prescriptionItems(drugs) {
       duration: duration.trim(),
     }
   })
+}
+
+export const prescriptionStatus = (id) => gateway(visitPath(id) + '/order-status')
+export const withdrawPrescription = (id, data, requestId) =>
+  gateway(visitPath(id) + '/withdraw', { method: 'POST', data, requestId })
+export const reissuePrescription = (id, data, requestId) =>
+  gateway(visitPath(id) + '/reissue', { method: 'POST', data, requestId })
+
+export function draftItems(items) {
+  return items.map(({ drug_id, name, spec, unit_price_cents, boxes, dosage, frequency, duration }) => ({
+    drug_id,
+    drug_name: name,
+    spec,
+    unit_price_cents,
+    boxes,
+    dosage,
+    frequency,
+    duration,
+  }))
+}
+
+export function draftMedicines(items = []) {
+  return items.map(({ drug_name, ...item }) => ({ ...item, name: drug_name }))
 }

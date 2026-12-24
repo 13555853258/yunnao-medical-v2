@@ -1,13 +1,18 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { inbox } from '../../api/outpatient-exams'
 import { listAppointments, startVisit } from '../../api/outpatient'
 
 const route = useRoute()
 const router = useRouter()
 const history = computed(() => route.path === '/history')
 const scope = computed(() =>
-  history.value ? 'history' : route.query.scope === 'active' ? 'active' : 'today',
+  history.value
+    ? 'history'
+    : ['active', 'reports'].includes(route.query.scope)
+      ? route.query.scope
+      : 'today',
 )
 const pageSize = 20
 const page = ref(1)
@@ -42,10 +47,14 @@ async function refresh() {
   clearTimeout(timer)
   loading.value = true
   try {
-    const data = await listAppointments(scope.value, pageSize, (page.value - 1) * pageSize)
+    const offset = (page.value - 1) * pageSize
+    const data =
+      scope.value === 'reports'
+        ? await inbox(pageSize, offset)
+        : await listAppointments(scope.value, pageSize, offset)
     if (current !== revision) return
     total.value = data.total
-    rows.value = data.appointments || []
+    rows.value = data.appointments || data.items || []
     error.value = ''
     if (page.value > 1 && !rows.value.length) page.value = 1
   } catch (e) {
@@ -114,10 +123,52 @@ async function open(row) {
       <router-link to="/outpatient?scope=active" :class="{ selected: scope === 'active' }"
         >未结门诊（含往日）</router-link
       >
+      <router-link to="/outpatient?scope=reports" :class="{ selected: scope === 'reports' }"
+        >待阅报告</router-link
+      >
     </nav>
     <el-alert v-if="error || openError" :title="error || openError" type="error" :closable="false" />
     <div class="table-wrap">
-      <table>
+      <table v-if="scope === 'reports'">
+        <thead>
+          <tr>
+            <th>发布时间</th>
+            <th>患者编号</th>
+            <th>检查项目</th>
+            <th>报告摘要</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in rows" :key="row.exam_id">
+            <td>
+              {{
+                new Date(row.published_at_ms).toLocaleString('zh-CN', {
+                  timeZone: 'Asia/Shanghai',
+                  hour12: false,
+                })
+              }}
+            </td>
+            <td>{{ row.patient_id }}</td>
+            <td>{{ row.name }}</td>
+            <td class="id">{{ row.summary }}</td>
+            <td>
+              <el-button
+                type="primary"
+                size="small"
+                @click="router.push('/outpatient/' + encodeURIComponent(row.encounter_id))"
+                >查看报告</el-button
+              >
+            </td>
+          </tr>
+          <tr v-if="!rows.length">
+            <td class="empty" colspan="5">
+              {{ loading ? '正在读取报告' : error ? '未能读取报告' : '暂无待阅报告' }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <table v-else>
         <thead>
           <tr>
             <th>就诊日期</th>
@@ -183,7 +234,8 @@ async function open(row) {
 }
 nav {
   display: flex;
-  gap: 22px;
+  gap: 4px 18px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
   border-bottom: 1px solid var(--yn-line);
 }

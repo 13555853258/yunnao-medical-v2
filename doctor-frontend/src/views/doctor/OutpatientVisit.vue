@@ -2,10 +2,22 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import PatientPrevisit from '../../components/PatientPrevisit.vue'
+import DoctorAssist from '../../components/DoctorAssist.vue'
 import { genderLabel } from '../../utils/clinical'
+import OutpatientExams from '../../components/OutpatientExams.vue'
+import PrescriptionActions from '../../components/PrescriptionActions.vue'
 import OutpatientPrescriptionEditor from '../../components/OutpatientPrescriptionEditor.vue'
 import SignedOutpatientPrescription from '../../components/SignedOutpatientPrescription.vue'
-import { getVisit, getChart, saveDraft, signVisit, prescriptionItems } from '../../api/outpatient'
+import {
+  getVisit,
+  getChart,
+  saveDraft,
+  signVisit,
+  prescriptionItems,
+  draftItems,
+  draftMedicines,
+} from '../../api/outpatient'
 
 const fields = [
   { key: 'chief_complaint', label: '主诉', required: true, rows: 1 },
@@ -25,6 +37,9 @@ const error = ref('')
 const chartError = ref('')
 const saveError = ref('')
 const saving = ref(false)
+const followUp = ref(false)
+const examsBlocked = ref(false)
+const originalDrugs = ref('[]')
 const conflict = ref(false)
 const latest = ref()
 const completed = computed(() => visit.value?.status === 'COMPLETED')
@@ -34,15 +49,17 @@ const draftState = computed(() =>
 const dirty = computed(
   () =>
     visit.value &&
-    !completed.value &&
-    fields.some(({ key }) => form.value[key] !== (visit.value[key] ?? '')),
+    (JSON.stringify(draftItems(medicines.value)) !== originalDrugs.value ||
+      (!completed.value && fields.some(({ key }) => form.value[key] !== (visit.value[key] ?? '')))),
 )
 const dateTime = (ms) =>
   ms ? new Date(ms).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : ''
 let request
 
-function applyVisit(result, keepMedicine = false) {
-  if (!keepMedicine) medicines.value = []
+function applyVisit(result) {
+  if (result.encounter_id !== visit.value?.encounter_id || result.status === 'COMPLETED') followUp.value = false
+  medicines.value = draftMedicines(result.rx_items || [])
+  originalDrugs.value = JSON.stringify(draftItems(medicines.value))
   visit.value = result
   if (completed.value) chart.value = undefined
   form.value = Object.fromEntries(fields.map(({ key }) => [key, result[key] ?? '']))
@@ -70,6 +87,7 @@ async function load() {
   const id = route.params.id
   if (!id) return
   error.value = ''
+  examsBlocked.value = false
   visit.value = chart.value = undefined
   try {
     const result = await getVisit(id)
@@ -84,13 +102,12 @@ watch(() => route.params.id, load, { immediate: true })
 
 function confirmDiscard() {
   if (saving.value) return false
-  if (medicines.value.length) return window.confirm('本次处方未签署，确定放弃处方和未保存的病历修改？')
-  return !dirty.value || window.confirm('病历尚未保存，确定放弃本次修改？')
+  return !dirty.value || window.confirm('确定放弃本次未保存的病历和处方修改？')
 }
 onBeforeRouteLeave(confirmDiscard)
 onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmDiscard())
 function protectDraft(e) {
-  if (dirty.value || saving.value || medicines.value.length) {
+  if (dirty.value || saving.value) {
     e.preventDefault()
     e.returnValue = ''
   }
@@ -112,7 +129,7 @@ async function compare() {
 }
 
 async function submit(sign) {
-  if (completed.value || saving.value || conflict.value) return
+  if (completed.value || saving.value || conflict.value || (sign && examsBlocked.value)) return
   const { encounter_id, patient_id, version } = visit.value
   if (sign) {
     const missing = fields.filter((f) => f.required && !form.value[f.key].trim())
@@ -125,6 +142,15 @@ async function submit(sign) {
   saveError.value = ''
   try {
     const body = { version, ...form.value }
+    if (!sign && (medicines.value.length || visit.value.rx_items?.length)) {
+      if (
+        medicines.value.some(
+          (item) => !Number.isInteger(item.boxes) || item.boxes < 1 || item.boxes > 999,
+        )
+      )
+        throw Error('草稿中每种药品的盒数须为 1 至 999 之间的整数')
+      body.rx_items = draftItems(medicines.value)
+    }
     if (sign) {
       let summary = '本次不开药。'
       if (medicines.value.length) {
@@ -137,6 +163,10 @@ async function submit(sign) {
           ' 项药品，药费 ￥' +
           (cents / 100).toFixed(2) +
           '。签署后将生成订单，可能自动扣除患者预存余额。'
+      }
+      if (followUp.value) {
+        body.follow_up = true
+        summary += '同时安排一次 7 天随访。'
       }
       const ok = await ElMessageBox.confirm(
         '确认签署患者 ' +
@@ -155,14 +185,17 @@ async function submit(sign) {
     const fingerprint = JSON.stringify([sign, body])
     if (request?.fingerprint !== fingerprint) request = { fingerprint, id: crypto.randomUUID() }
     const result = await (sign ? signVisit : saveDraft)(encounter_id, body, request.id)
-    applyVisit(result, !sign)
+    applyVisit(result)
     if (sign) ElMessage.success('病历已签署，本次接诊已完成')
-    else
-      ElMessage.success(medicines.value.length ? '病历草稿已保存，处方仍在本页等待签署' : '草稿已保存')
+    else ElMessage.success(medicines.value.length ? '病历和处方草稿已保存' : '草稿已保存')
   } catch (e) {
     if (e.code === 40901) {
-      conflict.value = true
       await compare()
+      if (latest.value?.version === version && latest.value.status === 'IN_PROGRESS') {
+        saveError.value = e.message
+      } else {
+        conflict.value = true
+      }
     } else {
       saveError.value = e.message
     }
@@ -213,12 +246,18 @@ async function submit(sign) {
                 <dt>{{ f.label }}</dt>
                 <dd>{{ visit[f.key] || '未记录' }}</dd>
               </template>
+              <template v-if="visit.follow_up_due_at_ms">
+                <dt>随访时间</dt>
+                <dd>{{ dateTime(visit.follow_up_due_at_ms) }}</dd>
+              </template>
             </dl>
-            <SignedOutpatientPrescription
-              v-if="visit.prescription"
-              :prescription="visit.prescription"
-              :encounter-id="visit.encounter_id"
-              @update="visit.prescription = $event"
+            <PrescriptionActions
+              v-if="visit.prescription || visit.prescription_history?.length"
+              :key="visit.encounter_id + '-' + visit.version"
+              :visit="visit"
+              v-model:medicines="medicines"
+              v-model:saving="saving"
+              @update="applyVisit"
             />
           </template>
           <form v-else novalidate @submit.prevent="submit(false)">
@@ -226,6 +265,10 @@ async function submit(sign) {
               <label v-for="f in fields" :key="f.key">
                 <span :class="{ required: f.required }">{{ f.label }}</span>
                 <textarea v-model="form[f.key]" :name="f.key" :rows="f.rows" maxlength="2000" />
+              </label>
+              <label class="follow-up">
+                <input type="checkbox" v-model="followUp" />
+                签署后安排一次 7 天随访（仅本次签署生效）
               </label>
               <OutpatientPrescriptionEditor :key="visit.encounter_id" v-model="medicines" />
             </fieldset>
@@ -244,6 +287,10 @@ async function submit(sign) {
                     <dd>{{ latest[f.key] || '未记录' }}</dd></template
                   >
                 </dl>
+                <p v-for="item in latest.rx_items" :key="item.drug_id">
+                  {{ item.drug_name }} {{ item.spec }}　{{ item.boxes }} 盒　{{ item.dosage }}
+                  {{ item.frequency }} {{ item.duration }}
+                </p>
                 <SignedOutpatientPrescription
                   v-if="latest.prescription"
                   :prescription="latest.prescription"
@@ -256,13 +303,21 @@ async function submit(sign) {
               </template>
               <el-button v-else @click="compare">重新获取最新病历</el-button>
             </div>
-            <footer v-else>
+            <p v-if="examsBlocked" class="warning">请先完成检查并查看报告，或撤销未缴费的检查申请。</p>
+            <footer v-if="!conflict">
               <el-button native-type="submit" :disabled="!dirty || saving">保存草稿</el-button>
-              <el-button type="primary" :disabled="saving" @click="submit(true)">{{
+              <el-button type="primary" :disabled="saving || examsBlocked" @click="submit(true)">{{
                 medicines.length ? '签署病历和处方' : '签署并结束接诊'
               }}</el-button>
             </footer>
           </form>
+          <OutpatientExams
+            :key="visit.encounter_id"
+            :encounter-id="visit.encounter_id"
+            :readonly="completed"
+            :disabled="saving"
+            @blocked="examsBlocked = $event"
+          />
         </section>
         <aside>
           <section v-if="!completed">
@@ -289,6 +344,18 @@ async function submit(sign) {
             <header><h2>挂号时的导诊摘要</h2></header>
             <p class="notice">{{ visit.triage_summary || '暂无导诊摘要' }}</p>
           </section>
+          <PatientPrevisit v-if="!completed" :key="visit.encounter_id" :encounter-id="visit.encounter_id" />
+          <DoctorAssist
+            v-if="!completed"
+            :key="visit.encounter_id"
+            :visit="visit"
+            :fields="fields"
+            :form="form"
+            :chart="chart"
+            :medicines="medicines"
+            :disabled="saving || conflict"
+            @apply="Object.assign(form, $event)"
+          />
           <section v-if="!completed && chart">
             <header><h2>既往就诊与检查</h2></header>
             <article v-for="item in chart.past_visits" :key="item.session_id">
@@ -385,6 +452,15 @@ label {
   margin-bottom: 12px;
   text-align: right;
 }
+label.follow-up {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  margin-left: 84px;
+  cursor: pointer;
+}
+.follow-up input { accent-color: var(--yn-teal-mark); }
 label span {
   padding: 6px 12px 0 0;
 }

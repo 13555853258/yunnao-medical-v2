@@ -17,6 +17,7 @@ const routes = [
       { path: 'outpatient', name: 'OutpatientQueue', component: () => import('../views/doctor/OutpatientQueue.vue') },
       { path: 'outpatient/:id', name: 'OutpatientVisit', component: () => import('../views/doctor/OutpatientVisit.vue') },
       { path: 'history', name: 'History', component: () => import('../views/doctor/OutpatientQueue.vue') },
+      { path: 'inventory', name: 'Inventory', component: () => import('../views/doctor/InventoryView.vue') },
       { path: 'online', name: 'OnlineConsult', component: () => import('../views/doctor/OnlineConsultView.vue') },
     ],
   }] : [{

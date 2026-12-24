@@ -3,6 +3,7 @@ import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, r
 import { ElMessage } from 'element-plus'
 import { gateway, decision, splitNames, reportText } from '../../api/online'
 import { genderLabel } from '../../utils/clinical'
+import DoctorAssist from '../../components/DoctorAssist.vue'
 import OnlineThread from '../../components/OnlineThread.vue'
 
 const doctor = inject('onlineDoctor', null)
@@ -384,6 +385,14 @@ async function submit() {
             }}</el-button>
           </fieldset>
         </form>
+        <DoctorAssist
+          v-if="waiting(view)"
+          :key="view.session_id"
+          :visit="view"
+          :chart="record"
+          :medicines="draft.items"
+          :disabled="busy || !!syncError"
+        />
       </aside>
     </div>
     <el-dialog :model-value="!!past" title="过往就诊记录" @close="past = null">

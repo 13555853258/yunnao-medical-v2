@@ -64,6 +64,7 @@ async function logout() {
           >
           <router-link to="/online" active-class="active">在线接诊</router-link>
           <router-link to="/history" active-class="active">门诊历史</router-link>
+          <router-link to="/inventory" active-class="active">库存管理</router-link>
         </nav>
         <div v-if="doctor" class="portal-header-right">
           <div class="portal-doctor">
