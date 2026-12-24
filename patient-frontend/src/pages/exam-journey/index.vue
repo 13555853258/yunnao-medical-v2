@@ -50,8 +50,9 @@
             <text v-else-if="!examCalled && !examInProgress">{{ examDetailLoading ? '正在读取检验叫号信息…' : '已到达检查区域，请等待检验科叫号与采样。采样完成后会自动安排下一项或提示回诊。' }}</text>
           </template>
           <template v-else-if="!journey.current_task.arrived_at_ms">
-            <text>{{ simulationEnded ? '路线演示已结束。请在实际到达检查室后确认。' : '按地图前往检查室；路线演示可随时暂停，不影响检查进度。' }}</text>
-            <button :disabled="busy" @tap="confirmArrival">我已到达检查室</button>
+            <text role="status">{{ simulationEnded ? '路线演示已结束。请在实际到达检查室后确认。' : inTarget ? '已进入检查室范围，可以签到入队。' : simulationStarted ? '尚未到达：请跟随红点前往目标检查室。' : '尚未到达：点击“开始模拟”前往检查室。' }}</text>
+            <button :disabled="!canCheckIn" @tap="checkIn">{{ busy ? '处理中…' : '我已到达检查室' }}</button>
+            <button v-if="inTarget || simulatedAway" class="header-action" :disabled="busy" @tap="toggleSimulatedAway">{{ simulatedAway ? '返回检查室' : '模拟离开' }}</button>
           </template>
           <template v-else><text>已登记到达，请等待叫号并完成检查。</text><button :disabled="busy" @tap="confirmComplete">我已完成这项检查</button></template>
           <text v-if="!currentIsFormal && !route && !journey.current_task.arrived_at_ms" class="hint">路线暂未加载，可点击右上角刷新重试。</text>
@@ -80,19 +81,29 @@
     </template>
     </view>
     <view class="map-panel">
-      <IndoorNavigation ref="navigationView" :embedded="mapEmbedded" :exam-route="mapRoute" :exam-start="mapStartId" :exam-target="mapTargetId" :exam-locations="mapLocations" :exam-start-name="mapStartName" :exam-target-name="mapTargetName" @simulation-ended="simulationEnded = true" />
-      <text class="map-note">地图与路线仅供参考，路线演示不会确认您的实际位置。</text>
+      <IndoorNavigation ref="navigationView" :embedded="mapEmbedded" :exam-route="mapRoute" :exam-position="patientPosition" :exam-progress="progress" :simulation-started="simulationStarted" :overlay-open="arrivalReminderOpen" :simulation-disabled="busy" :exam-start="mapStartId" :exam-target="mapTargetId" :exam-locations="mapLocations" :exam-start-name="mapStartName" :exam-target-name="mapTargetName" @simulation-ended="simulationEnded = true" @restart-simulation="restartSimulation" />
+      <text class="map-note">红点为模拟患者位置，不会代替正式到达确认；普通检查进入目标范围后可签到入队。地图与路线仅供参考。</text>
     </view>
     <view v-if="navigationMode === 'exam' && journey?.can_restart && !hasFormalTasks && !showReturnToClinic" class="restart-row"><button class="restart-link" :disabled="busy" @tap="confirmRestart">重新开始</button></view>
+    <view v-if="arrivalReminderOpen && !currentIsFormal" class="arrival-overlay">
+      <view class="arrival-dialog panel" role="dialog" aria-modal="true" aria-label="到达签到提醒">
+        <text class="heading">已到达{{ roomName(journey?.current_task?.room_id) }}</text>
+        <text role="status">{{ inTarget ? '您已进入检查室范围，现在签到加入候诊队列吗？' : '尚未到达，请返回目标检查室范围后签到。' }}</text>
+        <view class="arrival-actions"><button class="header-action" @tap="arrivalReminderOpen = false">稍后再说</button><button :disabled="!canCheckIn" @tap="checkIn">{{ busy ? '签到中…' : '签到入队' }}</button></view>
+      </view>
+    </view>
   </view>
 </template>
 <script setup lang="ts">
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { onLoad, onHide, onShow } from '@dcloudio/uni-app'
 import LocationPicker from '@/features/indoor-navigation/LocationPicker.vue'
 import IndoorNavigation from '@/features/indoor-navigation/IndoorNavigationView.vue'
 import type { Route } from '@/features/indoor-navigation/types'
+import type { Position } from '@/features/indoor-navigation/layout'
+import { isWithinTarget, locationProgress, SimulatedLocationProvider } from '@/features/indoor-navigation/location-provider'
+import type { LocationProvider } from '@/features/indoor-navigation/location-provider'
 import { getNavigationLocations, getNavigationPath } from '@/features/indoor-navigation/api'
 import {
   getAppointmentQueue,
@@ -177,7 +188,7 @@ onLoad(options=>{
   normalTargetId.value = String(options?.target || '')
   uni.setNavigationBarTitle?.({title:'院内导航'})
 })
-onHide(()=>{navigationView.value?.pause?.();stopPolling()})
+onHide(()=>{pageVisible.value=false;arrivalReminderOpen.value=false;simulator.pause();navigationView.value?.pause?.();stopPolling()})
 const loggedIn = ref(Boolean(uni.getStorageSync(PATIENT_TOKEN_KEY)))
 const error = ref(''), busy = ref(false), simulationEnded = ref(false)
 const journey = ref<Journey>(), route = ref<Route>()
@@ -196,9 +207,19 @@ const selectedLocation = computed(() => locations.value.find(location => locatio
 function selectOrigin(id: string) { selectedLocationId.value = id; originPickerOpen.value = false }
 const mapStart = ref(''), mapTarget = ref('')
 let completionKey = ''
+let arrivalKey = ''
+let routeKey = ''
 let sessionToken = uni.getStorageSync(PATIENT_TOKEN_KEY)
 let pollTimer: ReturnType<typeof setInterval> | undefined
 let polling = false
+const simulator = new SimulatedLocationProvider()
+const locationProvider: LocationProvider = simulator
+const patientPosition = ref<Position>()
+const unsubscribe = locationProvider.subscribe(position => { patientPosition.value = position })
+const simulatedAway = ref(false), arrivalReminderOpen = ref(false)
+const simulationStarted = ref(false)
+const pageVisible = ref(true)
+const remindedTasks = new Set<string>()
 const completedCount = computed(() => journey.value?.tasks.filter(t => t.status === 'COMPLETED').length || 0)
 const hasPending = computed(() => journey.value?.tasks.some(t => !['COMPLETED','CANCELLED'].includes(t.status || '')))
 const hasFormalTasks = computed(() => sawFormalTask.value || Boolean(journey.value?.tasks.some(formalTask) || formalTask(journey.value?.current_task)))
@@ -225,7 +246,7 @@ const stageTitle = computed(() => {
   if (journey.value?.status === 'EMPTY') return '检查安排'
   if (journey.value?.status === 'COMPLETED') return '检查已完成'
   if (currentIsFormal.value) return examInProgress.value ? '检查中' : examCalled.value ? '已叫号' : journey.value?.current_task?.arrived_at_ms ? '等待检验科叫号' : '前往检查室'
-  if (journey.value?.current_task?.arrived_at_ms) return '等待检查'
+  if (journey.value?.current_task?.arrived_at_ms) return '已到达 / 候诊中'
   return '前往检查室'
 })
 const currentTargetId = computed(() => journey.value?.current_task?.room_id || journey.value?.queue?.location_id || '')
@@ -233,6 +254,20 @@ const currentDestinationName = computed(() => journey.value?.current_task?.room_
   || journey.value?.queue?.location_name
   || roomName(currentTargetId.value)
   || '检查室')
+const currentTaskKey = computed(() => journey.value?.plan && journey.value.current_task ? journey.value.plan.plan_id + ':' + journey.value.current_task.task_id : '')
+const target = computed(() => locations.value.find(location => location.id === journey.value?.current_task?.room_id) ||
+  (mapTarget.value === journey.value?.current_task?.room_id ? route.value?.points[route.value.points.length - 1] : undefined))
+const inTarget = computed(() => isWithinTarget(patientPosition.value, target.value))
+const canCheckIn = computed(() => loggedIn.value && pageVisible.value && navigationMode.value === 'exam' && !busy.value &&
+  !currentIsFormal.value && journey.value?.status === 'ACTIVE' && Boolean(journey.value?.plan && journey.value.current_task && !journey.value.current_task.arrived_at_ms) && inTarget.value)
+const progress = computed(() => route.value ? locationProgress(route.value, patientPosition.value) : 0)
+watch([canCheckIn, currentTaskKey], () => {
+  const key = currentTaskKey.value
+  if (!canCheckIn.value || !key || remindedTasks.has(key) || uni.getStorageSync('exam-arrival-reminder:' + key) === true) return
+  remindedTasks.add(key)
+  uni.setStorageSync('exam-arrival-reminder:' + key, true)
+  arrivalReminderOpen.value = true
+})
 const destinationTitle = computed(() => {
   const task = journey.value?.current_task
   return [...new Set([task?.exam_name?.trim(), task?.room_name?.trim(), journey.value?.queue?.location_name?.trim()].filter(Boolean))].join('，')
@@ -268,13 +303,15 @@ function taskState(task: Journey['tasks'][number]) {
   return ({ PAID: '待受理', ACCEPTED: '检验中', PERFORMED: '已采样' } as Record<string,string>)[task.status || ''] || '待安排'
 }
 function queueCallKey(queue?: JourneyQueue | null) {
-  if (currentIsFormal.value) return ''
   if (!queue || !(queueIsCalled(queue) || (queue.called_at_ms && !queue.queue_status))) return ''
   return `${queue.location_id || ''}|${queue.queue_no || ''}|${queue.called_at_ms || ''}`
 }
 function setNavigationMode(mode:'exam'|'normal') {
   if(mode === navigationMode.value)return
   navigationView.value?.pause?.()
+  arrivalReminderOpen.value = false
+  if (mode === 'normal') simulator.pause()
+  else if (simulationStarted.value) simulator.resume()
   stopPolling()
   navigationMode.value=mode
   if(mode === 'exam' && loggedIn.value){void refresh();ensurePolling()}
@@ -350,18 +387,27 @@ async function loadReturnTarget() {
 }
 
 async function apply(next: Journey) {
-  const previousCallKey = queueCallKey(journey.value?.queue)
-  const nextCallKey = queueCallKey(next.queue)
-  const changed = journey.value?.current_task?.task_id !== next.current_task?.task_id || journey.value?.plan?.revision !== next.plan?.revision
+  const previousFormal = Boolean(journey.value?.tasks.some(formalTask) || formalTask(journey.value?.current_task))
+  const nextIsFormal = Boolean(next.tasks.some(formalTask) || formalTask(next.current_task))
+  const previousCallKey = previousFormal ? '' : queueCallKey(journey.value?.queue)
+  const nextCallKey = nextIsFormal ? '' : queueCallKey(next.queue)
+  const changed = journey.value?.current_task?.task_id !== next.current_task?.task_id || journey.value?.plan?.plan_id !== next.plan?.plan_id || journey.value?.plan?.revision !== next.plan?.revision
   journey.value = next
-  if (next.tasks.some(formalTask) || formalTask(next.current_task)) sawFormalTask.value = true
+  if (nextIsFormal) sawFormalTask.value = true
   else if (next.status !== 'COMPLETED') sawFormalTask.value = false
   if (changed) {
+    simulator.prepare()
+    simulationStarted.value = false
+    simulatedAway.value = false
+    arrivalReminderOpen.value = false
     simulationEnded.value = false
     completionKey = ''
+    arrivalKey = ''
     examDetail.value = undefined
     examDetailLoading.value = false
   }
+  if (next.current_task?.arrived_at_ms || next.status !== 'ACTIVE') arrivalReminderOpen.value = false
+  if (next.status !== 'ACTIVE') { simulator.prepare(); simulationStarted.value = false }
   if (!selectedLocation.value) selectedLocationId.value = undefined
   if (nextCallKey && nextCallKey !== previousCallKey) {
     uni.showToast?.({ title: `已叫号，请前往${next.queue?.location_name || '检查室'}`, icon: 'none', duration: 5000 })
@@ -385,9 +431,15 @@ async function apply(next: Journey) {
   }
   ensurePolling()
   // Keep the previous route visible while waiting, completing, or retrying a request.
-  if (next.status === 'ACTIVE' && next.current_task && currentTargetId.value && (changed || !route.value || mapTarget.value !== currentTargetId.value)) {
-    const nextRoute = await getExamPath(next.current_location, currentTargetId.value, next.plan?.navigation_cost_version ?? next.navigation_cost_version)
-    mapStart.value = next.current_location; mapTarget.value = currentTargetId.value; route.value = nextRoute
+  const nextRouteKey = `${next.plan?.plan_id || ''}:${next.plan?.revision ?? ''}:${next.current_task?.task_id || ''}`
+  if (next.status === 'ACTIVE' && next.plan && next.current_task?.room_id && (!route.value || routeKey !== nextRouteKey)) {
+    const nextRoute = await getExamPath(next.current_location, next.current_task.room_id, next.plan?.navigation_cost_version ?? next.navigation_cost_version)
+    routeKey = nextRouteKey
+    mapStart.value = next.current_location; mapTarget.value = next.current_task.room_id; route.value = nextRoute
+    simulationStarted.value = false
+    simulatedAway.value = false
+    if (next.current_task.arrived_at_ms && target.value) simulator.moveTo(target.value)
+    else simulator.prepare(nextRoute)
   }
 }
 async function run(action: () => Promise<void>) {
@@ -399,19 +451,50 @@ async function run(action: () => Promise<void>) {
 function refresh() { return run(async () => { await apply(await getJourney()) }) }
 function start() { const origin = selectedLocation.value; if (!origin) return; return run(async () => { await apply(await startJourney(origin.id)) }) }
 function replan() { return run(async () => { await apply(await replanJourney()) }) }
-function confirmArrival() { uni.showModal({ title: '确认实际到达', content: '请确认您已实际到达' + roomName(currentTargetId.value) + '。模拟播放结束不代表实际到达。', confirmText: '确认到达', cancelText: '取消', success: result => { if (result.confirm) run(async () => { if (journey.value) await apply(await taskAction(journey.value, 'arrivals')) }) } }) }
-function confirmComplete() { if (currentIsFormal.value) return; uni.showModal({ title: '确认检查完成', content: '仅在本项检查实际结束后确认。确认后将安排下一项检查。', success: result => { if (result.confirm) complete() } }) }
+function confirmArrival() {
+  if (busy.value || !journey.value?.plan || !journey.value.current_task || journey.value.current_task.arrived_at_ms || examInProgress.value) return
+  uni.showModal({ title: '确认实际到达', content: '请确认您已实际到达' + roomName(currentTargetId.value) + '。模拟播放结束不代表实际到达。', confirmText: '确认到达', cancelText: '取消', success: result => { if (result.confirm) run(async () => { if (journey.value?.plan && journey.value.current_task) await apply(await taskAction(journey.value, 'arrivals')) }) } })
+}
+function restartSimulation() {
+  if (!route.value || busy.value || navigationMode.value !== 'exam' || mapTarget.value !== journey.value?.current_task?.room_id) return
+  simulatedAway.value = false
+  simulationStarted.value = true
+  simulator.follow(route.value)
+}
+function toggleSimulatedAway() {
+  if (busy.value || currentIsFormal.value || !target.value || journey.value?.current_task?.arrived_at_ms) return
+  if (simulatedAway.value) { simulator.moveTo(target.value); simulatedAway.value = false; return }
+  const away = locations.value.find(location => /卫生间|厕所/.test(location.name) && !isWithinTarget(location, target.value)) ||
+    route.value?.points.find(point => !isWithinTarget(point, target.value)) || { ...target.value, x: target.value.x + 6 }
+  simulatedAway.value = true
+  simulator.moveTo(away)
+}
+function checkIn() {
+  if (!canCheckIn.value || !journey.value) return
+  const current = journey.value
+  return run(async () => {
+    if (!arrivalKey) arrivalKey = 'exam-' + Date.now() + '-' + Math.random().toString(36).slice(2)
+    await apply(await taskAction(current, 'arrivals', arrivalKey))
+    arrivalKey = ''
+    simulatedAway.value = false
+    arrivalReminderOpen.value = false
+  })
+}
+function confirmComplete() {
+  if (busy.value || currentIsFormal.value || !journey.value?.plan || !journey.value.current_task) return
+  uni.showModal({ title: '确认检查完成', content: '仅在本项检查实际结束后确认。确认后将安排下一项检查。', success: result => { if (result.confirm) complete() } })
+}
 function confirmRestart(){
   if(busy.value || hasFormalTasks.value || showReturnToClinic.value)return
   uni.showModal({title:'重新开始',content:'本轮检查将回到待开始状态，之后可重新选择起点安排检查。确定继续吗？',confirmText:'重新开始',success:result=>{
     if(!result.confirm)return
-    run(async()=>{const next=await restartJourney();navigationView.value?.pause?.();route.value=undefined;mapStart.value='';mapTarget.value='';completionKey='';simulationEnded.value=false;sawFormalTask.value=false;selectedLocationId.value=undefined;originPickerOpen.value=false;await apply(next)})
+    run(async()=>{const next=await restartJourney();navigationView.value?.pause?.();simulator.prepare();simulationStarted.value=false;route.value=undefined;mapStart.value='';mapTarget.value='';routeKey='';completionKey='';arrivalKey='';simulationEnded.value=false;arrivalReminderOpen.value=false;simulatedAway.value=false;sawFormalTask.value=false;selectedLocationId.value=undefined;originPickerOpen.value=false;await apply(next)})
   }})
 }
-function complete() { return run(async () => { if (!journey.value || currentIsFormal.value) return; if (!completionKey) completionKey = 'exam-' + Date.now() + '-' + Math.random().toString(36).slice(2); const next = await taskAction(journey.value, 'completions', completionKey); await apply(next); completionKey = '' }) }
-function shouldPoll() { return navigationMode.value === 'exam' && loggedIn.value && journey.value?.status === 'ACTIVE' && (hasFormalTasks.value || Boolean(journey.value.queue)) }
+function complete() { return run(async () => { if (!journey.value?.plan || !journey.value.current_task || currentIsFormal.value) return; if (!completionKey) completionKey = 'exam-' + Date.now() + '-' + Math.random().toString(36).slice(2); const next = await taskAction(journey.value, 'completions', completionKey); await apply(next); completionKey = '' }) }
+function shouldPoll() { return navigationMode.value === 'exam' && loggedIn.value && journey.value?.status === 'ACTIVE' && hasFormalTasks.value }
 function ensurePolling() {
-  if (pollTimer || navigationMode.value !== 'exam' || !loggedIn.value) return
+  if (pollTimer || navigationMode.value !== 'exam' || !loggedIn.value || !hasFormalTasks.value) return
   pollTimer = setInterval(() => { if (shouldPoll()) void pollJourney() }, 5000)
 }
 function stopPolling() { clearInterval(pollTimer); pollTimer = undefined }
@@ -438,14 +521,15 @@ async function pollJourney() {
   }
 }
 onShow(() => {
+  pageVisible.value = true
   const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
-  if (token !== sessionToken) { journey.value = undefined; route.value = undefined; completionKey = ''; simulationEnded.value = false; sawFormalTask.value = false; examDetail.value = undefined; examAppointmentId.value = ''; returnLocationId.value = ''; returnLocationName.value = ''; sessionToken = token; selectedLocationId.value = undefined; originPickerOpen.value = false }
+  if (token !== sessionToken) { simulator.prepare(); simulationStarted.value=false; journey.value = undefined; route.value = undefined; routeKey=''; completionKey = ''; arrivalKey=''; arrivalReminderOpen.value=false; simulatedAway.value=false; simulationEnded.value=false; sawFormalTask.value=false; examDetail.value=undefined; examDetailLoading.value=false; examAppointmentId.value=''; returnLocationId.value=''; returnLocationName.value=''; returnTargetError.value=''; remindedTasks.clear(); sessionToken = token; selectedLocationId.value = undefined; originPickerOpen.value = false }
   loggedIn.value = Boolean(uni.getStorageSync(PATIENT_TOKEN_KEY))
   if (navigationMode.value === 'normal' && normalTargetId.value) void loadNormalTarget()
-  if (loggedIn.value && navigationMode.value === 'exam') { refresh(); ensurePolling() }
-  else if(!loggedIn.value) { journey.value = undefined; route.value = undefined; completionKey = ''; sawFormalTask.value = false; examDetail.value = undefined; examAppointmentId.value = ''; returnLocationId.value = ''; mapStart.value = ''; mapTarget.value = ''; stopPolling() }
+  if (loggedIn.value && navigationMode.value === 'exam') { if(simulationStarted.value) simulator.resume(); refresh(); ensurePolling() }
+  else if(!loggedIn.value) { simulator.prepare(); simulationStarted.value=false; journey.value = undefined; route.value = undefined; routeKey=''; completionKey = ''; arrivalKey=''; arrivalReminderOpen.value=false; simulatedAway.value=false; simulationEnded.value=false; sawFormalTask.value=false; examDetail.value=undefined; examDetailLoading.value=false; examAppointmentId.value=''; returnLocationId.value=''; returnLocationName.value=''; mapStart.value = ''; mapTarget.value = ''; stopPolling() }
 })
-onUnmounted(stopPolling)
+onUnmounted(() => { stopPolling(); pageVisible.value = false; simulator.pause(); unsubscribe() })
 </script>
 <style scoped>
 .journey-page{max-width:1140px;margin:auto;padding:12px 16px 32px;color:var(--yn-ink,#233d35);background:var(--yn-neutral,#f4f8f5)}
@@ -463,4 +547,7 @@ onUnmounted(stopPolling)
 .nav-pill{margin:0;background:transparent;color:#607469}.nav-pill.current-navigation{background:#fff;color:#2d5d47}
 .map-panel{margin-top:20px;border:1px solid #dde7e1}
 .restart-row{display:flex;justify-content:flex-end;margin:4px 0 0;padding:0 2px}.restart-link{margin:0;padding:2px 6px;min-height:0;background:transparent;color:#7c8982;font-size:11px;line-height:1.6;font-weight:400}.restart-link::after{border:0}
+.arrival-overlay{position:fixed;top:0;right:0;bottom:0;left:0;z-index:110;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(25,46,37,.4)}
+.arrival-dialog{box-sizing:border-box;width:100%;max-width:380px;margin:0;line-height:1.6}.arrival-actions{display:flex;justify-content:flex-end;gap:12px}.arrival-actions button{padding:8px 14px;line-height:1.5}
+button[disabled]{background:#e5ebe7;color:#7c8982}
 </style>

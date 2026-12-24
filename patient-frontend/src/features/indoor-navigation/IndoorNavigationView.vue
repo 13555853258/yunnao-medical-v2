@@ -59,16 +59,18 @@
         </view>
         <view id="indoor-map-surface" class="map-surface" @tap.stop="tapMap" @touchstart.stop="beginDrag"
           @touchmove.stop="dragMap" @touchend.stop="endMapTouch" @touchcancel.stop="cancelDrag">
+          <template v-if="!overlayOpen">
           <!-- #ifdef MP-WEIXIN -->
-          <canvas v-if="flat" id="indoor-map" type="2d" class="map-canvas" :disable-scroll="true"
+          <canvas v-if="flat" id="indoor-map" type="2d" class="map-canvas native-map-canvas" :disable-scroll="true"
             @touchstart.stop="beginDrag" @touchmove.stop="dragMap" @touchend.stop="endMapTouch" @touchcancel.stop="cancelDrag" />
-          <canvas v-else id="indoor-webgl" type="webgl" class="map-canvas" :disable-scroll="true"
+          <canvas v-else id="indoor-webgl" type="webgl" class="map-canvas native-map-canvas" :disable-scroll="true"
             @touchstart.stop="beginDrag" @touchmove.stop="dragMap" @touchend.stop="endMapTouch" @touchcancel.stop="cancelDrag" />
           <!-- #endif -->
           <!-- #ifndef MP-WEIXIN -->
           <canvas v-if="flat" canvas-id="indoor-map" class="map-canvas" :disable-scroll="true" />
           <view v-else id="indoor-webgl" class="map-canvas" />
           <!-- #endif -->
+          </template>
           <view v-if="!flat && modelState !== 'ready'" class="model-message" @tap.stop>
             <text>{{ modelState === 'loading' ? '正在生成楼层立体图…' : '无法绘制 3D 楼层，可切换平面查看。' }}</text>
             <button v-if="modelState === 'error'" class="view-toggle" @tap.stop="switchToPlan">查看平面</button>
@@ -102,11 +104,14 @@
         <view v-else-if="route && !selected" class="simulation">
           <view class="sim-info">
             <text class="sim-title">{{ simulationTitle }}</text>
-            <view class="track"><view class="progress" :style="{ width: progress * 100 + '%' }" /></view>
+            <view class="track" role="progressbar" aria-label="导航进度" :aria-valuenow="Math.round(displayProgress * 100)" aria-valuemin="0" aria-valuemax="100"><view class="progress" :style="{ width: displayProgress * 100 + '%' }" /></view>
           </view>
-          <button v-if="progress > 0 && progress < 1" class="restart" @tap="rewind">重置</button>
-          <button class="play" :disabled="!running && !flat && modelState !== 'ready'"
-            @tap="playPause">{{ running ? '暂停' : progress >= 1 ? '重新模拟' : progress ? '继续' : '模拟导航' }}</button>
+          <button v-if="embedded" class="play" :disabled="simulationDisabled" @tap="restartExamSimulation">{{ simulationStarted ? '重新模拟' : '开始模拟' }}</button>
+          <template v-else>
+            <button v-if="progress > 0 && progress < 1" class="restart" @tap="rewind">重置</button>
+            <button class="play" :disabled="!running && !flat && modelState !== 'ready'"
+              @tap="playPause">{{ running ? '暂停' : progress >= 1 ? '重新模拟' : progress ? '继续' : '模拟导航' }}</button>
+          </template>
         </view>
         <view v-if="selected && !embedded" class="map-selection">
           <button class="close-selection" aria-label="关闭" @tap="selected = undefined"><image class="icon-close" src="/static/icons/nav/close.svg" mode="aspectFit" /></button><text class="selection-name">{{ placeName(selected) }}</text>
@@ -165,7 +170,7 @@ import { onReady, onResize, onUnload, onHide, onShow } from '@dcloudio/uni-app'
 import { simulationFrame } from '@/features/indoor-navigation/simulation'
 import { clampZoom, createMapGesture, maxMapZoom } from '@/features/indoor-navigation/map-gesture'
 import { areaLabels, floors, roomById, zones } from '@/features/indoor-navigation/layout'
-import type { Room } from '@/features/indoor-navigation/layout'
+import type { Position, Room } from '@/features/indoor-navigation/layout'
 import { getNavigationLocations, getNavigationPath } from './api'
 import type { Route, TravelMode } from '@/features/indoor-navigation/types'
 import { cameraBounds, drawFloor, hitRoom, planPan } from '@/features/indoor-navigation/map-view'
@@ -176,8 +181,8 @@ import { createWebglView } from '@/features/indoor-navigation/map-view'
 import type { createWebglView as CreateWebglView } from '@/features/indoor-navigation/map-view'
 
 const sourceExpanded = ref(false)
-const props = defineProps<{ embedded?: boolean; examRoute?: Route; examStart?: string; examTarget?: string; examStartName?: string; examTargetName?: string; examLocations?: {id:string;name:string;floor:number;x:number;z:number}[] }>()
-const emit = defineEmits<{ (event: 'simulation-ended'): void }>()
+const props = defineProps<{ embedded?: boolean; examRoute?: Route; examPosition?: Position; examProgress?: number; simulationStarted?: boolean; overlayOpen?: boolean; simulationDisabled?: boolean; examStart?: string; examTarget?: string; examStartName?: string; examTargetName?: string; examLocations?: {id:string;name:string;floor:number;x:number;z:number}[] }>()
+const emit = defineEmits<{ (event: 'restart-simulation'): void }>()
 const mapOwner = getCurrentInstance()?.proxy
 function mapQuery() {
   const query = uni.createSelectorQuery()
@@ -269,9 +274,16 @@ const panX = ref(0)
 const panY = ref(0)
 const running = ref(false)
 const progress = ref(0)
-watch(progress, value => { if (value >= 1 && props.examRoute) emit('simulation-ended') })
-const frame = computed(() => route.value && progress.value ? simulationFrame(route.value, progress.value) : undefined)
+const displayProgress = computed(() => props.embedded ? props.examProgress ?? 0 : progress.value)
+const frame = computed(() => {
+  if (!route.value?.points.length) return undefined
+  if (props.embedded) return props.examPosition ? { ...simulationFrame(route.value, displayProgress.value), position: props.examPosition } : undefined
+  return progress.value ? simulationFrame(route.value, progress.value) : undefined
+})
+watch(() => props.examPosition, position => { if (props.embedded && position) floor.value = position.floor })
 const simulationTitle = computed(() => {
+  if (props.embedded && !props.simulationStarted) return '点击开始模拟'
+  if (props.embedded) return displayProgress.value >= 1 ? '已到达路线终点' : '模拟患者位置 · ' + Math.round(displayProgress.value * 100) + '%'
   if (progress.value >= 1) return '路线演示结束，请确认实际位置'
   const step = frame.value?.step
   if (!step) return '步行约 ' + Math.round(route.value?.walking ?? 0) + ' 米'
@@ -317,7 +329,19 @@ function playPause() {
 
 function toggleFullscreen() {
   expanded.value = !expanded.value
-  nextTick(mountMap)
+}
+
+function followPatient() {
+  full.value = false
+  selected.value = undefined
+  resetView()
+  floor.value = props.examPosition?.floor ?? start.value?.floor ?? 1
+}
+
+function restartExamSimulation() {
+  if (props.simulationDisabled) return
+  followPatient()
+  emit('restart-simulation')
 }
 
 function placeName(room: Room) {
@@ -453,6 +477,7 @@ function switchToPlan() {
 }
 
 function mountMap() {
+  if (props.overlayOpen || !active) return
   const generation = ++measuredGeneration
   const plan = flat.value
   function mount(canvas: HTMLCanvasElement | undefined, w: number, h: number, ratio: number) {
@@ -548,6 +573,7 @@ function selectMapPoint(x: number, y: number) {
 }
 
 function selectRoom(room: Room | undefined) {
+  if (props.embedded) return
   room=catalog.value.find(item=>item.id===room?.id)
   pause()
   if (picker.value && room && room.navigable !== false) setPlaces(picker.value, [room])
@@ -635,13 +661,16 @@ function tapMap(event: MapEvent) {
   // #endif
 }
 
-watch(() => props.examRoute, () => { if (props.embedded) rewind() })
+watch(() => props.examRoute, () => { if (props.embedded) { rewind(); followPatient() } })
 watch(mode, () => {rewind();if(planning.value)void loadServerRoute()})
 watch(floor, () => { if (!flat.value) loadModel() })
-watch(flat, () => {
+// Native canvases must be removed while a page dialog is open. Layout-only
+// changes resize the existing renderer: a native canvas cannot be scoped twice.
+watch([expanded, landscape], () => nextTick(mountMap))
+watch([flat, () => props.overlayOpen], () => {
   releaseMap()
   modelState.value = 'loading'
-  nextTick(mountMap)
+  if (!props.overlayOpen) nextTick(mountMap)
 })
 watch([selected, planning], () => {
   if (expanded.value) nextTick(mountMap)
@@ -656,16 +685,15 @@ function fitScreen(size?: { size?: { windowWidth: number; windowHeight: number }
 }
 
 let ordinarySelection: { start: Room | undefined; stops: Room[]; planning: boolean; floor: number; progress: number } | undefined
-let savedExamProgress=0, savedExamFloor=1
 watch(() => props.embedded, embedded => {
   pause(); routeRequest++; selected.value=undefined; closePicker()
   let restoredProgress=0, restoredFloor=1
   if(embedded){
     ordinarySelection={start:start.value,stops:stops.value,planning:planning.value,floor:floor.value,progress:progress.value}
     updateExamMarkers()
-    restoredProgress=savedExamProgress;restoredFloor=savedExamProgress?savedExamFloor:(start.value?.floor || 1)
+    restoredFloor=props.examPosition?.floor ?? start.value?.floor ?? 1
+    followPatient()
   }else{
-    savedExamProgress=progress.value;savedExamFloor=floor.value
     start.value=ordinarySelection?.start; stops.value=ordinarySelection?.stops || []
     planning.value=ordinarySelection?.planning || false
     restoredProgress=ordinarySelection?.progress || 0;restoredFloor=ordinarySelection?.floor || 1
@@ -676,7 +704,7 @@ watch(() => props.embedded, embedded => {
 })
 defineExpose({ pause, refresh: loadCatalog })
 onMounted(() => {
-  if(props.embedded){if(props.examLocations)useCatalog(props.examLocations)}else void loadCatalog()
+  if(props.embedded){if(props.examLocations)useCatalog(props.examLocations);followPatient()}else void loadCatalog()
   nextTick(()=>fitScreen())
 })
 onUnmounted(() => { pause(); routeRequest++; active=false; releaseMap() })
@@ -736,9 +764,10 @@ onUnload(() => {
 .zone-key{display:flex;align-items:center;gap:4px;color:var(--yn-muted);font-size:12px;white-space:nowrap}
 .zone-swatch{box-sizing:border-box;width:10px;height:10px;border:1px solid;border-radius:2px}
 .selection-zone{font-size:12px;color:var(--yn-muted)}
-.map-canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+.map-canvas{position:absolute;top:0;right:0;bottom:0;left:0;display:block;width:100%;height:100%;touch-action:none}
+.native-map-canvas{position:relative;top:auto;right:auto;bottom:auto;left:auto}
 .map-error{position:absolute;top:50%;left:10px;right:10px;text-align:center;color:var(--yn-muted);font-size:13px}
-.model-message{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:16px;text-align:center;font-size:13px;color:var(--yn-muted);background:var(--yn-neutral)}
+.model-message{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:16px;text-align:center;font-size:13px;color:var(--yn-muted);background:var(--yn-neutral)}
 .result-count{display:block;padding:4px 0;color:var(--yn-muted);font-size:12px}
 .zoom-value{align-self:center;color:var(--yn-muted);font-size:12px;font-variant-numeric:tabular-nums}
 .map-footer{padding-top:0}
