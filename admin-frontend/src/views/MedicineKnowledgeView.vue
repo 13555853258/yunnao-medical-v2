@@ -28,13 +28,13 @@
       <el-table-column label="药品" min-width="230">
         <template #default="{ row }">
           <strong>{{ row.generic_name }}</strong>
-          <small>{{ [row.strength, row.dosage_form].filter(Boolean).join(' · ') || '规格与剂型未填写' }}</small>
+          <small>{{ [row.strength, row.dosage_form].filter(Boolean).join(' ') || '规格与剂型未填写' }}</small>
           <small v-if="row.brand_names.length">商品名：{{ row.brand_names.join('、') }}</small>
         </template>
       </el-table-column>
       <el-table-column label="版本及发布状态" min-width="190">
         <template #default="{ row }">
-          <span>第 {{ row.version }} 版 · {{ statusName[row.status as ManagedMedicineKnowledge['status']] }}</span>
+          <span>第 {{ row.version }} 版，{{ statusName[row.status as ManagedMedicineKnowledge['status']] }}</span>
           <small v-if="row.published_version">患者端可见第 {{ row.published_version }} 版</small>
         </template>
       </el-table-column>

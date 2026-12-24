@@ -127,7 +127,13 @@ onUnmounted(() => {
 
 <template>
   <header>
-    <div class="brand"><span aria-hidden="true">✚</span>云脑医疗</div>
+    <div class="brand">
+      <svg class="brand-logo" viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="currentColor" opacity=".22" d="M24 4C13.6 4 5 12.6 5 23c0 8.7 5.7 16.1 13.5 18.8L24 44l5.5-2.2C37.3 39.1 43 31.7 43 23 43 12.6 34.4 4 24 4Z"/>
+        <path fill="currentColor" d="M21 12h6v9h9v6h-9v9h-6v-9h-9v-6h9z"/>
+      </svg>
+      云脑医疗
+    </div>
     <span class="terminal">自助取药机</span>
     <button v-if="token" class="lock" :disabled="busy" @click="lock">锁定终端</button>
   </header>
@@ -150,7 +156,9 @@ onUnmounted(() => {
         <li :class="{ active: done }"><b>3</b>完成取药</li>
       </ol>
       <section v-if="done" class="result">
-        <span class="check" aria-hidden="true">✓</span>
+        <span class="check" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="m8 17 6 6 11-13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
         <h1>{{ success ? '模拟取药完成' : '此订单已取药' }}</h1>
         <p>{{ success ? '请核对药品数量，离开前带好随身物品。' : '取药码已核销，无法再次取药。' }}</p>
         <button class="primary" @click="reset">返回首页（{{ seconds }} 秒）</button>

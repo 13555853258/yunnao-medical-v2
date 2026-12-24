@@ -3,7 +3,7 @@
     <el-header class="portal-layout-header">
       <div class="portal-strip">
         <div class="portal-strip-inner">
-          <span>云脑医疗 · 管理中心</span>
+          <span>云脑医疗管理中心</span>
           <div class="portal-links" aria-label="系统入口">
             <span>患者端</span>
             <span>医生端</span>
@@ -64,7 +64,7 @@
 
       <div class="site-breadcrumb" aria-label="当前位置">
         <router-link :to="home">管理首页</router-link>
-        <span>›</span>
+        <el-icon class="site-breadcrumb-separator"><ArrowRight /></el-icon>
         <strong>{{ route.meta.title || '管理中心' }}</strong>
       </div>
     </el-header>
@@ -347,9 +347,10 @@ async function logout() {
   color: var(--yn-teal-ink);
 }
 
-.site-breadcrumb span {
+.site-breadcrumb .site-breadcrumb-separator {
   margin: 0 8px;
   color: #969e98;
+  font-size: 12px;
 }
 
 .portal-main-content {
