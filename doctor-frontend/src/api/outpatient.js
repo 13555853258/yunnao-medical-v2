@@ -20,3 +20,31 @@ export const saveDraft = (id, data, requestId) =>
   gateway(visitPath(id) + '/draft', { method: 'PUT', data, requestId })
 export const signVisit = (id, data, requestId) =>
   gateway(visitPath(id) + '/sign', { method: 'POST', data, requestId })
+
+export async function findDrugs(names) {
+  const result = await gateway('/doctor/drugs/specs?names=' + encodeURIComponent(names.join(',')))
+  return result.drugs || []
+}
+
+export function validBoxes({ boxes, stock }) {
+  return Number.isInteger(boxes) && boxes > 0 && boxes <= Math.min(999, stock)
+}
+
+// Price is echoed for the gateway to detect changes, never used to set the charge.
+export function prescriptionItems(drugs) {
+  if (drugs.length > 20) throw Error('一张处方最多可开 20 项药品')
+  return drugs.map(({ name, stock, drug_id, boxes, unit_price_cents, dosage, frequency, duration }) => {
+    if (!validBoxes({ boxes, stock }))
+      throw Error(name + ' 的盒数须为 1 至 ' + Math.min(999, stock) + ' 之间的整数')
+    if (![dosage, frequency, duration].every((text) => text.trim() && text.length <= 100))
+      throw Error('请填写' + name + '的用量、频次和疗程，每项不超过 100 字')
+    return {
+      drug_id,
+      boxes,
+      unit_price_cents,
+      dosage: dosage.trim(),
+      frequency: frequency.trim(),
+      duration: duration.trim(),
+    }
+  })
+}
