@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5177,
       proxy: {
-        "/v1": { target, changeOrigin: true },
+        "/v1": { target: process.env.EXAM_GATEWAY_PROXY_URL || target, changeOrigin: true },
         "/api": { target, changeOrigin: true },
         "/upload": { target, changeOrigin: true },
       },

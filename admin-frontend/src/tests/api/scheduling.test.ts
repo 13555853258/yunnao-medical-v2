@@ -9,6 +9,7 @@ import {
   publishSchedule,
   restoreScheduleRevision,
   saveScheduleDraft,
+  splitCombinedScheduleDraft,
   schedulingTokenKey,
 } from '@/api/scheduling'
 
@@ -82,6 +83,15 @@ describe('scheduling gateway contract', () => {
     await generateScheduleDraft(draft)
 
     expect(client.post).toHaveBeenCalledWith('/v1/admin/schedules/draft', draft, { headers })
+  })
+
+  it('splits a global draft into independent department drafts using its plan revision', async () => {
+    const request = { week_start: '2026-12-28', plan_revision: 3 }
+    const response = { plan: { ...request, status: 'SPLIT' }, issues: [] }
+    client.post.mockResolvedValueOnce(success(response))
+
+    await expect(splitCombinedScheduleDraft(request)).resolves.toEqual(response)
+    expect(client.post).toHaveBeenCalledWith('/v1/admin/schedules/combined/split', request, { headers })
   })
 
   it('loads revision history and snapshots, compares versions, and restores as a new revision', async () => {

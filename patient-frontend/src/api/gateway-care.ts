@@ -55,6 +55,17 @@ export function formatCareId(id: CareId, prefix: string) {
   return typeof id === 'number' ? `${prefix}${String(id).padStart(6, '0')}` : id
 }
 
+export function parsePrescriptionDrugs(value?: string): PrescriptionDrug[] {
+  try {
+    const parsed: unknown = JSON.parse(value || '[]')
+    return Array.isArray(parsed)
+      ? parsed.filter(drug => drug && typeof drug === 'object' && !Array.isArray(drug))
+      : []
+  } catch {
+    return []
+  }
+}
+
 function time(ms?: number) {
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return undefined
   return new Date(ms + 8 * 60 * 60 * 1000).toISOString().replace('Z', '+08:00')

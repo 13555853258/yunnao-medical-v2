@@ -57,9 +57,9 @@
       @tap="open(doctor.id)"
     >
       <image
-        v-if="doctorAvatar(doctor.avatar)"
+        v-if="doctorAvatar(doctor)"
         class="portrait portrait-photo"
-        :src="doctorAvatar(doctor.avatar)"
+        :src="doctorAvatar(doctor)"
         :alt="doctor.name"
         mode="aspectFill"
       />
@@ -100,6 +100,7 @@ import { gatewayDepartmentNames, listGatewayDoctors } from '@/api/gateway-doctor
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
 import { useDoctorsStore } from '@/stores/doctors'
 
 const doctorStore = useDoctorsStore()
@@ -118,10 +119,7 @@ const doctors = computed(() => USE_UNIFIED_GATEWAY
   : legacy.doctors.value)
 const selectedTitle = ref('')
 const keyword = ref('')
-const doctorAvatar = (avatar?: string) => {
-  if (!avatar) return ''
-  return avatar.startsWith('/') ? `${API_BASE_URL}${avatar}` : avatar
-}
+const doctorAvatar = (doctor: DirectoryDoctor) => doctorAvatarUrl(doctor.id, doctor.avatar, API_BASE_URL)
 
 const titleOptions = computed(() => {
   const priority = ['主任医师', '副主任医师', '主治医师', '医师']

@@ -4,7 +4,7 @@ import {
   canCheckIn, confirmGatewayTriage, listGatewayBookings, sendGatewayTriageMessage, updateGatewayBooking,
 } from '@/api/gateway-triage'
 import BookingConfirm from '@/pages/booking/confirm.vue'
-import Triage from '@/pages/triage/index.vue'
+import TriagePage from '@/pages/triage/index.vue'
 
 vi.mock('@/utils/patient-api-config', () => ({
   USE_UNIFIED_GATEWAY: true,
@@ -22,9 +22,21 @@ vi.mock('@dcloudio/uni-app', () => ({
     })
   },
   onShow: vi.fn(),
+  onHide: vi.fn(),
 }))
 
 const requestMock = vi.mocked(uni.request)
+const uploadMock = vi.mocked(uni.uploadFile)
+let recordingStarted: () => void
+let recordingStopped: (audio: { tempFilePath: string; duration: number }) => void
+let recordingFailed: () => void
+const recorder = {
+  onStart: (callback: () => void) => { recordingStarted = callback },
+  onStop: (callback: typeof recordingStopped) => { recordingStopped = callback },
+  onError: (callback: () => void) => { recordingFailed = callback },
+  start: vi.fn(() => recordingStarted()),
+  stop: vi.fn(() => recordingStopped({ tempFilePath: 'wxfile://demo.mp3', duration: 1800 })),
+}
 const slot = {
   slot_id: 'SLOT_SELECTED', doctor_id: 'DOC_TEST', doctor_name: '林医生', department: '内科',
   date: '2026-12-19', time_slot: 'AM', capacity: 8, remaining: 3,
@@ -46,6 +58,8 @@ function respond(data: object, statusCode = 200, code = 0) {
 beforeEach(() => {
   vi.clearAllMocks()
   requestMock.mockReset()
+  uploadMock.mockReset()
+  Object.assign(uni, { getRecorderManager: () => recorder })
   vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
 })
 
@@ -95,16 +109,17 @@ describe('联合网关导诊和挂号', () => {
       { text: '演示追问', session_id: triageSessionId },
       { session_id: triageSessionId, slot_id: 'SLOT_SELECTED' },
     ])
+    expect(requestMock.mock.calls[2][0].timeout).toBe(15000)
     expect(confirmed.booking).toMatchObject({ id: 'APPT_BOOKED', timeSlot: '上午' })
   })
 
   it('患者选号后可在确认前核对接诊医生将收到的首条主诉', async () => {
     respond({ session_id: triageSessionId, text: '还有其他症状吗？', state: 'ASKING', slots: [], booking: null })
     respond({ session_id: triageSessionId, text: '以下为可选时段', state: 'SELECT_SLOT', department: '内科', slots: [slot], booking: null })
-    const wrapper = mount(Triage)
+    const wrapper = mount(TriagePage)
     for (const message of ['  测试主诉  ', '补充回答']) {
       await wrapper.get('textarea').setValue(message)
-      await wrapper.get('.composer button').trigger('tap')
+      await wrapper.get('.composer .primary').trigger('tap')
       await flushPromises()
     }
     expect(wrapper.find('.complaint').exists()).toBe(false)
@@ -114,6 +129,63 @@ describe('联合网关导诊和挂号', () => {
     await wrapper.get('.secondary').trigger('tap')
     expect(wrapper.text()).not.toContain('测试主诉')
     wrapper.unmount()
+  })
+
+  it('导诊号源卡片显示演示挂号费', async () => {
+    respond({
+      session_id: triageSessionId, state: 'SELECT_SLOT', department: '内科', slots: [slot], booking: null,
+    })
+
+    const page = mount(TriagePage)
+    await page.get('.composer textarea').setValue('咳嗽三天')
+    await page.get('.composer .primary').trigger('tap')
+    await flushPromises()
+
+    expect(page.text()).toContain('挂号费 ￥35')
+    page.unmount()
+  })
+
+  it('确认请求超时后结束加载状态并保留安全重试入口', async () => {
+    const reply = { session_id: triageSessionId, state: 'SELECT_SLOT', department: '内科', slots: [slot], booking: null }
+    respond(reply)
+    requestMock.mockImplementationOnce(options => {
+      options.fail?.({ errMsg: 'request:fail timeout' })
+      return {} as UniApp.RequestTask
+    })
+    const page = mount(TriagePage)
+    await page.get('.composer textarea').setValue('咳嗽三天')
+    await page.get('.composer .primary').trigger('tap')
+    await flushPromises()
+    await page.get('.slot').trigger('tap')
+    await page.get('.options .primary').trigger('tap')
+    expect(page.text()).toContain('请核对预约信息')
+    expect(page.text()).toContain('挂号费 ￥35')
+    await page.get('.confirmation-panel .primary').trigger('tap')
+    await flushPromises()
+
+    expect(requestMock.mock.calls[1][0].timeout).toBe(15000)
+    expect(page.text()).toContain('确认挂号请求超时')
+    expect(page.text()).toContain('重试确认')
+    expect(page.text()).not.toContain('导诊助手正在处理')
+    page.unmount()
+  })
+
+  it('页面内核对预约信息后才发送确认请求', async () => {
+    const reply = { session_id: triageSessionId, state: 'SELECT_SLOT', department: '内科', slots: [slot], booking: null }
+    respond(reply)
+
+    const page = mount(TriagePage)
+    await page.get('.composer textarea').setValue('咳嗽三天')
+    await page.get('.composer .primary').trigger('tap')
+    await flushPromises()
+    await page.get('.slot').trigger('tap')
+    await page.get('.options .primary').trigger('tap')
+    await flushPromises()
+
+    expect(page.text()).toContain('请核对预约信息')
+    expect(page.text()).not.toContain('导诊助手正在处理')
+    expect(requestMock).toHaveBeenCalledTimes(1)
+    page.unmount()
   })
 
   it('当天待就诊预约可以报到，报到后保留服务端状态', async () => {
@@ -130,5 +202,60 @@ describe('联合网关导诊和挂号', () => {
     const checkedIn = await updateGatewayBooking(String(record.id), 'check-in')
     expect(checkedIn).toMatchObject({ status: '待就诊', checkedInAtMs: now.getTime() })
     expect(canCheckIn(checkedIn)).toBe(false)
+  })
+
+  it('按住录音松手转写，核对文字后手动发送', async () => {
+    uploadMock.mockImplementationOnce(options => {
+      options.success?.({ statusCode: 200, data: JSON.stringify({ code: 0, data: { text: '今天开始发热' } }) })
+      return {} as UniApp.UploadTask
+    })
+    respond({
+      session_id: triageSessionId, recommendation_id: 'REC_TEST', state: 'SELECT_SLOT',
+      text: '建议到内科就诊。', department: '内科', slots: [], booking: null,
+    })
+
+    const page = mount(TriagePage)
+    await page.get('.composer textarea').setValue('咳嗽三天')
+    await page.get('.composer .secondary').trigger('tap')
+    await page.get('.voice-hold').trigger('touchstart')
+    expect(uploadMock).not.toHaveBeenCalled()
+    await page.get('.voice-hold').trigger('touchend')
+    await flushPromises()
+
+    expect(uploadMock).toHaveBeenCalledWith(expect.objectContaining({
+      url: expect.stringMatching(/\/v1\/ai-triage\/transcriptions$/),
+      filePath: 'wxfile://demo.mp3',
+      name: 'file',
+      header: { Accept: 'application/json', Authorization: 'Bearer patient-token' },
+    }))
+    expect(page.get<HTMLTextAreaElement>('.composer textarea').element.value).toBe('咳嗽三天\n今天开始发热')
+    expect(requestMock).not.toHaveBeenCalled()
+
+    await page.get('.composer .primary').trigger('tap')
+    await flushPromises()
+    expect(requestMock.mock.calls[0][0].data).toEqual({ text: '咳嗽三天\n今天开始发热' })
+    expect(page.find('.triage-feedback').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it('取消录音或没有麦克风权限时保留已写的文字', async () => {
+    const page = mount(TriagePage)
+    await page.get('.composer textarea').setValue('已有主诉')
+    await page.get('.composer .secondary').trigger('tap')
+    await page.get('.voice-hold').trigger('touchstart')
+    await page.get('.voice-hold').trigger('touchcancel')
+    await flushPromises()
+    expect(uploadMock).not.toHaveBeenCalled()
+
+    recorder.start.mockImplementationOnce(() => recordingFailed())
+    await page.get('.voice-hold').trigger('touchstart')
+    await flushPromises()
+    expect(page.text()).toContain('请检查麦克风权限')
+    await page.get('.composer .secondary').trigger('tap')
+
+    expect(page.get<HTMLTextAreaElement>('.composer textarea').element.value).toBe('已有主诉')
+    expect(uploadMock).not.toHaveBeenCalled()
+    expect(requestMock).not.toHaveBeenCalled()
+    page.unmount()
   })
 })

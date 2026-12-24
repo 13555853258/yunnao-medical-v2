@@ -141,9 +141,22 @@ button { cursor: pointer; }
 .quick-icon.purple { color: #fff; background: #7769a6; }
 .quick-icon.cyan { color: #fff; background: #159e9a; }
 .quick-icon.pink { color: #fff; background: #d86b70; }
+.quick-icon.feedback { color: #fff; background: #477f6b; }
 .quick-mark { font-size: 19px; font-weight: 700; line-height: 1; }
 .quick-item .html-strong { font-size: 13px; font-weight: 750; color: #202621; white-space: nowrap; }
 .quick-item .html-small { font-size: 11px; color: #4d5751; margin-top: 3px; line-height: 1.3; white-space: nowrap; }
+.post-visit-feedback { margin: 18px 0 24px; padding: 17px; border: 1px solid #d5dad6; border-radius: 14px; background: #fff; }
+.post-visit-feedback .section-heading { padding: 0 0 12px; }
+.feedback-context { display: flex; justify-content: space-between; gap: 10px; color: #202621; font-size: 13px; font-weight: 700; }
+.feedback-time { color: #68716c; font-size: 12px; font-weight: 500; }
+.feedback-question { display: block; margin-top: 14px; color: #4d5751; font-size: 13px; }
+.feedback-empty { display: block; padding: 9px 0 2px; color: #68716c; font-size: 12px; line-height: 1.5; }
+.feedback-options { display: flex; gap: 10px; margin-top: 12px; }
+.feedback-option { flex: 1; padding: 9px 12px; border: 1px solid #8bb3a0; border-radius: 9px; background: #fff; color: #477f6b; font-size: 13px; }
+.feedback-option.active { background: #e6f2eb; font-weight: 700; }
+.feedback-reason { width: 100%; box-sizing: border-box; min-height: 58px; margin-top: 12px; padding: 10px; border: 1px solid #d5dad6; border-radius: 8px; color: #202621; font-size: 13px; }
+.feedback-submit { width: 100%; margin-top: 12px; padding: 9px; border-radius: 9px; background: #477f6b; color: #fff; font-size: 13px; }
+.feedback-error { display: block; margin-top: 9px; color: #b84a3c; font-size: 12px; }
 .search-clear { padding: 6px 10px; background: transparent; color: var(--brand-dark); font-size: 13px; }
 .service-result {
   display: flex; width: 100%; gap: 8px; align-items: baseline; justify-content: space-between;

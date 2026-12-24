@@ -61,6 +61,7 @@
                 {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
               </text>
             </view>
+            <text class="slot-fee">￥{{ doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
             <button
               class="book-button"
               :disabled="item.remaining <= 0"
@@ -83,11 +84,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { bookingConfirmationUrl, getGatewayDoctorBooking } from '@/api/gateway-triage'
 import type { BookingAvailability } from '@/api/gateway-triage'
 import { getDoctorDetail, getDoctorSchedule } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const doctor = ref<DirectoryDoctor>()
@@ -99,9 +102,7 @@ const scheduleError = ref('')
 let selectedId = ''
 
 const avatarUrl = computed(() => {
-  const avatar = doctor.value?.avatar
-  if (!avatar) return ''
-  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+  return doctor.value ? doctorAvatarUrl(doctor.value.id, doctor.value.avatar, API_BASE_URL) : ''
 })
 const selectedAvailability = computed(() =>
   availability.value.filter(item => item.date === selectedDate.value)
@@ -198,6 +199,7 @@ onLoad(query => {
 .slot-period { display: flex; align-items: center; gap: 17rpx; }
 .period-name { color: var(--patient-ink); font-size: 25rpx; font-weight: 650; }
 .slot-status { color: #7A827E; font-size: 21rpx; }
+.slot-fee { flex: none; color: #B17A3B; font-size: 24rpx; font-weight: 700; }
 .slot-status.available { color: var(--patient-primary); }
 .book-button { width: 128rpx; height: 56rpx; margin: 0; padding: 0; border-radius: 5rpx; background: var(--patient-primary); color: #fff; font-size: 22rpx; line-height: 56rpx; }
 .book-button[disabled] { background: #ECEFEC; color: #8A928E; }

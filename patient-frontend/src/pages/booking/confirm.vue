@@ -44,6 +44,10 @@
           <text class="row-label">当前号源</text>
           <text class="row-value available">剩余 {{ selectedAvailability.remaining }} 个</text>
         </view>
+        <view class="appointment-row">
+          <text class="row-label">挂号费用</text>
+          <text class="row-value fee-value">￥{{ doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
+        </view>
       </view>
 
       <view v-else class="schedule-panel">
@@ -92,6 +96,7 @@
                 {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
               </text>
             </view>
+            <text class="slot-fee">￥{{ doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
             <text class="slot-action">{{ item.remaining > 0 ? (selectedAvailability === item ? '已选择' : '选择') : '约满' }}</text>
           </view>
           <view v-if="!visibleAvailability.length" class="empty-state">
@@ -150,10 +155,12 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { appointmentDetailUrl, createGatewayBooking, getGatewayDoctorBooking, hospitalDate, newBookingRequestId } from '@/api/gateway-triage'
 import type { BookingAvailability } from '@/api/gateway-triage'
+import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { createRegistration, getDoctorDetail, getDoctorSchedule } from '@/api/patient'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
 import { getPatientHealthInfo } from '@/utils/patient-health-profile'
 import { useAuthStore } from '@/stores/auth'
 
@@ -196,9 +203,7 @@ const patientMeta = computed(() => {
   return details.join('　')
 })
 const avatarUrl = computed(() => {
-  const avatar = doctor.value?.avatar
-  if (!avatar) return ''
-  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+  return doctor.value ? doctorAvatarUrl(doctor.value.id, doctor.value.avatar, API_BASE_URL) : ''
 })
 const visibleAvailability = computed(() =>
   availability.value.filter(item =>
@@ -392,6 +397,7 @@ onShow(() => {
 .appointment-date-value { color: var(--patient-ink); font-size: 34rpx; font-weight: 750; }
 .appointment-row { display: flex; justify-content: space-between; gap: 18rpx; padding: 16rpx 0; border-bottom: 1rpx solid var(--patient-line); font-size: 22rpx; }
 .appointment-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.fee-value { color: #B17A3B; font-weight: 700; }
 .row-label { flex: none; color: var(--patient-muted); }
 .row-value { color: var(--patient-ink); text-align: right; }
 .row-value.available { color: var(--patient-primary); }
@@ -412,6 +418,7 @@ onShow(() => {
 .slot-row { display: flex; align-items: center; justify-content: space-between; min-height: 80rpx; border-bottom: 1rpx solid var(--patient-line); }
 .slot-row.selected { background: #F6FAF7; }
 .slot-main { display: flex; align-items: center; gap: 17rpx; }
+.slot-fee { flex: none; color: #B17A3B; font-size: 23rpx; font-weight: 700; }
 .slot-name { color: var(--patient-ink); font-size: 24rpx; font-weight: 650; }
 .slot-availability { color: #7A827E; font-size: 20rpx; }
 .slot-availability.available { color: var(--patient-primary); }

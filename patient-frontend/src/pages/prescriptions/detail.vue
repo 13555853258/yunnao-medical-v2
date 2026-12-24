@@ -74,8 +74,7 @@ import { getOrder, orderDetailUrl, orderStatusLabel, type BillingOrder } from '@
 import { prescriptionSource } from '@/api/gateway-prescriptions'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import { isCurrent, requirePatient, timestamp } from '../billing/shared'
-import { formatCareId, getPrescriptionDetail, parseCareId, type CareId, type CarePrescription } from '@/api/gateway-care'
-import type { PrescriptionDrug } from '@/types/api'
+import { formatCareId, getPrescriptionDetail, parseCareId, parsePrescriptionDrugs, type CareId, type CarePrescription } from '@/api/gateway-care'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const orderNo = ref('')
@@ -85,16 +84,7 @@ const prescriptionId = ref<CareId>()
 const loading = ref(false)
 const errorMessage = ref('')
 
-const drugs = computed<PrescriptionDrug[]>(() => {
-  try {
-    const parsed: unknown = JSON.parse(prescription.value?.drugs || '[]')
-    return Array.isArray(parsed)
-      ? parsed.filter(drug => drug && typeof drug === 'object' && !Array.isArray(drug))
-      : []
-  } catch {
-    return []
-  }
-})
+const drugs = computed(() => parsePrescriptionDrugs(prescription.value?.drugs))
 
 const totalAmount = computed(() => {
   const amount = prescription.value?.totalAmount

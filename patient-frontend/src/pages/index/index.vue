@@ -36,7 +36,34 @@
             <view class="html-strong">{{ service.name }}</view>
             <text class="html-small">{{ service.desc }}</text>
           </button>
+          <button class="quick-item" @tap="openPostVisitFeedback">
+            <view class="quick-icon feedback" aria-hidden="true"><text class="quick-mark">评</text></view>
+            <view class="html-strong">就诊后反馈</view>
+            <text class="html-small">{{ feedbackCandidates.length ? '待提交反馈' : '完成后评价' }}</text>
+          </button>
         </view></view>
+        <view v-if="feedbackExpanded" class="post-visit-feedback">
+          <view class="section-heading"><view class="html-h2">就诊后反馈</view><text class="heading-en">VISIT FEEDBACK</text></view>
+          <view v-if="feedbackCandidates.length" class="feedback-context">
+            <text>{{ feedbackCandidates[0].doctorName }} · {{ feedbackCandidates[0].department }}</text>
+            <text class="feedback-time">{{ feedbackCandidates[0].date }} {{ feedbackCandidates[0].timeSlot }}</text>
+          </view>
+          <text v-if="!feedbackCandidates.length" class="feedback-empty">完成一次就诊后，可以在这里评价导诊推荐是否合适。</text>
+          <template v-else>
+          <text class="feedback-question">这次导诊推荐的科室合适吗？</text>
+          <view class="feedback-options">
+            <button class="feedback-option" :class="{ active: feedbackChoice === true }"
+              :disabled="feedbackBusy" @tap="feedbackChoice = true">合适</button>
+            <button class="feedback-option" :class="{ active: feedbackChoice === false }"
+              :disabled="feedbackBusy" @tap="feedbackChoice = false">不合适</button>
+          </view>
+          <textarea v-model="feedbackReason" class="feedback-reason" auto-height :maxlength="300"
+            placeholder="补充原因（选填）" :disabled="feedbackBusy" />
+          <button class="feedback-submit" :loading="feedbackBusy"
+            :disabled="feedbackBusy || feedbackChoice === null" @tap="submitPostVisitFeedback">提交反馈</button>
+          <text v-if="feedbackError" class="feedback-error" role="alert">{{ feedbackError }}</text>
+          </template>
+        </view>
         </template>
       </view>
       <view class="bottom-nav">
@@ -252,6 +279,7 @@ const aiGuidePageStyle = {
 const {
   view, homeSearchText, homeServiceResults, searchText, toast, selectedCategory, expandedDepartment, loading, selectedDoctor,
   selectedDate, selectedTime, selectedSlot, showBookingConfirm, bookingDone, bookingSubmitting, bookingRecord,
+  feedbackCandidates, feedbackChoice, feedbackReason, feedbackBusy, feedbackError, feedbackExpanded, openPostVisitFeedback, submitPostVisitFeedback,
   symptomText, aiStep, aiBusy, aiError, aiMessages, aiReply, aiResult, aiSymptomSummary, aiScrollAnchor,
   categories, visibleDepartments, dateOptions, quickServices,
   filteredSlots, showToast, goDepartments, openFeature, openDoctor,

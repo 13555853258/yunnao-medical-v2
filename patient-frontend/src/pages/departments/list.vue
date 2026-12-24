@@ -61,7 +61,7 @@
                   class="doctor-row"
                   @tap="openDoctor(doctor.id)"
                 >
-                  <view class="doctor-avatar">{{ doctor.name.slice(0, 1) }}</view>
+                  <image class="doctor-avatar" :src="doctorAvatar(doctor)" mode="aspectFill" />
                   <view class="doctor-info">
                     <view class="doctor-heading">
                       <text class="doctor-name">{{ doctor.name }}</text>
@@ -104,7 +104,8 @@ import { onLoad } from '@dcloudio/uni-app'
 import { listGatewayDoctors } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { getDepartments, getDoctors } from '@/api/patient'
-import { showError } from '@/utils/request'
+import { API_BASE_URL, showError } from '@/utils/request'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 type DepartmentKey = string | number
@@ -213,6 +214,10 @@ function openDepartment(key: DepartmentKey) {
 
 function openDoctor(id: number | string) {
   uni.navigateTo({ url: `/pages/doctors/detail?id=${encodeURIComponent(id)}` })
+}
+
+function doctorAvatar(doctor: DirectoryDoctor) {
+  return doctorAvatarUrl(doctor.id, doctor.avatar, API_BASE_URL)
 }
 
 function selectCategory(name: string) {
@@ -404,7 +409,7 @@ onLoad(loadDepartments)
 }
 
 .doctor-avatar {
-  display: flex;
+  display: block;
   flex: none;
   align-items: center;
   justify-content: center;
@@ -416,6 +421,7 @@ onLoad(loadDepartments)
   color: var(--yn-teal-mark);
   font-size: 27rpx;
   font-weight: 700;
+  object-fit: cover;
 }
 
 .doctor-info {
