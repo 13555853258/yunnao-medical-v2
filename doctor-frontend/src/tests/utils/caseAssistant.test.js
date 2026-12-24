@@ -7,6 +7,8 @@ import {
   homepageFieldState,
   joinListInput,
   newRequestId,
+  normalizePatientGender,
+  needsPatientGenderNormalization,
   prettyJsonText,
   profileFieldRawText,
   profileFieldState,
@@ -103,6 +105,24 @@ describe('格式化与通用工具', () => {
     expect(profileValueText({ gender: 'FEMALE' }, { gender: 'AVAILABLE' }, 'gender')).toBe('女')
     expect(profileValueText({ gender: 'UNKNOWN' }, { gender: 'NOT_PROVIDED' }, 'gender')).toBe('来源未提供')
     expect(profileValueText({ gender: 'UNKNOWN' }, {}, 'gender')).toBe('未记录')
+  })
+
+  it('兼容中文性别取值并识别需要规范化的历史写法', () => {
+    expect(normalizePatientGender('男')).toBe('MALE')
+    expect(normalizePatientGender('女')).toBe('FEMALE')
+    expect(normalizePatientGender('男性')).toBe('MALE')
+    expect(normalizePatientGender('其他')).toBe('OTHER')
+    expect(normalizePatientGender('未知')).toBe('UNKNOWN')
+    expect(normalizePatientGender('female')).toBe('FEMALE')
+    expect(normalizePatientGender('')).toBe('')
+    expect(normalizePatientGender('X')).toBe('')
+    expect(needsPatientGenderNormalization('男')).toBe(true)
+    expect(needsPatientGenderNormalization('女')).toBe(true)
+    expect(needsPatientGenderNormalization('MALE')).toBe(false)
+    expect(needsPatientGenderNormalization('female')).toBe(false)
+    expect(needsPatientGenderNormalization('')).toBe(false)
+    expect(profileValueText({ gender: '男' }, { gender: 'AVAILABLE' }, 'gender')).toBe('男')
+    expect(profileValueText({ gender: '女' }, { gender: 'AVAILABLE' }, 'gender')).toBe('女')
   })
 
   it('toDate 处理纯数字字符串', () => {

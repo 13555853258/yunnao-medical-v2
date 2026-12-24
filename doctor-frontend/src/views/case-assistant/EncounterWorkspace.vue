@@ -230,6 +230,7 @@ import {
   getEncounter,
   listBeds,
   listWards,
+  normalizeLegacyCaseGender,
   transferEncounterBed,
   updateEncounter
 } from '@/api/caseAssistant'
@@ -241,6 +242,7 @@ import {
   NURSING_LEVEL_OPTIONS,
   formatDateTime,
   labelOf,
+  normalizePatientGender,
   toEpochMs
 } from '@/utils/caseAssistant'
 import EncounterDocuments from './components/EncounterDocuments.vue'
@@ -295,6 +297,7 @@ const transferBeds = ref([])
 const transferWardsLoading = ref(false)
 const transferBedsLoading = ref(false)
 const transferPatientGender = ref(null)
+const transferCase = ref(null)
 const transferForm = reactive({ ward_id: '', bed_id: '', reason: '' })
 
 const dischargeVisible = ref(false)
@@ -441,8 +444,7 @@ function bedAllowedForPatient(bed) {
   const allowed = String(bed.allowed_gender || 'ANY').toUpperCase()
   if (allowed === 'ANY' || !allowed) return true
   const gender = String(transferPatientGender.value || '').toUpperCase()
-  if (!gender || gender === 'UNKNOWN') return false
-  return allowed === gender
+  return ['MALE', 'FEMALE'].includes(gender) && allowed === gender
 }
 
 async function loadTransferBeds() {
@@ -473,6 +475,30 @@ async function reloadTransfer() {
   }
 }
 
+async function refreshTransferPatient() {
+  if (!encounter.value?.case_no) {
+    transferCase.value = null
+    transferPatientGender.value = null
+    return
+  }
+  try {
+    const caseData = await getCase(encounter.value.case_no)
+    const caseItem = caseData?.inpatient_case || null
+    if (!caseItem) {
+      transferCase.value = null
+      transferPatientGender.value = null
+      return
+    }
+    transferCase.value = caseItem
+    const gender = normalizePatientGender(caseItem.profile?.gender)
+    transferPatientGender.value = ['MALE', 'FEMALE'].includes(gender) ? gender : ''
+  } catch {
+    // 无法读取患者性别时不过滤床位，仍由服务端做最终校验
+    transferCase.value = null
+    transferPatientGender.value = null
+  }
+}
+
 async function openTransferDialog() {
   if (!encounter.value) return
   if (isClosed.value) {
@@ -484,16 +510,10 @@ async function openTransferDialog() {
   transferForm.reason = ''
   transferBeds.value = []
   transferError.value = ''
+  transferCase.value = null
   transferPatientGender.value = null
   transferVisible.value = true
-  try {
-    const caseData = await getCase(encounter.value.case_no)
-    const rawGender = String(caseData?.inpatient_case?.profile?.gender || '').toUpperCase()
-    transferPatientGender.value = rawGender === 'UNKNOWN' ? '' : rawGender
-  } catch {
-    // 无法读取患者性别时不过滤床位，仍由服务端做最终校验
-    transferPatientGender.value = null
-  }
+  await refreshTransferPatient()
   await loadTransferWards()
   if (transferForm.ward_id) await loadTransferBeds()
 }
@@ -518,7 +538,26 @@ async function submitTransfer() {
     return
   }
   transferring.value = true
+  let stage = 'sync'
   try {
+    let caseItem = transferCase.value
+    if (!caseItem && encounter.value.case_no) {
+      try {
+        const data = await getCase(encounter.value.case_no)
+        caseItem = data?.inpatient_case || null
+        transferCase.value = caseItem
+      } catch (failure) {
+        if (failure?.code === 40901) throw failure
+        caseItem = null
+      }
+    }
+    const synced = await normalizeLegacyCaseGender(caseItem)
+    if (synced.changed) {
+      transferCase.value = synced.inpatient_case
+      const gender = normalizePatientGender(synced.inpatient_case?.profile?.gender)
+      transferPatientGender.value = ['MALE', 'FEMALE'].includes(gender) ? gender : ''
+    }
+    stage = 'transfer'
     const data = await transferEncounterBed(encounter.value.encounter_no, {
       bed_id: transferForm.bed_id,
       reason: transferForm.reason.trim(),
@@ -529,6 +568,17 @@ async function submitTransfer() {
     transferVisible.value = false
     loadFacility()
   } catch (failure) {
+    if (stage === 'sync') {
+      if (failure?.code === 40901) {
+        transferError.value = '病案资料已被其他医生更新，已刷新最新资料；请重新确认后转床'
+        await loadEncounter()
+        await refreshTransferPatient()
+        await loadTransferBeds()
+      } else {
+        transferError.value = failure?.message || '同步患者性别资料失败，请稍后重试'
+      }
+      return
+    }
     if (failure?.code === 40901 || failure?.code === 40902) {
       transferError.value = '住院周期或床位信息已变化，已刷新最新信息；请重新选择目标床位并确认'
       if (failure?.code === 40901) await loadEncounter()

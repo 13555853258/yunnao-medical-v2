@@ -111,21 +111,20 @@ onMounted(async () => {
     // 过期提示由登录页统一展示（expired=1），这里只负责跳转。
     redirectToLogin(true)
   })
-  if (!store.isAuthenticated) {
-    redirectToLogin(false)
-    return
-  }
-  if (!store.doctor?.doctor_id) {
-    restoring.value = true
-    try {
-      await store.restoreDoctor()
-    } catch (error) {
-      if (!error?.isUnauthorized) {
-        ElMessage.error(error?.message || '加载医生信息失败，请稍后重试')
-      }
-    } finally {
-      restoring.value = false
+  restoring.value = true
+  try {
+    // 每次进入都按当前会话令牌校对/恢复身份，避免沿用上一位医生的缓存资料。
+    const doctor = await store.restoreDoctor()
+    if (!doctor) {
+      redirectToLogin(false)
+      return
     }
+  } catch (error) {
+    if (!error?.isUnauthorized) {
+      ElMessage.error(error?.message || '加载医生信息失败，请稍后重试')
+    }
+  } finally {
+    restoring.value = false
   }
 })
 

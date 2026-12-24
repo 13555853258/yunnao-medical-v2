@@ -42,9 +42,14 @@ function parseDoctor(raw) {
   }
 }
 
+function readCachedDoctor(tokenValue) {
+  if (!tokenValue || readStorage(doctorProfileTokenKey) !== tokenValue) return null
+  return parseDoctor(readStorage(doctorProfileKey))
+}
+
 export const useCaseAssistantStore = defineStore('caseAssistant', () => {
   const token = ref(readStorage(doctorTokenKey) || '')
-  const doctor = ref(parseDoctor(readStorage(doctorProfileKey)))
+  const doctor = ref(readCachedDoctor(token.value))
 
   const isAuthenticated = computed(() => Boolean(token.value))
   const doctorName = computed(() => doctor.value?.name || '医生')
@@ -52,6 +57,7 @@ export const useCaseAssistantStore = defineStore('caseAssistant', () => {
   const doctorDepartment = computed(() => doctor.value?.department || '')
 
   let restorePromise = null
+  let restoreToken = ''
 
   async function login(username, password) {
     if (!String(username || '').trim()) throw new Error('请输入医生工号')
@@ -75,18 +81,25 @@ export const useCaseAssistantStore = defineStore('caseAssistant', () => {
     token.value = storedToken
     if (!storedToken) {
       doctor.value = null
+      removeStorage(doctorProfileKey)
+      removeStorage(doctorProfileTokenKey)
       return null
     }
-    const cached = parseDoctor(readStorage(doctorProfileKey))
-    const cachedToken = readStorage(doctorProfileTokenKey)
-    if (cached?.doctor_id && cachedToken === storedToken) {
+    const cached = readCachedDoctor(storedToken)
+    if (cached?.doctor_id) {
       doctor.value = cached
       return cached
     }
+    // 资料缓存缺失或与当前令牌不匹配（例如切换了登录医生），丢弃旧资料后再拉取本人资料。
     doctor.value = null
-    if (restorePromise) return restorePromise
-    restorePromise = getDoctorMe()
+    removeStorage(doctorProfileKey)
+    removeStorage(doctorProfileTokenKey)
+    if (restorePromise && restoreToken === storedToken) return restorePromise
+    restoreToken = storedToken
+    const pending = getDoctorMe()
       .then((data) => {
+        // 请求期间账号已再次切换时，旧响应不得写入新账号的状态与缓存。
+        if ((readStorage(doctorTokenKey) || '') !== storedToken) return null
         const next = data?.doctor || null
         doctor.value = next
         if (next) {
@@ -96,9 +109,13 @@ export const useCaseAssistantStore = defineStore('caseAssistant', () => {
         return next
       })
       .finally(() => {
-        restorePromise = null
+        if (restorePromise === pending) {
+          restorePromise = null
+          restoreToken = ''
+        }
       })
-    return restorePromise
+    restorePromise = pending
+    return pending
   }
 
   function clearSession() {

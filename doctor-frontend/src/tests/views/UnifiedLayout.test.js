@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
+
+import { useCaseAssistantStore } from '@/stores/caseAssistant'
+import { doctorProfileKey, doctorProfileTokenKey, doctorTokenKey } from '@/api/caseAssistantGateway'
 
 const route = vi.hoisted(() => ({ path: '/workbench' }))
 const replace = vi.hoisted(() => vi.fn())
@@ -37,7 +41,11 @@ function mountLayout(path) {
 
 describe('统一医生工作站导航', () => {
   beforeEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+    setActivePinia(createPinia())
     replace.mockReset()
+    replace.mockResolvedValue(undefined)
   })
 
   it('普通工作台页面不显示病历助手二级导航', async () => {
@@ -68,5 +76,25 @@ describe('统一医生工作站导航', () => {
     const stats = mountLayout('/case-assistant/statistics')
     await flushPromises()
     expect(stats.findAll('.portal-sub-nav a')[2].classes()).toContain('active')
+  })
+
+  it('退出统一工作台时同步清理病历助手的会话缓存与内存医生身份', async () => {
+    sessionStorage.setItem(doctorTokenKey, 'doctor-a-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-a-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_A', name: '医生甲' }))
+    const wrapper = mountLayout('/case-assistant/cases')
+    await flushPromises()
+    const store = useCaseAssistantStore()
+    expect(store.doctorId).toBe('DOC_A')
+
+    await wrapper.find('.portal-links button').trigger('click')
+    await flushPromises()
+
+    expect(replace).toHaveBeenCalledWith('/login')
+    expect(sessionStorage.getItem(doctorTokenKey)).toBeNull()
+    expect(sessionStorage.getItem(doctorProfileKey)).toBeNull()
+    expect(sessionStorage.getItem(doctorProfileTokenKey)).toBeNull()
+    expect(store.isAuthenticated).toBe(false)
+    expect(store.doctorId).toBe('')
   })
 })

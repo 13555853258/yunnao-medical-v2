@@ -61,6 +61,7 @@ import { ElMessage } from 'element-plus'
 import { User, Lock, Avatar } from '@element-plus/icons-vue'
 import { doctorLogin, doctorRegister } from '../../api/doctor'
 import { useDoctorStore, useRegistrationStore } from '../../stores'
+import { useCaseAssistantStore } from '../../stores/caseAssistant'
 
 const isDev = import.meta.env.DEV
 const router = useRouter()
@@ -113,6 +114,8 @@ const handleLogin = async () => {
     if (unified) {
       const { doctor_token } = await gateway('/auth/doctor/login', { method: 'POST', data: loginForm })
       if (!doctor_token) throw Error('未收到医生登录凭据')
+      // 新账号登录时清理上一位医生在病历助手的会话与资料缓存，再写入新令牌。
+      useCaseAssistantStore().clearSession()
       sessionStorage.setItem(tokenKey, doctor_token)
     } else {
       const r = await doctorLogin(loginForm.username, loginForm.password)

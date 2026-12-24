@@ -103,9 +103,10 @@ import {
   CASE_ARRAY_FIELDS,
   CASE_FIELD_LABELS,
   CASE_LONG_TEXT_FIELDS,
-  PATIENT_GENDER_LABELS,
   PATIENT_GENDER_OPTIONS,
   joinListInput,
+  needsPatientGenderNormalization,
+  normalizePatientGender,
   splitListInput
 } from '@/utils/caseAssistant'
 
@@ -149,15 +150,7 @@ const editError = ref('')
 let refreshTimer = null
 
 function normalizeGender(value) {
-  const raw = String(value ?? '').trim()
-  if (!raw) return 'UNKNOWN'
-  const upper = raw.toUpperCase()
-  if (PATIENT_GENDER_LABELS[upper]) return upper
-  if (raw === '男') return 'MALE'
-  if (raw === '女') return 'FEMALE'
-  if (raw === '其他') return 'OTHER'
-  if (raw === '未知') return 'UNKNOWN'
-  return 'UNKNOWN'
+  return normalizePatientGender(value) || 'UNKNOWN'
 }
 
 function normalizeListState(state) {
@@ -259,8 +252,16 @@ function submit() {
     }
   }
 
-  // 性别（UNKNOWN 表示未指定，不允许以 AVAILABLE 提交 UNKNOWN）
-  if (form.gender !== base.gender) {
+  // 性别（UNKNOWN 表示未指定，不允许以 AVAILABLE 提交 UNKNOWN；
+  // 历史中文值“男/女”需要随保存规范化为英文枚举，即便医生没有手动切换下拉框）
+  const rawLatestGender = String(latestProfile.gender ?? '').trim()
+  const normalizedLatestGender = normalizeGender(rawLatestGender)
+  const genderChanged = form.gender !== base.gender
+  const genderNeedsNormalization =
+    !genderChanged &&
+    form.gender === normalizedLatestGender &&
+    needsPatientGenderNormalization(rawLatestGender)
+  if (genderChanged || genderNeedsNormalization) {
     changedFields.push('gender')
     nextProfile.gender = form.gender
     fieldStates.gender = form.gender === 'UNKNOWN' ? 'NOT_PROVIDED' : 'AVAILABLE'

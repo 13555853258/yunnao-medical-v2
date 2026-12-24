@@ -126,4 +126,22 @@ describe('病案资料编辑：冲突后不覆盖他人修改', () => {
     expect(updateCase).not.toHaveBeenCalled()
     expect(ElMessage.warning).toHaveBeenCalledWith('没有修改任何字段')
   }, 30000)
+
+  it('历史中文性别“男/女”保存时规范化为英文枚举并写回病案', async () => {
+    updateCase.mockResolvedValueOnce({ inpatient_case: makeCase(2, { profile: { gender: 'MALE' } }) })
+    const wrapper = mountDialog(makeCase(1, {
+      profile: { gender: '男' },
+      field_states: { gender: 'AVAILABLE' }
+    }))
+    await flushPromises()
+    await findButton(wrapper, '保存病案资料').trigger('click')
+    await flushPromises()
+
+    expect(updateCase).toHaveBeenCalledTimes(1)
+    const payload = updateCase.mock.calls[0][1]
+    expect(payload.expected_version).toBe(1)
+    expect(payload.changed_fields).toEqual(['gender'])
+    expect(payload.profile.gender).toBe('MALE')
+    expect(payload.field_states.gender).toBe('AVAILABLE')
+  }, 30000)
 })

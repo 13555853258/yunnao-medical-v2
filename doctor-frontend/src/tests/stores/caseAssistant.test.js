@@ -9,7 +9,12 @@ vi.mock('@/api/caseAssistant', () => ({
   getDoctorMe: (...args) => mockGetMe(...args)
 }))
 
-import { doctorProfileKey, doctorTokenKey, CASE_ASSISTANT_UNAUTHORIZED_EVENT } from '@/api/caseAssistantGateway'
+import {
+  doctorProfileKey,
+  doctorProfileTokenKey,
+  doctorTokenKey,
+  CASE_ASSISTANT_UNAUTHORIZED_EVENT
+} from '@/api/caseAssistantGateway'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 
 describe('useCaseAssistantStore', () => {
@@ -78,6 +83,62 @@ describe('useCaseAssistantStore', () => {
     const doctor = await store.restoreDoctor()
     expect(doctor).toBeNull()
     expect(mockGetMe).not.toHaveBeenCalled()
+  })
+
+  it('缓存资料与当前令牌不匹配时不展示上一位医生，并重新拉取当前医生', async () => {
+    sessionStorage.setItem(doctorTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_A', name: '医生甲' }))
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-a-token')
+    mockGetMe.mockResolvedValue({ doctor: { doctor_id: 'DOC_B', name: '医生乙', department: '全科' } })
+
+    const store = useCaseAssistantStore()
+    expect(store.doctorId).toBe('')
+    expect(store.doctorName).toBe('医生')
+
+    const doctor = await store.restoreDoctor()
+    expect(doctor.doctor_id).toBe('DOC_B')
+    expect(mockGetMe).toHaveBeenCalledTimes(1)
+    expect(store.doctorId).toBe('DOC_B')
+    expect(sessionStorage.getItem(doctorProfileTokenKey)).toBe('doctor-b-token')
+    expect(JSON.parse(sessionStorage.getItem(doctorProfileKey)).doctor_id).toBe('DOC_B')
+  })
+
+  it('同一 store 切换医生后 restoreDoctor 丢弃旧资料并切换为新医生', async () => {
+    sessionStorage.setItem(doctorTokenKey, 'token-a')
+    mockGetMe.mockResolvedValueOnce({ doctor: { doctor_id: 'DOC_A', name: '医生甲' } })
+    const store = useCaseAssistantStore()
+    await store.restoreDoctor()
+    expect(store.doctorId).toBe('DOC_A')
+
+    sessionStorage.setItem(doctorTokenKey, 'token-b')
+    mockGetMe.mockResolvedValueOnce({ doctor: { doctor_id: 'DOC_B', name: '医生乙' } })
+    const doctor = await store.restoreDoctor()
+    expect(doctor.doctor_id).toBe('DOC_B')
+    expect(store.doctorId).toBe('DOC_B')
+    expect(sessionStorage.getItem(doctorProfileTokenKey)).toBe('token-b')
+    expect(JSON.parse(sessionStorage.getItem(doctorProfileKey)).doctor_id).toBe('DOC_B')
+  })
+
+  it('令牌切换后旧请求晚返回不会覆盖新医生资料', async () => {
+    let resolveA
+    let resolveB
+    mockGetMe
+      .mockReturnValueOnce(new Promise((resolve) => { resolveA = resolve }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveB = resolve }))
+
+    sessionStorage.setItem(doctorTokenKey, 'token-a')
+    const store = useCaseAssistantStore()
+    const pendingA = store.restoreDoctor()
+    sessionStorage.setItem(doctorTokenKey, 'token-b')
+    const pendingB = store.restoreDoctor()
+
+    resolveB({ doctor: { doctor_id: 'DOC_B', name: '医生乙' } })
+    expect((await pendingB).doctor_id).toBe('DOC_B')
+    resolveA({ doctor: { doctor_id: 'DOC_A', name: '医生甲' } })
+    expect(await pendingA).toBeNull()
+    expect(store.doctorId).toBe('DOC_B')
+    expect(JSON.parse(sessionStorage.getItem(doctorProfileKey)).doctor_id).toBe('DOC_B')
+    expect(sessionStorage.getItem(doctorProfileTokenKey)).toBe('token-b')
   })
 
   it('监听未授权事件时清空会话并回调', () => {

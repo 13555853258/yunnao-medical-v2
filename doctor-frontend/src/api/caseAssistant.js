@@ -1,4 +1,5 @@
 import { gatewayRequest, buildQuery, cleanPayload } from './caseAssistantGateway'
+import { needsPatientGenderNormalization, normalizePatientGender } from '@/utils/caseAssistant'
 
 const enc = encodeURIComponent
 const ROOT = '/case-assistant'
@@ -60,6 +61,33 @@ export function updateCase(caseNo, { expected_version, profile, changed_fields, 
     field_states,
     reason
   })
+}
+
+/**
+ * 若病案中的患者性别仍为历史/中文写法（例如“男”“女”），后端床位性别校验会按原值比较而拒绝。
+ * 在办理入院/转床前将其规范化为英文枚举并写回病案，返回最新病案对象。
+ */
+export async function normalizeLegacyCaseGender(caseData, reason = '规范化患者性别编码以校验床位') {
+  const current = caseData?.inpatient_case || caseData || null
+  if (!current?.case_no || !needsPatientGenderNormalization(current.profile?.gender)) {
+    return { changed: false, inpatient_case: current }
+  }
+  const gender = normalizePatientGender(current.profile?.gender)
+  if (!gender) return { changed: false, inpatient_case: current }
+  const data = await updateCase(current.case_no, {
+    expected_version: current.version,
+    profile: { ...(current.profile || {}), patient_id: current.patient_id, gender },
+    changed_fields: ['gender'],
+    field_states: { gender: gender === 'UNKNOWN' ? 'NOT_PROVIDED' : 'AVAILABLE' },
+    reason
+  })
+  return {
+    changed: true,
+    inpatient_case: data?.inpatient_case || {
+      ...current,
+      profile: { ...(current.profile || {}), gender }
+    }
+  }
 }
 
 export function createCaseImport(patientId) {

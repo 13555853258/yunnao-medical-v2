@@ -228,7 +228,8 @@ import {
   getCase,
   listBeds,
   listEncounters,
-  listWards
+  listWards,
+  normalizeLegacyCaseGender
 } from '@/api/caseAssistant'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import {
@@ -239,6 +240,7 @@ import {
   NURSING_LEVEL_OPTIONS,
   formatDateTime,
   labelOf,
+  normalizePatientGender,
   toEpochMs
 } from '@/utils/caseAssistant'
 import CaPager from './components/CaPager.vue'
@@ -363,11 +365,8 @@ function handleCaseUpdated(updated) {
 }
 
 function admitPatientGender() {
-  const raw = String(caseData.value?.profile?.gender || '').trim().toUpperCase()
-  if (raw === 'MALE' || raw === 'FEMALE') return raw
-  if (raw === '男') return 'MALE'
-  if (raw === '女') return 'FEMALE'
-  return ''
+  const gender = normalizePatientGender(caseData.value?.profile?.gender)
+  return ['MALE', 'FEMALE'].includes(gender) ? gender : ''
 }
 
 function bedAllowedForPatient(bed) {
@@ -483,6 +482,19 @@ async function submitAdmit() {
 
   admitting.value = true
   try {
+    // 病案若保存了历史中文性别（男/女），后端按原值做床位性别校验会拒绝；先规范化为英文枚举。
+    try {
+      const synced = await normalizeLegacyCaseGender(caseData.value)
+      if (synced.changed) caseData.value = synced.inpatient_case
+    } catch (failure) {
+      if (failure?.code === 40901) {
+        admitError.value = '病案资料已被其他医生更新，已刷新最新资料；请重新确认后办理入院'
+        await loadCase()
+      } else {
+        admitError.value = failure?.message || '同步患者性别资料失败，请稍后重试'
+      }
+      return
+    }
     const data = await admitEncounter({
       case_no: caseData.value.case_no,
       ward_id: admitForm.ward_id,

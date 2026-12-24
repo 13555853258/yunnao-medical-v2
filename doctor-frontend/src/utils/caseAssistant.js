@@ -474,15 +474,34 @@ export function newRequestId() {
   return `fe-${Date.now()}-${random}`
 }
 
+// 兼容患者端健康档案与历史病案中可能保存的中文性别，统一映射为后端床位校验使用的英文枚举。
+export function normalizePatientGender(value) {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+  const upper = raw.toUpperCase()
+  if (upper === 'MALE' || raw === '男' || raw === '男性') return 'MALE'
+  if (upper === 'FEMALE' || raw === '女' || raw === '女性') return 'FEMALE'
+  if (upper === 'OTHER' || raw === '其他') return 'OTHER'
+  if (upper === 'UNKNOWN' || raw === '未知' || raw === '未指定') return 'UNKNOWN'
+  return ''
+}
+
+export function needsPatientGenderNormalization(value) {
+  const raw = String(value ?? '').trim()
+  const normalized = normalizePatientGender(raw)
+  return Boolean(normalized) && raw.toUpperCase() !== normalized
+}
+
 /**
  * 病案字段展示：空值必须结合 field_states 解释，不能把“来源未提供/读取失败”显示为“无”。
  */
 export function genderDisplayText(value) {
   const raw = String(value ?? '').trim()
   if (!raw) return ''
-  const upper = raw.toUpperCase()
-  if (upper === 'UNKNOWN' || raw === '未知') return ''
-  return PATIENT_GENDER_LABELS[upper] || raw
+  const normalized = normalizePatientGender(raw)
+  if (normalized === 'UNKNOWN') return ''
+  if (normalized && PATIENT_GENDER_LABELS[normalized]) return PATIENT_GENDER_LABELS[normalized]
+  return raw
 }
 
 export function profileValueText(profile, fieldStates, field) {

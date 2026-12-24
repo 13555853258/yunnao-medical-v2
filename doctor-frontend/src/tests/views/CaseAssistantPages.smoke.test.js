@@ -21,7 +21,7 @@ vi.mock('@/api/caseAssistant', async (importOriginal) => {
 })
 
 import * as api from '@/api/caseAssistant'
-import { doctorProfileKey, doctorTokenKey } from '@/api/caseAssistantGateway'
+import { doctorProfileKey, doctorProfileTokenKey, doctorTokenKey } from '@/api/caseAssistantGateway'
 import CaseList from '@/views/case-assistant/CaseList.vue'
 import CaseDetail from '@/views/case-assistant/CaseDetail.vue'
 import EncounterWorkspace from '@/views/case-assistant/EncounterWorkspace.vue'
@@ -234,6 +234,7 @@ describe('病历助手页面冒烟渲染', () => {
 
   it('嵌入统一工作台时不渲染病历助手独立顶栏与返回工作站入口', async () => {
     sessionStorage.setItem(doctorTokenKey, 'doctor-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-token')
     sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_001', name: '张文远', department: '全科/呼吸内科' }))
     const wrapper = mountPage(CaseAssistantLayout, { props: { embedded: true } })
     await flushPromises()
@@ -246,12 +247,29 @@ describe('病历助手页面冒烟渲染', () => {
 
   it('独立布局渲染医生信息与导航', async () => {
     sessionStorage.setItem(doctorTokenKey, 'doctor-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-token')
     sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_001', name: '张文远', department: '全科/呼吸内科' }))
     const wrapper = mountPage(CaseAssistantLayout)
     await flushPromises()
     expect(wrapper.text()).toContain('住院病案')
     expect(wrapper.text()).toContain('归档检索')
     expect(wrapper.text()).toContain('张文远')
+  })
+
+  it('切换医生后进入病历助手会按新令牌刷新身份，不沿用上一位医生资料', async () => {
+    sessionStorage.setItem(doctorTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-a-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_A', name: '医生甲', department: '呼吸内科' }))
+    api.getDoctorMe.mockResolvedValue({
+      doctor: { doctor_id: 'DOC_B', name: '医生乙', department: '消化内科' }
+    })
+    const wrapper = mountPage(CaseAssistantLayout)
+    await flushPromises()
+    expect(api.getDoctorMe).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('医生乙')
+    expect(wrapper.text()).not.toContain('医生甲')
+    expect(sessionStorage.getItem(doctorProfileTokenKey)).toBe('doctor-b-token')
+    expect(JSON.parse(sessionStorage.getItem(doctorProfileKey)).doctor_id).toBe('DOC_B')
   })
 
   it('住院工作台各标签页组件可正常渲染', async () => {

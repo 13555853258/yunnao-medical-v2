@@ -24,6 +24,7 @@ import {
   getStatisticsCsv,
   listCases,
   listQualityDefects,
+  normalizeLegacyCaseGender,
   searchArchives,
   signDocument,
   submitDocument,
@@ -113,6 +114,47 @@ describe('caseAssistant API 层路径与参数', () => {
         reason: '首次入院'
       }
     })
+  })
+
+  it('历史中文性别在入院/转床前规范化为英文枚举并写回病案', async () => {
+    gatewayRequest.mockResolvedValueOnce({
+      inpatient_case: {
+        case_no: 'CASE_1',
+        patient_id: 'P10001',
+        version: 3,
+        profile: { patient_id: 'P10001', gender: 'MALE', display_name: '张明' }
+      }
+    })
+    const result = await normalizeLegacyCaseGender({
+      case_no: 'CASE_1',
+      patient_id: 'P10001',
+      version: 2,
+      profile: { patient_id: 'P10001', gender: '男', display_name: '张明' }
+    })
+    expect(result.changed).toBe(true)
+    expect(gatewayRequest).toHaveBeenCalledWith('/case-assistant/cases/CASE_1', {
+      method: 'PUT',
+      data: {
+        expected_version: 2,
+        profile: { patient_id: 'P10001', gender: 'MALE', display_name: '张明' },
+        changed_fields: ['gender'],
+        field_states: { gender: 'AVAILABLE' },
+        reason: '规范化患者性别编码以校验床位'
+      }
+    })
+    expect(result.inpatient_case.version).toBe(3)
+  })
+
+  it('已是标准英文性别时不触发额外写请求', async () => {
+    const current = {
+      case_no: 'CASE_1',
+      patient_id: 'P10001',
+      version: 2,
+      profile: { gender: 'FEMALE' }
+    }
+    const result = await normalizeLegacyCaseGender(current)
+    expect(result.changed).toBe(false)
+    expect(gatewayRequest).not.toHaveBeenCalled()
   })
 
   it('文书草稿、版本保存、提交、签署使用正确的方法与路径', async () => {
