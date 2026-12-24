@@ -1,3 +1,4 @@
+import type { OutpatientPrescription } from './gateway-prescriptions'
 import { requestGateway } from '@/utils/request'
 
 interface PatientPage<T> {
@@ -5,9 +6,19 @@ interface PatientPage<T> {
   total: number
 }
 
+export interface WithdrawnPrescription {
+  prescription: OutpatientPrescription
+  withdrawn_at_ms: number
+  reason: string
+}
+
 export interface OutpatientRecord {
   id: string
+  appointment_id?: string | null
+  follow_up_due_at_ms?: number | null
   diagnosis?: string
+  prescription?: OutpatientPrescription | null
+  prescription_history?: WithdrawnPrescription[]
   doctor_name?: string
   chief_complaint?: string
   present_illness?: string
@@ -19,6 +30,8 @@ export interface OutpatientRecord {
 }
 
 export interface PatientFollowUpPlan {
+  encounter_id?: string | null
+  demo?: boolean
   id: string
   disease: string
   plan_type: string
@@ -27,6 +40,8 @@ export interface PatientFollowUpPlan {
 }
 
 export interface PatientFollowUpTask {
+  encounter_id?: string | null
+  demo?: boolean
   id: string
   plan_id: string
   due_at_ms: number
@@ -35,6 +50,15 @@ export interface PatientFollowUpTask {
 }
 
 const root = '/v1/ai-triage'
+
+export function recordDetailUrl(id: string | number, type: 'outpatient' | 'consult') {
+  return `/pages/medical-records/detail?id=${encodeURIComponent(id)}&type=${type}`
+}
+
+export function outpatientStatus(record: OutpatientRecord) {
+  if (record.demo) return '演示病历'
+  return record.appointment_id ? '已签署' : '已归档'
+}
 
 export function getOutpatientRecords(limit: number, offset: number) {
   return requestGateway<PatientPage<OutpatientRecord>>({ url: `${root}/outpatient-records`, data: { limit, offset } })

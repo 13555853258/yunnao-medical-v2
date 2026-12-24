@@ -1,14 +1,9 @@
+import { unified, tokenKey } from '../api/online'
 import { createRouter, createWebHistory } from 'vue-router'
 import { doctorTokenKey } from '../api/caseAssistantGateway'
 
-const routes = [
-  {
-    path: '/login',
-    name: 'Login',
-    component: () => import('../views/doctor/LoginView.vue'),
-    meta: { requiresAuth: false }
-  },
-  // 病历助手（住院病案）：独立布局与登录态，不依赖旧门诊 LayoutView。
+// 病历助手（住院病案）：独立布局与登录态，不依赖旧门诊 LayoutView。
+const caseAssistantRoutes = [
   {
     path: '/case-assistant/login',
     name: 'CaseAssistantLogin',
@@ -62,8 +57,29 @@ const routes = [
         meta: { title: '住院统计' }
       }
     ]
-  },
+  }
+]
+
+const routes = [
   {
+    path: '/login',
+    name: 'Login',
+    component: () => import('../views/doctor/LoginView.vue'),
+    meta: { requiresAuth: false }
+  },
+  ...(unified ? [{
+    path: '/',
+    component: () => import('../views/doctor/UnifiedLayout.vue'),
+    redirect: '/workbench',
+    children: [
+      { path: 'workbench', name: 'Workbench', component: () => import('../views/doctor/WorkbenchUnified.vue') },
+      { path: 'outpatient', name: 'OutpatientQueue', component: () => import('../views/doctor/OutpatientQueue.vue') },
+      { path: 'outpatient/:id', name: 'OutpatientVisit', component: () => import('../views/doctor/OutpatientVisit.vue') },
+      { path: 'history', name: 'History', component: () => import('../views/doctor/OutpatientQueue.vue') },
+      { path: 'inventory', name: 'Inventory', component: () => import('../views/doctor/InventoryView.vue') },
+      { path: 'online', name: 'OnlineConsult', component: () => import('../views/doctor/OnlineConsultView.vue') },
+    ],
+  }] : [{
     path: '/',
     component: () => import('../views/doctor/LayoutView.vue'),
     meta: { requiresAuth: true },
@@ -106,7 +122,8 @@ const routes = [
         meta: { title: '个人中心', icon: 'User' }
       }
     ]
-  },
+  }]),
+  ...caseAssistantRoutes,
   {
     path: '/:pathMatch(.*)*',
     redirect: '/'
@@ -126,11 +143,18 @@ function readSessionToken() {
   }
 }
 
-// 路由守卫：未登录跳转到登录页
+function readLegacyToken() {
+  try {
+    return localStorage.getItem('token') || ''
+  } catch {
+    return ''
+  }
+}
+
+// 路由守卫：病历助手使用独立令牌，其余页面沿用当前工作台模式（统一网关或旧门诊）的令牌。
 router.beforeEach((to, from, next) => {
   if (to.meta.requiresCaseAssistantAuth) {
-    const gatewayToken = readSessionToken()
-    if (!gatewayToken) {
+    if (!readSessionToken()) {
       next({ path: '/case-assistant/login', query: { next: to.fullPath } })
       return
     }
@@ -145,9 +169,9 @@ router.beforeEach((to, from, next) => {
     next()
     return
   }
-  const token = localStorage.getItem('token')
+  const token = unified ? readSessionToken() : readLegacyToken()
   if (to.meta.requiresAuth !== false && !token) {
-    next('/login')
+    next(unified ? { path: '/login', query: { next: to.fullPath } } : '/login')
   } else {
     next()
   }

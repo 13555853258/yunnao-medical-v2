@@ -18,6 +18,7 @@
     { "path": "pages/prescriptions/list", "style": { "navigationBarTitleText": "我的处方" } },
     { "path": "pages/prescriptions/detail", "style": { "navigationBarTitleText": "处方详情" } },
     { "path": "pages/triage/index", "style": { "navigationBarTitleText": "AI 导诊" } },
+    { "path": "pages/timeline/index", "style": { "navigationBarTitleText": "就医动态" } },
     { "path": "pages/consult/index", "style": { "navigationBarTitleText": "在线就诊" } },
     { "path": "pages/ai/service", "style": { "navigationBarTitleText": "就医帮助" } },
     { "path": "pages/ai/chat", "style": { "navigationBarTitleText": "AI 健康顾问" } },
@@ -26,6 +27,9 @@
     { "path": "pages/ai/report-detail", "style": { "navigationBarTitleText": "AI报告解读详情" } },
     { "path": "pages/ai/critical", "style": { "navigationBarTitleText": "危急值预警" } },
     { "path": "pages/ai/followup", "style": { "navigationBarTitleText": "智能随访" } },
+    { "path": "pages/billing/orders", "style": { "navigationBarTitleText": "缴费取药" } },
+    { "path": "pages/billing/detail", "style": { "navigationBarTitleText": "药费详情" } },
+    { "path": "pages/billing/wallet", "style": { "navigationBarTitleText": "预存钱包" } },
     { "path": "pages/profile/index", "style": { "navigationBarTitleText": "个人中心" } },
     { "path": "pages/profile/health-timeline", "style": { "navigationBarTitleText": "健康档案" } },
     { "path": "pages/profile/edit", "style": { "navigationBarTitleText": "就诊人资料" } }

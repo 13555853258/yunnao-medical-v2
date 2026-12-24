@@ -21,8 +21,11 @@
     </view>
 
     <view class="card">
+      <view v-if="USE_UNIFIED_GATEWAY" @tap="openPatientPage('/pages/billing/orders')"><text>缴费取药</text><text>查看药费订单 ›</text></view>
+      <view v-if="USE_UNIFIED_GATEWAY" @tap="openPatientPage('/pages/billing/wallet')"><text>预存钱包</text><text>余额与收支明细 ›</text></view>
       <view @tap="openPatientPage('/pages/profile/health-timeline')"><text>健康档案</text><text>查看健康记录时间线 ›</text></view>
       <view @tap="openPatientPage('/pages/registrations/list')"><text>挂号记录</text><text>查看全部记录 ›</text></view>
+      <view v-if="USE_UNIFIED_GATEWAY" @tap="openPatientPage('/pages/timeline/index')"><text>就医动态</text><text>查看就诊进度与提醒 ›</text></view>
       <view @tap="openPatientPage('/pages/medical-records/list')"><text>电子病历</text><text>查看就诊病历 ›</text></view>
       <view @tap="openPatientPage('/pages/reports/list')"><text>检查报告</text><text>查看检查结果 ›</text></view>
       <view @tap="openPatientPage('/pages/prescriptions/list')"><text>我的处方</text><text>查看处方记录 ›</text></view>

@@ -19,6 +19,7 @@
           </button>
         </view>
         <template v-else>
+        <ConsultInbox v-if="consultInboxVisible" />
         <view class="core-services">
           <view class="section-heading"><view class="html-h2">核心服务</view><text class="heading-en">Core Services</text></view>
           <view class="core-grid">
@@ -242,7 +243,14 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
+import { onHide, onShow } from '@dcloudio/uni-app'
+import ConsultInbox from '@/components/ConsultInbox.vue'
 import { useTeammatePatientUi } from './teammate-patient-ui'
+
+const consultInboxVisible = ref(false)
+onShow(() => { consultInboxVisible.value = true })
+onHide(() => { consultInboxVisible.value = false })
 
 const systemInfo = uni.getSystemInfoSync() as {
   statusBarHeight?: number

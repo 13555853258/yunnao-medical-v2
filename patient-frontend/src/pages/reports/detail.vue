@@ -1,5 +1,46 @@
 <template>
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
+    <template v-if="examId">
+      <view class="hero">
+        <text class="tag">EXAMINATION</text>
+        <text class="title">{{ order?.name || '门诊检查' }}</text>
+        <view class="exam-line"><text class="sub">{{ order && examStatus[order.status] }}</text>
+          <button size="mini" class="refresh" :disabled="busy" @tap="refresh">刷新状态</button>
+        </view>
+      </view>
+      <text v-if="error" class="error" role="alert">{{ error }}</text>
+      <template v-if="order">
+        <view class="base-card">
+          <view><text>开单医生</text><b>{{ order.doctor_name }}</b></view>
+          <view><text>科室</text><b>{{ order.department }}</b></view>
+          <view><text>检查费</text><b>{{ money(order.price_cents) }}</b></view>
+        </view>
+        <view class="section">
+          <text class="section-title">检查申请</text>
+          <text class="value-text">开单时间　{{ timestamp(order.created_at_ms) }}</text>
+          <text class="value-text">申请编号　{{ order.exam_id }}</text>
+          <text class="value-text">预约编号　{{ order.appointment_id }}</text>
+          <text v-if="order.note" class="value-text">医嘱　{{ order.note }}</text>
+          <text v-if="order.paid_at_ms" class="value-text">缴费时间　{{ timestamp(order.paid_at_ms) }}</text>
+          <text v-if="order.receipt_no" class="value-text">缴费凭据　{{ order.receipt_no }}</text>
+        </view>
+        <template v-if="order.status === 'UNPAID'">
+          <button class="interpret-button" :loading="busy" :disabled="busy" @tap="pay">模拟缴费 {{ money(order.price_cents) }}</button>
+          <text class="sub">本次检查费单独模拟结算，不扣预存余额或真实资金。</text>
+        </template>
+        <view v-else-if="order.status === 'PUBLISHED' || order.status === 'REVIEWED'" class="section">
+          <text class="section-title">检验报告</text>
+          <text v-if="order.published_at_ms" class="value-text">发布时间　{{ timestamp(order.published_at_ms) }}</text>
+          <text v-if="order.reviewed_at_ms" class="value-text">医生阅毕　{{ timestamp(order.reviewed_at_ms) }}</text>
+          <text class="value-text" selectable>{{ order.summary }}</text>
+          <text class="report-text" selectable>{{ order.report_text }}</text>
+        </view>
+        <view v-else class="section">
+          {{ order.status === 'CANCELLED' ? '医生已撤销申请，无需缴费。' : order.status === 'PAID' ? '缴费成功，等待检验科受理。' : '检验科已受理，报告发布后可在这里查看。' }}
+        </view>
+      </template>
+    </template>
+    <template v-else>
     <view class="hero">
       <text class="tag">REPORT DETAIL</text>
       <text class="title">{{ cleanName(report?.itemName) }}</text>
@@ -56,13 +97,18 @@
     </view>
 
     <button v-if="report?.status === '已完成' && report?.result" class="interpret-button" @tap="openInterpretation">{{ USE_UNIFIED_GATEWAY ? '报告解读' : 'AI 报告解读' }}</button>
+    </template>
     <view class="bottom-space"></view>
   </scroll-view>
 </template>
 
 <script setup lang="ts">
+import { markViewed } from '@/utils/timeline-notices'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import { money } from '@/api/gateway-billing'
+import { examStatus, payExam, examDetail, type ExamOrder } from '@/api/gateway-exams'
+import { confirmAction, timestamp, isCurrent, requirePatient } from '@/pages/billing/shared'
 import { formatCareId, getExaminationDetail, parseCareId, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
@@ -151,7 +197,49 @@ function referenceText(row: ResultRow) {
   return '参考范围 见报告'
 }
 
+const examId = ref('')
+const order = ref<ExamOrder>()
+const busy = ref(false)
+const error = ref('')
+let owner: string | undefined
+let timer: ReturnType<typeof setInterval> | undefined
+
+async function request(payment: boolean) {
+  if (!examId.value || busy.value) return
+  const token = requirePatient()
+  if (owner !== token) {
+    order.value = undefined
+    owner = token
+  }
+  if (!token) return
+  busy.value = true
+  error.value = ''
+  try {
+    if (payment) {
+      if (!order.value || order.value.status !== 'UNPAID') return
+      if (!await confirmAction('确认检查缴费', order.value.name + '　' + money(order.value.price_cents) + '，本次为模拟支付。', '确认缴费') || !isCurrent(token)) return
+    }
+    const next = await (payment ? payExam : examDetail)(examId.value)
+    if (next.exam_id !== examId.value) throw Error('检查编号不符，请重新打开。')
+    if (isCurrent(token)) {
+      order.value = next
+      if (next.status === 'PUBLISHED' || next.status === 'REVIEWED') markViewed('exam:' + next.exam_id)
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '检查详情加载失败，请刷新。'
+  } finally {
+    if (!isCurrent(token)) order.value = undefined
+    busy.value = false
+  }
+}
+const refresh = () => request(false)
+const pay = () => request(true)
+
 onLoad(async (query) => {
+  if (USE_UNIFIED_GATEWAY && query?.examId) {
+    examId.value = String(query.examId)
+    return
+  }
   const id = parseCareId(query?.id)
   if (!id) return uni.showToast({ title: '报告不存在', icon: 'none' })
   try {
@@ -160,9 +248,26 @@ onLoad(async (query) => {
     showError(e)
   }
 })
+function stop() { clearInterval(timer) }
+onShow(() => {
+  stop()
+  if (!examId.value) return
+  void refresh()
+  timer = setInterval(() => {
+    if (order.value && ['PAID','ACCEPTED','PUBLISHED'].includes(order.value.status)) void refresh()
+  }, 10000)
+})
+onHide(stop)
+onUnload(stop)
 </script>
 
 <style scoped>
+.exam-line { display:flex; justify-content:space-between; align-items:center; }
+.refresh { margin:0; color:var(--yn-teal-text); background:white; border:1rpx solid var(--yn-line); border-radius:6rpx; }
+.value-text, .report-text, .error { display:block; margin-top:14rpx; overflow-wrap:anywhere; white-space:pre-wrap; font-size:26rpx; line-height:1.6; }
+.error { color:#ad3221; }
+.report-text { border-top:1rpx solid var(--yn-line); padding-top:18rpx; }
+
 .interpret-button { margin-top: 20rpx; border-radius: 4rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-size: 25rpx; font-weight: 700; }
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-canvas); color: var(--yn-ink); }
 .hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); background: transparent; color: var(--yn-ink); }

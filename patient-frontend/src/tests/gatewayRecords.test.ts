@@ -4,9 +4,10 @@ import { requestGateway } from '@/utils/request'
 import RecordsList from '@/pages/medical-records/list.vue'
 import RecordDetail from '@/pages/medical-records/detail.vue'
 
-vi.mock('@/utils/patient-api-config', () => ({ USE_UNIFIED_GATEWAY: true }))
+vi.mock('@/utils/patient-api-config', () => ({ USE_UNIFIED_GATEWAY: true, PATIENT_TOKEN_KEY: 'patient' }))
 vi.mock('@/utils/request', () => ({ requestGateway: vi.fn(), showError: vi.fn() }))
 vi.mock('@dcloudio/uni-app', () => ({
+  onShow: vi.fn(),
   onLoad: (load: (query: { id: string }) => void) => load({ id: 'SES%5FABC27' }),
 }))
 
@@ -38,6 +39,7 @@ describe('患者端联合病历', () => {
     expect(wrapper.findAll('.record-card')).toHaveLength(10)
     expect(wrapper.find('.record-card').attributes('url')).toBe('/pages/medical-records/detail?id=SES_0&type=consult')
     expect(wrapper.text()).toContain('等待医生')
+    expect(wrapper.get('.resume-link').attributes('url')).toBe('/pages/consult/index?sessionId=SES_0')
     expect(wrapper.text()).not.toContain('病历总数')
 
     await wrapper.find('.load-more').trigger('tap')

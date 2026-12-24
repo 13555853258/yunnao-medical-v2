@@ -1,11 +1,16 @@
 <template>
   <view v-if="item" class="page">
     <view class="state">
-      <text class="check">✓</text>
-      <text class="status">{{ item.status === '待就诊' && item.checkedInAtMs != null ? '已报到' : item.status }}</text>
-      <text v-if="item.status === '待就诊'" class="status-tip">{{ item.checkedInAtMs != null ? '报到成功，请等候医生接诊' : '请按预约时间提前到院候诊' }}</text>
+      <text class="status">{{ bookingStatus(item) }}</text>
+      <text v-if="item.status === '待就诊'" class="status-tip">{{ item.checkedInAtMs != null ? '请在预约科室候诊，等待医生接诊。' : '请按预约时间提前到院报到。' }}</text>
+      <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '就诊中'" class="status-tip">医生签署后，您可以在这里查看本次门诊病历。</text>
+      <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '已就诊' && !item.signedRecordId" class="status-tip">本次就诊暂无门诊病历。</text>
+      <text v-if="errorText" class="sync-error">{{ errorText }}</text>
+      <button v-if="tracking" class="refresh" size="mini" :disabled="loading" @tap="load">刷新进度</button>
     </view>
 
+    <PrevisitForm v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs != null"
+      :key="item.id" :appointment-id="String(item.id)" />
     <view class="visit-time">
       <view class="time-icon">诊</view>
       <view class="time-content">
@@ -22,14 +27,16 @@
       <view><text>预约编号</text><b class="appointment-id">{{ typeof item.id === 'number' ? 'YN' + String(item.id).padStart(6, '0') : item.id }}</b></view>
     </view>
 
-    <button v-if="USE_UNIFIED_GATEWAY && canCheckIn(item)" class="finish-button" :disabled="busy" :loading="busy" @tap="checkIn">就诊报到</button>
+    <button v-if="USE_UNIFIED_GATEWAY && canCheckIn(item)" class="finish-button" :disabled="busy || loading" :loading="busy" @tap="checkIn">就诊报到</button>
+    <navigator v-if="item.encounterId" class="home-button" :url="examListUrl(item.encounterId)">本次检查缴费与报告</navigator>
+    <navigator v-if="item.signedRecordId" class="finish-button" :url="recordDetailUrl(item.signedRecordId, 'outpatient')">查看本次门诊病历</navigator>
     <navigator
-      class="finish-button"
+      :class="item.signedRecordId || (USE_UNIFIED_GATEWAY && canCheckIn(item)) ? 'home-button' : 'finish-button'"
       url="/pages/index/index"
       open-type="reLaunch"
       hover-class="finish-button-hover"
-    >完成并返回首页</navigator>
-    <button v-if="item.status === '待就诊' && item.checkedInAtMs == null" class="cancel-button" :disabled="busy" @tap="cancel">取消预约</button>
+    >返回首页</navigator>
+    <button v-if="item.status === '待就诊' && item.checkedInAtMs == null" class="cancel-button" :disabled="busy || loading" @tap="cancel">取消预约</button>
   </view>
   <view v-else class="page">
     <view class="state">
@@ -40,12 +47,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { canCheckIn, getGatewayBooking, updateGatewayBooking } from '@/api/gateway-triage'
+import { computed, ref } from 'vue'
+import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import PrevisitForm from '@/components/PrevisitForm.vue'
+import { bookingStatus, canCheckIn, getGatewayBooking, updateGatewayBooking } from '@/api/gateway-triage'
+import { examListUrl } from '@/api/gateway-exams'
+import { recordDetailUrl } from '@/api/gateway-visit-records'
 import type { BookingRecord } from '@/api/gateway-triage'
 import { cancelRegistration, getRegistrationDetail } from '@/api/patient'
-import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
 const item = ref<BookingRecord>()
@@ -53,15 +63,37 @@ const id = ref<string | number>()
 const busy = ref(false)
 const errorText = ref('')
 
+const loading = ref(false)
+const tracking = computed(() => USE_UNIFIED_GATEWAY && (
+  item.value?.status === '就诊中'
+  || (item.value?.status === '待就诊' && item.value.checkedInAtMs != null)
+))
+let timer: ReturnType<typeof setInterval> | undefined
+
 async function load() {
-  errorText.value = ''
+  const key = id.value
+  if (loading.value || !key) return
+  const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
+  loading.value = true
   try {
-    const key = id.value
-    if (typeof key === 'string') item.value = await getGatewayBooking(key)
-    else if (typeof key === 'number') item.value = await getRegistrationDetail(key)
+    const booking = typeof key === 'string' ? await getGatewayBooking(key) : await getRegistrationDetail(key)
+    if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) {
+      item.value = undefined
+      errorText.value = '登录信息已变化，请重新打开挂号记录。'
+      return
+    }
+    item.value = booking
+    errorText.value = ''
   } catch (error) {
+    if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) item.value = undefined
     errorText.value = error instanceof Error ? error.message : '暂时无法加载预约详情'
+  } finally {
+    loading.value = false
   }
+}
+
+function stopTracking() {
+  clearInterval(timer)
 }
 
 onLoad((query) => {
@@ -72,9 +104,20 @@ onLoad((query) => {
     const value = Number(query?.id)
     if (Number.isSafeInteger(value) && value > 0) id.value = value
   }
-  if (id.value) void load()
-  else errorText.value = '预约编号无效，请返回重试。'
+  if (!id.value) errorText.value = '预约编号无效，请返回重试。'
 })
+
+onShow(() => {
+  stopTracking()
+  void load()
+  if (USE_UNIFIED_GATEWAY) {
+    timer = setInterval(() => {
+      if (tracking.value && !busy.value) void load()
+    }, 5000)
+  }
+})
+onHide(stopTracking)
+onUnload(stopTracking)
 
 async function checkIn() {
   const key = id.value
@@ -122,9 +165,10 @@ function cancel() {
 .page { min-height: 100vh; padding: 24rpx 24rpx 48rpx; background: var(--yn-canvas); color: var(--yn-ink); }
 .state { padding: 32rpx 20rpx 26rpx; text-align: center; }
 .state text { display: block; }
-.check { width: 78rpx; height: 78rpx; margin: auto; border: 1rpx solid #B8D7C4; border-radius: 50%; background: #EAF3ED; color: var(--yn-teal-mark); font-size: 40rpx; font-weight: 700; line-height: 78rpx; }
 .status { margin: 17rpx 0 8rpx; color: var(--yn-ink); font-size: 34rpx; font-weight: 700; }
-.status-tip { color: var(--yn-muted); font-size: 22rpx; }
+.status-tip { color: var(--yn-muted); font-size: 24rpx; }
+.sync-error { color: #B7413A; font-size: 24rpx; }
+.refresh { margin-top: 18rpx; background: #fff; color: #477F6B; }
 .visit-time { display: flex; align-items: center; margin-bottom: 18rpx; padding: 24rpx; border: 1rpx solid var(--yn-line); border-left: 6rpx solid var(--yn-teal-mark); background: var(--yn-paper); color: var(--yn-ink); }
 .time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; margin-right: 19rpx; border-radius: 50%; background: #EAF3ED; color: var(--yn-teal-mark); font-size: 27rpx; font-weight: 700; }
 .time-content { flex: 1; }
@@ -140,10 +184,10 @@ function cancel() {
 .appointment-id { overflow-wrap: anywhere; }
 .finish-button { display: flex; align-items: center; justify-content: center; height: 78rpx; margin-top: 28rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-size: 27rpx; font-weight: 700; }
 .finish-button-hover { opacity: .82; transform: scale(.99); }
+.home-button { text-align: center; padding: 24rpx 0; color: #477F6B; font-size: 26rpx; }
 .cancel-button { margin-top: 16rpx; border: 1rpx solid #D8A7A4; border-radius: 4rpx; background: var(--yn-paper); color: #B7413A; font-size: 24rpx; }
 /* PUMCH visual treatment */
 .page { background: #F7F8F7; color: #202621; }
-.check { border-color: #A9CDB8; background: #E6F0EA; color: #477F6B; }
 .status, .time-date, .card b { color: #202621; }
 .status-tip, .time-label, .card text { color: #4D5751; }
 .visit-time, .card { border-color: #D5DAD6; background: #fff; }

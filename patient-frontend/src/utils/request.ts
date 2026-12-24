@@ -88,7 +88,7 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
           resolve(result.data)
           return
         }
-        reject(new Error(result?.msg || '联合网关请求失败，请稍后重试'))
+        reject(Object.assign(new Error(result?.msg || '联合网关请求失败，请稍后重试'), { code: result?.code }))
       },
       fail: (error) => {
         if (options.timeout && error.errMsg?.toLowerCase().includes('timeout')) {

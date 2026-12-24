@@ -6,7 +6,7 @@ describe('pharmacy sse utility', () => {
     vi.clearAllMocks()
   })
 
-  function makeSseStream(chunks) {
+  function makeSseStream(chunks: string[]) {
     let index = 0
     const encoder = new TextEncoder()
     return vi.fn(async () => ({
@@ -22,7 +22,7 @@ describe('pharmacy sse utility', () => {
     }))
   }
 
-  function makeFetch(mockBody) {
+  function makeFetch(mockBody: object) {
     return vi.fn(async () => mockBody)
   }
 
@@ -38,13 +38,14 @@ describe('pharmacy sse utility', () => {
     })
 
     expect(fetch).toHaveBeenCalled()
-    const [url, opts] = fetch.mock.calls[0]
+    const [url, opts] = vi.mocked(fetch).mock.calls[0]
+    const sentHeaders = opts?.headers as Record<string, string>
     expect(url).toBe('http://localhost:8080/api/test')
-    expect(opts.method).toBe('POST')
-    expect(opts.headers.token).toBe('my-token')
-    expect(opts.headers.Authorization).toBe('Bearer my-token')
-    expect(opts.headers.Accept).toBe('text/event-stream')
-    expect(opts.body).toBe('{"key":"value"}')
+    expect(opts?.method).toBe('POST')
+    expect(sentHeaders.token).toBe('my-token')
+    expect(sentHeaders.Authorization).toBe('Bearer my-token')
+    expect(sentHeaders.Accept).toBe('text/event-stream')
+    expect(opts?.body).toBe('{"key":"value"}')
   })
 
   it('streams delta events via onDelta', async () => {
@@ -145,7 +146,7 @@ describe('pharmacy sse utility', () => {
 
     await streamSse('http://localhost:8080/api/test', { handlers: {} })
 
-    const headers = fetch.mock.calls[0][1].headers
+    const headers = vi.mocked(fetch).mock.calls[0][1]?.headers as Record<string, string>
     expect(headers.token).toBeUndefined()
     expect(headers.Authorization).toBeUndefined()
   })
@@ -156,6 +157,6 @@ describe('pharmacy sse utility', () => {
 
     await streamSse('http://localhost:8080/api/test', { handlers: {} })
 
-    expect(fetch.mock.calls[0][1].body).toBeUndefined()
+    expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBeUndefined()
   })
 })
