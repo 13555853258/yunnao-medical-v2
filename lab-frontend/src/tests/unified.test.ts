@@ -17,17 +17,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('signs into a dedicated queue and accepts, publishes, and releases operator state', async () => {
+it('signs into a dedicated queue, samples, publishes, and releases operator state', async () => {
   vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue(
     'confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>,
   )
   const accepted = { ...paid, status: 'ACCEPTED' }
+  const performed = { ...accepted, status: 'PERFORMED', performed_at_ms: 3000 }
   const published = { ...paid, status: 'PUBLISHED', summary: '联调', report_text: '模拟内容' }
   const send = vi
     .fn()
     .mockResolvedValueOnce(success({ items: [paid], total: 1 }))
     .mockResolvedValueOnce(success(accepted))
     .mockResolvedValueOnce(success({ items: [accepted], total: 1 }))
+    .mockResolvedValueOnce(success(performed))
+    .mockResolvedValueOnce(success({ items: [performed], total: 1 }))
     .mockResolvedValueOnce(success(published))
     .mockResolvedValueOnce(success({ items: [published], total: 1 }))
   vi.stubGlobal('fetch', send)
@@ -39,15 +42,26 @@ it('signs into a dedicated queue and accepts, publishes, and releases operator s
     await page.get('form').trigger('submit')
     await flushPromises()
     expect(send.mock.calls[0][1].headers.Authorization).toBe('Bearer lab-token')
-    await page.get('tbody button').trigger('click')
+    const acceptButton = page
+      .findAll('tbody button')
+      .find((button) => button.text().trim() === '受理')
+    await acceptButton!.trigger('click')
     await flushPromises()
     expect(send.mock.calls[1][0]).toBe('/v1/ai-triage/lab/exam-orders/EXAM_abc/accept')
+    expect(page.text()).toContain('完成采样后方可录入报告')
+    const performButton = page
+      .findAll('.detail button')
+      .find((button) => button.text().trim() === '完成采样')
+    await performButton!.trigger('click')
+    await flushPromises()
+    expect(send.mock.calls[3][0]).toBe('/v1/ai-triage/lab/exam-orders/EXAM_abc/perform')
+    expect(send.mock.calls[3][1].body).toBeUndefined()
     await page.findAll('textarea')[0].setValue('联调')
     await page.findAll('textarea')[1].setValue('模拟内容')
     await page.get('form').trigger('submit')
     await flushPromises()
-    expect(send.mock.calls[3][0]).toBe('/v1/ai-triage/lab/exam-orders/EXAM_abc/publish')
-    expect(JSON.parse(send.mock.calls[3][1].body)).toEqual({ summary: '联调', report_text: '模拟内容' })
+    expect(send.mock.calls[5][0]).toBe('/v1/ai-triage/lab/exam-orders/EXAM_abc/publish')
+    expect(JSON.parse(send.mock.calls[5][1].body)).toEqual({ summary: '联调', report_text: '模拟内容' })
     expect(page.text()).toContain('模拟内容')
     await page.get('.strip button').trigger('click')
     expect(page.text()).not.toContain('模拟内容')

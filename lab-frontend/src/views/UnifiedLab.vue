@@ -3,8 +3,10 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   acceptExam,
+  callExam,
   exams,
   LabAuthError,
+  performExam,
   publishReport,
   statuses,
   type Exam,
@@ -24,8 +26,16 @@ const summary = ref('')
 const report = ref('')
 const busy = ref(false)
 const error = ref('')
-const tabs = { PAID: '待受理', ACCEPTED: '检验中', HISTORY: '已发布', ALL: '全部记录' } as const
-const dirty = computed(() => selected.value?.status === 'ACCEPTED' && (summary.value || report.value))
+const tabs = {
+  PAID: '待受理',
+  ACCEPTED: '检验中',
+  PERFORMED: '待录报告',
+  HISTORY: '已发布',
+  ALL: '全部记录',
+} as const
+const dirty = computed(
+  () => selected.value?.status === 'PERFORMED' && (summary.value || report.value),
+)
 const time = (value: number) =>
   new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 let timer: ReturnType<typeof setInterval>
@@ -95,6 +105,15 @@ function login() {
 function change(status: Filter, nextPage: number) {
   if (discard()) run(() => load(status, nextPage))
 }
+function call(row: Exam) {
+  run(async () => {
+    const recall = row.called_at_ms != null
+    const result = await callExam(token, row.exam_id)
+    if (selected.value?.exam_id === row.exam_id) selected.value = result
+    ElMessage.success(recall ? '已重呼' : '已叫号')
+    await load(filter.value, page.value)
+  })
+}
 function accept(row: Exam) {
   if (!discard()) return
   run(async () => {
@@ -103,9 +122,18 @@ function accept(row: Exam) {
     await load('ACCEPTED', 1)
   })
 }
+function perform(row: Exam) {
+  if (!discard()) return
+  run(async () => {
+    const result = await performExam(token, row.exam_id)
+    selected.value = result
+    ElMessage.success('已完成采样，请录入检验报告')
+    await load('PERFORMED', 1)
+  })
+}
 function publish() {
   const row = selected.value
-  if (!row || row.status !== 'ACCEPTED' || !summary.value.trim() || !report.value.trim()) return
+  if (!row || row.status !== 'PERFORMED' || !summary.value.trim() || !report.value.trim()) return
   run(async () => {
     const ok = await ElMessageBox.confirm(
       '确认发布患者 ' +
@@ -185,7 +213,9 @@ onUnmounted(() => {
         <p>患者编号　{{ selected.patient_id }}　开单医生　{{ selected.doctor_name }}</p>
         <p>申请编号　{{ selected.exam_id }}</p>
         <p>检查备注　{{ selected.note || '无' }}</p>
-        <form v-if="selected.status === 'ACCEPTED'" @submit.prevent="publish">
+        <p v-if="selected.called_at_ms">叫号时间　{{ time(selected.called_at_ms) }}</p>
+        <p v-if="selected.performed_at_ms">完成采样　{{ time(selected.performed_at_ms) }}</p>
+        <form v-if="selected.status === 'PERFORMED'" @submit.prevent="publish">
           <label
             >报告摘要<textarea
               v-model="summary"
@@ -212,8 +242,21 @@ onUnmounted(() => {
             >发布报告</el-button
           >
         </form>
+        <section v-else-if="selected.status === 'ACCEPTED'" class="next-step">
+          <p>患者已受理，完成采样后方可录入报告。</p>
+          <el-button type="primary" :disabled="busy" @click="perform(selected)"
+            >完成采样</el-button
+          >
+        </section>
+        <section v-else-if="selected.status === 'PAID'" class="next-step">
+          <p>叫号后患者可直接看到排队信息，叫号不会改变待受理状态。</p>
+          <el-button :disabled="busy" @click="call(selected)">{{ selected.called_at_ms ? '重呼' : '叫号' }}</el-button>
+          <el-button type="primary" :disabled="busy" @click="accept(selected)">受理</el-button>
+        </section>
         <template v-else>
-          <p>发布时间　{{ selected.published_at_ms && time(selected.published_at_ms) }}</p>
+          <p>
+            发布时间　{{ selected.published_at_ms != null ? time(selected.published_at_ms) : '—' }}
+          </p>
           <h3>报告摘要</h3>
           <p>{{ selected.summary }}</p>
           <h3>报告全文</h3>
@@ -229,6 +272,7 @@ onUnmounted(() => {
               <th>检查项目</th>
               <th>开单科室</th>
               <th>备注</th>
+              <th>叫号/采样</th>
               <th>状态</th>
               <th>操作</th>
             </tr>
@@ -244,22 +288,57 @@ onUnmounted(() => {
               <td>{{ row.name }}</td>
               <td>{{ row.department }}</td>
               <td>{{ row.note || '—' }}</td>
+              <td>
+                <small v-if="row.called_at_ms">叫号 {{ time(row.called_at_ms) }}</small>
+                <small v-if="row.performed_at_ms">采样 {{ time(row.performed_at_ms) }}</small>
+                <span v-if="!row.called_at_ms && !row.performed_at_ms">—</span>
+              </td>
               <td>{{ statuses[row.status] }}</td>
               <td>
-                <el-button
-                  :disabled="busy"
-                  size="small"
-                  :type="row.status === 'PAID' ? 'primary' : 'default'"
-                  @click="row.status === 'PAID' ? accept(row) : select(row)"
-                >
-                  {{
-                    row.status === 'PAID' ? '受理' : row.status === 'ACCEPTED' ? '录入报告' : '查看报告'
-                  }}
-                </el-button>
+                <div class="row-actions">
+                  <el-button
+                    v-if="row.status === 'PAID'"
+                    :disabled="busy"
+                    size="small"
+                    @click="call(row)"
+                    >{{ row.called_at_ms ? '重呼' : '叫号' }}</el-button
+                  >
+                  <el-button
+                    v-if="row.status === 'PAID'"
+                    :disabled="busy"
+                    size="small"
+                    type="primary"
+                    @click="accept(row)"
+                    >受理</el-button
+                  >
+                  <el-button
+                    v-else-if="row.status === 'ACCEPTED'"
+                    :disabled="busy"
+                    size="small"
+                    type="primary"
+                    @click="perform(row)"
+                    >完成采样</el-button
+                  >
+                  <el-button
+                    v-else-if="row.status === 'PERFORMED'"
+                    :disabled="busy"
+                    size="small"
+                    type="primary"
+                    @click="select(row)"
+                    >录入报告</el-button
+                  >
+                  <el-button
+                    v-else
+                    :disabled="busy"
+                    size="small"
+                    @click="select(row)"
+                    >查看报告</el-button
+                  >
+                </div>
               </td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="7" class="empty">{{ busy ? '正在读取' : '暂无检查记录' }}</td>
+              <td colspan="8" class="empty">{{ busy ? '正在读取' : '暂无检查记录' }}</td>
             </tr>
           </tbody>
         </table>
@@ -345,6 +424,15 @@ nav button.active {
   background: #f8faf8;
   margin: 16px 0;
 }
+.next-step {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid #d7e2d9;
+  background: white;
+}
+.next-step p {
+  margin: 0 0 10px;
+}
 .login {
   max-width: 360px;
   margin: 12vh auto;
@@ -379,7 +467,7 @@ p {
 }
 table {
   width: 100%;
-  min-width: 780px;
+  min-width: 940px;
   text-align: left;
   border-collapse: collapse;
 }
@@ -397,6 +485,15 @@ td:last-child,
 th:last-child {
   white-space: nowrap;
   text-align: center;
+}
+td small {
+  display: block;
+  color: #69736c;
+}
+.row-actions {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
 }
 .selected {
   background: #f3faf5;
