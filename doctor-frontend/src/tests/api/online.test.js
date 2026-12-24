@@ -50,7 +50,7 @@ describe('online consultation', () => {
       },
     })
     expect(reportText('[{"exam_name":"项目一","summary":"结果","reported_at":"2026-12-24"}]')).toBe(
-      '2026-12-24 · 项目一 · 结果',
+      '2026-12-24　项目一　结果',
     )
     expect(reportText('[患者] 补充')).toBe('[患者] 补充')
   })

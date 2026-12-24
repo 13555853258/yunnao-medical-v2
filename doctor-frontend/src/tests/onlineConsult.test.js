@@ -35,6 +35,10 @@ it('keeps drafts separate and only accepts decisions on the doctor turn', async 
       await wrapper.findAll('button.patient')[i].trigger('click')
       await flushPromises()
     }
+    await wrapper.get('input[type="search"]').setValue('pb')
+    expect(wrapper.findAll('tbody .patient')).toHaveLength(1)
+    expect(wrapper.get('tbody').text()).toContain('PB')
+    await wrapper.get('input[type="search"]').setValue('')
     await select(0)
     await wrapper.get('textarea').setValue('A 的追问')
     await select(1)

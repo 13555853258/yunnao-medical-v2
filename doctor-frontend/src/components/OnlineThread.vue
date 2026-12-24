@@ -38,10 +38,12 @@ watch(
     :class="{ mine: message.role === 'assistant' }"
   >
     <small
-      >{{
-        message.role === 'assistant' ? '接诊方' : message.role === 'exam_upload' ? '检查报告' : '患者'
-      }}
-      {{ message.created_at_ms ? new Date(message.created_at_ms).toLocaleString() : '' }}</small
+      >{{ message.role === 'assistant' ? '医生' : message.role === 'exam_upload' ? '检查报告' : '患者' }}
+      {{
+        message.created_at_ms
+          ? new Date(message.created_at_ms).toLocaleString('zh-CN', { hour12: false })
+          : ''
+      }}</small
     >
     <p>{{ message.role === 'exam_upload' ? reportText(message.content) : message.content }}</p>
     <template v-for="id in message.media_ids" :key="id">
@@ -57,25 +59,29 @@ watch(
   </article>
   <p v-if="detail.diagnosis">{{ detail.diagnosis }}　{{ detail.advice }}</p>
   <p v-for="drug in detail.prescription?.items" :key="drug.drug_id">
-    {{ drug.drug_name }} {{ drug.spec }} × {{ drug.boxes }} 盒 · {{ drug.dosage }} {{ drug.frequency }}
+    {{ drug.drug_name }} {{ drug.spec }} × {{ drug.boxes }} 盒　{{ drug.dosage }} {{ drug.frequency }}
     {{ drug.duration }}
   </p>
 </template>
 <style scoped>
 article {
-  padding: 12px 16px;
-  margin: 12px 12% 12px 0;
-  background: var(--yn-neutral);
-  border-radius: 10px;
-  white-space: pre-wrap;
+  padding: 10px 14px;
+  border-bottom: 1px dashed var(--yn-line);
   overflow-wrap: anywhere;
 }
-.mine {
-  margin: 12px 0 12px 12%;
-  background: #e6f5ec;
+article:last-child {
+  border: none;
+}
+article p {
+  white-space: pre-wrap;
+  margin-top: 3px;
 }
 small {
-  color: var(--yn-muted);
+  color: #27639a;
+  font-size: 13px;
+}
+.mine small {
+  color: var(--yn-teal-text);
 }
 .el-image {
   width: 120px;

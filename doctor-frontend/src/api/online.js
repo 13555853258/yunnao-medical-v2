@@ -72,7 +72,7 @@ export function reportText(content) {
     const rows = JSON.parse(content)
     if (Array.isArray(rows) && rows.length && rows.every((row) => row?.exam_name && row.summary)) {
       return rows
-        .map((row) => [row.reported_at, row.exam_name, row.summary].filter(Boolean).join(' · '))
+        .map((row) => [row.reported_at, row.exam_name, row.summary].filter(Boolean).join('　'))
         .join('\n')
     }
   } catch {
