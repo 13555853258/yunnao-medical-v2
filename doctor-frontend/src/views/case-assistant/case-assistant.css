@@ -104,6 +104,10 @@
 .ca-nav-doctor strong { font-size: 14px; font-weight: 500; color: #34443a; }
 .ca-nav-doctor small { color: #5f7365; font-size: 12px; }
 .ca-main { min-height: calc(100vh - 121px); background: #fff; }
+/* 嵌入统一医生工作站：沿用工作台内容区宽度，不再产生第二层页面留白。 */
+.ca-shell.ca-shell-embedded { min-height: 0; background: transparent; }
+.ca-main.ca-main-embedded { min-height: 0; background: transparent; }
+.ca-shell-embedded .ca-page { width: 100%; padding-top: 20px; padding-bottom: 24px; }
 
 .ca-page { padding-top: 24px; padding-bottom: 52px; }
 .ca-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
@@ -113,8 +117,26 @@
 }
 .ca-page-head p { margin: 6px 0 0 18px; color: #68716b; font-size: 13px; }
 .ca-page-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.ca-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; padding: 0; border: 0; background: none; color: #167346; font-size: 13px; cursor: pointer; }
-.ca-back:hover { color: #005128; text-decoration: underline; }
+.ca-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin-bottom: 14px;
+  padding: 0 14px;
+  border: 1px solid #cbd3ce;
+  border-radius: 3px;
+  background: #fff;
+  color: #167346;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+.ca-back:hover { border-color: #9bc2a0; background: #f3faf5; color: #005128; }
+.ca-back:focus-visible { outline: 2px solid #287c39; outline-offset: 2px; }
 
 .ca-card { margin-bottom: 16px; padding: 18px 20px; border: 1px solid #dfe3df; border-radius: 3px; background: #fff; }
 .ca-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

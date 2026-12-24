@@ -1,45 +1,47 @@
 <template>
-  <div class="ca-shell">
-    <div class="ca-strip">
-      <div class="ca-strip-inner">
-        <span>云脑医疗 · 医生工作站 · 病历助手</span>
-        <div class="ca-strip-links">
-          <span>住院病案</span>
-          <span>医疗文书</span>
-          <span>质控归档</span>
-          <router-link class="ca-strip-link" to="/workbench">返回医生工作站</router-link>
+  <div class="ca-shell" :class="{ 'ca-shell-embedded': embedded }">
+    <template v-if="!embedded">
+      <div class="ca-strip">
+        <div class="ca-strip-inner">
+          <span>云脑医疗 · 医生工作站 · 病历助手</span>
+          <div class="ca-strip-links">
+            <span>住院病案</span>
+            <span>医疗文书</span>
+            <span>质控归档</span>
+            <router-link class="ca-strip-link" to="/workbench">返回医生工作站</router-link>
+          </div>
         </div>
       </div>
-    </div>
-    <header class="ca-header">
-      <div class="ca-nav-inner">
-        <router-link to="/case-assistant/cases" class="ca-brand" aria-label="返回住院病案列表">
-          <span class="ca-brand-mark" aria-hidden="true">✚</span>
-          <span class="ca-brand-text">
-            <strong>云脑医疗</strong>
-            <small>病历助手 · 住院病案</small>
-          </span>
-        </router-link>
-        <nav class="ca-nav" aria-label="病历助手导航">
-          <router-link to="/case-assistant/cases" :class="{ active: isCasesActive }" :aria-current="isCasesActive ? 'page' : undefined">住院病案</router-link>
-          <router-link to="/case-assistant/archives" :class="{ active: isArchivesActive }" :aria-current="isArchivesActive ? 'page' : undefined">归档检索</router-link>
-          <router-link to="/case-assistant/statistics" :class="{ active: isStatisticsActive }" :aria-current="isStatisticsActive ? 'page' : undefined">住院统计</router-link>
-        </nav>
-        <div class="ca-nav-right">
-          <template v-if="store.doctor?.doctor_id">
-            <div class="ca-nav-doctor">
-              <strong>{{ store.doctorName }}</strong>
-              <small>{{ store.doctorDepartment || '医生' }}<template v-if="store.doctor.title"> · {{ store.doctor.title }}</template></small>
-            </div>
-          </template>
-          <span v-else-if="restoring" class="ca-meta">正在加载医生信息…</span>
-          <el-button size="small" plain @click="handleLogout">退出登录</el-button>
+      <header class="ca-header">
+        <div class="ca-nav-inner">
+          <router-link to="/case-assistant/cases" class="ca-brand" aria-label="返回住院病案列表">
+            <span class="ca-brand-mark" aria-hidden="true">✚</span>
+            <span class="ca-brand-text">
+              <strong>云脑医疗</strong>
+              <small>病历助手 · 住院病案</small>
+            </span>
+          </router-link>
+          <nav class="ca-nav" aria-label="病历助手导航">
+            <router-link to="/case-assistant/cases" :class="{ active: isCasesActive }" :aria-current="isCasesActive ? 'page' : undefined">住院病案</router-link>
+            <router-link to="/case-assistant/archives" :class="{ active: isArchivesActive }" :aria-current="isArchivesActive ? 'page' : undefined">归档检索</router-link>
+            <router-link to="/case-assistant/statistics" :class="{ active: isStatisticsActive }" :aria-current="isStatisticsActive ? 'page' : undefined">住院统计</router-link>
+          </nav>
+          <div class="ca-nav-right">
+            <template v-if="store.doctor?.doctor_id">
+              <div class="ca-nav-doctor">
+                <strong>{{ store.doctorName }}</strong>
+                <small>{{ store.doctorDepartment || '医生' }}<template v-if="store.doctor.title"> · {{ store.doctor.title }}</template></small>
+              </div>
+            </template>
+            <span v-else-if="restoring" class="ca-meta">正在加载医生信息…</span>
+            <el-button size="small" plain @click="handleLogout">退出登录</el-button>
+          </div>
         </div>
-      </div>
-    </header>
-    <main class="ca-main">
+      </header>
+    </template>
+    <component :is="embedded ? 'div' : 'main'" class="ca-main" :class="{ 'ca-main-embedded': embedded }">
       <router-view />
-    </main>
+    </component>
   </div>
 </template>
 
@@ -55,6 +57,11 @@ import {
 } from '@/api/caseAssistantGateway'
 import './case-assistant.css'
 
+// 嵌入统一医生工作站时复用本组件的登录态恢复与 401 处理，但不再渲染独立顶栏。
+const props = defineProps({
+  embedded: { type: Boolean, default: false }
+})
+
 const route = useRoute()
 const router = useRouter()
 const store = useCaseAssistantStore()
@@ -69,6 +76,10 @@ function redirectToLogin(expired = true) {
   const next = route.fullPath && route.fullPath.startsWith('/case-assistant') ? route.fullPath : '/case-assistant/cases'
   const query = { next }
   if (expired) query.expired = '1'
+  if (props.embedded) {
+    router.replace({ path: '/login', query })
+    return
+  }
   router.replace({ path: '/case-assistant/login', query })
 }
 

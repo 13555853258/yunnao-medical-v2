@@ -26,7 +26,7 @@ describe('联合工作台模式与病历助手路由兼容', () => {
     vi.doUnmock('@/views/case-assistant/CaseList.vue')
   })
 
-  it('统一模式下工作台跳转统一 /login，病历助手仍跳独立登录页', async () => {
+  it('统一模式下未登录访问工作台与病历助手都跳转统一 /login', async () => {
     const { default: router } = await import('@/router')
     const online = await import('@/api/online')
     const gateway = await import('@/api/caseAssistantGateway')
@@ -38,8 +38,23 @@ describe('联合工作台模式与病历助手路由兼容', () => {
     expect(router.currentRoute.value.query.next).toBe('/workbench')
 
     await router.push('/case-assistant/cases')
-    expect(router.currentRoute.value.path).toBe('/case-assistant/login')
+    expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.next).toBe('/case-assistant/cases')
+
+    // 独立登录页在统一模式下仍保留；未登录时允许访问
+    await router.push('/case-assistant/login')
+    expect(router.currentRoute.value.path).toBe('/case-assistant/login')
+  })
+
+  it('病历助手在统一模式下嵌入工作台路由而非独立布局', async () => {
+    const { default: router } = await import('@/router')
+    const resolved = router.resolve('/case-assistant/cases')
+    // 父链为统一工作台根路由（path: '/'）→ CaseAssistant → CaseAssistantCases
+    expect(resolved.matched[0].path).toBe('/')
+    expect(resolved.matched.map((record) => record.name).filter(Boolean)).toEqual([
+      'CaseAssistant',
+      'CaseAssistantCases'
+    ])
   })
 
   it('统一模式只认 sessionStorage 医生令牌，并可与病历助手共用', async () => {

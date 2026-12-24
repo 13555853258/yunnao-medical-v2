@@ -3,7 +3,7 @@
     <div class="ca-page-head">
       <div>
         <h1>住院统计</h1>
-        <p>仅统计当前医生授权范围。真实数据与演示数据必须分开查看，不能合并计算。</p>
+        <p>仅统计当前医生授权范围内的住院数据。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="loading" @click="load">刷新</el-button>
@@ -29,12 +29,11 @@
       <div class="ca-card">
         <div class="ca-card-head">
           <div>
-            <h3>真实数据（REAL）</h3>
-            <p>真实业务产生的统计，共 {{ realRows.length }} 条。</p>
+            <h3>统计明细</h3>
+            <p>当前医生授权范围内的住院统计，共 {{ realRows.length }} 条。</p>
           </div>
-          <el-tag size="small" effect="plain" type="success">REAL</el-tag>
         </div>
-        <el-table :data="realRows" empty-text="暂无真实数据">
+        <el-table :data="realRows" empty-text="暂无统计数据">
           <el-table-column label="分组" prop="grouping" min-width="150" />
           <el-table-column label="维度" prop="dimension" min-width="140" />
           <el-table-column label="指标" prop="metric" min-width="170" />
@@ -44,11 +43,11 @@
         </el-table>
       </div>
 
-      <div class="ca-card">
+      <div v-if="demoRows.length > 0" class="ca-card">
         <div class="ca-card-head">
           <div>
             <h3>演示数据（DEMO）</h3>
-            <p>演示环境数据单独展示，共 {{ demoRows.length }} 条，不计入真实统计。</p>
+            <p>以下为演示环境数据，共 {{ demoRows.length }} 条，不计入上方统计。</p>
           </div>
           <el-tag size="small" effect="plain" type="warning">DEMO</el-tag>
         </div>
@@ -66,7 +65,7 @@
         <div class="ca-card-head">
           <div>
             <h3>未识别数据集</h3>
-            <p>以下记录的数据集标识不在 REAL / DEMO 约定内，单独保留展示。</p>
+            <p>以下记录的来源标识不在常规约定内，单独保留展示。</p>
           </div>
         </div>
         <el-table :data="otherRows" empty-text="无">

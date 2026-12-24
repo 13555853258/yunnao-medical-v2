@@ -199,7 +199,7 @@ describe('病历助手页面冒烟渲染', () => {
     expect(wrapper.text()).toContain('未检索到授权范围内的归档病案')
   })
 
-  it('统计页分开显示真实数据与演示数据', async () => {
+  it('统计页常规数据直接展示，仅演示数据单独注明', async () => {
     api.getStatistics.mockResolvedValue({
       rows: [
         { dataset: 'REAL', grouping: 'workload', dimension: 'discharges', metric: 'count', value: 3 },
@@ -209,9 +209,39 @@ describe('病历助手页面冒烟渲染', () => {
     })
     const wrapper = mountPage(StatisticsView)
     await flushPromises()
-    expect(wrapper.text()).toContain('真实数据（REAL）')
+    expect(wrapper.text()).toContain('统计明细')
+    expect(wrapper.text()).not.toContain('真实数据（REAL）')
+    expect(wrapper.text()).not.toContain('真实数据')
     expect(wrapper.text()).toContain('演示数据（DEMO）')
+    expect(wrapper.text()).toContain('不计入上方统计')
     expect(wrapper.text()).toContain('discharges')
+  })
+
+  it('统计页没有演示数据时不显示演示数据提示', async () => {
+    api.getStatistics.mockResolvedValue({
+      rows: [
+        { dataset: 'REAL', grouping: 'workload', dimension: 'discharges', metric: 'count', value: 3 }
+      ],
+      generated_at_ms: 1700000000000
+    })
+    const wrapper = mountPage(StatisticsView)
+    await flushPromises()
+    expect(wrapper.text()).toContain('统计明细')
+    expect(wrapper.text()).not.toContain('演示数据')
+    expect(wrapper.text()).not.toContain('DEMO')
+    expect(wrapper.text()).not.toContain('REAL')
+  })
+
+  it('嵌入统一工作台时不渲染病历助手独立顶栏与返回工作站入口', async () => {
+    sessionStorage.setItem(doctorTokenKey, 'doctor-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_001', name: '张文远', department: '全科/呼吸内科' }))
+    const wrapper = mountPage(CaseAssistantLayout, { props: { embedded: true } })
+    await flushPromises()
+    expect(wrapper.find('.ca-shell-embedded').exists()).toBe(true)
+    expect(wrapper.find('.ca-header').exists()).toBe(false)
+    expect(wrapper.find('.ca-strip').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('返回医生工作站')
+    expect(wrapper.text()).not.toContain('退出登录')
   })
 
   it('独立布局渲染医生信息与导航', async () => {

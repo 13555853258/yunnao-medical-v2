@@ -45,11 +45,11 @@ VITE_PATIENT_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run de
 
 ## 病历助手（住院病案）
 
-医生工作站中新增的独立住院病案模块，使用独立布局与登录页，不改动上述线下门诊、库存管理与在线接诊流程；默认 `/api` 门诊模式和 `unified` 联合工作台模式下均可使用，联合工作台与旧门诊顶栏均提供「病历助手」入口。
+医生工作站中的住院病案模块，不改动上述线下门诊、库存管理与在线接诊流程。`unified` 联合工作台模式下，病历助手嵌入统一工作台（顶栏一级导航「病历助手」，其下方为「住院病案 / 归档检索 / 住院统计」二级导航，沿用统一顶栏与登录态）；默认 `/api` 门诊模式保留独立布局与登录页，两种模式共用同一组页面与接口。
 
-- **入口与登录**：`/doctor/case-assistant`（联合工作台启动时为 `http://127.0.0.1:5178/doctor/case-assistant`），登录页 `/case-assistant/login`。使用统一网关医生账号（演示 `doc_zhang` / `123456`，另有 `doc_li`、`doc_zhao`、`doc_wang`）；令牌与统一工作台共用 `sessionStorage['yunnao_online_doctor']`，与旧门诊登录态 `localStorage['token']` 相互独立。
+- **入口与登录**：联合工作台从顶栏「病历助手」进入（`/doctor/case-assistant`），未登录时跳转当前模式的登录页（`unified` 为 `/doctor/login`，默认 `/api` 模式为独立 `/case-assistant/login`）。使用统一网关医生账号（演示 `doc_zhang` / `123456`，另有 `doc_li`、`doc_zhao`、`doc_wang`）；令牌与统一工作台共用 `sessionStorage['yunnao_online_doctor']`，与旧门诊登录态 `localStorage['token']` 相互独立。
 - **联调前置**：病历助手按医生-病区授权与医生-患者授权控制访问范围。后端 `seed-caseassistant` 以 `DEMO_SYSTEM` 创建演示病区/病案，不会自动授权给 `doc_zhang`（`DOC_001`）。联调前请按后端运维文档，用统一网关的 `Authorization: Bearer <AdminToken>` 调用 `POST /admin/case-assistant/doctor-ward-assignments`、`POST /admin/case-assistant/doctor-patient-grants` 为医生授权（例如 `target_doctor_id=DOC_001`、`ward_id=WARD_DEMO_01`、`patient_id=P_DEMO_CASE_01` 或 `P10001`），否则病案列表为空且新建病案会提示未找到/无权限。前端不提供这些管理员接口，也不实现患者端只读归档入口。
-- **功能范围**：住院病案与资料维护、健康档案导入候选、病区与床位、入院/转床/出院及事件时间线、7 类医疗文书草稿/版本/提交/签署/修订、AI 文书生成任务、质控缺陷整改与医生裁决、病案首页与 ICD 编码确认、护理来源与任务、受控归档、归档检索、导出下载（SHA-256 校验）、住院统计与 CSV 导出（`REAL`/`DEMO` 分开展示）。
+- **功能范围**：住院病案与资料维护、健康档案导入候选、病区与床位、入院/转床/出院及事件时间线、7 类医疗文书草稿/版本/提交/签署/修订、AI 文书生成任务、质控缺陷整改与医生裁决、病案首页与 ICD 编码确认、护理来源与任务、受控归档、归档检索、导出下载（SHA-256 校验）、住院统计与 CSV 导出（常规统计直接展示，仅演示数据单独注明）。
 - **接口约定**：同源 `/v1` 网关，登录 `POST /v1/auth/doctor/login`；写请求自动携带 `X-Request-ID`，网络失败以同一 ID 重试一次；带 `expected_version` 的修改遇到 `40901` 时不自动覆盖，刷新并由医生重新确认；异步任务仅按接口返回状态展示，`FAILED` 不视为通过，`demo=true` 显式标注。
 - **启动配置与已知限制**：Vite 通过 `loadEnv` 读取 `.env.local` 中的 `VITE_API_BASE_URL`，同时用于 `/v1` 与 `/api` 代理。接口契约未提供列表 `total`、`GET /quality-runs` 列表接口，页面刷新后 AI 生成/质控/导出任务卡片与未决导入候选不保留；部分列表最多读取前 100 条；业务错误以中文映射展示，未收录消息在中文兜底后附带原始信息。生产部署需配置同源 `/v1` 反向代理。
 - **验证**：在本目录运行 `npm test` 与 `npm run build`。

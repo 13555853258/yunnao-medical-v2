@@ -90,7 +90,11 @@ function fillDemo() {
 onMounted(() => {
   if (unified && router.currentRoute.value.query.expired === '1') {
     ElMessage.warning('登录已过期，请重新登录')
-    router.replace('/login')
+    const next = router.currentRoute.value.query.next
+    const resume =
+      typeof next === 'string' &&
+      /^\/(online|outpatient|history|workbench|inventory|case-assistant)(?:[/?]|$)/.test(next)
+    router.replace(resume ? { path: '/login', query: { next } } : '/login')
   }
   const saved = localStorage.getItem('doctor_username')
   if (saved) loginForm.username = saved

@@ -1,10 +1,18 @@
 <script setup>
-import { onMounted, provide, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, provide, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { gateway, tokenKey } from '../../api/online'
 
+const route = useRoute()
 const router = useRouter()
+const inCaseAssistant = computed(() => route.path.startsWith('/case-assistant'))
+const outpatientActive = computed(() => route.path.startsWith('/outpatient'))
+const caseCasesActive = computed(() =>
+  route.path.startsWith('/case-assistant/cases') || route.path.startsWith('/case-assistant/encounters')
+)
+const caseArchivesActive = computed(() => route.path.startsWith('/case-assistant/archives'))
+const caseStatisticsActive = computed(() => route.path.startsWith('/case-assistant/statistics'))
 const doctor = ref()
 const updating = ref(false)
 const error = ref('')
@@ -59,7 +67,7 @@ async function logout() {
         </router-link>
         <nav class="portal-top-nav" aria-label="医生工作站导航">
           <router-link to="/workbench" active-class="active">工作台</router-link>
-          <router-link to="/outpatient" :class="{ active: $route.path.startsWith('/outpatient') }"
+          <router-link to="/outpatient" :class="{ active: outpatientActive }"
             >门诊接诊</router-link
           >
           <router-link to="/online" active-class="active">在线接诊</router-link>
@@ -67,7 +75,7 @@ async function logout() {
           <router-link to="/inventory" active-class="active">库存管理</router-link>
           <router-link
             to="/case-assistant"
-            :class="{ active: $route.path.startsWith('/case-assistant') }"
+            :class="{ active: inCaseAssistant }"
             >病历助手</router-link
           >
         </nav>
@@ -89,12 +97,34 @@ async function logout() {
           </el-button>
         </div>
       </div>
+      <div v-if="inCaseAssistant" class="portal-sub-nav-wrap">
+        <nav class="portal-sub-nav" aria-label="病历助手导航">
+          <router-link
+            to="/case-assistant/cases"
+            :class="{ active: caseCasesActive }"
+            :aria-current="caseCasesActive ? 'page' : undefined"
+            >住院病案</router-link
+          >
+          <router-link
+            to="/case-assistant/archives"
+            :class="{ active: caseArchivesActive }"
+            :aria-current="caseArchivesActive ? 'page' : undefined"
+            >归档检索</router-link
+          >
+          <router-link
+            to="/case-assistant/statistics"
+            :class="{ active: caseStatisticsActive }"
+            :aria-current="caseStatisticsActive ? 'page' : undefined"
+            >住院统计</router-link
+          >
+        </nav>
+      </div>
     </header>
     <main class="portal-main-content">
       <div v-if="error" role="alert">{{ error }} <el-button @click="load">重新加载</el-button></div>
       <router-view v-else-if="doctor" v-slot="{ Component }">
         <keep-alive include="OnlineConsultView"
-          ><component :is="Component" :key="$route.path"
+          ><component :is="Component" :key="route.path"
         /></keep-alive>
       </router-view>
     </main>
@@ -119,6 +149,48 @@ async function logout() {
 .portal-links button:hover {
   text-decoration: underline;
 }
+.portal-sub-nav-wrap {
+  border-top: 1px solid #edf2ee;
+  background: #f7faf8;
+}
+.portal-sub-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 28px;
+  width: min(1380px, calc(100% - 64px));
+  min-height: 44px;
+  margin: 0 auto;
+  overflow-x: auto;
+}
+.portal-sub-nav a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  color: #4d5e52;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.portal-sub-nav a::after {
+  position: absolute;
+  right: 4px;
+  bottom: 0;
+  left: 4px;
+  height: 2px;
+  background: transparent;
+  content: '';
+}
+.portal-sub-nav a:hover,
+.portal-sub-nav a.active {
+  color: #287c39;
+}
+.portal-sub-nav a.active {
+  font-weight: 600;
+}
+.portal-sub-nav a.active::after {
+  background: #287c39;
+}
 @media (max-width: 1020px) {
   .portal-doctor,
   .portal-brand small {
@@ -139,6 +211,10 @@ async function logout() {
   }
   .portal-links span {
     display: none;
+  }
+  .portal-sub-nav {
+    width: calc(100% - 32px);
+    gap: 20px;
   }
 }
 </style>
