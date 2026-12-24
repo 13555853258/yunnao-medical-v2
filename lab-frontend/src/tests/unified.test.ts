@@ -1,6 +1,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElMessageBox } from 'element-plus'
 import { exams, LabAuthError } from '@/api/unified'
 import UnifiedLab from '@/views/UnifiedLab.vue'
 
@@ -35,7 +35,7 @@ it('signs into a dedicated queue, samples, publishes, and releases operator stat
     .mockResolvedValueOnce(success({ items: [published], total: 1 }))
   vi.stubGlobal('fetch', send)
   const page = mount(UnifiedLab, {
-    global: { stubs: { ElButton: { template: '<button type="button"><slot /></button>' } } },
+    global: { plugins: [ElementPlus] },
   })
   try {
     await page.get('input').setValue('lab-token')

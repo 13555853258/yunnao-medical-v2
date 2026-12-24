@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import ElementPlus from 'element-plus'
 import { callExam, performExam } from '@/api/unified'
 import UnifiedLab from '@/views/UnifiedLab.vue'
 
@@ -28,17 +29,14 @@ function buttonWithText(scope: { findAll: (selector: string) => any[] }, label: 
   return scope.findAll('button').find((button) => button.text().trim() === label)
 }
 
+function tabWithText(scope: { findAll: (selector: string) => any[] }, label: string) {
+  return scope.findAll('.el-tabs__item').find((tab) => tab.text().trim() === label)
+}
+
 async function mountLab(send: ReturnType<typeof vi.fn>) {
   vi.stubGlobal('fetch', send)
   const page = mount(UnifiedLab, {
-    global: {
-      stubs: {
-        ElButton: {
-          props: ['disabled', 'loading', 'type', 'size', 'nativeType'],
-          template: '<button :disabled="disabled"><slot /></button>',
-        },
-      },
-    },
+    global: { plugins: [ElementPlus] },
   })
   await page.get('input').setValue('lab-token')
   await page.get('form').trigger('submit')
@@ -107,13 +105,13 @@ it('requires perform before report entry and keeps published and reviewed histor
     .mockResolvedValueOnce(success({ items: [published, reviewed], total: 2 }))
   const page = await mountLab(send)
   try {
-    await buttonWithText(page.find('nav'), '检验中').trigger('click')
+    await tabWithText(page, '检验中').trigger('click')
     await flushPromises()
     expect(page.find('textarea').exists()).toBe(false)
     expect(buttonWithText(page.find('tbody'), '完成采样')).toBeTruthy()
     expect(buttonWithText(page.find('tbody'), '录入报告')).toBeUndefined()
 
-    await buttonWithText(page.find('nav'), '已发布').trigger('click')
+    await tabWithText(page, '已发布').trigger('click')
     await flushPromises()
     expect(page.text()).toContain('已发布')
     expect(page.text()).toContain('医生已阅')
