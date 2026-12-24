@@ -21,21 +21,22 @@
       </view>
     </view>
 
-    <navigator
-      v-for="item in records"
-      :key="item.id"
-      :url="recordDetailUrl(item.id, recordType)"
-      class="record-card"
-      hover-class="record-pressed"
-    >
-      <view class="record-title">
-        <text class="record-name">{{ item.title }}</text>
-        <text class="record-meta">{{ item.doctorName }}　{{ item.date }}</text>
-        <text v-if="item.appointmentId" class="record-meta">预约编号 {{ item.appointmentId }}</text>
-      </view>
-      <text class="status" :class="{ demo: item.demo }">{{ item.status }}</text>
-      <text class="detail-arrow" aria-hidden="true">›</text>
-    </navigator>
+    <view v-for="item in records" :key="item.id" class="record-entry">
+      <navigator
+        :url="recordDetailUrl(item.id, recordType)"
+        class="record-card"
+        hover-class="record-pressed"
+      >
+        <view class="record-title">
+          <text class="record-name">{{ item.title }}</text>
+          <text class="record-meta">{{ item.doctorName }}　{{ item.date }}</text>
+          <text v-if="item.appointmentId" class="record-meta">预约编号 {{ item.appointmentId }}</text>
+        </view>
+        <text class="status" :class="{ demo: item.demo }">{{ item.status }}</text>
+        <text class="detail-arrow" aria-hidden="true">›</text>
+      </navigator>
+      <navigator v-if="item.resume" :url="item.resume" class="resume-link">继续问诊 ›</navigator>
+    </view>
 
     <view v-if="!records.length && loading" class="empty">正在加载病历…</view>
     <view v-else-if="!records.length && loadError" class="empty">
@@ -54,7 +55,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { gatewayRecordStateLabel, getGatewayRecords } from '@/api/gateway-records'
+import { gatewayRecordStateLabel, getGatewayRecords, canResumeConsult, resumeConsultUrl } from '@/api/gateway-records'
 import { getOutpatientRecords, outpatientStatus, recordDetailUrl } from '@/api/gateway-visit-records'
 import { getMedicalRecords } from '@/api/patient'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
@@ -68,6 +69,7 @@ interface RecordListItem {
   status: string
   demo?: boolean
   appointmentId?: string
+  resume?: string
 }
 
 const pageSize = 10
@@ -114,6 +116,7 @@ async function loadData() {
           ? new Date(session.created_at_ms).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })
           : '暂无时间',
         status: gatewayRecordStateLabel(session.final_state),
+        resume: canResumeConsult(session.final_state) ? resumeConsultUrl(session.session_id) : undefined,
       })))
       hasMore.value = sessions.length > pageSize
     } else {
@@ -141,6 +144,7 @@ onMounted(loadData)
 </script>
 
 <style scoped>
+.resume-link { background: var(--yn-paper); border: 1rpx solid var(--yn-line); border-top: 0; padding: 14rpx 22rpx; color: var(--yn-teal-text); text-align: right; font-size: 26rpx; }
 .record-types { display: flex; gap: 16rpx; margin: 0 0 18rpx; }
 .record-types button { margin: 0; background: #fff; color: var(--yn-ink); border: 1rpx solid var(--yn-line); }
 .record-types .selected { background: var(--yn-accent); color: #fff; }

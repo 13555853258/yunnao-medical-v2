@@ -31,6 +31,9 @@
         </view>
       </view>
 
+      <navigator v-if="followUpDate" class="resume-link" url="/pages/ai/followup">随访计划　{{ followUpDate }} ›</navigator>
+      <navigator v-if="origin" class="origin" :url="recordDetailUrl(origin, 'consult')">查看转诊前的 AI 问诊记录 ›</navigator>
+      <navigator v-if="consultation && canResumeConsult(consultation.final_state)" class="resume-link" :url="resumeConsultUrl(consultation.session_id)">继续问诊</navigator>
       <view v-if="sections.length || !messages.length" class="sections">
         <view v-for="section in sections" :key="section.title" class="section">
           <text class="section-title">{{ section.title }}</text>
@@ -38,15 +41,16 @@
         </view>
         <view v-if="!sections.length" class="section section-empty">暂无病历正文</view>
       </view>
-      <RecordPrescription v-if="visit?.prescription && !visit.demo" :prescription="visit.prescription" :encounter-id="visit.id" />
+      <RecordPrescription v-if="visit?.prescription && !visit.demo" :key="visit.prescription.prescription_id" :prescription="visit.prescription" :encounter-id="visit.id" />
       <RecordPrescription v-else-if="consultation?.prescription" :prescription="consultation.prescription" />
+      <PrescriptionHistory v-if="visit?.prescription_history?.length" :history="visit.prescription_history" />
       <view v-if="messages.length" class="sections">
         <view class="section">
           <text class="section-title">问诊对话</text>
           <view v-for="message in messages" :key="`${message.turn_no}-${message.role}`" class="consultation-message">
             <text class="message-role">{{ messageRoles[message.role] }}</text>
             <text v-if="message.content" class="section-body">{{ message.content }}</text>
-            <text v-if="message.media_ids?.length" class="message-attachments">图片附件 {{ message.media_ids.length }} 张</text>
+            <ConsultImages v-if="message.media_ids?.length" :ids="message.media_ids" />
           </view>
         </view>
       </view>
@@ -56,30 +60,42 @@
 </template>
 
 <script setup lang="ts">
+import { markViewed } from '@/utils/timeline-notices'
 import RecordPrescription from '@/components/RecordPrescription.vue'
+import PrescriptionHistory from '@/components/PrescriptionHistory.vue'
+import ConsultImages from '@/components/ConsultImages.vue'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { gatewayRecordStateLabel, getGatewayRecordDetail } from '@/api/gateway-records'
+import { getActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import { consultOrigin } from '@/utils/consult-links'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import { gatewayRecordStateLabel, getGatewayRecordDetail, canResumeConsult, resumeConsultUrl, patientTranscript } from '@/api/gateway-records'
 import type { GatewayRecordDetail } from '@/api/gateway-records'
-import { getOutpatientRecord, outpatientStatus, type OutpatientRecord } from '@/api/gateway-visit-records'
+import { getOutpatientRecord, outpatientStatus, recordDetailUrl, type OutpatientRecord } from '@/api/gateway-visit-records'
 import { getMedicalRecordDetail } from '@/api/patient'
 import type { MedicalRecord } from '@/types/api'
-import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import { USE_UNIFIED_GATEWAY, PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 
+const owner = USE_UNIFIED_GATEWAY && uni.getStorageSync(PATIENT_TOKEN_KEY)
 const recordId = ref<number | string>()
 const record = ref<Partial<MedicalRecord>>()
 const outpatient = ref(false)
 const visit = ref<OutpatientRecord>()
+const followUpDate = computed(() => {
+  const due = visit.value?.follow_up_due_at_ms
+  return due ? new Date(due + 8 * 3600000).toISOString().slice(0, 10) : ''
+})
 const appointmentId = computed(() => !visit.value?.demo && visit.value?.appointment_id)
 const consultation = ref<GatewayRecordDetail>()
+const pinia = getActivePinia()
+const origin = computed(() => pinia && consultation.value?.consult_mode === 'HUMAN'
+  ? consultOrigin(useAuthStore(pinia).gatewayProfile?.patient_id, consultation.value.session_id)
+  : '')
 const loading = ref(false)
 const errorMessage = ref('')
 
 const messageRoles: Record<string, string> = { patient: '患者', assistant: '问诊回复', exam_upload: '检查回传' }
-const messages = computed(() => (consultation.value?.messages ?? []).filter(message =>
-  Object.prototype.hasOwnProperty.call(messageRoles, message.role)
-    && (message.content?.trim() || message.media_ids?.length),
-))
+const messages = computed(() => consultation.value ? patientTranscript(consultation.value) : [])
 const sections = computed(() => {
   const examAdvice = consultation.value?.exam_advice
   const entries = consultation.value ? [
@@ -104,6 +120,9 @@ async function load() {
   try {
     if (typeof recordId.value === 'string' && outpatient.value) {
       const item = await getOutpatientRecord(recordId.value)
+      if (owner && uni.getStorageSync(PATIENT_TOKEN_KEY) === owner && !item.demo && item.appointment_id) {
+        markViewed('visit:' + item.id)
+      }
       visit.value = item
       record.value = {
         diagnosis: item.diagnosis, doctorName: item.doctor_name, chiefComplaint: item.chief_complaint,
@@ -119,9 +138,17 @@ async function load() {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载病历失败，请稍后重试'
   } finally {
+    if (USE_UNIFIED_GATEWAY && uni.getStorageSync(PATIENT_TOKEN_KEY) !== owner) {
+      record.value = consultation.value = visit.value = undefined
+      errorMessage.value = '账号已变化，请重新打开病历。'
+    }
     loading.value = false
   }
 }
+
+onShow(() => {
+  if (USE_UNIFIED_GATEWAY && (visit.value || consultation.value)) void load()
+})
 
 onLoad(query => {
   if (USE_UNIFIED_GATEWAY) {
@@ -149,6 +176,8 @@ onLoad(query => {
 </script>
 
 <style scoped>
+.origin { margin-top: 16rpx; color: var(--yn-teal-text); font-size: 26rpx; }
+.resume-link { display: block; margin-top: 16rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-size: 28rpx; border-radius: 6rpx; text-align: center; line-height: 80rpx; }
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx 0; background: var(--yn-hover); color: var(--yn-ink); }
 .heading { display: flex; align-items: flex-start; gap: 16rpx; padding: 4rpx 0 22rpx; border-bottom: 2rpx solid var(--yn-line); }
 .title { display: block; flex: 1; min-width: 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 36rpx; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }

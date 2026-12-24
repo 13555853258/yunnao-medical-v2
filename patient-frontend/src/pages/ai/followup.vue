@@ -1,7 +1,7 @@
 <template>
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <view class="hero">
-      <text class="tag">AI FOLLOW-UP</text>
+      <text class="tag">FOLLOW-UP</text>
       <text class="title">智能随访</text>
       <text class="sub">就诊后按计划填写恢复情况，提交后可查看随访反馈。</text>
     </view>
@@ -24,7 +24,7 @@
     <view v-if="lastResult" :class="['result-card', lastResult.abnormalFlag === 1 ? 'danger' : 'safe']">
       <view class="result-head">
         <view>
-          <text class="section-tag">LATEST AI RESULT</text>
+          <text class="section-tag">LATEST FEEDBACK</text>
           <text class="section-title">最近一次随访反馈</text>
         </view>
         <text class="result-badge">{{ lastResult.abnormalFlag === 1 ? '请留意反馈' : '已提交' }}</text>
@@ -37,7 +37,7 @@
         <view>
           <text class="section-tag">PENDING TASKS</text>
           <text class="section-title">待填写随访</text>
-          <text class="section-desc">请按时填写，医生和系统会根据你的反馈判断是否需要复诊。</text>
+          <text class="section-desc">请按计划填写。提交后可查看根据问卷规则生成的提示。</text>
         </view>
         <button class="refresh-btn" size="mini" :loading="loading" @tap="loadData">刷新</button>
       </view>
@@ -86,7 +86,8 @@
         <view class="plan-icon">访</view>
         <view class="plan-main">
           <text class="plan-name">{{ item.disease || '康复随访计划' }}</text>
-          <text class="plan-meta">{{ item.planType || 'AI智能随访' }} · 共 {{ item.totalTimes || 0 }} 次</text>
+          <text class="plan-meta">{{ item.planType || '随访' }}　共 {{ item.totalTimes || 0 }} 次{{ item.demo ? '（演示）' : '' }}</text>
+          <navigator v-if="item.encounterId" class="source-visit" :url="recordDetailUrl(item.encounterId, 'outpatient')">查看对应门诊病历 ›</navigator>
           <view class="progress">
             <i :style="{ width: progress(item) + '%' }"></i>
           </view>
@@ -108,7 +109,7 @@
       <text class="section-tag">HOW IT WORKS</text>
       <text class="section-title">随访流程</text>
       <view class="flow-row"><b>1</b><text>医生创建随访计划</text></view>
-      <view class="flow-row"><b>2</b><text>患者按提醒填写恢复情况</text></view>
+      <view class="flow-row"><b>2</b><text>患者按计划填写恢复情况</text></view>
       <view class="flow-row"><b>3</b><text>查看随访反馈</text></view>
     </view>
 
@@ -161,14 +162,14 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { getGatewayFollowUpPlans, getGatewayPendingFollowUps, submitGatewayFollowUp } from '@/api/gateway-visit-records'
+import { recordDetailUrl, getGatewayFollowUpPlans, getGatewayPendingFollowUps, submitGatewayFollowUp } from '@/api/gateway-visit-records'
 import { getFollowUpDetail, getFollowUpPlans, getPendingFollowUps, submitFollowUp } from '@/api/patient'
 import type { FollowUpPlan, FollowUpRecord } from '@/types/api'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
 type TaskId = number | string
-type Plan = Omit<FollowUpPlan, 'id'> & { id: TaskId }
+type Plan = Omit<FollowUpPlan, 'id'> & { id: TaskId; encounterId?: string | null; demo?: boolean }
 type Task = Omit<FollowUpRecord, 'id' | 'planId'> & { id: TaskId; planId?: TaskId }
 type FollowUpDetail = Pick<FollowUpRecord, 'aiAnalysis' | 'abnormalFlag'>
 
@@ -182,7 +183,7 @@ const lastResult = ref<FollowUpDetail | null>(null)
 const expandedPlanIds = ref<TaskId[]>([])
 
 const recoveryOptions = ['明显好转', '略有好转', '无明显变化', '症状加重']
-const medicineOptions = ['按时服药', '偶尔漏服', '已自行停药']
+const medicineOptions = ['按时服药', '偶尔漏服', '已自行停药', '未开药']
 const form = reactive({
   recovery: '略有好转',
   temperature: '36.7',
@@ -217,7 +218,7 @@ const timeText = (v?: string) => {
   if (!v) return '待提醒'
   const d = toDate(v)
   const diff = d.getTime() - Date.now()
-  return diff > 86400000 ? `${Math.ceil(diff / 86400000)}天后提醒` : diff > 0 ? '今日待填写' : '已到随访时间'
+  return diff > 86400000 ? `${Math.ceil(diff / 86400000)}天后随访` : diff > 0 ? '今日待填写' : '已到随访时间'
 }
 
 async function loadData() {
@@ -226,6 +227,7 @@ async function loadData() {
     if (USE_UNIFIED_GATEWAY) {
       const [resultPlans, resultTasks] = await Promise.all([getGatewayFollowUpPlans(), getGatewayPendingFollowUps()])
       plans.value = resultPlans.items.map(item => ({ id: item.id, disease: item.disease, planType: item.plan_type,
+        encounterId: item.encounter_id, demo: item.demo,
         totalTimes: item.total_times, completedTimes: item.completed_times }))
       pending.value = resultTasks.items.map(item => ({ id: item.id, planId: item.plan_id,
         followUpTime: new Date(item.due_at_ms).toISOString() }))
@@ -314,6 +316,7 @@ onMounted(loadData)
 </script>
 
 <style scoped>
+.source-visit { color: var(--yn-teal-mark); margin-top: 12rpx; font-size: 25rpx; }
 .page{height:100vh;background:var(--yn-canvas);color:var(--yn-teal-ink);box-sizing:border-box;padding:28rpx}
 .hero{padding:34rpx;border-radius:34rpx;background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}
 .tag,.title,.sub{display:block}.tag,.section-tag{font-size:19rpx;letter-spacing:3rpx;opacity:.75}.title{font-size:42rpx;font-weight:850;margin:12rpx 0}.sub{font-size:24rpx;line-height:1.7}

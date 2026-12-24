@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { requestGateway } from '@/utils/request'
+import FollowUp from '@/pages/ai/followup.vue'
 import AppointmentDetail from '@/pages/registrations/detail.vue'
 import RecordsList from '@/pages/medical-records/list.vue'
 import RecordDetail from '@/pages/medical-records/detail.vue'
@@ -94,6 +95,22 @@ describe('门诊接诊进度与已签病历', () => {
     expect(sample.text()).toContain('演示病历')
     expect(sample.text()).not.toContain('预约编号')
     wrapper.unmount()
+  })
+
+  it('已签病历中的随访时间和随访计划中的来源都对应同一次就诊', async () => {
+    page.query = { id: record.id, type: 'outpatient' }
+    gateway.mockResolvedValueOnce({ ...record, follow_up_due_at_ms: Date.UTC(2026, 11, 25, 17, 35) })
+    const detail = mount(RecordDetail, { global: { stubs } })
+    await flushPromises()
+    expect(detail.get('navigator[url="/pages/ai/followup"]').text()).toContain('2026-12-26')
+    detail.unmount()
+    gateway.mockResolvedValueOnce({ items: [{ id: record.id, encounter_id: record.id, disease: '诊断', plan_type: '门诊随访', total_times: 1, completed_times: 1 }] })
+      .mockResolvedValueOnce({ items: [] })
+    const followUp = mount(FollowUp, { global: { stubs } })
+    await flushPromises()
+    expect(followUp.get('.source-visit').attributes('url')).toBe('/pages/medical-records/detail?id=ENC_2&type=outpatient')
+    expect(followUp.text()).toContain('完成进度 100%')
+    followUp.unmount()
   })
 
   it('按门诊就诊编号读取本次医嘱和北京时间的签署时间', async () => {

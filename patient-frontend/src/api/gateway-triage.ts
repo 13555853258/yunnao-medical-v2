@@ -55,6 +55,7 @@ export interface BookingAvailability extends ScheduleAvailability {
 export type BookingRecord = Pick<Registration, 'patientName' | 'departmentName' | 'doctorName' | 'registrationDate' | 'timeSlot' | 'status'> & {
   id: number | string
   checkedInAtMs?: number | null
+  encounterId?: string
   signedRecordId?: string
 }
 
@@ -112,6 +113,7 @@ function toBooking(appointment: GatewayAppointment): BookingRecord {
     timeSlot: periodName(appointment.time_slot),
     status: appointmentStatuses[appointment.status],
     checkedInAtMs: appointment.checked_in_at_ms,
+    ...(appointment.encounter_id ? { encounterId: appointment.encounter_id } : {}),
     signedRecordId: appointment.status === 'COMPLETED' && appointment.encounter_id
       ? appointment.encounter_id : undefined,
   }

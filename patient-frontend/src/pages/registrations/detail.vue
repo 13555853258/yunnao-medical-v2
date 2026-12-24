@@ -9,6 +9,8 @@
       <button v-if="tracking" class="refresh" size="mini" :disabled="loading" @tap="load">刷新进度</button>
     </view>
 
+    <PrevisitForm v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs != null"
+      :key="item.id" :appointment-id="String(item.id)" />
     <view class="visit-time">
       <view class="time-icon">诊</view>
       <view class="time-content">
@@ -26,6 +28,7 @@
     </view>
 
     <button v-if="USE_UNIFIED_GATEWAY && canCheckIn(item)" class="finish-button" :disabled="busy || loading" :loading="busy" @tap="checkIn">就诊报到</button>
+    <navigator v-if="item.encounterId" class="home-button" :url="examListUrl(item.encounterId)">本次检查缴费与报告</navigator>
     <navigator v-if="item.signedRecordId" class="finish-button" :url="recordDetailUrl(item.signedRecordId, 'outpatient')">查看本次门诊病历</navigator>
     <navigator
       :class="item.signedRecordId || (USE_UNIFIED_GATEWAY && canCheckIn(item)) ? 'home-button' : 'finish-button'"
@@ -46,7 +49,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import PrevisitForm from '@/components/PrevisitForm.vue'
 import { bookingStatus, canCheckIn, getGatewayBooking, updateGatewayBooking } from '@/api/gateway-triage'
+import { examListUrl } from '@/api/gateway-exams'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import type { BookingRecord } from '@/api/gateway-triage'
 import { cancelRegistration, getRegistrationDetail } from '@/api/patient'

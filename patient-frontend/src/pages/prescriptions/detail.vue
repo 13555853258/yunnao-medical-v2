@@ -16,11 +16,15 @@
           {{ orderStatusLabel(order.status) }}
         </text>
       </view>
+      <text v-if="order.status === 'CANCELLED' || order.status === 'REFUNDED'" class="inactive">
+        此订单已失效，无法继续缴费或取药。请从本次病历核对最新处方。
+      </text>
       <PrescriptionItems :prescription="order">
         <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">
           {{ order.status === 'UNPAID' || order.status === 'FAILED' ? '前往缴费' : order.status === 'PAID' ? '查看取药码' : '查看药费订单' }}
         </navigator>
       </PrescriptionItems>
+      <MedicationSheet :key="order.order_no" :order="order" />
       <navigator v-if="order.session_id" class="action-button" :url="recordDetailUrl(order.session_id, order.source === 'OUTPATIENT' ? 'outpatient' : 'consult')">查看本次病历</navigator>
     </template>
 
@@ -64,6 +68,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import MedicationSheet from '@/components/MedicationSheet.vue'
 import PrescriptionItems from '@/components/PrescriptionItems.vue'
 import { getOrder, orderDetailUrl, orderStatusLabel, type BillingOrder } from '@/api/gateway-billing'
 import { prescriptionSource } from '@/api/gateway-prescriptions'
@@ -140,6 +145,7 @@ onShow(() => {
 </script>
 
 <style scoped>
+.inactive { display: block; margin-top: 18rpx; font-size: 26rpx; line-height: 1.6; color: #8a4725; }
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx calc(38rpx + env(safe-area-inset-bottom)); background: var(--yn-hover); color: var(--yn-ink); }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 4rpx 0 22rpx; border-bottom: 2rpx solid var(--yn-line); }
 .action-button.primary { background: var(--yn-accent); color: var(--yn-accent-ink); }

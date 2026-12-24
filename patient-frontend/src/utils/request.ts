@@ -86,7 +86,7 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
           resolve(result.data)
           return
         }
-        reject(new Error(result?.msg || '联合网关请求失败，请稍后重试'))
+        reject(Object.assign(new Error(result?.msg || '联合网关请求失败，请稍后重试'), { code: result?.code }))
       },
       fail: () => reject(new Error('无法连接联合网关，请检查服务地址和网络')),
     })

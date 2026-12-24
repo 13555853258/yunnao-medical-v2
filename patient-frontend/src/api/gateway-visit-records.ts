@@ -6,11 +6,19 @@ interface PatientPage<T> {
   total: number
 }
 
+export interface WithdrawnPrescription {
+  prescription: OutpatientPrescription
+  withdrawn_at_ms: number
+  reason: string
+}
+
 export interface OutpatientRecord {
   id: string
   appointment_id?: string | null
+  follow_up_due_at_ms?: number | null
   diagnosis?: string
   prescription?: OutpatientPrescription | null
+  prescription_history?: WithdrawnPrescription[]
   doctor_name?: string
   chief_complaint?: string
   present_illness?: string
@@ -22,6 +30,8 @@ export interface OutpatientRecord {
 }
 
 export interface PatientFollowUpPlan {
+  encounter_id?: string | null
+  demo?: boolean
   id: string
   disease: string
   plan_type: string
@@ -30,6 +40,8 @@ export interface PatientFollowUpPlan {
 }
 
 export interface PatientFollowUpTask {
+  encounter_id?: string | null
+  demo?: boolean
   id: string
   plan_id: string
   due_at_ms: number

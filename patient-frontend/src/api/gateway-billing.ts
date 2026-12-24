@@ -19,6 +19,7 @@ export interface Wallet {
 
 const statuses = {
   UNPAID: '待缴费',
+  CANCELLED: '已取消',
   PAYING: '支付处理中',
   DISPENSE_PENDING: '已付款，待配药',
   PAID: '待取药',
@@ -106,6 +107,10 @@ export function payOrder(no: string, use_balance: boolean) {
   return requestGateway<BillingOrder>({
     url: orderPath(no) + '/pay', method: 'POST', data: { channel: 'mockpay', use_balance },
   })
+}
+
+export function cancelOrder(no: string) {
+  return requestGateway<BillingOrder>({ url: orderPath(no) + '/cancel', method: 'POST' })
 }
 
 export function refundOrder(no: string, reason: string) {
