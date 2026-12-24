@@ -30,13 +30,13 @@
                 <el-form ref="loginFormRef" :model="loginForm" :rules="loginRules" class="login-form" label-position="top">
                   <el-form-item label="医生工号" prop="username"><el-input v-model="loginForm.username" placeholder="请输入您的医生工号" size="large" :prefix-icon="User" clearable /></el-form-item>
                   <el-form-item label="登录密码" prop="password"><el-input v-model="loginForm.password" type="password" placeholder="请输入登录密码" size="large" :prefix-icon="Lock" show-password @keyup.enter="handleLogin" /></el-form-item>
-                  <el-form-item label="所属科室"><el-select v-model="department" class="department-select" placeholder="请选择所属科室" size="large"><el-option v-for="item in departments" :key="item" :label="item" :value="item" /></el-select></el-form-item>
+                  <el-form-item v-if="!unified" label="所属科室"><el-select v-model="department" class="department-select" placeholder="请选择所属科室" size="large"><el-option v-for="item in departments" :key="item" :label="item" :value="item" /></el-select></el-form-item>
                   <div class="form-meta"><el-checkbox v-model="remember">记住工号</el-checkbox><button type="button" class="forgot-link" @click="ElMessage.info('请联系院内信息部门重置密码')">忘记密码？</button></div>
                   <el-button class="submit-button" type="primary" size="large" :loading="loading" @click="handleLogin">登 录 <el-icon><ArrowRight /></el-icon></el-button>
-                  <div class="demo-account" @click="fillDemo"><el-icon><InfoFilled /></el-icon><span>本地登录账号：doctor01 / 123456</span><b>一键填入</b></div>
+                  <div class="demo-account" @click="fillDemo"><el-icon><InfoFilled /></el-icon><span>本地登录账号：{{ demoAccount }} / 123456</span><b>一键填入</b></div>
                 </el-form>
               </el-tab-pane>
-              <el-tab-pane label="账号申请" name="register">
+              <el-tab-pane v-if="!unified" label="账号申请" name="register">
                 <el-form ref="registerFormRef" :model="registerForm" :rules="registerRules" class="login-form" label-position="top">
                   <el-form-item label="医生工号" prop="username"><el-input v-model="registerForm.username" placeholder="请设置至少3位工号" size="large" :prefix-icon="User" /></el-form-item>
                   <el-form-item label="登录密码" prop="password"><el-input v-model="registerForm.password" type="password" placeholder="请设置至少6位密码" size="large" :prefix-icon="Lock" show-password /></el-form-item>
@@ -56,6 +56,7 @@
   </div>
 </template>
 <script setup>
+import { gateway, unified, tokenKey } from '../../api/online'
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -63,6 +64,7 @@ import { User, Lock, Avatar } from '@element-plus/icons-vue'
 import { doctorLogin, doctorRegister } from '../../api/doctor'
 import { useDoctorStore, useRegistrationStore } from '../../stores'
 
+const demoAccount = unified ? 'doc_zhang' : 'doctor01'
 const router = useRouter()
 const doctorStore = useDoctorStore()
 const regStore = useRegistrationStore()
@@ -83,7 +85,7 @@ const registerRules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }, { min: 6, message: '密码至少6位', trigger: 'blur' }]
 }
 
-const fillDemo = () => Object.assign(loginForm, { username: 'doctor01', password: '123456' })
+const fillDemo = () => Object.assign(loginForm, { username: demoAccount, password: '123456' })
 
 onMounted(() => {
   const saved = localStorage.getItem('doctor_username')
@@ -100,13 +102,22 @@ const handleLogin = async () => {
   if (!await loginFormRef.value.validate().catch(() => false)) return
   loading.value = true
   try {
-    const r = await doctorLogin(loginForm.username, loginForm.password)
-    localStorage.setItem('token', r.data)
+    if (unified) {
+      const { doctor_token } = await gateway('/auth/doctor/login', { method: 'POST', data: loginForm })
+      if (!doctor_token) throw Error('未收到医生登录凭据')
+      sessionStorage.setItem(tokenKey, doctor_token)
+    } else {
+      const r = await doctorLogin(loginForm.username, loginForm.password)
+      localStorage.setItem('token', r.data)
+    }
     if (remember.value) localStorage.setItem('doctor_username', loginForm.username)
     else localStorage.removeItem('doctor_username')
     ElMessage.success('登录成功，欢迎回来')
-    await afterLoginSuccess()
-    router.push('/')
+    if (!unified) await afterLoginSuccess()
+    router.push(unified ? '/online' : '/')
+  } catch (error) {
+    if (unified) ElMessage.error(error.message)
+    else throw error
   } finally {
     loading.value = false
   }

@@ -1,3 +1,4 @@
+import { unified, tokenKey } from '../api/online'
 import { createRouter, createWebHistory } from 'vue-router'
 
 const routes = [
@@ -7,7 +8,12 @@ const routes = [
     component: () => import('../views/doctor/LoginView.vue'),
     meta: { requiresAuth: false }
   },
-  {
+  ...(unified ? [{
+    path: '/online',
+    alias: '/',
+    name: 'OnlineConsult',
+    component: () => import('../views/doctor/OnlineConsultView.vue')
+  }] : [{
     path: '/',
     component: () => import('../views/doctor/LayoutView.vue'),
     meta: { requiresAuth: true },
@@ -50,7 +56,7 @@ const routes = [
         meta: { title: '个人中心', icon: 'User' }
       }
     ]
-  },
+  }]),
   {
     path: '/:pathMatch(.*)*',
     redirect: '/'
@@ -64,7 +70,7 @@ const router = createRouter({
 
 // 路由守卫：未登录跳转到登录页
 router.beforeEach((to, from, next) => {
-  const token = localStorage.getItem('token')
+  const token = unified ? sessionStorage.getItem(tokenKey) : localStorage.getItem('token')
   if (to.meta.requiresAuth !== false && !token) {
     next('/login')
   } else {

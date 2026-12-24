@@ -1,5 +1,27 @@
-# Vue 3 + Vite
+# 云脑医疗医生端
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+## 在线接诊联调
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+在 unmanned-hospital 仓库启动联合后端并完成演示数据初始化。医生端在此目录运行以下命令。
+
+```sh
+npm ci
+VITE_DOCTOR_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run dev -- --port 5178
+```
+
+打开 http://127.0.0.1:5178/doctor/ ，用演示账号 `doc_zhang` 和密码 `123456` 登录。若按钮显示「上线接诊」，点击后再让患者选医生。Vite 将 /v1 转发至联合网关，生产构建需设置相同的模式变量并配置同源 /v1 反向代理。不设置模式变量时保留原 /api 门诊系统的登录与路由。
+
+在另一个终端启动同一分支的患者端。
+
+```sh
+cd ../patient-frontend
+npm ci
+VITE_PATIENT_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run dev:h5
+```
+
+打开 http://127.0.0.1:5177/ ，用 `patient_zhang` 和密码 `123456` 登录。在「在线就诊」指定张文远医生，输入演示主诉。指定医生无需配置模型，自动匹配需要后端的问诊模型。
+
+- 医生选择待回复患者，核对过敏史和病历，发送追问。患者收到回复后可以继续回答。
+- 医生建议检查后，患者在当前页面填写报告日期、检查名和结果。提交后该会话重新进入医生队列。请保持患者问诊页面打开，离开后暂不支持恢复对话。
+- 仅给医嘱或签发处方会结束本次接诊。签发处方可能触发预存扣款，请用演示账号。患者端暂未接入订单支付和取药。
+- 线上接诊与线下预约队列独立。此页面不处理线下报到。
