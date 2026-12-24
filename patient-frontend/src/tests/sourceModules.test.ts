@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 const requestMock = vi.hoisted(() => vi.fn())
@@ -18,7 +18,9 @@ import { usePrescriptionsStore } from '@/stores/prescriptions'
 import { useRegistrationsStore } from '@/stores/registrations'
 
 describe('patient source modules', () => {
+  afterEach(() => vi.unstubAllEnvs())
   beforeEach(() => {
+    vi.stubEnv('VITE_LEGACY_BACKEND_ENABLED', 'true')
     setActivePinia(createPinia())
     vi.clearAllMocks()
     requestMock.mockImplementation((options: any) => {

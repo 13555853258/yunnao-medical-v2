@@ -49,6 +49,7 @@ interface TeammateSlot extends ScheduleAvailabilityWithTriage {
 }
 
 const quickServices = [
+  { name: '检查导航', desc: '检查进度与排队导航', tone: 'mint', mark: '检' },
   { name: '预约挂号', desc: '选择医生与时段', tone: 'blue', icon: '005', aliases: ['门诊排班'] },
   { name: '就诊报到', desc: '到院快速签到', tone: 'orange', icon: '006' },
   { name: '我的处方', desc: '查看处方与用药', tone: 'purple', mark: '方' },
@@ -58,6 +59,7 @@ const quickServices = [
   { name: '就医帮助', desc: '查看常见就医流程', tone: 'mint', mark: '?', aliases: ['自助缴费', '取药'] },
   { name: '智能随访', desc: '查看随访计划', tone: 'cyan', mark: '随', aliases: ['AI智能随访'] },
   { name: '用药助手', desc: '查药品资料并咨询用药问题', tone: 'purple', mark: '药', aliases: ['药品识别', '用药问答'] },
+  { name: '院内导航', desc: '查找科室和路线', tone: 'mint', mark: '⌖' },
 ]
 
 const searchableServices = [
@@ -70,6 +72,8 @@ const searchableServices = [
 ]
 
 const featureRoutes: Partial<Record<string, string>> = {
+  '检查导航': '/pages/exam-journey/index?mode=exam',
+  '院内导航': '/pages/exam-journey/index?mode=normal',
   '预约记录': '/pages/registrations/list',
   '就诊报到': USE_UNIFIED_GATEWAY ? '/pages/registrations/list?checkIn=1' : '/pages/registrations/list',
   '报告查询': '/pages/reports/list',

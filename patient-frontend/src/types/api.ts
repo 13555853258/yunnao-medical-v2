@@ -9,12 +9,12 @@ export interface Doctor {
   title?: string; avatar?: string; introduction?: string; specialty?: string; fee?: number;
 }
 export interface Patient {
-  id: number; name: string; phone?: string; gender?: string; age?: number;
+  id: number | string; name: string; phone?: string; gender?: string; age?: number;
   idCard?: string; avatar?: string; address?: string; allergyHistory?: string;
 }
 export type RegistrationStatus = '待就诊' | '就诊中' | '已就诊' | '已取消'
 export interface Registration {
-  id: number; patientId: number; patientName: string; doctorId: number;
+  id: number; patientId: number | string; patientName: string; doctorId: number;
   doctorName: string; departmentId: number; departmentName: string;
   registrationDate: string; timeSlot: '上午' | '下午';
   status: RegistrationStatus; createTime: string;

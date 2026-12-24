@@ -7,7 +7,7 @@ export interface PatientHealthInfo {
   allergyHistory: string
 }
 
-function storageKey(patientId: number) {
+function storageKey(patientId: number | string) {
   return 'yunnao_patient_health_profile_' + patientId
 }
 
@@ -18,7 +18,7 @@ function toAge(value: unknown): number | null {
 }
 
 export function getPatientHealthInfo(
-  patientId?: number,
+  patientId?: number | string,
   patient?: Pick<Patient, 'age' | 'gender' | 'allergyHistory'> | null,
 ): PatientHealthInfo {
   const serverInfo: PatientHealthInfo = {
@@ -47,7 +47,7 @@ export function getPatientHealthInfo(
   }
 }
 
-export function savePatientHealthInfo(patientId: number, info: PatientHealthInfo) {
+export function savePatientHealthInfo(patientId: number | string, info: PatientHealthInfo) {
   uni.setStorageSync(storageKey(patientId), {
     age: info.age,
     gender: info.gender,
