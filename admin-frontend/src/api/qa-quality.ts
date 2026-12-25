@@ -33,8 +33,6 @@ export interface QaDepartmentRecommendation {
   completed_visit_count: number
   patient_feedback_count: number
   patient_suitable_rate: number | null
-  doctor_feedback_count: number
-  doctor_suitable_rate: number | null
 }
 
 export interface QaQualityOverview {

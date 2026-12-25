@@ -95,18 +95,15 @@
 
       <article class="panel department-panel">
         <header class="panel-heading">
-          <div><h2>科室推荐情况</h2><p>推荐、预约和反馈按科室汇总</p></div>
+          <div><h2>科室推荐情况</h2><p>推荐、预约和患者就诊后反馈按科室汇总</p></div>
         </header>
         <el-table :data="overview.department_recommendations" size="small" empty-text="本周暂无导诊推荐">
           <el-table-column prop="department" label="科室" min-width="100" />
           <el-table-column prop="recommendation_count" label="推荐" width="72" align="right" />
           <el-table-column prop="booking_count" label="预约" width="72" align="right" />
           <el-table-column prop="completed_visit_count" label="完成就诊" width="92" align="right" />
-          <el-table-column label="患者反馈" width="94" align="right">
+          <el-table-column label="患者反馈" min-width="144" align="right">
             <template #default="{ row }">{{ feedbackText(row.patient_feedback_count, row.patient_suitable_rate) }}</template>
-          </el-table-column>
-          <el-table-column label="医生反馈" width="94" align="right">
-            <template #default="{ row }">{{ feedbackText(row.doctor_feedback_count, row.doctor_suitable_rate) }}</template>
           </el-table-column>
         </el-table>
       </article>

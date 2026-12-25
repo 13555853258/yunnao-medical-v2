@@ -24,9 +24,8 @@ export interface KnowledgeEntry {
 export interface ManagedKnowledge extends KnowledgeEntry {
   id: string
   version: number
-  status: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'PUBLISHED'
+  status: 'DRAFT' | 'PUBLISHED'
   published_version: number | null
-  review_note: string | null
   updated_at_ms: number
 }
 
@@ -60,7 +59,7 @@ export const hospitalKnowledge = {
   create: (entry: KnowledgeEntry) => knowledgeRequest<ManagedKnowledge>('POST', path, entry),
   save: (id: string, version: number, entry: KnowledgeEntry) =>
     knowledgeRequest<ManagedKnowledge>('PUT', `${path}/${id}/draft`, { ...entry, version }),
-  advance: (id: string, version: number, action: 'submit' | 'publish') =>
-    knowledgeRequest<ManagedKnowledge>('POST', `${path}/${id}/${action}`, { version }),
+  publish: (id: string, version: number) =>
+    knowledgeRequest<ManagedKnowledge>('POST', `${path}/${id}/publish`, { version }),
   feedback: (id: string) => knowledgeRequest<{ items: Feedback[] }>('GET', `${path}/${id}/feedback`),
 }

@@ -24,7 +24,14 @@ describe('QA quality gateway contract', () => {
       common_questions: [],
       unresolved_questions: [],
       assistance_trend: [],
-      department_recommendations: [],
+      department_recommendations: [{
+        department: '全科',
+        recommendation_count: 3,
+        booking_count: 2,
+        completed_visit_count: 2,
+        patient_feedback_count: 2,
+        patient_suitable_rate: 0.5,
+      }],
     }
     client.get.mockResolvedValueOnce({ data: { code: 0, msg: 'ok', data: overview } })
 
