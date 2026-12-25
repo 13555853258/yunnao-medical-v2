@@ -61,6 +61,7 @@ import { ElMessage } from 'element-plus'
 import { ArrowRight, Avatar, Clock, FirstAidKit, Lock, Phone, User } from '@element-plus/icons-vue'
 import { doctorLogin, doctorRegister } from '../../api/doctor'
 import { useDoctorStore, useRegistrationStore } from '../../stores'
+import { useCaseAssistantStore } from '../../stores/caseAssistant'
 
 const isDev = import.meta.env.DEV
 const router = useRouter()
@@ -90,7 +91,11 @@ function fillDemo() {
 onMounted(() => {
   if (unified && router.currentRoute.value.query.expired === '1') {
     ElMessage.warning('登录已过期，请重新登录')
-    router.replace('/login')
+    const next = router.currentRoute.value.query.next
+    const resume =
+      typeof next === 'string' &&
+      /^\/(online|outpatient|history|workbench|inventory|case-assistant)(?:[/?]|$)/.test(next)
+    router.replace(resume ? { path: '/login', query: { next } } : '/login')
   }
   const saved = localStorage.getItem('doctor_username')
   if (saved) loginForm.username = saved
@@ -109,6 +114,8 @@ const handleLogin = async () => {
     if (unified) {
       const { doctor_token } = await gateway('/auth/doctor/login', { method: 'POST', data: loginForm })
       if (!doctor_token) throw Error('未收到医生登录凭据')
+      // 新账号登录时清理上一位医生在病历助手的会话与资料缓存，再写入新令牌。
+      useCaseAssistantStore().clearSession()
       sessionStorage.setItem(tokenKey, doctor_token)
     } else {
       const r = await doctorLogin(loginForm.username, loginForm.password)
@@ -119,7 +126,7 @@ const handleLogin = async () => {
     ElMessage.success('登录成功，欢迎回来')
     if (!unified) await afterLoginSuccess()
     const next = router.currentRoute.value.query.next
-    const resume = unified && typeof next === 'string' && /^\/(online|outpatient|history|workbench|inventory)(?:[/?]|$)/.test(next)
+    const resume = unified && typeof next === 'string' && /^\/(online|outpatient|history|workbench|inventory|case-assistant)(?:[/?]|$)/.test(next)
     router.replace(resume ? next : '/')
   } catch (error) {
     if (unified) ElMessage.error(error.message)
