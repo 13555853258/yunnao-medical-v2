@@ -28,6 +28,7 @@ import * as api from '@/api/caseAssistant'
 import DocumentWorkspace from '@/views/case-assistant/DocumentWorkspace.vue'
 
 function makeDocument({
+  documentId = 'DOC_001',
   status = 'DRAFT',
   version = 1,
   sections = { '主观资料': '发热 2 天', '客观检查': '体温 38.2℃' },
@@ -36,7 +37,7 @@ function makeDocument({
   signature = null
 } = {}) {
   return {
-    document_id: 'DOC_001',
+    document_id: documentId,
     encounter_no: 'ENC_001',
     case_no: 'CASE_001',
     patient_id: 'P10001',
@@ -49,7 +50,7 @@ function makeDocument({
     status,
     current: {
       version_id: `VER_${version}`,
-      document_id: 'DOC_001',
+      document_id: documentId,
       version_no: version,
       sections,
       narrative,
@@ -59,6 +60,26 @@ function makeDocument({
       signature,
       created_at_ms: 1700000000000
     }
+  }
+}
+
+function makeQualityRun({
+  runId = 'QRUN_1',
+  aiStatus = 'PROCESSING',
+  documentVersion = 1,
+  deterministicStatus = 'PASS'
+} = {}) {
+  return {
+    run_id: runId,
+    encounter_no: 'ENC_001',
+    document_id: 'DOC_001',
+    document_version: documentVersion,
+    status: aiStatus === 'NOT_REQUESTED' ? 'COMPLETED' : 'PROCESSING',
+    deterministic_status: deterministicStatus,
+    ai_status: aiStatus,
+    blocker_count: 0,
+    defect_count: 0,
+    created_at_ms: 1700000000000
   }
 }
 
@@ -121,6 +142,100 @@ describe('文书工作区交互', () => {
     })
     expect(wrapper.text()).toContain('当前版本 v2')
     expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('v2'))
+  }, 30000)
+
+  it('保存期间禁用编辑并在响应返回时保留请求期间输入，不覆盖草稿', async () => {
+    let resolveSave
+    api.updateDocumentVersion.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve }))
+    const wrapper = mountWorkspace()
+    await flushPromises()
+
+    const textareas = wrapper.findAll('.doc-editor textarea')
+    await textareas[0].setValue('发热 3 天')
+    await wrapper.find('.doc-editor input').setValue('补充今日查房')
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+
+    expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
+    // 保存请求未返回前禁用输入，避免医生在请求期间输入后被服务端响应覆盖
+    const pendingTextareas = wrapper.findAll('.doc-editor textarea')
+    expect(pendingTextareas[0].attributes('disabled')).toBeDefined()
+    expect(pendingTextareas[1].attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.doc-editor input').attributes('disabled')).toBeDefined()
+
+    // 模拟禁用属性生效前仍进入的输入：保存响应回来时不得覆盖这段新文字
+    pendingTextareas[0].element.disabled = false
+    await pendingTextareas[0].setValue('发热 4 天（请求期间输入）')
+    pendingTextareas[0].element.disabled = true
+
+    resolveSave({
+      document: makeDocument({
+        version: 2,
+        sections: { '主观资料': '发热 3 天', '客观检查': '体温 38.2℃' }
+      })
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('.doc-editor textarea')[0].attributes('disabled')).toBeUndefined()
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('发热 4 天（请求期间输入）')
+    expect(wrapper.text()).toContain('有未保存修改')
+    expect(wrapper.text()).toContain('当前版本 v2')
+
+    api.updateDocumentVersion.mockResolvedValueOnce({
+      document: makeDocument({
+        version: 3,
+        sections: { '主观资料': '发热 4 天（请求期间输入）', '客观检查': '体温 38.2℃' }
+      })
+    })
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+    expect(api.updateDocumentVersion).toHaveBeenLastCalledWith('DOC_001', {
+      expected_version: 2,
+      sections: { '主观资料': '发热 4 天（请求期间输入）', '客观检查': '体温 38.2℃' },
+      narrative: '',
+      reason: '人工修订文书内容'
+    })
+  }, 30000)
+
+  it('保存挂起期间切换到另一份文书，旧保存响应不得污染新文书编辑状态', async () => {
+    let resolveSave
+    api.updateDocumentVersion.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve }))
+    const doc2 = makeDocument({
+      documentId: 'DOC_002',
+      version: 1,
+      sections: { '主观资料': '第二份文书内容', '客观检查': '生命体征平稳' }
+    })
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument() })
+      .mockResolvedValue({ document: doc2 })
+
+    const wrapper = mountWorkspace()
+    await flushPromises()
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('第一份文书修改')
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+    expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ documentId: 'DOC_002' })
+    await flushPromises()
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第二份文书内容')
+
+    resolveSave({
+      document: makeDocument({
+        documentId: 'DOC_001',
+        version: 2,
+        sections: { '主观资料': '第一份文书修改', '客观检查': '体温 38.2℃' }
+      })
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第二份文书内容')
+    expect(wrapper.text()).not.toContain('第一份文书修改')
+    expect(wrapper.text()).not.toContain('有未保存修改')
+    expect(wrapper.text()).not.toContain('服务端已有新版本')
+    expect(wrapper.find('.doc-editor textarea').attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, '保存为新草稿版本').attributes('disabled')).toBeUndefined()
   }, 30000)
 
   it('保存遇到 40901 版本冲突后保留输入，载入最新版本后可重新保存', async () => {
@@ -273,5 +388,239 @@ describe('文书工作区交互', () => {
     await flushPromises()
 
     expect(ElMessage.error).toHaveBeenCalledWith('当前文书版本尚未通过质控，请等待或发起质控')
+  }, 30000)
+
+  it('首次加载在模板返回前不渲染编辑区，模板返回后以服务端内容初始化草稿', async () => {
+    let resolveTemplates
+    api.listDocumentTemplates.mockReturnValueOnce(
+      new Promise((resolve) => { resolveTemplates = resolve })
+    )
+    const wrapper = mountWorkspace()
+    await flushPromises()
+
+    expect(api.getDocument).toHaveBeenCalledTimes(1)
+    expect(api.listDocumentTemplates).toHaveBeenCalledTimes(1)
+    // 模板尚未返回时保持加载态，编辑区不可渲染，避免输入被后续同步覆盖
+    expect(wrapper.text()).toContain('正在加载文书')
+    expect(wrapper.find('.doc-editor').exists()).toBe(false)
+
+    resolveTemplates({
+      templates: [
+        {
+          template_id: 'TPL_001',
+          version: 1,
+          published: true,
+          sections: ['主观资料', '客观检查', '辅助检查']
+        }
+      ]
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('正在加载文书')
+    expect(wrapper.find('.doc-editor').exists()).toBe(true)
+    const textareas = wrapper.findAll('.doc-editor textarea')
+    expect(textareas.length).toBe(3)
+    expect(textareas[0].element.value).toBe('发热 2 天')
+    expect(textareas[1].element.value).toBe('体温 38.2℃')
+    expect(textareas[2].element.value).toBe('')
+  }, 30000)
+
+  it('首次加载失败后展示错误并可重新加载，模板失败不阻塞编辑', async () => {
+    api.listDocumentTemplates.mockRejectedValueOnce(new Error('模板服务不可用'))
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockRejectedValueOnce(new Error('加载文书失败'))
+      .mockResolvedValue({ document: makeDocument() })
+    const wrapper = mountWorkspace()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('加载文书失败')
+    expect(wrapper.find('.doc-editor').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('正在加载文书')
+
+    const retry = findButton(wrapper, '重新加载')
+    expect(retry).toBeTruthy()
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('加载文书失败')
+    expect(wrapper.text()).not.toContain('正在加载文书')
+    expect(wrapper.find('.doc-editor').exists()).toBe(true)
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('发热 2 天')
+  }, 30000)
+
+  it('同版本状态变为不可编辑时保留未保存草稿并明确提示，离开保护仍生效', async () => {
+    const draftDoc = makeDocument({ status: 'DRAFT', version: 1 })
+    const submittedDoc = makeDocument({ status: 'SUBMITTED', version: 1 })
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: draftDoc })
+      .mockResolvedValue({ document: submittedDoc })
+    const wrapper = mountWorkspace()
+    await flushPromises()
+
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('我的未保存草稿内容')
+    expect(wrapper.text()).toContain('有未保存修改')
+
+    await findButton(wrapper, '刷新缺陷').trigger('click')
+    await flushPromises()
+
+    // 状态同版本变为已提交（只读）：草稿不消失，页面明确提示并保留内容
+    expect(wrapper.text()).toContain('已提交')
+    expect(wrapper.find('.doc-editor').exists()).toBe(false)
+    expect(wrapper.text()).toContain('未保存的草稿修改')
+    expect(wrapper.text()).toContain('我的未保存草稿内容')
+    expect(wrapper.text()).toContain('放弃未保存的草稿')
+
+    // 页面关闭保护仍生效
+    const beforeUnload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(beforeUnload)
+    expect(beforeUnload.defaultPrevented).toBe(true)
+
+    await findButton(wrapper, '放弃未保存的草稿').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('我的未保存草稿内容')
+    expect(wrapper.text()).not.toContain('放弃未保存的草稿')
+    const afterDiscard = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(afterDiscard)
+    expect(afterDiscard.defaultPrevented).toBe(false)
+    wrapper.unmount()
+  }, 30000)
+
+  it('刷新质控运行期间发起新运行时，旧响应不覆盖新运行也不残留轮询', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      api.createQualityRun
+        .mockResolvedValueOnce({ run: makeQualityRun({ runId: 'QRUN_1', aiStatus: 'PROCESSING' }) })
+        .mockResolvedValueOnce({ run: makeQualityRun({ runId: 'QRUN_2', aiStatus: 'NOT_REQUESTED' }) })
+      api.getQualityRun.mockRejectedValueOnce(new Error('查询质控状态失败'))
+      const wrapper = mountWorkspace()
+      await flushPromises()
+
+      await findButton(wrapper, '对当前版本发起质控').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('QRUN_1')
+      expect(findButton(wrapper, '刷新状态')).toBeTruthy()
+
+      // 自动轮询查询失败后停止轮询，刷新按钮恢复可点击
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+      expect(ElMessage.error).toHaveBeenCalledWith('查询质控状态失败')
+
+      let resolveOldRefresh
+      api.getQualityRun.mockReturnValueOnce(
+        new Promise((resolve) => { resolveOldRefresh = resolve })
+      )
+      await findButton(wrapper, '刷新状态').trigger('click')
+      await flushPromises()
+      expect(api.getQualityRun).toHaveBeenLastCalledWith('QRUN_1')
+
+      // 旧刷新请求挂起期间发起新的质控运行
+      await findButton(wrapper, '对当前版本发起质控').trigger('click')
+      await flushPromises()
+      expect(api.createQualityRun).toHaveBeenCalledTimes(2)
+      expect(wrapper.text()).toContain('QRUN_2')
+      expect(wrapper.text()).not.toContain('QRUN_1')
+
+      // 旧的刷新响应迟到：不得覆盖当前运行编号或重新启动旧轮询
+      resolveOldRefresh({ run: makeQualityRun({ runId: 'QRUN_1', aiStatus: 'PROCESSING' }) })
+      await flushPromises()
+      expect(wrapper.text()).toContain('QRUN_2')
+      expect(wrapper.text()).not.toContain('QRUN_1')
+      expect(findButton(wrapper, '刷新状态')).toBeFalsy()
+      const qualityCalls = api.getQualityRun.mock.calls.length
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+      expect(api.getQualityRun.mock.calls.length).toBe(qualityCalls)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 30000)
+
+  it('保存响应迟到时不会把已刷新的新版本回退到旧保存结果', async () => {
+    const v1 = makeDocument({ version: 1 })
+    const v3 = makeDocument({
+      version: 3,
+      sections: { '主观资料': '其他人或 AI 的 v3 内容', '客观检查': '体温 36.5℃' }
+    })
+    let resolveSave
+    api.updateDocumentVersion.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve }))
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: v1 })
+      .mockResolvedValue({ document: v3 })
+    const wrapper = mountWorkspace()
+    await flushPromises()
+
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('我的保存内容')
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+    expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
+
+    // 保存请求挂起期间刷新得到更新版本 v3
+    await findButton(wrapper, '刷新').trigger('click')
+    await flushPromises()
+    expect(api.getDocument).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('当前版本 v3')
+    expect(wrapper.text()).toContain('服务端已有新版本 v3')
+
+    // 迟到的保存响应 v2 不得把文书版本与旧版本提示回退
+    resolveSave({
+      document: makeDocument({
+        version: 2,
+        sections: { '主观资料': '我的保存内容', '客观检查': '体温 38.2℃' }
+      })
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前版本 v3')
+    expect(wrapper.text()).not.toContain('当前版本 v2')
+    expect(wrapper.text()).toContain('服务端已有新版本 v3')
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的保存内容')
+    expect(findButton(wrapper, '保存为新草稿版本').attributes('disabled')).toBeDefined()
+  }, 30000)
+
+  it('409 后刷新失败时，放弃修改并载入最新版本按钮会重新请求且失败保留冲突状态', async () => {
+    const v1 = makeDocument({ version: 1 })
+    const v2 = makeDocument({
+      version: 2,
+      sections: { '主观资料': '最新版本内容', '客观检查': '体温 37.0℃' }
+    })
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: v1 })
+      .mockRejectedValueOnce(new Error('刷新失败'))
+      .mockRejectedValueOnce(new Error('仍然无法连接'))
+      .mockResolvedValue({ document: v2 })
+    api.updateDocumentVersion.mockRejectedValueOnce(
+      Object.assign(new Error('文书版本已变化，请刷新后重试'), { code: 40901 })
+    )
+    const wrapper = mountWorkspace()
+    await flushPromises()
+
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('我的本地修改')
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+
+    expect(api.getDocument).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('文书版本已变化')
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的本地修改')
+
+    // 第一次点击：重新请求最新版本失败，不得用旧内容清掉冲突并丢弃草稿
+    await findButton(wrapper, '放弃我的修改并载入最新版本内容').trigger('click')
+    await flushPromises()
+    expect(api.getDocument).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).toContain('文书版本已变化')
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的本地修改')
+    expect(ElMessage.error).toHaveBeenCalledWith('仍然无法连接')
+
+    // 服务恢复后再次点击：真正载入服务端最新版本内容并清除冲突提示
+    await findButton(wrapper, '放弃我的修改并载入最新版本内容').trigger('click')
+    await flushPromises()
+    expect(api.getDocument).toHaveBeenCalledTimes(4)
+    expect(wrapper.text()).toContain('当前版本 v2')
+    expect(wrapper.text()).not.toContain('文书版本已变化')
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('最新版本内容')
   }, 30000)
 })

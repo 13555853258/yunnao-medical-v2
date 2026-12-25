@@ -4,7 +4,6 @@
     <div v-else-if="error && !homepage" class="ca-card">
       <div class="ca-error" role="alert">{{ error }}</div>
       <el-button type="primary" :loading="loading" @click="loadHomepage">重新加载</el-button>
-      <el-button v-if="!isArchived" plain :disabled="loading" @click="openRefreshDialog">从已确认住院数据生成病案首页</el-button>
     </div>
     <div v-else-if="homepageMissing && !homepage" class="ca-card">
       <div class="ca-card-head">
@@ -141,8 +140,8 @@
         仅可编辑首页字段；保存后首页状态回到“草稿”，需要重新确认诊断。手术、操作、处方、费用属于未接入外部数据，只能“人工导入”或标记“缺失”。
       </div>
       <div v-if="editConflict" class="ca-dialog-warn" role="alert">
-        病案首页版本已变化，你的输入已保留。请先刷新首页最新数据再保存；刷新后未修改的字段会自动保留他人的最新值。
-        <el-button size="small" type="warning" plain style="margin-left: 8px" :loading="loading" @click="reloadForConflict">刷新首页</el-button>
+        病案首页版本已变化，当前修改尚未保存。请先点击“刷新首页”载入最新服务端值；刷新后表单将重置为最新值，需要重新核对并修改后再保存。
+        <el-button size="small" type="warning" plain style="margin-left: 8px" :loading="loading" :disabled="saving" @click="reloadForConflict">刷新首页</el-button>
       </div>
       <div v-if="editError" class="ca-dialog-error" role="alert">{{ editError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitEdit">
@@ -150,33 +149,33 @@
           <template v-for="field in HOMEPAGE_EDITABLE_FIELDS" :key="field">
             <el-form-item :label="HOMEPAGE_FIELD_LABELS[field] || field">
               <template v-if="DATE_FIELDS.includes(field)">
-                <el-date-picker v-model="editForm[field]" type="datetime" placeholder="留空表示缺失" style="width: 100%" />
+                <el-date-picker v-model="editForm[field]" type="datetime" placeholder="留空表示缺失" style="width: 100%" :disabled="saving" />
               </template>
               <template v-else-if="field === 'gender'">
-                <el-select v-model="editForm[field]" placeholder="请选择性别" style="width: 100%">
+                <el-select v-model="editForm[field]" placeholder="请选择性别" style="width: 100%" :disabled="saving">
                   <el-option v-for="item in PATIENT_GENDER_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
                 </el-select>
               </template>
               <template v-else-if="HOMEPAGE_EXTERNAL_FIELDS.includes(field)">
-                <el-input v-model="editForm[field]" type="textarea" :rows="2" maxlength="2000" :placeholder="externalPlaceholder(field)" />
-                <el-select v-model="editState[field]" size="small" style="width: 190px; margin-top: 6px">
+                <el-input v-model="editForm[field]" type="textarea" :rows="2" maxlength="2000" :placeholder="externalPlaceholder(field)" :disabled="saving" />
+                <el-select v-model="editState[field]" size="small" style="width: 190px; margin-top: 6px" :disabled="saving">
                   <el-option label="人工导入（MANUAL_IMPORT）" value="MANUAL_IMPORT" />
                   <el-option label="缺失（MISSING）" value="MISSING" />
                 </el-select>
               </template>
               <template v-else>
-                <el-input v-model="editForm[field]" maxlength="2000" />
+                <el-input v-model="editForm[field]" maxlength="2000" :disabled="saving" />
               </template>
             </el-form-item>
           </template>
           <el-form-item label="修改原因（必填）" required class="hp-grid-full">
-            <el-input v-model="editForm.reason" maxlength="500" placeholder="例如 根据出院记录修订转归" />
+            <el-input v-model="editForm.reason" maxlength="500" placeholder="例如 根据出院记录修订转归" :disabled="saving" />
           </el-form-item>
         </div>
       </el-form>
       <template #footer>
         <el-button :disabled="saving" @click="editVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submitEdit">保存首页修订</el-button>
+        <el-button type="primary" :loading="saving" :disabled="editConflict" @click="submitEdit">保存首页修订</el-button>
       </template>
     </el-dialog>
 
@@ -188,13 +187,13 @@
       <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitConfirm">
         <el-form-item label="主要诊断（必填）" required>
-          <el-input v-model="confirmForm.primary_diagnosis" maxlength="1000" />
+          <el-input v-model="confirmForm.primary_diagnosis" maxlength="1000" :disabled="confirming" />
         </el-form-item>
         <el-form-item label="诊断列表（必填，每行一条，最多 100 条）" required>
-          <el-input v-model="confirmForm.diagnosesText" type="textarea" :rows="5" placeholder="每行一条诊断，主要诊断会自动包含在列表中" />
+          <el-input v-model="confirmForm.diagnosesText" type="textarea" :rows="5" placeholder="每行一条诊断，主要诊断会自动包含在列表中" :disabled="confirming" />
         </el-form-item>
         <el-form-item label="确认原因（必填）" required>
-          <el-input v-model="confirmForm.reason" maxlength="500" placeholder="例如 出院诊断已核对确认" />
+          <el-input v-model="confirmForm.reason" maxlength="500" placeholder="例如 出院诊断已核对确认" :disabled="confirming" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -211,7 +210,7 @@
       <div v-if="refreshError" class="ca-dialog-error" role="alert">{{ refreshError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitRefresh">
         <el-form-item :label="homepage ? '刷新原因（必填）' : '生成原因（必填）'" required>
-          <el-input v-model="refreshReason" maxlength="500" placeholder="例如 入院信息或诊断已更新" />
+          <el-input v-model="refreshReason" maxlength="500" placeholder="例如 入院信息或诊断已更新" :disabled="refreshing" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -234,7 +233,7 @@
           <el-input :model-value="icdConfirmTarget?.catalog_version || ''" disabled />
         </el-form-item>
         <el-form-item label="确认原因（必填）" required>
-          <el-input v-model="icdConfirmForm.reason" maxlength="500" placeholder="例如 编码与出院诊断一致" />
+          <el-input v-model="icdConfirmForm.reason" maxlength="500" placeholder="例如 编码与出院诊断一致" :disabled="icdConfirming" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -413,8 +412,8 @@ async function loadStandardPackages() {
   }
 }
 
-function openEditDialog() {
-  if (isArchived.value || !homepage.value) return
+function fillEditFormFromHomepage() {
+  if (!homepage.value) return
   const fields = homepage.value.fields || {}
   const states = homepage.value.field_states || {}
   editBaseline.value = { fields: { ...fields }, states: { ...states } }
@@ -431,6 +430,11 @@ function openEditDialog() {
       editState[field] = states[field] === 'MANUAL_IMPORT' ? 'MANUAL_IMPORT' : 'MISSING'
     }
   })
+}
+
+function openEditDialog() {
+  if (isArchived.value || !homepage.value) return
+  fillEditFormFromHomepage()
   editForm.reason = '人工修订病案首页'
   editConflict.value = false
   editError.value = ''
@@ -438,12 +442,20 @@ function openEditDialog() {
 }
 
 async function reloadForConflict() {
+  if (loading.value || saving.value) return
   editError.value = ''
   const ok = await loadHomepage()
-  if (ok && homepage.value) {
-    editConflict.value = false
-    ElMessage.info(`已加载最新首页版本 v${homepage.value.version}；未修改的字段将自动保留他人最新值`)
+  if (!ok) {
+    editError.value = '刷新最新首页失败，请稍后重试；当前修改尚未保存'
+    return
   }
+  if (!homepage.value) {
+    editError.value = '病案首页不存在或尚未生成，无法继续修改'
+    return
+  }
+  fillEditFormFromHomepage()
+  editConflict.value = false
+  ElMessage.info(`已载入最新首页版本 v${homepage.value.version}，表单已重置为最新服务端值；请重新核对并修改后再保存`)
 }
 
 async function submitEdit() {
@@ -458,7 +470,7 @@ async function submitEdit() {
     return
   }
   if (editConflict.value) {
-    ElMessage.warning('病案首页版本已变化，请先刷新首页最新数据再保存')
+    ElMessage.warning('病案首页版本已变化，请先刷新首页载入最新值并重新核对后再保存')
     return
   }
   const baselineFields = editBaseline.value?.fields || {}
@@ -533,8 +545,12 @@ async function submitEdit() {
     if (failure?.code === 40901) {
       editConflict.value = true
       const ok = await loadHomepage()
-      if (ok) editConflict.value = true
-      ElMessage.warning('病案首页版本已变化，你的输入已保留；请刷新首页最新数据后重新确认保存')
+      if (ok && homepage.value) {
+        editConflict.value = true
+        ElMessage.warning(`病案首页版本已变化，已重新加载最新版本 v${homepage.value.version}；当前输入尚未保存，请点击“刷新首页”载入最新值后重新核对修改`)
+      } else {
+        ElMessage.warning('病案首页版本已变化，当前输入尚未保存，请刷新首页最新数据后重新核对修改')
+      }
     } else {
       editError.value = failure?.message || '保存病案首页失败'
       ElMessage.error(editError.value)

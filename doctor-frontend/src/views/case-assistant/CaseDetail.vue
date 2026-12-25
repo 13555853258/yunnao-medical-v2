@@ -49,8 +49,15 @@
           <div>
             <h3>住院周期</h3>
             <p>每次实际住院生成一个独立住院周期；入院时由服务端原子占用床位。</p>
+            <p v-if="activeEncounter" class="ca-warn-text" role="status">
+              当前存在在院/有效住院周期 {{ activeEncounter.encounter_no }}（{{ labelOf(ENCOUNTER_STATUS_LABELS, activeEncounter.status) }}），不能重复办理入院。
+            </p>
           </div>
-          <el-button type="primary" @click="openAdmit">办理入院</el-button>
+          <el-button
+            type="primary"
+            :title="activeEncounter ? '当前存在在院/有效住院周期，不能重复办理入院' : ''"
+            @click="openAdmit"
+          >办理入院</el-button>
         </div>
 
         <div v-if="encounterError" class="ca-error">{{ encounterError }}</div>
@@ -117,6 +124,7 @@
           v-model:limit="encounterLimit"
           :count="encounters.length"
           :loading="encountersLoading"
+          may-have-more
         />
       </div>
     </template>
@@ -131,6 +139,9 @@
     <WardBedDialog v-model="wardDialogVisible" />
 
     <el-dialog v-model="admitVisible" title="办理入院" width="680px" :close-on-click-modal="false">
+      <div v-if="admitActiveEncounter" class="ca-dialog-warn" role="alert">
+        该病案已存在在院/有效住院周期 {{ admitActiveEncounter.encounter_no }}（{{ labelOf(ENCOUNTER_STATUS_LABELS, admitActiveEncounter.status) }}），不能重复办理入院。请先办理出院，或进入该住院周期工作台处理。
+      </div>
       <div v-if="admitError" class="ca-dialog-error">{{ admitError }}</div>
       <div class="ca-dialog-tip">
         办理入院会原子占用所选床位，并生成住院周期及入院记录、首次病程记录的服务器权威时限。
@@ -220,7 +231,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -233,6 +244,7 @@ import {
 } from '@/api/caseAssistant'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import {
+  ACTIVE_ENCOUNTER_STATUSES,
   CONDITION_LEVEL_OPTIONS,
   ENCOUNTER_STATUS_LABELS,
   ENCOUNTER_STATUS_TONES,
@@ -241,7 +253,8 @@ import {
   formatDateTime,
   labelOf,
   normalizePatientGender,
-  toEpochMs
+  toEpochMs,
+  translateCaseAssistantMessage
 } from '@/utils/caseAssistant'
 import CaPager from './components/CaPager.vue'
 import CaseProfilePanel from './components/CaseProfilePanel.vue'
@@ -278,6 +291,7 @@ const admitWardsLoading = ref(false)
 const admitBedsLoading = ref(false)
 const admitWards = ref([])
 const admitBeds = ref([])
+const admitActiveEncounter = ref(null)
 const admitForm = reactive({
   ward_id: '',
   bed_id: '',
@@ -300,6 +314,12 @@ function bedName(bedId) {
   const bed = bedsCache.value.find((item) => item.bed_id === bedId)
   return bed ? `${bed.room_no} 房 ${bed.bed_no} 床` : (bedId || '—')
 }
+
+function findActiveEncounter(list) {
+  return (Array.isArray(list) ? list : []).find((item) => ACTIVE_ENCOUNTER_STATUSES.includes(item?.status)) || null
+}
+
+const activeEncounter = computed(() => findActiveEncounter(encounters.value))
 
 let caseSeq = 0
 async function loadCase() {
@@ -343,12 +363,15 @@ async function loadEncounters() {
   }
 }
 
+let facilitySeq = 0
 async function loadFacilityLookup() {
+  const seq = ++facilitySeq
   try {
     const [wardData, bedData] = await Promise.all([
       listWards({ include_disabled: true, limit: 100 }),
       listBeds({ limit: 100 })
     ])
+    if (seq !== facilitySeq) return
     wardsCache.value = Array.isArray(wardData?.wards) ? wardData.wards : []
     bedsCache.value = Array.isArray(bedData?.beds) ? bedData.beds : []
   } catch {
@@ -380,37 +403,68 @@ async function refreshCaseForConflict() {
   await loadCase()
 }
 
+let admitWardsSeq = 0
 async function loadAdmitWards() {
+  const seq = ++admitWardsSeq
   admitWardsLoading.value = true
   try {
     const data = await listWards({ limit: 100 })
+    if (seq !== admitWardsSeq) return
     admitWards.value = (Array.isArray(data?.wards) ? data.wards : []).filter((ward) => ward.enabled !== false)
   } catch (failure) {
+    if (seq !== admitWardsSeq) return
     admitError.value = failure?.message || '加载病区失败'
     admitWards.value = []
   } finally {
-    admitWardsLoading.value = false
+    if (seq === admitWardsSeq) admitWardsLoading.value = false
   }
 }
 
+let admitBedsSeq = 0
 async function loadAdmitBeds() {
+  const seq = ++admitBedsSeq
   admitForm.bed_id = ''
   admitBeds.value = []
   if (!admitForm.ward_id) return
   admitBedsLoading.value = true
   try {
     const data = await listBeds({ ward_id: admitForm.ward_id, status: 'AVAILABLE', limit: 100 })
+    if (seq !== admitBedsSeq) return
     admitBeds.value = (Array.isArray(data?.beds) ? data.beds : []).filter(bedAllowedForPatient)
   } catch (failure) {
+    if (seq !== admitBedsSeq) return
     admitError.value = failure?.message || '加载空闲床位失败'
   } finally {
-    admitBedsLoading.value = false
+    if (seq === admitBedsSeq) admitBedsLoading.value = false
   }
+}
+
+async function refreshActiveEncounterForAdmit() {
+  const fallback = findActiveEncounter(encounters.value)
+  if (!props.caseNo || typeof listEncounters !== 'function') {
+    admitActiveEncounter.value = fallback
+    return fallback
+  }
+  try {
+    const data = await listEncounters({ case_no: props.caseNo, limit: 100, offset: 0 })
+    const list = Array.isArray(data?.encounters) ? data.encounters : []
+    const active = findActiveEncounter(list)
+    admitActiveEncounter.value = active
+    return active
+  } catch {
+    admitActiveEncounter.value = fallback
+    return fallback
+  }
+}
+
+function activeEncounterBlockMessage(active) {
+  return `该病案已存在在院/有效住院周期（${active.encounter_no}，${labelOf(ENCOUNTER_STATUS_LABELS, active.status)}），不能重复办理入院；请先办理出院或进入该住院周期工作台处理`
 }
 
 async function openAdmit() {
   if (!caseData.value) return
   admitError.value = ''
+  admitActiveEncounter.value = findActiveEncounter(encounters.value)
   admitForm.ward_id = ''
   admitForm.bed_id = ''
   admitForm.attending_doctor_id = store.doctorId || ''
@@ -423,7 +477,10 @@ async function openAdmit() {
   admitForm.reason = '首次入院'
   admitBeds.value = []
   admitVisible.value = true
-  await loadAdmitWards()
+  await Promise.all([loadAdmitWards(), refreshActiveEncounterForAdmit()])
+  if (admitActiveEncounter.value) {
+    admitError.value = activeEncounterBlockMessage(admitActiveEncounter.value)
+  }
 }
 
 async function refreshAdmitFacility() {
@@ -447,41 +504,47 @@ async function refreshAdmitFacility() {
 async function submitAdmit() {
   if (admitting.value) return
   admitError.value = ''
-  if (!admitForm.ward_id) {
-    admitError.value = '请选择病区'
-    return
-  }
-  if (!admitForm.bed_id) {
-    admitError.value = '请选择空闲床位'
-    return
-  }
-  if (!admitForm.attending_doctor_id.trim()) {
-    admitError.value = '请填写主治医生 ID'
-    return
-  }
-  if (!admitForm.nursing_level.trim()) {
-    admitError.value = '请选择护理级别'
-    return
-  }
-  if (!admitForm.condition_level.trim()) {
-    admitError.value = '请选择病情等级'
-    return
-  }
-  if (!admitForm.chief_complaint.trim()) {
-    admitError.value = '请填写主诉'
-    return
-  }
-  if (!admitForm.admission_diagnosis.trim()) {
-    admitError.value = '请填写入院诊断'
-    return
-  }
-  if (!admitForm.reason.trim()) {
-    admitError.value = '请填写入院原因'
-    return
-  }
-
   admitting.value = true
   try {
+    // 先核对最新住院周期，存在在院/有效周期时直接阻止，避免只依赖后端含糊的 40901。
+    const active = await refreshActiveEncounterForAdmit()
+    if (active) {
+      admitError.value = activeEncounterBlockMessage(active)
+      return
+    }
+    if (!admitForm.ward_id) {
+      admitError.value = '请选择病区'
+      return
+    }
+    if (!admitForm.bed_id) {
+      admitError.value = '请选择空闲床位'
+      return
+    }
+    if (!admitForm.attending_doctor_id.trim()) {
+      admitError.value = '请填写主治医生 ID'
+      return
+    }
+    if (!admitForm.nursing_level.trim()) {
+      admitError.value = '请选择护理级别'
+      return
+    }
+    if (!admitForm.condition_level.trim()) {
+      admitError.value = '请选择病情等级'
+      return
+    }
+    if (!admitForm.chief_complaint.trim()) {
+      admitError.value = '请填写主诉'
+      return
+    }
+    if (!admitForm.admission_diagnosis.trim()) {
+      admitError.value = '请填写入院诊断'
+      return
+    }
+    if (!admitForm.reason.trim()) {
+      admitError.value = '请填写入院原因'
+      return
+    }
+
     // 病案若保存了历史中文性别（男/女），后端按原值做床位性别校验会拒绝；先规范化为英文枚举。
     try {
       const synced = await normalizeLegacyCaseGender(caseData.value)
@@ -514,9 +577,19 @@ async function submitAdmit() {
     admitVisible.value = false
     router.push({ name: 'CaseAssistantEncounter', params: { encounterNo } })
   } catch (failure) {
-    admitError.value = failure?.message || '办理入院失败'
+    const rawMessage = failure?.rawMessage || failure?.message || ''
+    const translated = translateCaseAssistantMessage(rawMessage, failure?.code)
+    const failureMessage = translated || failure?.message || '办理入院失败'
+    admitError.value = failureMessage
     if (failure?.code === 40901 || failure?.code === 40902) {
-      await loadAdmitBeds()
+      // 刷新住院周期、床位与病区名称，避免停留在旧状态反复提交同一冲突请求。
+      await Promise.all([loadEncounters(), loadAdmitBeds(), loadFacilityLookup()])
+      const active = await refreshActiveEncounterForAdmit()
+      if (active) {
+        admitError.value = `${activeEncounterBlockMessage(active)}（已刷新住院周期与床位）`
+      } else {
+        admitError.value = failureMessage
+      }
     }
   } finally {
     admitting.value = false
@@ -529,6 +602,8 @@ watch(
   () => {
     caseData.value = null
     encounters.value = []
+    admitActiveEncounter.value = null
+    admitVisible.value = false
     if (encounterPage.value !== 1) {
       resettingEncounterPage = true
       encounterPage.value = 1

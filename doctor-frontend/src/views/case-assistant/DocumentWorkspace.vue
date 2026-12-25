@@ -37,12 +37,12 @@
         <el-button size="small" type="warning" plain style="margin-left: 8px" :loading="loading" @click="refreshDocument">
           刷新最新版本信息
         </el-button>
-        <el-button size="small" plain @click="resetEditorFromCurrent">放弃我的修改并载入最新版本内容</el-button>
+        <el-button size="small" plain :loading="loading" @click="resetEditorFromCurrent">放弃我的修改并载入最新版本内容</el-button>
       </div>
       <div v-if="editorStale" class="ca-hint" role="alert">
         服务端已有新版本 v{{ staleVersion }}，当前编辑区仍基于旧版本内容。为避免覆盖他人或 AI 的修改，保存已暂停。
         请先点击
-        <el-button size="small" text type="primary" @click="resetEditorFromCurrent">载入最新版本内容</el-button>
+        <el-button size="small" text type="primary" :disabled="loading" @click="resetEditorFromCurrent">载入最新版本内容</el-button>
         （会覆盖编辑区当前内容），再重新编辑或保存。
       </div>
 
@@ -60,6 +60,11 @@
               <span v-else-if="canEdit" class="ca-meta">编辑中</span>
             </div>
 
+            <div v-if="!canEdit && dirty" class="ca-warn" role="alert" style="margin-bottom: 12px">
+              当前文书状态已变为“{{ labelOf(DOCUMENT_STATUS_LABELS, document.status) }}”，不再可编辑；但你在状态变化前有未保存的草稿修改，系统已保留、不会自动提交。
+              <el-button size="small" plain style="margin-left: 8px" @click="discardPreservedDraft">放弃未保存的草稿</el-button>
+            </div>
+
             <div v-if="canEdit" class="doc-editor">
               <div v-for="section in sectionKeys" :key="section" class="doc-section">
                 <label class="doc-label">{{ section }}</label>
@@ -69,6 +74,7 @@
                   :rows="4"
                   maxlength="10000"
                   show-word-limit
+                  :disabled="saving"
                   :placeholder="`请输入“${section}”内容`"
                 />
               </div>
@@ -79,15 +85,16 @@
                   type="textarea"
                   :rows="4"
                   maxlength="50000"
+                  :disabled="saving"
                   placeholder="可选的结构化叙述正文；与上方章节内容一并保存"
                 />
               </div>
               <div class="doc-section">
                 <label class="doc-label">保存原因（必填）</label>
-                <el-input v-model="saveReason" maxlength="500" placeholder="例如 补充今日查房记录" />
+                <el-input v-model="saveReason" maxlength="500" :disabled="saving" placeholder="例如 补充今日查房记录" />
               </div>
               <div class="ca-toolbar" style="margin-bottom: 0">
-                <el-button type="primary" :loading="saving" :disabled="editorStale || versionConflict" @click="saveDraft">保存为新草稿版本</el-button>
+                <el-button type="primary" :loading="saving" :disabled="saving || editorStale || versionConflict" @click="saveDraft">保存为新草稿版本</el-button>
                 <span class="ca-meta">当前基于 v{{ document.current_version }} 编辑；保存成功后生成 v{{ document.current_version + 1 }}。</span>
               </div>
               <div v-if="editError" class="ca-error" style="margin: 10px 0 0">{{ editError }}</div>
@@ -107,6 +114,17 @@
               <div v-if="document.current?.narrative" class="doc-section">
                 <div class="doc-label">叙述性正文（narrative）</div>
                 <div class="doc-readonly ca-pre">{{ document.current.narrative }}</div>
+              </div>
+              <div v-if="dirty" class="doc-section">
+                <div class="doc-label">未保存的草稿内容（已保留，当前状态不可提交）</div>
+                <div v-for="section in Object.keys(draft.sections)" :key="`draft-${section}`" class="doc-section">
+                  <div class="doc-label">{{ section }}</div>
+                  <div class="doc-readonly ca-pre">{{ draft.sections[section] || '（空）' }}</div>
+                </div>
+                <div v-if="draft.narrative" class="doc-section">
+                  <div class="doc-label">叙述性正文（narrative）</div>
+                  <div class="doc-readonly ca-pre">{{ draft.narrative }}</div>
+                </div>
               </div>
             </div>
           </div>
@@ -544,8 +562,10 @@ const sortedVersions = computed(() =>
 
 // 与“编辑器基准快照”比较，而不是与最新服务端版本比较：
 // 这样在服务端出现新版本后，未编辑过的草稿不会被误判为“有未保存修改”。
+// 注意：即使文书状态变为不可编辑，只要本地仍有未保存草稿，dirty 仍应为 true，
+// 以便页面保留/展示草稿并维持离开与关闭页面的保护。
 const dirty = computed(() => {
-  if (!canEdit.value || !editorBaseline.value) return false
+  if (!editorBaseline.value) return false
   const base = editorBaseline.value
   const keys = new Set([...Object.keys(base.sections || {}), ...Object.keys(draft.sections || {})])
   for (const key of keys) {
@@ -558,34 +578,42 @@ function normalizeSectionInput(value) {
   return String(value ?? '')
 }
 
-function snapshotFromDocument() {
-  const current = document.value?.current || {}
+function snapshotFromDocument(doc = document.value) {
+  const current = doc?.current || {}
   const source = current.sections || {}
   const sourceKeys = Object.keys(source)
   const keys = sourceKeys.length > 0 ? sourceKeys : templateSections.value
   const sections = {}
   keys.forEach((key) => { sections[key] = source[key] ?? '' })
   return {
-    version: document.value?.current_version ?? 0,
+    version: doc?.current_version ?? 0,
     versionId: current.version_id || '',
     sections,
     narrative: current.narrative || ''
   }
 }
 
-function syncEditorFromDocument() {
-  const snapshot = snapshotFromDocument()
-  draft.sections = { ...snapshot.sections }
-  draft.narrative = snapshot.narrative
+function setEditorBaseline(snapshot) {
   editorBaseline.value = {
     version: snapshot.version,
     versionId: snapshot.versionId,
     sections: { ...snapshot.sections },
     narrative: snapshot.narrative
   }
+}
+
+function updateEditorBaseline(snapshot) {
+  setEditorBaseline(snapshot)
   editorStale.value = false
   staleVersion.value = snapshot.version
   versionConflict.value = false
+}
+
+function syncEditorFromDocument() {
+  const snapshot = snapshotFromDocument()
+  draft.sections = { ...snapshot.sections }
+  draft.narrative = snapshot.narrative
+  updateEditorBaseline(snapshot)
 }
 
 /**
@@ -698,8 +726,10 @@ async function loadAll() {
       fatalError.value = '服务端未返回文书数据'
       return
     }
-    document.value = nextDoc
+    // 先加载模板，再一次性发布文书并初始化编辑区：避免模板请求期间编辑器提前渲染，
+    // 用户输入随后被 syncEditorFromDocument() 静默覆盖。
     await loadTemplateSections(nextDoc)
+    document.value = nextDoc
     editorBaseline.value = null
     syncEditorFromDocument()
     saveReason.value = '人工修订文书内容'
@@ -782,19 +812,27 @@ function scheduleQualityPoll(runId) {
 }
 
 async function refreshQualityRun() {
-  if (!qualityRun.value?.run_id) return
+  const runId = qualityRun.value?.run_id
+  if (!runId) return
   try {
-    const data = await getQualityRun(qualityRun.value.run_id)
-    if (qualityRun.value && data?.run) qualityRun.value = { ...qualityRun.value, ...data.run }
-    if (data?.run && ['PENDING', 'PROCESSING'].includes(data.run.ai_status)) {
+    const data = await getQualityRun(runId)
+    // 请求期间可能已发起新的质控运行（或已清空运行）；旧运行响应必须丢弃，
+    // 不能覆盖新运行信息或为旧运行重新调度轮询。
+    if (!qualityRun.value || qualityRun.value.run_id !== runId) return
+    const run = data?.run
+    if (run) {
+      qualityRun.value = { ...qualityRun.value, ...run, run_id: runId }
+    }
+    if (run && ['PENDING', 'PROCESSING'].includes(run.ai_status)) {
       qualityAttempts = 0
-      scheduleQualityPoll(data.run.run_id)
+      scheduleQualityPoll(runId)
     } else {
       stopQualityPolling()
       await refreshDocumentState()
       await refreshDefects()
     }
   } catch (failure) {
+    if (!qualityRun.value || qualityRun.value.run_id !== runId) return
     ElMessage.error(failure?.message || '刷新质控状态失败')
   }
 }
@@ -871,26 +909,82 @@ async function saveDraft() {
 
   saving.value = true
   editError.value = ''
+  const submittedSections = { ...payloadSections }
+  const submittedNarrative = normalizeSectionInput(draft.narrative)
+  const saveDocument = document.value
+  const saveDocumentId = saveDocument.document_id
   try {
-    const previousVersion = document.value.current_version
-    const data = await updateDocumentVersion(document.value.document_id, {
+    const previousVersion = saveDocument.current_version
+    const previousVersionId = saveDocument.current?.version_id || ''
+    const data = await updateDocumentVersion(saveDocumentId, {
       expected_version: previousVersion,
-      sections: payloadSections,
-      narrative: normalizeSectionInput(draft.narrative),
+      sections: submittedSections,
+      narrative: submittedNarrative,
       reason
     })
     const updated = data?.document
     if (!updated) throw new Error('服务端未返回保存后的文书')
-    document.value = updated
-    if (updated.current_version !== previousVersion) {
-      stopQualityPolling()
-      qualityRun.value = null
+    const current = document.value
+    const currentVersionId = current?.current?.version_id || ''
+    const switchedDocument = !current || current.document_id !== saveDocumentId
+    // 保存请求挂起期间，刷新/状态同步可能已经载入了更新的版本或状态；
+    // 此时迟到的保存响应不能把文书版本与状态回退到旧结果。
+    const documentChangedDuringSave =
+      switchedDocument ||
+      current.current_version !== previousVersion ||
+      currentVersionId !== previousVersionId
+    if (!switchedDocument) {
+      if (!documentChangedDuringSave) {
+        document.value = updated
+        if (updated.current_version !== previousVersion) {
+          stopQualityPolling()
+          qualityRun.value = null
+        }
+      } else if (
+        updated.current_version !== previousVersion &&
+        current.current_version <= updated.current_version
+      ) {
+        // 保存期间已载入的正是本次保存生成的新版本（或更早的中间态），旧版本质控结论同样已失效。
+        stopQualityPolling()
+        qualityRun.value = null
+      }
+      const savedSnapshot = snapshotFromDocument(updated)
+      const draftMatchesSubmitted =
+        sectionKeys.value.every(
+          (key) => normalizeSectionInput(draft.sections[key]) === normalizeSectionInput(submittedSections[key])
+        ) && normalizeSectionInput(draft.narrative) === submittedNarrative
+      if (!documentChangedDuringSave) {
+        if (draftMatchesSubmitted) {
+          syncEditorFromDocument()
+        } else {
+          // 保存请求进行期间编辑区又产生了新输入：以刚保存的版本为基线保留新输入，不能静默覆盖。
+          updateEditorBaseline(savedSnapshot)
+        }
+      } else {
+        // 保存成功对应的基准仍是服务端实际返回的保存结果；草稿保留用户当前输入（含请求期间输入）。
+        // 若当前已载入的文书与该保存结果不同，保持 editorStale 提示，且不要清除现有冲突提示。
+        setEditorBaseline(savedSnapshot)
+        const currentMatchesSaved =
+          current.current_version === savedSnapshot.version &&
+          (current.current?.version_id || '') === savedSnapshot.versionId
+        if (currentMatchesSaved) {
+          editorStale.value = false
+          staleVersion.value = savedSnapshot.version
+        } else {
+          editorStale.value = true
+          staleVersion.value = current.current_version || savedSnapshot.version
+        }
+      }
+      saveReason.value = '人工修订文书内容'
     }
-    syncEditorFromDocument()
-    saveReason.value = '人工修订文书内容'
+    // 若保存挂起期间已切到另一份文书，旧文书的保存结果只提示成功，不得改写新文书的基线、脏状态或提示。
     ElMessage.success(`已保存为 v${updated.current_version}，服务端已自动发起当前版本质控`)
     await Promise.all([loadVersions(), refreshDefects()])
   } catch (failure) {
+    if (document.value?.document_id !== saveDocumentId) {
+      ElMessage.error(failure?.message || '上一份文书保存失败')
+      return
+    }
     if (failure?.code === 40901) {
       versionConflict.value = true
       editError.value = ''
@@ -909,8 +1003,39 @@ async function saveDraft() {
   }
 }
 
-function resetEditorFromCurrent() {
+/**
+ * 放弃本地草稿并载入最新版本内容：必须真正向服务端重新获取最新文书。
+ * 失败时保留当前草稿、版本冲突/旧版本提示，不得把本地旧内容当作“最新版本”。
+ */
+async function resetEditorFromCurrent() {
+  if (loading.value) return
+  const targetId = document.value?.document_id || props.documentId
+  if (!targetId) return
+  loading.value = true
+  try {
+    const data = await getDocument(targetId)
+    const nextDoc = data?.document || null
+    if (!nextDoc || nextDoc.document_id !== targetId) {
+      throw new Error('服务端未返回最新文书')
+    }
+    if (props.documentId !== targetId) return
+    await loadTemplateSections(nextDoc)
+    document.value = nextDoc
+    syncEditorFromDocument()
+    fatalError.value = ''
+    editError.value = ''
+    ElMessage.success('已载入最新版本内容')
+    await Promise.all([loadVersions(), refreshDefects()])
+  } catch (failure) {
+    ElMessage.error(failure?.message || '获取最新版本失败，请稍后重试')
+  } finally {
+    loading.value = false
+  }
+}
+
+function discardPreservedDraft() {
   syncEditorFromDocument()
+  ElMessage.info('已放弃未保存的草稿修改')
 }
 
 function openSubmitDialog() {
@@ -1190,7 +1315,7 @@ watch(
 )
 
 onBeforeRouteLeave(() => {
-  if (dirty.value && canEdit.value) {
+  if (dirty.value) {
     try {
       return window.confirm('当前文书有未保存的修改，确定离开吗？')
     } catch {
@@ -1201,7 +1326,7 @@ onBeforeRouteLeave(() => {
 })
 
 function handleBeforeUnload(event) {
-  if (dirty.value && canEdit.value) {
+  if (dirty.value) {
     event.preventDefault()
     event.returnValue = ''
   }

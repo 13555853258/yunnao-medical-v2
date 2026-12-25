@@ -67,12 +67,19 @@ const router = useRouter()
 const store = useCaseAssistantStore()
 const restoring = ref(false)
 let unbindUnauthorized = null
+let disposed = false
+let restoreRun = 0
 
 const isCasesActive = computed(() => route.path.startsWith('/case-assistant/cases') || route.path.startsWith('/case-assistant/encounters'))
 const isArchivesActive = computed(() => route.path.startsWith('/case-assistant/archives'))
 const isStatisticsActive = computed(() => route.path.startsWith('/case-assistant/statistics'))
 
+let loginRedirected = false
+
 function redirectToLogin(expired = true) {
+  // 同一个布局实例只执行一次登录跳转，避免 401 事件与恢复请求竞态造成二次跳转覆盖过期提示。
+  if (loginRedirected) return
+  loginRedirected = true
   const next = route.fullPath && route.fullPath.startsWith('/case-assistant') ? route.fullPath : '/case-assistant/cases'
   const query = { next }
   if (expired) query.expired = '1'
@@ -106,29 +113,55 @@ function restoreStoredSession(snapshot) {
   }
 }
 
+function currentStoredToken() {
+  return readStoredSession()?.token || ''
+}
+
 onMounted(async () => {
   unbindUnauthorized = store.bindUnauthorizedListener(() => {
     // 过期提示由登录页统一展示（expired=1），这里只负责跳转。
-    redirectToLogin(true)
+    if (!disposed) redirectToLogin(true)
   })
   restoring.value = true
+  const run = ++restoreRun
+  let attemptedToken = currentStoredToken()
   try {
     // 每次进入都按当前会话令牌校对/恢复身份，避免沿用上一位医生的缓存资料。
-    const doctor = await store.restoreDoctor()
-    if (!doctor) {
-      redirectToLogin(false)
-      return
+    // 等待期间令牌可能已被新登录替换：store.restoreDoctor() 会丢弃旧请求并返回 null，
+    // 此时用当前令牌重试，只在确实没有令牌时才跳转登录页，也不在组件卸载后跳转。
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      let doctor = null
+      let unauthorized = false
+      try {
+        doctor = await store.restoreDoctor()
+      } catch (error) {
+        if (disposed || run !== restoreRun) return
+        if (!error?.isUnauthorized) throw error
+        unauthorized = true
+      }
+      if (disposed || run !== restoreRun) return
+      if (doctor) return
+      const storedToken = currentStoredToken()
+      if (!storedToken) {
+        // 401 时监听器已清理会话并按 expired=1 跳转，避免重复跳转。
+        if (!unauthorized) redirectToLogin(false)
+        return
+      }
+      if (storedToken === attemptedToken) return
+      attemptedToken = storedToken
     }
   } catch (error) {
+    if (disposed || run !== restoreRun) return
     if (!error?.isUnauthorized) {
       ElMessage.error(error?.message || '加载医生信息失败，请稍后重试')
     }
   } finally {
-    restoring.value = false
+    if (!disposed && run === restoreRun) restoring.value = false
   }
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   if (unbindUnauthorized) unbindUnauthorized()
 })
 

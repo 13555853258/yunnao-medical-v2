@@ -9,7 +9,7 @@
       </el-select>
       <span class="ca-meta">住院级质控省略文书 ID，检查出院完整性、时限、签署与病案首页规则；当前版本质控需在文书页发起。</span>
     </div>
-    <div v-if="isArchived" class="ca-warn">住院病案已归档，不能发起新的住院级质控；可查看历史缺陷。</div>
+    <div v-if="isArchived" class="ca-warn">住院病案已归档，不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。</div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
     <div v-if="runs.length > 0" class="ca-section-title">本次会话发起的质控运行</div>
@@ -50,7 +50,7 @@
 
     <div class="ca-section-title">质控缺陷{{ statusFilter ? `（${labelOf(DEFECT_STATUS_LABELS, statusFilter)}）` : '' }}</div>
     <div v-if="defectsLoading" class="ca-empty">正在加载缺陷…</div>
-    <QualityDefectList v-else :defects="defects" @updated="loadDefects" />
+    <QualityDefectList v-else :defects="defects" :archived="isArchived" @updated="loadDefects" />
 
     <div v-if="!defectsLoading && defects.length >= limit" class="ca-pager">
       <span>当前显示前 {{ limit }} 条缺陷；如数量更多请按状态筛选。</span>
@@ -131,6 +131,7 @@ function schedulePoll(runId) {
     timers.delete(runId)
     try {
       const data = await getQualityRun(runId)
+      if (disposed) return
       updateRun(data?.run)
       const latest = data?.run
       if (latest && ['PENDING', 'PROCESSING'].includes(latest.ai_status)) {
@@ -140,6 +141,7 @@ function schedulePoll(runId) {
         await loadDefects()
       }
     } catch (failure) {
+      if (disposed) return
       stopPolling(runId)
       ElMessage.error(failure?.message || '查询质控运行状态失败')
     }
@@ -150,6 +152,7 @@ function schedulePoll(runId) {
 async function refreshRun(runId) {
   try {
     const data = await getQualityRun(runId)
+    if (disposed) return
     updateRun(data?.run)
     if (data?.run && ['PENDING', 'PROCESSING'].includes(data.run.ai_status)) {
       pollAttempts.set(runId, 0)
@@ -159,6 +162,7 @@ async function refreshRun(runId) {
       await loadDefects()
     }
   } catch (failure) {
+    if (disposed) return
     ElMessage.error(failure?.message || '刷新质控状态失败')
   }
 }
@@ -173,6 +177,7 @@ async function startEncounterQuality() {
   error.value = ''
   try {
     const data = await createQualityRun({ encounter_no: props.encounter.encounter_no })
+    if (disposed) return
     const run = data?.run
     if (!run) throw new Error('服务端未返回质控运行结果')
     updateRun(run)
@@ -183,6 +188,7 @@ async function startEncounterQuality() {
     }
     await loadDefects()
   } catch (failure) {
+    if (disposed) return
     error.value = failure?.message || '发起质控失败'
     ElMessage.error(error.value)
   } finally {
@@ -190,8 +196,10 @@ async function startEncounterQuality() {
   }
 }
 
+let defectsSeq = 0
 async function loadDefects() {
-  if (!props.encounter?.encounter_no) return
+  if (disposed || !props.encounter?.encounter_no) return
+  const seq = ++defectsSeq
   defectsLoading.value = true
   try {
     const data = await listQualityDefects({
@@ -200,17 +208,20 @@ async function loadDefects() {
       limit,
       offset: 0
     })
+    if (disposed || seq !== defectsSeq) return
     defects.value = Array.isArray(data?.defects) ? data.defects : []
   } catch (failure) {
+    if (disposed || seq !== defectsSeq) return
     ElMessage.error(failure?.message || '加载质控缺陷失败')
   } finally {
-    defectsLoading.value = false
+    if (seq === defectsSeq) defectsLoading.value = false
   }
 }
 
 onMounted(loadDefects)
 onBeforeUnmount(() => {
   disposed = true
+  defectsSeq += 1
   timers.forEach((timer) => clearTimeout(timer))
   timers.clear()
 })

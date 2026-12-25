@@ -569,6 +569,74 @@ export function profileFieldState(state) {
   return labelOf(FIELD_STATE_LABELS, state)
 }
 
+/**
+ * 将病案字段值规范化为可比较的稳定表示。
+ * 导入候选 current_values 是后端 encodeProfileField 生成的 JSON 编码字符串，
+ * 最新病案 profile 则是原始值；这里按字段类型统一解析，避免数组/年龄/性别/文本因编码差异误判。
+ */
+export function normalizeCaseFieldForCompare(value, field) {
+  let parsed = value
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value)
+    } catch {
+      parsed = value
+    }
+  }
+  if (CASE_ARRAY_FIELDS.includes(field)) {
+    let items = []
+    if (Array.isArray(parsed)) items = parsed
+    else if (typeof parsed === 'string') items = splitListInput(parsed)
+    else if (parsed !== null && parsed !== undefined) items = [parsed]
+    return items
+      .filter((item) => item !== undefined && item !== null && String(item).trim() !== '')
+      .map((item) => String(item).trim())
+  }
+  if (field === 'age') {
+    const numeric = Number(parsed)
+    return Number.isFinite(numeric) && numeric > 0 ? numeric : 0
+  }
+  if (field === 'gender') {
+    const raw = String(parsed ?? '').trim()
+    return normalizePatientGender(raw) || raw.toUpperCase()
+  }
+  if (parsed === null || parsed === undefined) return ''
+  if (typeof parsed === 'object') {
+    try {
+      return JSON.stringify(parsed)
+    } catch {
+      return ''
+    }
+  }
+  return String(parsed)
+}
+
+/**
+ * 校验导入候选生成时的字段快照（current_values[field]）是否仍与最新病案资料一致。
+ * 缺少快照时返回 false（无法证明未被人工修改，按不安全处理）。
+ */
+export function isImportFieldSnapshotCurrent(snapshotValues, field, profile) {
+  if (
+    !snapshotValues ||
+    typeof snapshotValues !== 'object' ||
+    !Object.prototype.hasOwnProperty.call(snapshotValues, field)
+  ) {
+    return false
+  }
+  const snapshot = normalizeCaseFieldForCompare(snapshotValues[field], field)
+  const latest = normalizeCaseFieldForCompare(profile?.[field], field)
+  return JSON.stringify(snapshot) === JSON.stringify(latest)
+}
+
+/**
+ * 返回导入候选中快照已落后于最新病案的字段列表。
+ */
+export function findStaleImportFields(snapshotValues, fields, profile) {
+  return (Array.isArray(fields) ? fields : []).filter(
+    (field) => !isImportFieldSnapshotCurrent(snapshotValues, field, profile)
+  )
+}
+
 export function homepageFieldState(state) {
   if (!state) return '未标注'
   return labelOf(HOMEPAGE_FIELD_STATE_LABELS, state)
@@ -793,6 +861,7 @@ const BACKEND_MESSAGE_MAP = {
   'bed does not belong to an enabled ward': '所选床位不属于启用中的病区',
   'bed is not allowed for this patient': '所选床位不允许该患者性别使用，请更换床位',
   'patient already occupies this bed': '患者已占用该床位',
+  'bed or active encounter conflict': '床位已被占用，或该病案已存在在院/有效住院周期，请刷新住院周期与床位后重试',
   'archived encounter is read-only': '住院病案已归档，只读，不能修改',
 
   // 护理执行来源与任务

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus, { ElMessage, ElSelect } from 'element-plus'
 
 vi.mock('@/api/caseAssistant', () => ({
   updateCase: vi.fn()
@@ -143,5 +143,72 @@ describe('病案资料编辑：冲突后不覆盖他人修改', () => {
     expect(payload.changed_fields).toEqual(['gender'])
     expect(payload.profile.gender).toBe('MALE')
     expect(payload.field_states.gender).toBe('AVAILABLE')
+  }, 30000)
+
+  it('列表字段选择“明确为无”时忽略并清空文本残留，提交 [] + KNOWN_NONE', async () => {
+    updateCase.mockResolvedValueOnce({
+      inpatient_case: makeCase(2, {
+        profile: { allergies: [] },
+        field_states: { allergies: 'KNOWN_NONE' }
+      })
+    })
+    const wrapper = mountDialog(makeCase(1, {
+      profile: { allergies: ['青霉素'] },
+      field_states: { allergies: 'AVAILABLE' }
+    }))
+    await flushPromises()
+
+    const allergyItem = formItem(wrapper, '过敏史')
+    const textarea = allergyItem.find('textarea')
+    expect(textarea.element.value).toBe('青霉素')
+
+    const stateSelect = allergyItem.findComponent(ElSelect)
+    stateSelect.vm.$emit('update:modelValue', 'KNOWN_NONE')
+    stateSelect.vm.$emit('change', 'KNOWN_NONE')
+    await flushPromises()
+
+    expect(stateSelect.props('modelValue')).toBe('KNOWN_NONE')
+    expect(textarea.element.value).toBe('')
+    expect(allergyItem.text()).toContain('保存时忽略并清空上方文本')
+
+    // 即使保存前文本框中又出现残留文本，也不能把“明确为无”反转成 AVAILABLE
+    await textarea.setValue('残留文本')
+    await findButton(wrapper, '保存病案资料').trigger('click')
+    await flushPromises()
+
+    expect(updateCase).toHaveBeenCalledTimes(1)
+    const payload = updateCase.mock.calls[0][1]
+    expect(payload.changed_fields).toEqual(['allergies'])
+    expect(payload.profile.allergies).toEqual([])
+    expect(payload.field_states.allergies).toBe('KNOWN_NONE')
+    expect(textarea.element.value).toBe('')
+  }, 30000)
+
+  it('保存请求期间禁用所有输入控件，防止成功关闭后修改丢失', async () => {
+    let resolveSave
+    updateCase.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveSave = resolve })
+    )
+    const wrapper = mountDialog(makeCase(1))
+    await flushPromises()
+
+    await formItem(wrapper, '姓名').find('input').setValue('张明改')
+    await findButton(wrapper, '保存病案资料').trigger('click')
+    await flushPromises()
+
+    const controls = wrapper.findAll('.el-dialog input, .el-dialog textarea')
+    expect(controls.length).toBeGreaterThan(0)
+    controls.forEach((control) => {
+      expect(control.attributes('disabled')).toBeDefined()
+    })
+    const selects = wrapper.findAllComponents(ElSelect)
+    expect(selects.length).toBeGreaterThan(0)
+    selects.forEach((select) => {
+      expect(select.props('disabled')).toBe(true)
+    })
+
+    resolveSave({ inpatient_case: makeCase(2) })
+    await flushPromises()
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
   }, 30000)
 })

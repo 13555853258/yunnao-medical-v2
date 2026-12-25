@@ -18,6 +18,7 @@ import {
   Calendar, ArrowDown, SwitchButton
 } from '@element-plus/icons-vue'
 import { useDoctorStore, useRegistrationStore } from '../../stores'
+import { useCaseAssistantStore } from '../../stores/caseAssistant'
 import { API_BASE_URL } from '../../utils/api-base'
 
 const route = useRoute()
@@ -71,6 +72,9 @@ const handleLogout = async () => {
   if (!confirmed) return
   doctorStore.clearDoctorInfo()
   regStore.clearAll()
+  // 旧门诊模式与病历助手共用同一标签页的 sessionStorage；退出时一并清理病历助手会话，
+  // 避免下一位医生从旧门诊进入病历助手时沿用上一位医生的令牌与资料。
+  useCaseAssistantStore().clearSession()
   ElMessage.success({
     message: '已安全退出',
     customClass: usesPumchTheme.value ? 'pumch-workbench-overlay' : ''

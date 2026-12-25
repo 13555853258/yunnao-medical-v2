@@ -22,15 +22,18 @@
         </div>
         <div class="ca-inline-actions">
           <template v-if="!isTerminal(defect.status)">
-            <el-button size="small" plain @click="openRemediation(defect)">提交整改证据</el-button>
-            <el-button
-              v-if="defect.source === 'AI'"
-              size="small"
-              type="primary"
-              plain
-              @click="openAdjudication(defect)"
-            >医生裁决</el-button>
-            <span v-else class="ca-meta">确定性规则缺陷：修正文书后重新质控</span>
+            <span v-if="archived" class="ca-meta">病案已归档，缺陷只读</span>
+            <template v-else>
+              <el-button size="small" plain @click="openRemediation(defect)">提交整改证据</el-button>
+              <el-button
+                v-if="defect.source === 'AI'"
+                size="small"
+                type="primary"
+                plain
+                @click="openAdjudication(defect)"
+              >医生裁决</el-button>
+              <span v-else class="ca-meta">确定性规则缺陷：修正文书后重新质控</span>
+            </template>
           </template>
           <span v-else class="ca-meta">已关闭</span>
         </div>
@@ -67,10 +70,10 @@
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="缺陷">{{ remediationTarget?.message || '—' }}</el-form-item>
         <el-form-item label="整改证据（必填，最多 2000 字）" required>
-          <el-input v-model="remediationForm.evidence" type="textarea" :rows="3" maxlength="2000" show-word-limit />
+          <el-input v-model="remediationForm.evidence" type="textarea" :rows="3" maxlength="2000" show-word-limit :disabled="remediationSubmitting" />
         </el-form-item>
         <el-form-item label="原因（必填）" required>
-          <el-input v-model="remediationForm.reason" maxlength="500" />
+          <el-input v-model="remediationForm.reason" maxlength="500" :disabled="remediationSubmitting" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -84,7 +87,7 @@
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="缺陷">{{ adjudicationTarget?.message || '—' }}</el-form-item>
         <el-form-item label="裁决决定（必填）" required>
-          <el-select v-model="adjudicationForm.decision" style="width: 100%">
+          <el-select v-model="adjudicationForm.decision" style="width: 100%" :disabled="adjudicationSubmitting">
             <el-option v-for="item in adjudicationDecisions" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
@@ -94,10 +97,11 @@
             type="datetime"
             placeholder="选择未来的到期时间"
             style="width: 100%"
+            :disabled="adjudicationSubmitting"
           />
         </el-form-item>
         <el-form-item label="裁决理由（必填，最多 1000 字）" required>
-          <el-input v-model="adjudicationForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit />
+          <el-input v-model="adjudicationForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="adjudicationSubmitting" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -129,7 +133,8 @@ import {
 
 const props = defineProps({
   defects: { type: Array, default: () => [] },
-  currentVersionId: { type: String, default: '' }
+  currentVersionId: { type: String, default: '' },
+  archived: { type: Boolean, default: false }
 })
 const emit = defineEmits(['updated'])
 
@@ -160,6 +165,10 @@ function isOldVersion(defect) {
 }
 
 function openRemediation(defect) {
+  if (props.archived) {
+    ElMessage.warning('住院病案已归档，质控缺陷只读，不能提交整改证据')
+    return
+  }
   remediationTarget.value = defect
   remediationForm.evidence = ''
   remediationForm.reason = ''
@@ -167,6 +176,10 @@ function openRemediation(defect) {
 }
 
 async function submitRemediation() {
+  if (props.archived) {
+    ElMessage.warning('住院病案已归档，质控缺陷只读，不能提交整改证据')
+    return
+  }
   if (remediationSubmitting.value || !remediationTarget.value) return
   if (!remediationForm.evidence.trim()) {
     ElMessage.warning('请填写整改证据')
@@ -193,6 +206,10 @@ async function submitRemediation() {
 }
 
 function openAdjudication(defect) {
+  if (props.archived) {
+    ElMessage.warning('住院病案已归档，质控缺陷只读，不能提交医生裁决')
+    return
+  }
   adjudicationTarget.value = defect
   adjudicationForm.decision = 'CONFIRM'
   adjudicationForm.reason = ''
@@ -201,6 +218,10 @@ function openAdjudication(defect) {
 }
 
 async function submitAdjudication() {
+  if (props.archived) {
+    ElMessage.warning('住院病案已归档，质控缺陷只读，不能提交医生裁决')
+    return
+  }
   if (adjudicationSubmitting.value || !adjudicationTarget.value) return
   if (!adjudicationForm.reason.trim()) {
     ElMessage.warning('请填写裁决理由')

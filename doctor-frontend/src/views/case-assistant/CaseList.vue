@@ -93,6 +93,7 @@
         v-model:limit="limit"
         :count="cases.length"
         :loading="loading"
+        may-have-more
       />
     </div>
 

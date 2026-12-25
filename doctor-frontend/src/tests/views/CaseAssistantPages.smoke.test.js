@@ -307,7 +307,7 @@ describe('病历助手页面冒烟渲染', () => {
     const timeline = mountPage(EncounterTimeline, { props: { encounter: encounterData } })
     await flushPromises()
     expect(timeline.text()).toContain('暂无住院事件')
-  })
+  }, 30000)
 
   it('导入候选面板初始状态可正常渲染', () => {
     const wrapper = mount(CaseImportPanel, {

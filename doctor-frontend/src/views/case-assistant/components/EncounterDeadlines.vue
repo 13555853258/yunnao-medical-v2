@@ -86,7 +86,9 @@ const status = ref('')
 const page = ref(1)
 const limit = ref(20)
 
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
@@ -96,11 +98,13 @@ async function load() {
       limit: limit.value,
       offset: (page.value - 1) * limit.value
     })
+    if (seq !== loadSeq) return
     deadlines.value = Array.isArray(data?.deadlines) ? data.deadlines : []
   } catch (failure) {
+    if (seq !== loadSeq) return
     error.value = failure?.message || '加载文书时限失败'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

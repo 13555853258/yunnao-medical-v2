@@ -202,6 +202,19 @@ async function logout() {
     display: none;
   }
 }
+@media (min-width: 831px) and (max-width: 1320px) {
+  .portal-main-nav {
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    padding-top: 10px;
+  }
+  .portal-top-nav {
+    order: 3;
+    width: 100%;
+    min-height: 42px;
+    overflow-x: auto;
+  }
+}
 @media (max-width: 830px) {
   .portal-main-nav {
     flex-wrap: wrap;

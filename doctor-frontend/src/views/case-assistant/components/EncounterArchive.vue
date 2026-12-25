@@ -49,12 +49,12 @@
         </details>
       </div>
 
-      <div v-else class="not-archived-card">
+      <div v-else-if="!archiveError" class="not-archived-card">
         <div class="ca-meta">该住院周期尚未归档。</div>
-        <el-button type="primary" style="margin-top: 10px" :loading="archiving" @click="openArchiveDialog">执行受控归档</el-button>
+        <el-button type="primary" style="margin-top: 10px" :loading="archiving" :disabled="archiving" @click="openArchiveDialog">执行受控归档</el-button>
       </div>
 
-      <div v-if="!archive && encounter.status !== 'DISCHARGED' && encounter.status !== 'ARCHIVED'" class="ca-warn" style="margin-top: 12px">
+      <div v-if="!archive && !archiveError && encounter.status !== 'DISCHARGED' && encounter.status !== 'ARCHIVED'" class="ca-warn" style="margin-top: 12px">
         当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”。通常需要先办理出院、完成必需文书签署与病案首页确认后才能通过归档门禁。
       </div>
 
@@ -62,7 +62,7 @@
       <template v-if="archive">
       <div class="ca-toolbar">
         <span class="ca-toolbar-label">导出类型</span>
-        <el-select v-model="exportKind" style="width: 200px">
+        <el-select v-model="exportKind" style="width: 200px" :disabled="exportCreating">
           <el-option v-for="(label, value) in EXPORT_KIND_LABELS" :key="value" :label="label" :value="value" />
         </el-select>
         <el-button type="primary" :loading="exportCreating" @click="createExport">创建导出任务</el-button>
@@ -130,7 +130,7 @@
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitArchive">
         <el-form-item label="归档原因（必填）" required>
-          <el-input v-model="archiveReason" maxlength="500" placeholder="例如 患者出院，病案完成归档" />
+          <el-input v-model="archiveReason" maxlength="500" placeholder="例如 患者出院，病案完成归档" :disabled="archiving" />
         </el-form-item>
       </el-form>
       <div v-if="archiveFormError" class="ca-dialog-error" role="alert">{{ archiveFormError }}</div>
@@ -196,21 +196,26 @@ function formatSize(size) {
   return `${(num / 1024 / 1024).toFixed(2)} MB`
 }
 
+let archiveSeq = 0
 async function loadArchive() {
   if (!props.encounter?.encounter_no) return
+  const seq = ++archiveSeq
   archiveLoading.value = true
   archiveError.value = ''
   try {
     const data = await getArchive(props.encounter.encounter_no)
+    if (disposed || seq !== archiveSeq) return
     archive.value = data?.archive || null
   } catch (failure) {
+    if (disposed || seq !== archiveSeq) return
     if (failure?.code === 40401) {
       archive.value = null
     } else {
+      archive.value = null
       archiveError.value = failure?.message || '加载归档信息失败'
     }
   } finally {
-    archiveLoading.value = false
+    if (seq === archiveSeq) archiveLoading.value = false
   }
 }
 
@@ -245,6 +250,7 @@ function scheduleExportPoll(taskId) {
     timers.delete(taskId)
     try {
       const data = await getExportTask(taskId)
+      if (disposed) return
       const task = data?.task
       updateExportTask(task)
       if (task && ['PENDING', 'PROCESSING'].includes(task.status)) {
@@ -253,6 +259,7 @@ function scheduleExportPoll(taskId) {
         stopExportPoll(taskId)
       }
     } catch (failure) {
+      if (disposed) return
       stopExportPoll(taskId)
       ElMessage.error(failure?.message || '查询导出任务失败')
     }
@@ -263,6 +270,7 @@ function scheduleExportPoll(taskId) {
 async function refreshExport(taskId) {
   try {
     const data = await getExportTask(taskId)
+    if (disposed) return
     updateExportTask(data?.task)
     if (data?.task && ['PENDING', 'PROCESSING'].includes(data.task.status)) {
       attempts.set(taskId, 0)
@@ -271,6 +279,7 @@ async function refreshExport(taskId) {
       stopExportPoll(taskId)
     }
   } catch (failure) {
+    if (disposed) return
     ElMessage.error(failure?.message || '刷新导出任务失败')
   }
 }
@@ -365,6 +374,7 @@ async function submitArchive() {
 watch(
   () => props.encounter?.encounter_no,
   () => {
+    archiveSeq += 1
     timers.forEach((timer) => clearTimeout(timer))
     timers.clear()
     attempts.clear()

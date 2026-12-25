@@ -202,18 +202,26 @@
         <div class="ca-dialog-tip">
           出院会释放当前床位并更新住院状态为“已出院（待归档）”。出院后请继续完成必需文书签署、病案首页确认、质控和归档。
         </div>
-        <div v-if="dischargeError" class="ca-dialog-error">{{ dischargeError }}</div>
+        <div v-if="dischargeConflict" class="ca-dialog-warn" role="alert">
+          住院信息已被其他操作更新，已刷新最新住院状态。你的输入已保留，未提交；请核对最新状态后再次确认办理出院。
+        </div>
+        <div v-if="dischargeError" class="ca-dialog-error" role="alert">{{ dischargeError }}</div>
         <el-form class="ca-dialog-form" label-position="top">
           <el-form-item label="出院生效时间（可选，默认服务器时间）">
-            <el-date-picker v-model="dischargeForm.effective_discharged_at" type="datetime" placeholder="可留空" style="width: 100%" />
+            <el-date-picker v-model="dischargeForm.effective_discharged_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="discharging" />
           </el-form-item>
           <el-form-item label="出院原因（必填）" required>
-            <el-input v-model="dischargeForm.reason" maxlength="500" placeholder="例如 患者病情稳定，准予出院" />
+            <el-input v-model="dischargeForm.reason" maxlength="500" placeholder="例如 患者病情稳定，准予出院" :disabled="discharging" />
           </el-form-item>
         </el-form>
         <template #footer>
           <el-button :disabled="discharging" @click="dischargeVisible = false">取消</el-button>
-          <el-button type="primary" :loading="discharging" @click="submitDischarge">确认出院</el-button>
+          <el-button
+            type="primary"
+            :loading="discharging"
+            :disabled="discharging || (dischargeConflict && isClosed)"
+            @click="submitDischarge"
+          >确认出院</el-button>
         </template>
       </el-dialog>
     </template>
@@ -243,7 +251,8 @@ import {
   formatDateTime,
   labelOf,
   normalizePatientGender,
-  toEpochMs
+  toEpochMs,
+  translateCaseAssistantMessage
 } from '@/utils/caseAssistant'
 import EncounterDocuments from './components/EncounterDocuments.vue'
 import EncounterDeadlines from './components/EncounterDeadlines.vue'
@@ -302,6 +311,7 @@ const transferForm = reactive({ ward_id: '', bed_id: '', reason: '' })
 
 const dischargeVisible = ref(false)
 const discharging = ref(false)
+const dischargeConflict = ref(false)
 const dischargeError = ref('')
 const dischargeForm = reactive({ effective_discharged_at: null, reason: '' })
 
@@ -318,12 +328,15 @@ function goBackToCase() {
   else router.push({ name: 'CaseAssistantCases' })
 }
 
+let facilitySeq = 0
 async function loadFacility() {
+  const seq = ++facilitySeq
   try {
     const [wardData, bedData] = await Promise.all([
       listWards({ include_disabled: true, limit: 100 }),
       listBeds({ limit: 100 })
     ])
+    if (seq !== facilitySeq) return
     const wards = {}
     ;(wardData?.wards || []).forEach((ward) => { wards[ward.ward_id] = `${ward.name}（${ward.department}）` })
     const beds = {}
@@ -335,19 +348,24 @@ async function loadFacility() {
   }
 }
 
+let encounterSeq = 0
 async function loadEncounter() {
   if (!props.encounterNo) return
+  const seq = ++encounterSeq
+  const encounterNo = props.encounterNo
   loading.value = true
   fatalError.value = ''
   try {
-    const data = await getEncounter(props.encounterNo)
+    const data = await getEncounter(encounterNo)
+    if (seq !== encounterSeq) return
     encounter.value = data?.encounter || null
     if (!encounter.value) fatalError.value = '服务端未返回住院周期数据'
   } catch (failure) {
+    if (seq !== encounterSeq) return
     if (!encounter.value) fatalError.value = failure?.message || '加载住院周期失败'
     else ElMessage.error(failure?.message || '刷新住院周期失败')
   } finally {
-    loading.value = false
+    if (seq === encounterSeq) loading.value = false
   }
 }
 
@@ -600,14 +618,17 @@ function openDischargeDialog() {
   dischargeForm.effective_discharged_at = null
   dischargeForm.reason = ''
   dischargeError.value = ''
+  dischargeConflict.value = false
   dischargeVisible.value = true
 }
 
 async function submitDischarge() {
   if (discharging.value || !encounter.value) return
   if (isArchived.value || isClosed.value) {
-    ElMessage.warning('当前住院状态不能办理出院')
-    dischargeVisible.value = false
+    const message = '当前住院状态已出院或归档，不能重复办理出院'
+    dischargeConflict.value = true
+    dischargeError.value = message
+    ElMessage.warning(message)
     return
   }
   dischargeError.value = ''
@@ -615,6 +636,7 @@ async function submitDischarge() {
     dischargeError.value = '请填写出院原因'
     return
   }
+  dischargeConflict.value = false
   discharging.value = true
   try {
     const data = await dischargeEncounter(encounter.value.encounter_no, {
@@ -623,6 +645,7 @@ async function submitDischarge() {
       expected_version: encounter.value.version
     })
     encounter.value = data?.encounter || encounter.value
+    dischargeConflict.value = false
     ElMessage.success('已办理出院，请继续完成文书签署、病案首页确认与归档')
     dischargeVisible.value = false
     activeTab.value = 'archive'
@@ -630,11 +653,22 @@ async function submitDischarge() {
     loadFacility()
   } catch (failure) {
     if (failure?.code === 40901) {
-      dischargeVisible.value = false
+      // 不关闭弹窗、不清空已填原因；刷新最新住院状态并保留输入，提示核对后再次确认。
+      const previousVersion = encounter.value?.version
+      dischargeConflict.value = true
+      dischargeError.value = '住院周期版本已变化，正在刷新最新住院信息；你的输入已保留，请核对后再次确认办理出院。'
       await loadEncounter()
-      ElMessage.warning('住院信息已变化，已刷新最新状态；请核对后重新办理出院')
+      if (isClosed.value) {
+        dischargeError.value = '该住院周期已出院或归档，无需重复办理出院；已刷新最新状态。'
+      } else if (encounter.value && encounter.value.version !== previousVersion) {
+        dischargeError.value = `住院信息已更新为 v${encounter.value.version}（${labelOf(ENCOUNTER_STATUS_LABELS, encounter.value.status)}），已刷新最新状态。你的输入已保留，请核对后再次确认办理出院。`
+      } else {
+        dischargeError.value = '住院周期版本已变化，已尝试刷新最新住院信息。你的输入已保留，未提交；请核对最新状态后再次确认办理出院。'
+      }
     } else {
-      dischargeError.value = failure?.message || '办理出院失败'
+      const rawMessage = failure?.rawMessage || failure?.message || ''
+      dischargeError.value =
+        translateCaseAssistantMessage(rawMessage, failure?.code) || failure?.message || '办理出院失败'
     }
   } finally {
     discharging.value = false

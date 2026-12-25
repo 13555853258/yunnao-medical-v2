@@ -92,13 +92,14 @@ const limit = ref(20)
 
 let searchSeq = 0
 async function load() {
+  const seq = ++searchSeq
   const fromMs = toEpochMs(filters.from)
   const toMs = toEpochMs(filters.to)
   if (fromMs && toMs && fromMs > toMs) {
+    loading.value = false
     error.value = '归档起始时间不能晚于结束时间'
     return
   }
-  const seq = ++searchSeq
   const limitValue = limit.value
   const offsetValue = (page.value - 1) * limitValue
   loading.value = true

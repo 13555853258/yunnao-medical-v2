@@ -13,7 +13,7 @@
     <div v-if="conflict" class="ca-dialog-warn" role="alert">
       病案版本已变化（可能其他医生刚保存过）。你的输入已保留，没有覆盖任何数据。
       请先点击“刷新最新病案”；刷新后未修改的字段会自动保留他人的最新值，只会保存你修改过的字段。
-      <el-button size="small" type="warning" plain style="margin-left: 8px" :loading="refreshing" @click="requestRefresh">
+      <el-button size="small" type="warning" plain style="margin-left: 8px" :loading="refreshing" :disabled="saving" @click="requestRefresh">
         刷新最新病案
       </el-button>
     </div>
@@ -24,65 +24,68 @@
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
       <div class="ca-form-grid">
         <el-form-item :label="`${CASE_FIELD_LABELS.display_name}`">
-          <el-input v-model="form.display_name" maxlength="128" clearable />
+          <el-input v-model="form.display_name" maxlength="128" clearable :disabled="saving" />
         </el-form-item>
         <el-form-item :label="CASE_FIELD_LABELS.gender">
-          <el-select v-model="form.gender" placeholder="请选择性别" style="width: 100%">
+          <el-select v-model="form.gender" placeholder="请选择性别" style="width: 100%" :disabled="saving">
             <el-option v-for="item in PATIENT_GENDER_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="年龄（1-150，留空表示不修改）">
-          <el-input-number v-model="form.age" :min="1" :max="150" :controls="false" style="width: 100%" placeholder="1-150" />
+          <el-input-number v-model="form.age" :min="1" :max="150" :controls="false" style="width: 100%" placeholder="1-150" :disabled="saving" />
         </el-form-item>
         <el-form-item :label="CASE_FIELD_LABELS.identity_no">
-          <el-input v-model="form.identity_no" maxlength="128" clearable />
+          <el-input v-model="form.identity_no" maxlength="128" clearable :disabled="saving" />
         </el-form-item>
         <el-form-item :label="CASE_FIELD_LABELS.contact" class="ca-form-grid-full">
-          <el-input v-model="form.contact" maxlength="128" clearable />
+          <el-input v-model="form.contact" maxlength="128" clearable :disabled="saving" />
         </el-form-item>
 
         <el-form-item label="过敏史（每行一项或逗号分隔）" class="ca-form-grid-full">
-          <el-input v-model="form.allergies" type="textarea" :rows="2" placeholder="例如：青霉素；如明确无过敏史请留空并选择“明确为无”" />
+          <el-input v-model="form.allergies" type="textarea" :rows="2" placeholder="例如：青霉素；如明确无过敏史请留空并选择“明确为无”" :disabled="saving" />
           <div class="list-state-row">
             <span class="ca-meta">字段状态</span>
-            <el-select v-model="form.listStates.allergies" size="small" style="width: 200px">
+            <el-select v-model="form.listStates.allergies" size="small" style="width: 200px" :disabled="saving" @change="onListStateChange('allergies')">
               <el-option v-for="item in LIST_STATE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
+            <span v-if="form.listStates.allergies === 'KNOWN_NONE'" class="ca-meta">保存时忽略并清空上方文本</span>
           </div>
         </el-form-item>
         <el-form-item label="慢性病史（每行一项或逗号分隔）" class="ca-form-grid-full">
-          <el-input v-model="form.chronic_diseases" type="textarea" :rows="2" placeholder="例如：高血压、2 型糖尿病" />
+          <el-input v-model="form.chronic_diseases" type="textarea" :rows="2" placeholder="例如：高血压、2 型糖尿病" :disabled="saving" />
           <div class="list-state-row">
             <span class="ca-meta">字段状态</span>
-            <el-select v-model="form.listStates.chronic_diseases" size="small" style="width: 200px">
+            <el-select v-model="form.listStates.chronic_diseases" size="small" style="width: 200px" :disabled="saving" @change="onListStateChange('chronic_diseases')">
               <el-option v-for="item in LIST_STATE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
+            <span v-if="form.listStates.chronic_diseases === 'KNOWN_NONE'" class="ca-meta">保存时忽略并清空上方文本</span>
           </div>
         </el-form-item>
 
         <el-form-item :label="CASE_FIELD_LABELS.past_history" class="ca-form-grid-full">
-          <el-input v-model="form.past_history" type="textarea" :rows="2" maxlength="4000" />
+          <el-input v-model="form.past_history" type="textarea" :rows="2" maxlength="4000" :disabled="saving" />
         </el-form-item>
         <el-form-item :label="CASE_FIELD_LABELS.personal_history" class="ca-form-grid-full">
-          <el-input v-model="form.personal_history" type="textarea" :rows="2" maxlength="4000" />
+          <el-input v-model="form.personal_history" type="textarea" :rows="2" maxlength="4000" :disabled="saving" />
         </el-form-item>
         <el-form-item :label="CASE_FIELD_LABELS.family_history" class="ca-form-grid-full">
-          <el-input v-model="form.family_history" type="textarea" :rows="2" maxlength="4000" />
+          <el-input v-model="form.family_history" type="textarea" :rows="2" maxlength="4000" :disabled="saving" />
         </el-form-item>
         <el-form-item label="预防接种史（每行一项或逗号分隔）" class="ca-form-grid-full">
-          <el-input v-model="form.immunizations" type="textarea" :rows="2" placeholder="例如：乙肝疫苗；如明确无接种史请留空并选择“明确为无”" />
+          <el-input v-model="form.immunizations" type="textarea" :rows="2" placeholder="例如：乙肝疫苗；如明确无接种史请留空并选择“明确为无”" :disabled="saving" />
           <div class="list-state-row">
             <span class="ca-meta">字段状态</span>
-            <el-select v-model="form.listStates.immunizations" size="small" style="width: 200px">
+            <el-select v-model="form.listStates.immunizations" size="small" style="width: 200px" :disabled="saving" @change="onListStateChange('immunizations')">
               <el-option v-for="item in LIST_STATE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
+            <span v-if="form.listStates.immunizations === 'KNOWN_NONE'" class="ca-meta">保存时忽略并清空上方文本</span>
           </div>
         </el-form-item>
         <el-form-item :label="CASE_FIELD_LABELS.history_summary" class="ca-form-grid-full">
-          <el-input v-model="form.history_summary" type="textarea" :rows="2" maxlength="4000" />
+          <el-input v-model="form.history_summary" type="textarea" :rows="2" maxlength="4000" :disabled="saving" />
         </el-form-item>
         <el-form-item label="修改原因（必填）" class="ca-form-grid-full" required>
-          <el-input v-model="form.reason" maxlength="500" placeholder="例如：核对患者身份与过敏史" />
+          <el-input v-model="form.reason" maxlength="500" placeholder="例如：核对患者身份与过敏史" :disabled="saving" />
         </el-form-item>
       </div>
     </el-form>
@@ -161,6 +164,12 @@ function normalizeListState(state) {
 function normalizeAge(value) {
   const num = Number(value)
   return Number.isFinite(num) && num > 0 ? num : null
+}
+
+function onListStateChange(field) {
+  if (form.listStates[field] === 'KNOWN_NONE') {
+    form[field] = ''
+  }
 }
 
 function resetForm() {
@@ -283,13 +292,20 @@ function submit() {
 
   // 列表字段（过敏史、慢病史、预防接种史）
   for (const field of ARRAY_FIELDS) {
-    const nextList = splitListInput(form[field])
     let state = normalizeListState(form.listStates[field])
-    if (state === 'AVAILABLE' && nextList.length === 0) {
-      editError.value = `“${CASE_FIELD_LABELS[field]}”标记为“已提供”时必须填写内容；若明确没有请选择“明确为无”`
-      return
+    let nextList
+    if (state === 'KNOWN_NONE') {
+      // “明确为无”以字段状态为准：忽略并清空文本残留，不能被残留文本反转成 AVAILABLE。
+      nextList = []
+      form[field] = ''
+    } else {
+      nextList = splitListInput(form[field])
+      if (state === 'AVAILABLE' && nextList.length === 0) {
+        editError.value = `“${CASE_FIELD_LABELS[field]}”标记为“已提供”时必须填写内容；若明确没有请选择“明确为无”`
+        return
+      }
+      if (nextList.length > 0) state = 'AVAILABLE'
     }
-    if (nextList.length > 0) state = 'AVAILABLE'
     const contentChanged = JSON.stringify(nextList) !== JSON.stringify(base.arrays[field])
     const stateChanged = state !== base.listStates[field]
     if (contentChanged || stateChanged) {
