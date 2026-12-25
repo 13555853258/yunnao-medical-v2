@@ -111,6 +111,21 @@ afterEach(() => {
 })
 
 describe('首页本次就诊引导', () => {
+  it('shows a check-in shortcut for today’s unchecked appointment', async () => {
+    vi.mocked(listOwnAppointments).mockResolvedValue([{ ...firstAppointment, checked_in_at_ms: null }])
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+
+    expect(wrapper.get('.guide-status').text()).toBe('待报到')
+    expect(wrapper.get('.guide-title').text()).toBe('今日就诊')
+    expect(wrapper.get('.guide-time').text()).toBe('2026-12-24 上午')
+    const link = wrapper.get('navigator.guide-detail-link')
+    expect(link.text()).toBe('前往报到')
+    expect(link.attributes('url')).toBe('/pages/registrations/detail?id=APPT_1')
+    expect(getAppointmentQueue).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('优先展示叫号、当前号、前方人数和预计等待，并复用诊室 target 导航', async () => {
     vi.mocked(shouldNotifyQueueCall).mockReturnValueOnce(true).mockReturnValue(false)
     const wrapper = mount(PatientVisitGuidance)

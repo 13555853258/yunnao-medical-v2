@@ -26,10 +26,10 @@
             :placeholder="selectedMedicines.length ? '搜索另一种药品，可用于合用问题' : '输入通用名、商品名或药品别名'"
             @confirm="searchMedicines"
           />
-          <button class="primary-button search-button" :loading="searching" :disabled="searching || recognizing" @tap="searchMedicines">搜索</button>
+          <button class="primary-button search-button" :loading="searching" :disabled="searching || choosingPhoto || recognizing" @tap="searchMedicines">搜索</button>
         </view>
         <view class="search-actions">
-          <button class="outline-button photo-button" :loading="recognizing" :disabled="recognizing || searching" @tap="chooseAndRecognize">拍药盒识别</button>
+          <button class="outline-button photo-button" :disabled="choosingPhoto || recognizing || searching" @tap="chooseAndRecognize">{{ recognizing ? '正在识别…' : '拍药盒识别' }}</button>
           <text class="hint">也可以直接输入药名。可确认一种药品，或再添加第二种药品提问。</text>
         </view>
         <text v-if="recognitionMessage" class="hint recognition-message">{{ recognitionMessage }}</text>
@@ -43,7 +43,7 @@
             </view>
             <button
               class="outline-button select-button"
-              :disabled="selectedMedicines.length >= 2 || isSelected(medicine.id)"
+              :disabled="recognizing || selectedMedicines.length >= 2 || isSelected(medicine.id)"
               @tap="selectMedicine(medicine)"
             >{{ isSelected(medicine.id) ? '已选择' : selectedMedicines.length >= 2 ? '最多选两种' : '确认药品' }}</button>
           </view>
@@ -94,10 +94,6 @@
               <text v-if="!medicineSections(detailById[summary.id]).length" class="empty-copy">其他药品说明暂未提供。</text>
             </view>
 
-            <view class="source-block">
-              <view class="source-label source-label-row"><text>资料来源</text><text>{{ detailById[summary.id].source_title }}</text></view>
-              <text v-if="detailById[summary.id].source_note" class="source-note" selectable>{{ detailById[summary.id].source_note }}</text>
-            </view>
           </template>
         </view>
       </view>
@@ -137,13 +133,6 @@
             {{ item.reply.answer_status === 'ANSWERED' ? '已根据药品资料回答' : '已审核资料不足' }}
           </view>
           <text class="answer-copy" selectable>{{ item.reply.answer }}</text>
-          <view v-if="item.reply.sources.length" class="answer-sources">
-            <text class="source-label">回答来源</text>
-            <view v-for="(source, sourceIndex) in item.reply.sources" :key="`${source.medicine_id}-${source.version}-${sourceIndex}`" class="answer-source">
-              <view class="answer-source-heading"><text>{{ source.generic_name }}</text><text>{{ source.title }}</text></view>
-              <text v-if="source.note" class="source-note">{{ source.note }}</text>
-            </view>
-          </view>
         </view>
       </view>
     </template>
@@ -195,6 +184,7 @@ const openSections = ref<Record<string, boolean>>({})
 const searchError = ref('')
 const searched = ref(false)
 const searching = ref(false)
+const choosingPhoto = ref(false)
 const recognizing = ref(false)
 const recognitionMessage = ref('')
 const questionText = ref('')
@@ -203,6 +193,7 @@ const asking = ref(false)
 const answers = ref<AnswerEntry[]>([])
 const suggestedQuestions = [
   '这个药是治疗什么的？',
+  '有什么不良反应？',
   '5 岁孩子能不能使用？',
   '需要饭前还是饭后服用？',
   '两种药能不能一起使用？',
@@ -216,7 +207,7 @@ function requireLogin() {
 
 async function searchMedicines() {
   const query = searchText.value.trim()
-  if (!query || searching.value || recognizing.value) return
+  if (!query || searching.value || choosingPhoto.value || recognizing.value) return
   if (!requireLogin()) return
   searching.value = true
   searched.value = true
@@ -233,39 +224,44 @@ async function searchMedicines() {
 }
 
 function chooseAndRecognize() {
-  if (searching.value || recognizing.value || !requireLogin()) return
+  if (searching.value || choosingPhoto.value || recognizing.value || !requireLogin()) return
+  choosingPhoto.value = true
   uni.chooseImage({
     count: 1,
     sizeType: ['compressed'],
     sourceType: ['camera', 'album'],
-    success: async result => {
+    success: result => {
+      choosingPhoto.value = false
       const imagePath = result.tempFilePaths?.[0]
       if (!imagePath) {
         recognitionMessage.value = '没有取得照片。你可以重拍，也可以直接输入药品名称。'
         return
       }
-      recognizing.value = true
-      recognitionMessage.value = ''
-      searchError.value = ''
-      searchResults.value = []
-      searched.value = false
-      try {
-        const response = await recognizeMedicinePhoto(imagePath)
-        if (response.status === 'CANDIDATES') searchResults.value = response.candidates
-        recognitionMessage.value = response.message
-      } catch (error) {
-        recognitionMessage.value = error instanceof Error
-          ? error.message
-          : '照片识别暂不可用，你可以直接输入药品名称。'
-      } finally {
-        recognizing.value = false
-      }
+      void recognizePhoto(imagePath)
     },
     fail: result => {
+      choosingPhoto.value = false
       if (result.errMsg?.toLowerCase().includes('cancel')) return
       recognitionMessage.value = '暂时无法打开相机或相册。你可以直接输入药品名称。'
     },
   })
+}
+
+async function recognizePhoto(imagePath: string) {
+  recognizing.value = true
+  try {
+    const response = await recognizeMedicinePhoto(imagePath)
+    searchResults.value = response.status === 'CANDIDATES' ? response.candidates : []
+    searched.value = false
+    searchError.value = ''
+    recognitionMessage.value = response.message
+  } catch (error) {
+    recognitionMessage.value = error instanceof Error
+      ? error.message
+      : '照片识别暂不可用，你可以直接输入药品名称。'
+  } finally {
+    recognizing.value = false
+  }
 }
 
 function isSelected(id: string) {
@@ -327,16 +323,16 @@ function medicineSections(medicine: PublishedMedicineKnowledge): MedicineSection
     const line = value?.trim()
     return line ? { key, label, lines: [line] } : null
   }
-  const interactionRules = medicine.interactions?.map(rule => `${rule.related_generic_name}（${rule.level}）：${rule.description}【${rule.source_title}】`) || []
+  const interactionRules = medicine.interactions?.map(rule => `${rule.related_generic_name}（${rule.level}）：${rule.description}`) || []
 
   return [
     listSection('uses', '常见用途', medicine.common_uses),
-    textSection('pediatric', '儿童用药说明', medicine.pediatric_guidance),
-    textSection('contraindications', '禁忌', medicine.contraindications),
+    textSection('adverse-reactions', '不良反应', medicine.adverse_reactions),
+    textSection('contraindications', '用药禁忌', medicine.contraindications),
     textSection('precautions', '注意事项', medicine.precautions),
+    textSection('pediatric', '儿童用药', medicine.pediatric_guidance),
     textSection('storage', '储存要求', medicine.storage),
-    ...(interactionRules.length ? [{ key: 'interaction-rules', label: '已登记的相互作用', lines: interactionRules }] : []),
-    textSection('interactions', '药物相互作用说明', medicine.interaction_notes),
+    listSection('interactions', '药物相互作用', [medicine.interaction_notes || '', ...interactionRules]),
   ].filter((section): section is MedicineSection => Boolean(section))
 }
 
@@ -385,7 +381,7 @@ onShow(() => {
 .intro { display: flex; flex-direction: column; gap: 10rpx; margin-bottom: 18rpx; padding: 25rpx 24rpx; border: 1rpx solid #d5dad6; border-left: 6rpx solid #477f6b; border-radius: 8rpx; background: #fff; }
 .eyebrow { color: #477f6b; font-size: 21rpx; font-weight: 700; }
 .title { color: #202621; font-size: 38rpx; font-weight: 800; }
-.intro-copy, .hint, .section-subtitle, .medicine-meta, .source-note { color: #4d5751; font-size: 24rpx; line-height: 1.55; }
+.intro-copy, .hint, .section-subtitle, .medicine-meta { color: #4d5751; font-size: 24rpx; line-height: 1.55; }
 .state-card, .panel { margin-bottom: 16rpx; padding: 22rpx; border: 1rpx solid #d5dad6; border-radius: 8rpx; background: #fff; }
 .state-card { color: #4d5751; font-size: 26rpx; line-height: 1.6; }
 .login-link, .text-button { display: inline-block; margin-top: 10rpx; color: #477f6b; font-size: 25rpx; }
@@ -395,7 +391,7 @@ onShow(() => {
 .search-row, .question-row { display: flex; align-items: stretch; gap: 12rpx; margin-top: 16rpx; }
 .search-actions { display: flex; align-items: center; gap: 14rpx; margin-top: 14rpx; }
 .search-actions .hint { flex: 1; margin-top: 0; }
-.photo-button { flex: none; }
+.photo-button { flex: none; width: 188rpx; padding: 0; }
 .recognition-message { margin-top: 8rpx; }
 .search-input, .question-input { flex: 1; min-width: 0; height: 72rpx; box-sizing: border-box; padding: 0 17rpx; border: 1rpx solid #cfd8d2; border-radius: 6rpx; background: #fff; color: #202621; font-size: 25rpx; }
 .primary-button, .outline-button { height: 72rpx; margin: 0; padding: 0 20rpx; border-radius: 6rpx; font-size: 25rpx; line-height: 70rpx; }
@@ -421,8 +417,7 @@ onShow(() => {
 .remove-button { flex: none; margin: 0; padding: 0 12rpx; border: 1rpx solid #d5dad6; border-radius: 5rpx; background: #fff; color: #4d5751; font-size: 22rpx; line-height: 48rpx; }
 .inline-state { display: flex; align-items: center; gap: 10rpx; margin-top: 17rpx; color: #4d5751; font-size: 24rpx; }
 .directions-block { margin-top: 18rpx; padding: 17rpx; border-left: 5rpx solid #477f6b; background: #f5f7f5; }
-.directions-label, .source-label { display: block; color: #477f6b; font-size: 23rpx; font-weight: 750; }
-.source-label-row { display: flex; flex-wrap: wrap; gap: 6rpx 12rpx; }
+.directions-label { display: block; color: #477f6b; font-size: 23rpx; font-weight: 750; }
 .directions-copy { display: block; margin-top: 8rpx; color: #202621; font-size: 27rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-list { margin-top: 15rpx; border-top: 1rpx solid #e6e9e6; }
 .detail-item { border-bottom: 1rpx solid #e6e9e6; }
@@ -430,8 +425,6 @@ onShow(() => {
 .detail-toggle::after { border: 0; }
 .toggle-icon { width: 28rpx; height: 28rpx; flex: none; display: block; }
 .detail-content { display: flex; flex-direction: column; gap: 8rpx; padding: 0 0 17rpx; color: #4d5751; font-size: 24rpx; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.source-block { margin-top: 16rpx; padding-top: 14rpx; border-top: 1rpx solid #e6e9e6; }
-.source-note { display: block; margin-top: 6rpx; }
 .ask-panel { margin-top: 22rpx; }
 .suggestions { display: flex; flex-wrap: wrap; gap: 9rpx; margin-top: 16rpx; }
 .suggestion { margin: 0; padding: 9rpx 13rpx; border: 1rpx solid #d5dad6; border-radius: 5rpx; background: #fff; color: #477f6b; font-size: 22rpx; line-height: 1.4; }
@@ -446,7 +439,4 @@ onShow(() => {
 .answered { background: #e8f2ec; color: #477f6b; }
 .insufficient { background: #f8f0e5; color: #8a5a1e; }
 .answer-copy { display: block; margin-top: 12rpx; color: #202621; font-size: 26rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-.answer-sources { margin-top: 16rpx; padding-top: 13rpx; border-top: 1rpx solid #e6e9e6; }
-.answer-source { display: flex; flex-direction: column; gap: 5rpx; margin-top: 10rpx; color: #4d5751; font-size: 23rpx; line-height: 1.5; }
-.answer-source-heading { display: flex; flex-wrap: wrap; gap: 4rpx 10rpx; }
 </style>

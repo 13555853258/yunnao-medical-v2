@@ -38,7 +38,7 @@
       <view class="heading">
         <view class="heading-copy">
           <text class="title">处方 {{ formatCareId(prescription.id, 'RX') }}</text>
-          <text class="metadata">{{ prescription.doctorName || '医生' }}　{{ prescription.createTime?.slice(0, 10) || '暂无时间' }}{{ prescription.demo ? '　演示数据' : '' }}</text>
+          <text class="metadata">{{ prescription.doctorName || '医生' }}　{{ prescription.createTime?.slice(0, 10) || '暂无时间' }}</text>
         </view>
         <text class="status" :class="{ done: prescription.status === '已发药', pending: !prescription.status || prescription.status === '待发药' }">
           {{ prescription.status || '待发药' }}

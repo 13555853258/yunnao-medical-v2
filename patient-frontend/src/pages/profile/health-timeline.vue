@@ -32,7 +32,7 @@
           </navigator>
           <text v-else>{{ records.prescriptions.failed ? '处方暂时无法加载' : loading ? '正在读取处方…' : '暂无用药记录' }}</text>
           <view v-if="latestMedication" class="metadata">
-            <text>记录来源 {{ formatPatientDate(latestMedication.date) }}处方</text><text v-if="latestMedication.demo" class="demo-tag">演示数据</text>
+            <text>记录来源 {{ formatPatientDate(latestMedication.date) }}处方</text>
           </view>
         </view>
       </view>
@@ -51,7 +51,7 @@
         <view class="date-records">
           <navigator v-for="event in group.items" :key="event.key" :url="event.url" class="event">
             <view class="event-info">
-              <view class="kind-row"><text class="kind">{{ event.sourceLabel }}</text><text v-if="event.demo" class="demo-tag">演示数据</text></view>
+              <text class="kind">{{ event.sourceLabel }}</text>
               <text class="event-title">{{ event.title }}</text>
               <text v-if="event.detail" class="metadata">{{ event.detail }}</text>
             </view>
@@ -197,10 +197,8 @@ onShow(() => {
 .summary-row { padding: 15rpx 0; border-top: 1rpx solid var(--yn-line); font-size: 27rpx; line-height: 1.55; overflow-wrap: anywhere; }
 .summary-row:last-child { padding-bottom: 4rpx; }
 .label, .metadata { display: block; color: var(--yn-muted); }
-.metadata { display: flex; align-items: baseline; gap: 8rpx; }
 .label { margin-bottom: 5rpx; font-size: 24rpx; }
 .medication-link { display: inline-flex; align-items: center; gap: 4rpx; color: var(--yn-accent-hover); }
-.demo-tag { color: #8a968f; font-size: 20rpx; font-weight: 500; }
 .metadata { margin-top: 5rpx; font-size: 23rpx; line-height: 1.45; }
 .timeline-heading { margin: 28rpx 0 14rpx; }
 .date-group { margin-top: 16rpx; }
@@ -209,7 +207,6 @@ onShow(() => {
 .event { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 14rpx 12rpx; border-bottom: 1rpx solid var(--yn-line); }
 .event-info { flex: 1; min-width: 0; }
 .kind, .event-title { display: block; overflow-wrap: anywhere; }
-.kind-row { display: flex; align-items: baseline; gap: 8rpx; }
 .kind { color: var(--yn-accent-hover); font-size: 23rpx; font-weight: 650; }
 .event-title { margin-top: 4rpx; font-size: 28rpx; font-weight: 700; line-height: 1.45; }
 .arrow { flex: none; width: 28rpx; height: 28rpx; }

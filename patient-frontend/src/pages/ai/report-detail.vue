@@ -12,7 +12,7 @@
           <text class="title">{{ displayReportName }}报告解读</text>
           <text class="number">检查编号：{{ reportIdLabel }}</text>
         </view>
-        <text class="status">{{ report.demo ? '演示数据' : USE_UNIFIED_GATEWAY ? '已提供解读' : 'AI已解读' }}</text>
+        <text class="status">{{ report.demo ? '样例解读' : USE_UNIFIED_GATEWAY ? '已提供解读' : 'AI已解读' }}</text>
       </view>
 
       <view class="summary-card danger">

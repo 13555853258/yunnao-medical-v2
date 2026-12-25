@@ -4,14 +4,18 @@ import { requestGateway } from '@/utils/request'
 import Reports from '@/pages/reports/list.vue'
 import Detail from '@/pages/reports/detail.vue'
 
-const hooks = vi.hoisted(() => ({ hidden: () => {}, show: () => {} }))
+const hooks = vi.hoisted(() => ({
+  hidden: () => {},
+  show: () => {},
+  query: {} as Record<string, string>,
+}))
 vi.mock('@/utils/patient-api-config', () => ({
   USE_UNIFIED_GATEWAY: true,
   PATIENT_TOKEN_KEY: 'patient',
 }))
 vi.mock('@/utils/request', () => ({ requestGateway: vi.fn() }))
 vi.mock('@dcloudio/uni-app', () => ({
-  onLoad: (cb: (args: object) => void) => cb({ examId: 'EXAM_1', encounterId: 'ENC_2' }),
+  onLoad: (cb: (args: object) => void) => cb({ examId: 'EXAM_1', encounterId: 'ENC_2', ...hooks.query }),
   onShow: (cb: () => void) => {
     hooks.show = cb
     cb()
@@ -29,6 +33,29 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   fetch.mockReset()
+  hooks.query = {}
+})
+
+it('aligns archived measurements and their full reference ranges in separate columns', async () => {
+  hooks.query = { examId: '', id: 'RPT_DEMO_002' }
+  fetch.mockResolvedValueOnce({
+    id: 'RPT_DEMO_002', status: 'COMPLETED', item_name: '电解质检验',
+    result: '血钾(K)：6.2 mmol/L，参考范围 3.5–5.3 mmol/L，偏高；血钠(Na)：140 mmol/L，参考范围 137–147 mmol/L，正常',
+  })
+  const page = mount(Detail, { global: { stubs } })
+  await flushPromises()
+
+  expect(fetch).toHaveBeenCalledWith({ url: '/v1/ai-triage/examinations/RPT_DEMO_002' })
+  expect(page.get('.result-header').findAll('text').map(cell => cell.text())).toEqual(['指标', '结果', '参考范围'])
+  const rows = page.findAll('.result-row')
+  expect(rows).toHaveLength(2)
+  expect(rows[0].get('.result-value').text()).toBe('6.2 mmol/L')
+  expect(rows[0].get('.result-status.high').text()).toBe('偏高')
+  expect(rows[0].get('.result-reference').text()).toBe('3.5–5.3 mmol/L')
+  expect(rows[1].get('.result-status.normal').text()).toBe('正常')
+  expect(rows[1].get('.result-reference').text()).toBe('137–147 mmol/L')
+  expect(page.get('.interpret-button').text()).toBe('报告解读')
+  page.unmount()
 })
 
 it('filters reports to the booking encounter and opens a real exam instead of a snapshot', async () => {

@@ -16,7 +16,6 @@ import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { useAuthStore } from '@/stores/auth'
 import { doctorAvatarUrl } from '@/utils/doctor-avatar'
-import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
 import {
   listGatewayTriageFeedbackCandidates, saveGatewayTriageFeedback,
 } from '@/api/gateway-triage'
@@ -126,7 +125,6 @@ function doctorCard(doctor: Doctor, departmentName: string): TeammateDoctor {
   return {
     ...doctor,
     avatar: doctorAvatarUrl(doctor.id, avatar, API_BASE_URL),
-    fee: doctor.fee ?? DEMO_REGISTRATION_FEE_CNY,
     hospital: '云脑医疗，' + departmentName,
     dept: departmentName,
     intro: doctor.introduction || doctor.specialty || '门诊医生',
@@ -146,7 +144,6 @@ function mapTriageDoctor(
     name: slot.doctorName,
     avatar: doctorAvatarUrl(slot.doctorId, avatar, API_BASE_URL),
     title: slot.title || doctor?.title || '',
-    fee: doctor?.fee ?? DEMO_REGISTRATION_FEE_CNY,
     departmentName: doctor?.departmentName || departmentName,
     specialty: doctor?.specialty || '',
     introduction: doctor?.introduction || '',

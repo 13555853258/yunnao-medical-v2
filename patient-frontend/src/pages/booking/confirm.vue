@@ -46,7 +46,7 @@
         </view>
         <view class="appointment-row">
           <text class="row-label">挂号费用</text>
-          <text class="row-value fee-value">￥{{ doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
+          <text class="row-value fee-value">{{ registrationFeeText(selectedAvailability.registrationFeeCents, doctor.fee) || "暂未提供" }}</text>
         </view>
       </view>
 
@@ -96,7 +96,7 @@
                 {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
               </text>
             </view>
-            <text class="slot-fee">￥{{ doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
+            <text v-if="item.registrationFeeCents != null || doctor.fee != null" class="slot-fee">{{ registrationFeeText(item.registrationFeeCents, doctor.fee) }}</text>
             <text class="slot-action">{{ item.remaining > 0 ? (selectedAvailability === item ? '已选择' : '选择') : '约满' }}</text>
           </view>
           <view v-if="!visibleAvailability.length" class="empty-state">
@@ -155,12 +155,12 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { appointmentDetailUrl, createGatewayBooking, getGatewayDoctorBooking, hospitalDate, newBookingRequestId } from '@/api/gateway-triage'
 import type { BookingAvailability } from '@/api/gateway-triage'
-import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { createRegistration, getDoctorDetail, getDoctorSchedule } from '@/api/patient'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { doctorAvatarUrl } from '@/utils/doctor-avatar'
+import { registrationFeeText } from '@/utils/registration-fee'
 import { getPatientHealthInfo } from '@/utils/patient-health-profile'
 import { useAuthStore } from '@/stores/auth'
 

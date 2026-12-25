@@ -68,13 +68,15 @@ afterEach(() => vi.useRealTimers())
 describe('联合网关导诊和挂号', () => {
   it('同日同时段的多条号源中使用患者选中的真实编号，重试复用请求 ID', async () => {
     respond({ doctors: [{ doctor_id: slot.doctor_id, name: slot.doctor_name, department: slot.department }] })
-    respond({ slots: [{ ...slot, slot_id: 'SLOT_OTHER', remaining: 7 }, slot] })
+    respond({ slots: [{ ...slot, slot_id: 'SLOT_OTHER', remaining: 7, registration_fee_cents: 6200 },
+      { ...slot, registration_fee_cents: 3655 }] })
     respond({}, 503, 50301)
     respond(appointment)
 
     const wrapper = mount(BookingConfirm, { global: { stubs: { 'scroll-view': true } } })
     await flushPromises()
     expect(wrapper.text()).toContain('剩余 3 个')
+    expect(wrapper.get('.fee-value').text()).toBe('￥36.55')
 
     await wrapper.get('.submit-button').trigger('tap')
     await flushPromises()
@@ -131,9 +133,10 @@ describe('联合网关导诊和挂号', () => {
     wrapper.unmount()
   })
 
-  it('导诊号源卡片显示演示挂号费', async () => {
+  it('导诊号源与确认页展示网关金额，并区分零元和未提供金额', async () => {
     respond({
-      session_id: triageSessionId, state: 'SELECT_SLOT', department: '内科', slots: [slot], booking: null,
+      session_id: triageSessionId, state: 'SELECT_SLOT', department: '内科', booking: null,
+      slots: [{ ...slot, registration_fee_cents: 0 }, { ...slot, slot_id: 'SLOT_UNPRICED' }],
     })
 
     const page = mount(TriagePage)
@@ -141,7 +144,12 @@ describe('联合网关导诊和挂号', () => {
     await page.get('.composer .primary').trigger('tap')
     await flushPromises()
 
-    expect(page.text()).toContain('挂号费 ￥35')
+    const [free, unpriced] = page.findAll('.slot')
+    expect(free.text()).toContain('挂号费 ￥0.00')
+    expect(unpriced.text()).not.toContain('挂号费')
+    await free.trigger('tap')
+    await page.get('.options .primary').trigger('tap')
+    expect(page.get('.confirmation-fee').text()).toBe('挂号费 ￥0.00')
     page.unmount()
   })
 
@@ -159,7 +167,7 @@ describe('联合网关导诊和挂号', () => {
     await page.get('.slot').trigger('tap')
     await page.get('.options .primary').trigger('tap')
     expect(page.text()).toContain('请核对预约信息')
-    expect(page.text()).toContain('挂号费 ￥35')
+    expect(page.get('.confirmation-fee').text()).toBe('挂号费 暂未提供')
     await page.get('.confirmation-panel .primary').trigger('tap')
     await flushPromises()
 

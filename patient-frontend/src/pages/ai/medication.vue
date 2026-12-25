@@ -29,7 +29,7 @@
             <text class="rx-status" :class="{ ready: item.status === '已发药' }">{{ item.status || '待处理' }}</text>
           </view>
           <text class="rx-drugs">{{ prescriptionMedicineNames(item) }}</text>
-          <text class="rx-meta">{{ formatDate(item.createTime) }}　{{ formatCareId(item.id, 'RX') }}{{ item.demo ? '（演示数据）' : '' }}</text>
+          <text class="rx-meta">{{ formatDate(item.createTime) }}　{{ formatCareId(item.id, 'RX') }}</text>
         </view>
         <text class="rx-arrow">{{ item.status === '已发药' ? '查看说明' : '待发药' }}</text>
       </view>

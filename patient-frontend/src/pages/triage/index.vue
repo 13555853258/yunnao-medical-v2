@@ -23,7 +23,7 @@
           <text class="slot-name">{{ slot.doctorName }} {{ slot.title || '' }}</text>
           <view class="slot-meta">
             <text class="muted">{{ slot.date }}　{{ slot.timeSlot }}</text>
-            <text class="slot-fee">挂号费 ￥{{ DEMO_REGISTRATION_FEE_CNY }}</text>
+            <text v-if="slot.registrationFeeCents != null" class="slot-fee">挂号费 {{ registrationFeeText(slot.registrationFeeCents) }}</text>
           </view>
         </view>
         <text class="remaining">余 {{ slot.remaining }} 号</text>
@@ -39,7 +39,7 @@
       <view v-if="confirmationOpen && selectedSlot" class="confirmation-panel">
         <text class="confirmation-title">请核对预约信息</text>
         <text>{{ selectedSlot.doctorName }}　{{ selectedSlot.date }} {{ selectedSlot.timeSlot }}</text>
-        <text class="confirmation-fee">挂号费 ￥{{ DEMO_REGISTRATION_FEE_CNY }}</text>
+        <text class="confirmation-fee">挂号费 {{ registrationFeeText(selectedSlot.registrationFeeCents) || "暂未提供" }}</text>
         <view class="confirmation-actions">
           <button class="secondary" :disabled="busy || pendingConfirmation" @tap="cancelConfirmation">返回修改</button>
           <button class="primary" :loading="busy" :disabled="busy || recording || transcribing" @tap="confirm">
@@ -93,11 +93,11 @@ import {
   appointmentDetailUrl, confirmGatewayTriage, sendGatewayTriageMessage, transcribeGatewayTriageAudio,
 } from '@/api/gateway-triage'
 import type { BookingReply } from '@/api/gateway-triage'
-import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
 import { confirmTriageAppointment, sendTriageMessage, triageDisplayText } from '@/api/patient'
 import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { startTriageRecording } from './voice-recorder'
 import { renderTriageRichText } from '@/utils/triage-rich-text'
+import { registrationFeeText } from '@/utils/registration-fee'
 
 const first = { role: 'agent', text: '你好。你哪里不舒服？可以说说症状和大概持续多久。' }
 const history = ref([first])

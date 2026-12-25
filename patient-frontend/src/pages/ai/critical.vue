@@ -17,7 +17,7 @@
         <view class="alarm"><image class="care-icon" src="/static/icons/care/alert-triangle.svg" mode="aspectFit" aria-hidden="true" /></view>
         <view class="head-main">
           <text class="warning-title">{{ criticalTitle(item.criticalItems) }}</text>
-          <text class="warning-time">{{ formatTime(item.createTime) }}{{ item.demo ? '（演示数据）' : '' }}</text>
+          <text class="warning-time">{{ formatTime(item.createTime) }}{{ item.demo ? '（样例提醒）' : '' }}</text>
         </view>
         <text class="status" :class="item.status">{{ statusText(item.status) }}</text>
       </view>

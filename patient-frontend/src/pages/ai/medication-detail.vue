@@ -13,7 +13,7 @@
           <text class="sheet-number">处方编号：{{ formatCareId(guide.prescriptionId, 'RX') }}</text>
         </view>
         <view class="status-wrap">
-          <text class="ai-live" :class="{ fallback: !USE_UNIFIED_GATEWAY && !guide.aiGenerated }">{{ USE_UNIFIED_GATEWAY ? (guide.demo ? '演示数据' : '随处方提供') : (guide.source || 'AI实时生成') }}</text>
+          <text class="ai-live" :class="{ fallback: !USE_UNIFIED_GATEWAY && !guide.aiGenerated }">{{ USE_UNIFIED_GATEWAY ? (guide.demo ? '样例说明' : '随处方提供') : (guide.source || 'AI实时生成') }}</text>
           <text class="status">{{ guide.prescriptionStatus || '已生成' }}</text>
         </view>
       </view>
@@ -103,7 +103,7 @@
     <view v-if="printPreview && guide" class="print-mask">
       <view class="print-sheet">
         <view class="print-brand"><text>云脑诊疗</text><b>患者用药指导单</b></view>
-        <text class="print-code">处方 {{ formatCareId(guide.prescriptionId, 'RX') }}{{ guide.demo ? '（演示数据）' : '' }}</text>
+        <text class="print-code">处方 {{ formatCareId(guide.prescriptionId, 'RX') }}{{ guide.demo ? '（样例说明）' : '' }}</text>
         <view class="print-patient">{{ guide.patientName }}　{{ guide.patientGender }}　{{ guide.patientAge }}岁</view>
         <view v-for="(medicine, index) in guide.medications" :key="index" class="print-medicine">
           <b>{{ index + 1 }}. {{ medicine.name }}（{{ medicine.specification }}）</b>

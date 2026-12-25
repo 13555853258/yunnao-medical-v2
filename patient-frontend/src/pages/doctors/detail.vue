@@ -61,7 +61,7 @@
                 {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
               </text>
             </view>
-            <text class="slot-fee">￥{{ doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
+            <text v-if="item.registrationFeeCents != null || doctor.fee != null" class="slot-fee">{{ registrationFeeText(item.registrationFeeCents, doctor.fee) }}</text>
             <button
               class="book-button"
               :disabled="item.remaining <= 0"
@@ -84,13 +84,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { DEMO_REGISTRATION_FEE_CNY } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { bookingConfirmationUrl, getGatewayDoctorBooking } from '@/api/gateway-triage'
 import type { BookingAvailability } from '@/api/gateway-triage'
 import { getDoctorDetail, getDoctorSchedule } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { doctorAvatarUrl } from '@/utils/doctor-avatar'
+import { registrationFeeText } from '@/utils/registration-fee'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
 const doctor = ref<DirectoryDoctor>()

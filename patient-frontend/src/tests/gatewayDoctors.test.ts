@@ -18,7 +18,7 @@ describe('joint gateway doctor directory', () => {
 
     expect(requestGateway).toHaveBeenCalledWith({ url: '/v1/doctors' })
     expect(gatewayDepartmentNames(doctors)).toEqual(['内科'])
-    expect(doctors[0]).toEqual({ id: 'DOC_002', name: '林医生', avatar: '/static/teammate/doctor/d2.jpg', departmentName: '内科', title: '主治医师', specialty: '消化系统', introduction: '医生介绍', fee: 35 })
+    expect(doctors[0]).toEqual({ id: 'DOC_002', name: '林医生', avatar: '/static/teammate/doctor/d2.jpg', departmentName: '内科', title: '主治医师', specialty: '消化系统', introduction: '医生介绍' })
     expect(doctors[1]?.specialty).toBe('')
   })
 

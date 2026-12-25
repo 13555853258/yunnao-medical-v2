@@ -1,15 +1,15 @@
 <template>
-  <section class="knowledge-page">
-    <header class="heading">
-      <div>
+  <section class="knowledge-library">
+    <header class="knowledge-header">
+      <div class="knowledge-header-copy">
         <h1>药品知识库</h1>
-        <p>维护患者用药查询内容。管理员核对资料后可直接发布到患者端。</p>
+        <p>核对药品资料并发布到患者端用药助手。</p>
       </div>
-      <div class="heading-actions">
-        <el-button @click="downloadMedicineKnowledgeCsvTemplate">下载 CSV 模板</el-button>
-        <el-button :loading="importing" @click="openImport">导入 CSV</el-button>
+      <div class="knowledge-header-actions">
+        <el-button :icon="Download" @click="downloadMedicineKnowledgeCsvTemplate">下载 CSV 模板</el-button>
+        <el-button :icon="Upload" :loading="importing" @click="openImport">导入 CSV</el-button>
         <input ref="fileInput" class="file-input" type="file" accept=".csv,text/csv" @change="handleImportFile" />
-        <el-button type="primary" @click="openEditor()">新增药品知识</el-button>
+        <el-button type="primary" :icon="Plus" @click="openEditor()">新增药品知识</el-button>
       </div>
     </header>
 
@@ -24,32 +24,47 @@
       @close="importResult = null"
     />
 
-    <el-table v-loading="loading" :data="articles" row-key="id" empty-text="暂无药品知识">
-      <el-table-column label="药品" min-width="230">
-        <template #default="{ row }">
-          <strong>{{ row.generic_name }}</strong>
-          <small>{{ [row.strength, row.dosage_form].filter(Boolean).join(' ') || '规格与剂型未填写' }}</small>
-          <small v-if="row.brand_names.length">商品名：{{ row.brand_names.join('、') }}</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="版本及发布状态" min-width="190">
-        <template #default="{ row }">
-          <span>第 {{ row.version }} 版，{{ statusName[row.status as ManagedMedicineKnowledge['status']] }}</span>
-          <small v-if="row.published_version">患者端可见第 {{ row.published_version }} 版</small>
-        </template>
-      </el-table-column>
-      <el-table-column label="来源" min-width="180">
-        <template #default="{ row }">{{ row.source_title }}</template>
-      </el-table-column>
-      <el-table-column label="操作" min-width="250" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openEditor(row)">{{ canEdit(row) ? '编辑' : '查看' }}</el-button>
-          <el-button v-if="row.status === 'DRAFT'" link type="primary" :disabled="busy" @click="publish(row)">发布到患者端</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <section class="knowledge-list" aria-labelledby="medicine-list-title">
+      <div class="knowledge-list-head">
+        <h2 id="medicine-list-title" class="knowledge-list-title">药品条目</h2>
+        <span v-if="!loading && !error" class="knowledge-count">共 {{ articles.length }} 条</span>
+      </div>
+      <el-table class="knowledge-table" v-loading="loading" :data="articles" row-key="id" empty-text="暂无药品知识">
+        <el-table-column label="药品" min-width="214">
+          <template #default="{ row }">
+            <div class="knowledge-entry">
+              <strong class="knowledge-entry-title" :title="row.generic_name">{{ row.generic_name }}</strong>
+              <div class="knowledge-meta">
+                <span class="knowledge-ellipsis" :title="[row.strength, row.dosage_form].filter(Boolean).join(' ')">{{ [row.strength, row.dosage_form].filter(Boolean).join(' ') || '规格与剂型未填写' }}</span>
+                <span v-if="row.brand_names.length" class="knowledge-ellipsis medicine-brand" :title="`商品名：${row.brand_names.join('、')}`">{{ row.brand_names.join('、') }}</span>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="版本与状态" width="154">
+          <template #default="{ row }">
+            <div class="knowledge-version">
+              <div class="knowledge-version-line">
+                <span>第 {{ row.version }} 版</span>
+                <span class="knowledge-status" :class="row.status === 'PUBLISHED' ? 'is-published' : 'is-draft'">{{ statusName[row.status as ManagedMedicineKnowledge['status']] }}</span>
+              </div>
+              <small v-if="row.published_version && row.published_version !== row.version">患者端可见第 {{ row.published_version }} 版</small>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="source_title" label="来源" min-width="314" class-name="knowledge-source" show-overflow-tooltip />
+        <el-table-column label="操作" width="156" align="right">
+          <template #default="{ row }">
+            <div class="knowledge-actions">
+              <el-button link type="primary" @click="openEditor(row)">{{ canEdit(row) ? '编辑' : '查看' }}</el-button>
+              <el-button v-if="row.status === 'DRAFT'" link type="primary" :disabled="busy" @click="publish(row)">发布到患者端</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
 
-    <el-dialog v-model="editorOpen" :title="selected ? (readonly ? '查看药品知识' : '编辑药品知识') : '新增药品知识'" width="min(860px, 94vw)" destroy-on-close>
+    <el-dialog v-model="editorOpen" class="knowledge-editor" :title="selected ? (readonly ? '查看药品知识' : '编辑药品知识') : '新增药品知识'" width="min(860px, 94vw)" destroy-on-close>
       <el-alert v-if="editorError" :title="editorError" type="error" :closable="false" />
       <el-form label-position="top" :disabled="readonly" class="medicine-form">
         <el-form-item label="通用名称"><el-input v-model="form.generic_name" maxlength="160" /></el-form-item>
@@ -63,6 +78,7 @@
         <el-form-item label="用法用量"><el-input v-model="form.directions" type="textarea" :rows="4" /></el-form-item>
         <el-form-item label="儿童用药说明"><el-input v-model="form.pediatric_guidance" type="textarea" :rows="4" /></el-form-item>
         <el-form-item label="禁忌"><el-input v-model="form.contraindications" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item label="不良反应"><el-input v-model="form.adverse_reactions" type="textarea" :rows="3" /></el-form-item>
         <el-form-item label="注意事项"><el-input v-model="form.precautions" type="textarea" :rows="3" /></el-form-item>
         <el-form-item label="储存要求"><el-input v-model="form.storage" type="textarea" :rows="2" /></el-form-item>
         <el-form-item label="药物相互作用说明"><el-input v-model="form.interaction_notes" type="textarea" :rows="3" /></el-form-item>
@@ -81,6 +97,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download, Plus, Upload } from '@element-plus/icons-vue'
 import { medicineKnowledge, type ManagedMedicineKnowledge, type MedicineKnowledgeEntry, type MedicineKnowledgeImportResult } from '@/api/medicine-knowledge'
 import { downloadMedicineKnowledgeCsvTemplate } from '@/api/medicine-knowledge-csv'
 
@@ -117,6 +134,7 @@ function emptyForm(): MedicineKnowledgeForm {
     directions: '',
     pediatric_guidance: '',
     contraindications: '',
+    adverse_reactions: '',
     precautions: '',
     storage: '',
     interaction_notes: '',
@@ -187,6 +205,7 @@ function toForm(row: ManagedMedicineKnowledge): MedicineKnowledgeForm {
     directions: row.directions ?? '',
     pediatric_guidance: row.pediatric_guidance ?? '',
     contraindications: row.contraindications ?? '',
+    adverse_reactions: row.adverse_reactions ?? '',
     precautions: row.precautions ?? '',
     storage: row.storage ?? '',
     interaction_notes: row.interaction_notes ?? '',
@@ -217,6 +236,7 @@ function toEntry(value: MedicineKnowledgeForm): MedicineKnowledgeEntry {
     directions: (value.directions ?? '').trim(),
     pediatric_guidance: (value.pediatric_guidance ?? '').trim(),
     contraindications: (value.contraindications ?? '').trim(),
+    adverse_reactions: (value.adverse_reactions ?? '').trim(),
     precautions: (value.precautions ?? '').trim(),
     storage: (value.storage ?? '').trim(),
     interaction_notes: (value.interaction_notes ?? '').trim(),
@@ -278,20 +298,15 @@ async function publish(row: ManagedMedicineKnowledge) {
 onMounted(load)
 </script>
 
+<style src="./knowledge/KnowledgeLibrary.css"></style>
+
 <style scoped>
-.knowledge-page { max-width: 1160px; margin: 0 auto; }
-.heading { display: flex; gap: 16px; justify-content: space-between; align-items: center; margin-bottom: 18px; border-bottom: 2px solid #388647; }
-.heading-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .file-input { display: none; }
-.heading h1 { margin: 0; color: #275e38; }
-.heading p { color: #58675d; }
-small { display: block; margin-top: 4px; color: #59675c; }
+.medicine-brand { border-left: 1px solid var(--yn-line); padding-left: 8px; }
 .medicine-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
 .medicine-form :deep(.el-form-item) { min-width: 0; }
 .medicine-form :deep(.el-input), .medicine-form :deep(.el-textarea) { width: 100%; }
 @media (max-width: 680px) {
-  .heading { align-items: flex-start; flex-direction: column; }
-  .heading-actions { width: 100%; }
   .medicine-form { grid-template-columns: 1fr; }
 }
 </style>

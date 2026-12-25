@@ -95,29 +95,26 @@
 
     <view class="section">
       <view class="section-head">
-        <view>
-          <text class="section-title">检查结果明细</text>
-          <text class="section-desc">逐项查看指标名称、结果、参考范围和判断状态。</text>
-        </view>
+        <text class="section-title">检查结果明细</text>
         <text class="count-pill">{{ rows.length }} 项</text>
       </view>
 
       <view v-if="rows.length" class="result-table">
-        <view v-for="(row, index) in rows" :key="index" class="result-row">
-          <view class="name-side">
-            <text class="item-index">{{ String(index + 1).padStart(2, '0') }}</text>
-            <view>
-              <text>{{ row.name }}</text>
-              <b v-if="row.code">{{ row.code }}</b>
-            </view>
+        <view class="result-columns result-header">
+          <text>指标</text>
+          <text>结果</text>
+          <text>参考范围</text>
+        </view>
+        <view v-for="(row, index) in rows" :key="index" class="result-columns result-row">
+          <view class="result-name">
+            <text class="indicator-name">{{ row.name }}</text>
+            <text v-if="row.code" class="indicator-code">{{ row.code }}</text>
           </view>
-          <view class="value-side">
-            <view class="value-line">
-              <text :class="['value', row.statusClass]">{{ row.value }}</text>
-              <em :class="row.statusClass">{{ row.status || '正常' }}</em>
-            </view>
-            <b>{{ referenceText(row) }}</b>
+          <view class="result-measurement">
+            <text :class="['result-value', row.statusClass]" selectable>{{ row.value }}</text>
+            <text :class="['result-status', row.statusClass]">{{ row.status }}</text>
           </view>
+          <text class="result-reference" selectable>{{ referenceText(row) }}</text>
         </view>
       </view>
 
@@ -221,12 +218,8 @@ function statusClass(status: string) {
 }
 
 function referenceText(row: ResultRow) {
-  if (row.reference) {
-    const prefix = /阴性|阳性/.test(row.reference) ? '参考值' : '参考范围'
-    return `${prefix} ${row.reference}`
-  }
-  if (/\+|阳性|阴性/.test(row.value)) return '参考值 阴性'
-  return '参考范围 见报告'
+  if (row.reference) return row.reference
+  return /\+|阳性|阴性/.test(row.value) ? '阴性' : '见报告'
 }
 
 const examId = ref('')
@@ -396,28 +389,28 @@ onUnload(stop)
 .base-card text, .base-card b { display: block; }
 .base-card text { color: var(--yn-muted); font-size: 19rpx; }
 .base-card b { margin-top: 7rpx; color: var(--yn-ink); font-size: 21rpx; font-weight: 650; }
-.section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18rpx; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 18rpx; }
 .section-title { display: block; padding-left: 11rpx; border-left: 6rpx solid var(--yn-teal-mark); color: var(--yn-ink); font-size: 28rpx; font-weight: 750; }
-.section-desc { display: block; margin-top: 7rpx; color: var(--yn-muted); font-size: 21rpx; line-height: 1.5; }
-.count-pill { flex-shrink: 0; padding: 7rpx 14rpx; border: 1rpx solid #B9D5C4; background: #EAF3ED; color: var(--yn-teal-mark); font-size: 20rpx; font-weight: 700; }
-.result-table { display: flex; flex-direction: column; margin-top: 18rpx; border-top: 2rpx solid #CBD3CE; }
-.result-row { display: flex; align-items: center; gap: 16rpx; padding: 18rpx 0; border-bottom: 2rpx solid #D9DFDB; background: var(--yn-paper); }
-.name-side { display: flex; align-items: center; gap: 12rpx; width: 43%; box-sizing: border-box; }
-.item-index { display: flex !important; align-items: center; justify-content: center; width: 44rpx; height: 44rpx; background: #EAF3ED; color: var(--yn-teal-mark); font-size: 19rpx; font-weight: 700; }
-.name-side text, .name-side b { display: block; }
-.name-side view text { color: var(--yn-ink); font-size: 23rpx; font-weight: 700; }
-.name-side b { margin-top: 5rpx; color: var(--yn-muted); font-size: 19rpx; }
-.value-side { flex: 1; box-sizing: border-box; text-align: right; }
-.value-line { display: flex; align-items: center; justify-content: flex-end; gap: 10rpx; }
-.value-side text, .value-side b, .value-side em { display: block; }
-.value { color: var(--yn-ink); font-size: 26rpx; font-weight: 750; }
-.value-side b { margin-top: 7rpx; color: var(--yn-muted); font-size: 19rpx; font-weight: 400; }
-.value-side em { padding: 4rpx 10rpx; background: #F1F4F2; color: var(--yn-muted); font-size: 19rpx; font-style: normal; font-weight: 650; }
-.value-side em.high { background: #FFF0EE; color: #B53E37; }
-.value-side em.low { background: #EDF4FA; color: #39749D; }
-.high { color: #C8473E; }
-.low { color: #39749D; }
-.normal { color: var(--yn-ink); }
+.count-pill { flex-shrink: 0; padding: 5rpx 13rpx; border-radius: 999rpx; background: #E6F0EA; color: #396753; font-size: 21rpx; font-weight: 650; }
+.result-table { margin-top: 20rpx; border: 1rpx solid #DFE6E1; border-radius: 10rpx; overflow: hidden; }
+.result-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.3fr); gap: 16rpx; padding: 0 17rpx; }
+.result-header { align-items: center; min-height: 56rpx; background: #F0F5F2; color: #4D6257; font-size: 22rpx; font-weight: 650; }
+.result-header text { display: block; }
+.result-header text + text { text-align: right; }
+.result-row { align-items: center; min-height: 112rpx; padding-top: 14rpx; padding-bottom: 14rpx; box-sizing: border-box; border-top: 1rpx solid #E2E7E3; }
+.result-name, .result-measurement { min-width: 0; }
+.indicator-name, .indicator-code { display: block; }
+.indicator-name { color: #202621; font-size: 26rpx; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.indicator-code { margin-top: 4rpx; color: #67756D; font-size: 21rpx; line-height: 1.4; overflow-wrap: anywhere; }
+.result-measurement { display: flex; flex-direction: column; align-items: flex-end; gap: 7rpx; text-align: right; }
+.result-value, .result-reference { display: block; max-width: 100%; line-height: 1.45; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.result-value { color: #202621; font-size: 27rpx; font-weight: 750; }
+.result-reference { color: #536158; font-size: 23rpx; text-align: right; }
+.result-status { align-self: flex-end; max-width: 100%; padding: 3rpx 12rpx; border-radius: 999rpx; background: #E8F2EC; color: #35634F; font-size: 20rpx; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.result-value.high { color: #AE3832; }
+.result-status.high { background: #FCECE9; color: #AE3832; }
+.result-value.low { color: #2D5E83; }
+.result-status.low { background: #EAF2F8; color: #2D5E83; }
 .empty-result { margin-top: 18rpx; padding: 30rpx 20rpx; border: 1rpx solid var(--yn-line); background: var(--yn-paper); text-align: center; }
 .empty-result text, .empty-result b { display: block; }
 .empty-result text { color: var(--yn-ink); font-size: 26rpx; font-weight: 700; }
@@ -426,22 +419,12 @@ onUnload(stop)
 /* PUMCH visual treatment */
 .page { background: #F7F8F7; color: #202621; }
 .hero { border-bottom-color: #D5DAD6; }
-.tag, .sub, .base-card text, .name-side b, .value-side b { color: #4D5751; }
+.tag, .sub, .base-card text { color: #4D5751; }
 .title, .section-title { border-left-color: #477F6B; color: #202621; }
 .title { font-size: 38rpx; }
 .base-card, .section, .empty-result { border-color: #D5DAD6; border-radius: 10rpx; background: #fff; box-shadow: none; }
 .base-card view + view::before { background: #D5DAD6; }
-.base-card b, .name-side view text, .value { color: #202621; }
-.section-desc { color: #4D5751; }
-.count-pill, .item-index { border-color: #A9CDB8; background: #E6F0EA; color: #477F6B; }
-.result-table { border-top-color: #C9D0CB; }
-.result-row { border-bottom-color: #D5DAD6; background: #fff; }
-.value-side em { background: #ECEFEC; color: #4D5751; }
-.value-side em.high { background: #FFF0EE; color: #B53E37; }
-.value-side em.low { background: #EDF4FA; color: #39749D; }
-.high { color: #C8473E; }
-.low { color: #39749D; }
-.normal { color: #202621; }
+.base-card b { color: #202621; }
 .empty-result text { color: #202621; }
 .empty-result b { color: #4D5751; }
 .interpret-button { border-radius: 8rpx; background: #477F6B; }

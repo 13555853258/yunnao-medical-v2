@@ -93,7 +93,7 @@
                 </text>
               </view>
               <view class="slot-actions">
-                <text class="slot-fee">￥{{ entry.doctor.fee ?? DEMO_REGISTRATION_FEE_CNY }}</text>
+                <text v-if="slot.registrationFeeCents != null || entry.doctor.fee != null" class="slot-fee">{{ registrationFeeText(slot.registrationFeeCents, entry.doctor.fee) }}</text>
                 <text v-if="slot.remaining <= 0" class="full-badge">已挂满</text>
                 <button
                   v-if="slot.remaining > 0"
@@ -151,7 +151,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { DEMO_REGISTRATION_FEE_CNY, listGatewayDoctors } from '@/api/gateway-doctors'
+import { listGatewayDoctors } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { bookingConfirmationUrl, getGatewaySlots, hospitalDate } from '@/api/gateway-triage'
 import type { BookingAvailability } from '@/api/gateway-triage'
@@ -163,6 +163,7 @@ import {
 import type { ScheduleAvailability } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { doctorAvatarUrl } from '@/utils/doctor-avatar'
+import { registrationFeeText } from '@/utils/registration-fee'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import type { Doctor } from '@/types/api'
 

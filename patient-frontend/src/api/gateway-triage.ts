@@ -25,6 +25,7 @@ interface GatewaySlot {
   time_slot: GatewayTimeSlot
   capacity: number
   remaining: number
+  registration_fee_cents?: number | null
 }
 
 interface GatewayAppointment {
@@ -62,6 +63,7 @@ export interface TriageFeedbackCandidate {
 
 export interface BookingAvailability extends ScheduleAvailability {
   slotId?: string
+  registrationFeeCents?: number
 }
 
 export type BookingRecord = Pick<Registration, 'patientName' | 'departmentName' | 'doctorName' | 'registrationDate' | 'timeSlot' | 'status'> & {
@@ -77,7 +79,11 @@ export interface BookingReply {
   text: string
   state: TriageReply['state']
   department?: { name: string }
-  slots: (Omit<TriageSlot, 'slotId' | 'doctorId'> & { slotId: number | string; doctorId: number | string })[]
+  slots: (Omit<TriageSlot, 'slotId' | 'doctorId'> & {
+    slotId: number | string
+    doctorId: number | string
+    registrationFeeCents?: number
+  })[]
   booking?: Pick<BookingRecord, 'id' | 'doctorName'> & { date: string; timeSlot: string }
 }
 
@@ -147,6 +153,7 @@ function toReply(reply: GatewayTriageReply): BookingReply {
       date: slot.date,
       timeSlot: periodName(slot.time_slot),
       remaining: slot.remaining,
+      registrationFeeCents: slot.registration_fee_cents ?? undefined,
     })),
     booking: booking ? {
       id: booking.id,
@@ -172,6 +179,7 @@ export async function getGatewaySlots(filters: { doctorId?: string; department?:
     timeSlot: periodName(slot.time_slot),
     capacity: slot.capacity,
     remaining: slot.remaining,
+    registrationFeeCents: slot.registration_fee_cents ?? undefined,
   }))
 }
 

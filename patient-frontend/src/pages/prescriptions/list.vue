@@ -7,7 +7,7 @@
 
     <view v-if="USE_UNIFIED_GATEWAY" class="tabs">
       <button size="mini" :class="{ selected: !archive }" @tap="switchList(false)">就诊处方</button>
-      <button size="mini" :class="{ selected: archive }" @tap="switchList(true)">存档与演示</button>
+      <button size="mini" :class="{ selected: archive }" @tap="switchList(true)">历史处方</button>
     </view>
 
     <template v-if="!archive">
@@ -55,7 +55,7 @@
       >
         <view class="prescription-title">
           <text class="prescription-name">处方 {{ formatCareId(item.id, 'RX') }}</text>
-          <text class="prescription-meta">{{ item.doctorName || '医生' }}　{{ formatTime(item.createTime) }}{{ item.demo ? '　演示数据' : '' }}</text>
+          <text class="prescription-meta">{{ item.doctorName || '医生' }}　{{ formatTime(item.createTime) }}</text>
         </view>
         <text class="status" :class="{ done: item.status === '已发药', pending: !item.status || item.status === '待发药' }">
           {{ item.status || '待发药' }}

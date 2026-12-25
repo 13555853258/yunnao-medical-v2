@@ -16,6 +16,7 @@ export interface PublishedMedicineKnowledge {
   directions: string
   pediatric_guidance?: string | null
   contraindications?: string | null
+  adverse_reactions?: string | null
   precautions?: string | null
   storage?: string | null
   interaction_notes?: string | null

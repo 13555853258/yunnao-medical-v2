@@ -35,6 +35,7 @@ const medicine = {
   directions: '请按药品说明书或医生、药师指导使用。',
   pediatric_guidance: '儿童资料未提供。',
   contraindications: '对本品成分过敏者禁用。',
+  adverse_reactions: '样例不良反应说明。',
   precautions: '不要自行叠加含相同成分的药品。',
   storage: '按说明书要求保存。',
   interaction_notes: '合用前请咨询医生或药师。',
@@ -132,6 +133,13 @@ describe('用药助手页面', () => {
     await flushPromises()
     expect(page.text()).toContain('用法用量')
     expect(page.text()).toContain(medicine.directions)
+    const sections = page.findAll('.detail-item')
+    expect(sections.map(item => item.get('.detail-toggle').text())).toEqual([
+      '常见用途', '不良反应', '用药禁忌', '注意事项', '儿童用药', '储存要求', '药物相互作用',
+    ])
+    const adverse = sections[1]
+    await adverse.get('.detail-toggle').trigger('tap')
+    expect(adverse.get('.detail-content').text()).toBe(medicine.adverse_reactions)
     const uses = page.get('.detail-item')
     expect(uses.get('.detail-content').findAll('text').map(line => line.text()))
       .toEqual(medicine.common_uses.map(line => '• ' + line))
@@ -148,8 +156,9 @@ describe('用药助手页面', () => {
     })
     expect(page.text()).toContain('已审核资料不足')
     expect(page.text()).toContain('请以已审核资料和医生、药师指导为准。')
-    expect(page.text()).toContain(medicine.source_title)
-    expect(page.text()).not.toContain('复制来源链接')
+    expect(page.text()).not.toContain(medicine.source_title)
+    expect(page.text()).not.toContain('资料来源')
+    expect(page.text()).not.toContain('回答来源')
     page.unmount()
   })
 
@@ -192,28 +201,41 @@ describe('用药助手页面', () => {
     page.unmount()
   })
 
-  it('clears previous candidates when the photographed medicine has no published match', async () => {
-    vi.mocked(uni.chooseImage).mockImplementation((options: any) => {
-      options.success({ tempFilePaths: ['/tmp/medicine-box.jpg'] })
-      return {} as any
-    })
+  it('keeps the existing results while selecting or uploading a photo and replaces them when recognition completes', async () => {
     const message = '照片上识别到「芬必得 布洛芬缓释胶囊」，知识库暂无对应资料。'
-    vi.mocked(uni.uploadFile).mockImplementation((options: any) => {
-      options.success({ statusCode: 200, data: JSON.stringify({
-        code: 0,
-        data: { status: 'NO_MATCH', message, candidates: [] },
-      }) })
-      return {} as any
-    })
-
+    vi.mocked(uni.chooseImage).mockReset()
+    vi.mocked(uni.uploadFile).mockReset()
     const page = mount(MedicationAssistant)
     await page.get('.search-input').setValue('对乙酰氨基酚')
     await page.get('.search-button').trigger('tap')
     await flushPromises()
     expect(page.get('.result-heading').text()).toBe('搜索结果')
 
-    await page.get('.photo-button').trigger('tap')
+    const photo = page.get('.photo-button')
+    await photo.trigger('tap')
+    await photo.trigger('tap')
+    expect(uni.chooseImage).toHaveBeenCalledTimes(1)
+    vi.mocked(uni.chooseImage).mock.lastCall![0]?.fail?.({ errMsg: 'chooseImage:fail cancel' })
     await flushPromises()
+    expect(page.get('.result-heading').text()).toBe('搜索结果')
+    expect(uni.uploadFile).not.toHaveBeenCalled()
+
+    await photo.trigger('tap')
+    vi.mocked(uni.chooseImage).mock.lastCall![0]?.success?.({
+      tempFilePaths: ['/tmp/medicine-box.jpg'],
+      tempFiles: [{ path: '/tmp/medicine-box.jpg', size: 42 }],
+      errMsg: 'chooseImage:ok',
+    })
+    await flushPromises()
+    expect(photo.text()).toBe('正在识别…')
+    expect(page.get('.result-heading').text()).toBe('搜索结果')
+    const upload = vi.mocked(uni.uploadFile).mock.lastCall![0]
+    upload.success?.({ statusCode: 200, data: JSON.stringify({
+      code: 0,
+      data: { status: 'NO_MATCH', message, candidates: [] },
+    }), errMsg: 'uploadFile:ok' })
+    await flushPromises()
+    expect(photo.text()).toBe('拍药盒识别')
     expect(page.get('.recognition-message').text()).toBe(message)
     expect(page.find('.select-button').exists()).toBe(false)
     expect(page.find('.empty-copy').exists()).toBe(false)
