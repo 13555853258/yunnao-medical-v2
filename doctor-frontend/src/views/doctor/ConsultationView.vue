@@ -342,635 +342,75 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Refresh, Printer, Loading } from '@element-plus/icons-vue'
-import {
-  getRegistrationDetail,
-  getMedicalRecordByReg,
-  saveMedicalRecord,
-  getExaminationItems,
-  createExamination,
-  cancelExamination,
-  getMedicineList,
-  createPrescription,
-  cancelPrescription,
-  completeConsultation,
-  getExaminationsByRegistration,
-  getPrescriptionsByRegistration,
-  aiGenerateRecord,
-  aiCheckPrescription,
-  aiGenerateRecordStream
-} from '../../api/doctor'
-import {
-  getSampleExaminations,
-  getSampleMedicalRecord,
-  getSamplePrescriptions,
-  getSampleRegistration,
-  isLocalSampleDataEnabled,
-  normalizeRegistration,
-  sampleExaminationCatalog,
-  sampleMedicineCatalog
-} from '../../data/doctorSampleData'
+import { useConsultationPage } from './consultation/useConsultationPage'
 
-const route = useRoute()
-const router = useRouter()
-const regId = route.params.regId
-
-const pageLoading = ref(false)
-const detailError = ref('')
-const requestedTab = ['record', 'exam', 'prescription'].includes(route.query.tab) ? route.query.tab : 'record'
-const registration = ref(null)
-
-const isSampleData = computed(() => Boolean(registration.value?.sampleData))
-const canEdit = computed(() => registration.value?.status === '就诊中' && !isSampleData.value)
-const isReadonly = computed(() => !canEdit.value)
-const readonlyMessage = computed(() => isSampleData.value
-  ? '当前记录为只读，无法新开检查或处方。'
-  : registration.value?.status === '待就诊'
-    ? '请在就诊当天从工作台点击“开始看诊”。'
-    : '该挂号已结束，病历为只读，无法新开检查或处方。')
-const hasAllergy = computed(() => {
-  const value = registration.value?.patientAllergyHistory?.trim()
-  return value && !['无', '无过敏史', '无已知过敏史'].includes(value)
-})
-
-// 病历
-const recordForm = reactive({
-  id: null,
-  registrationId: Number(regId),
-  chiefComplaint: '',
-  presentIllness: '',
-  pastHistory: '',
-  physicalExamination: '',
-  diagnosis: '',
-  treatment: ''
-})
-const savingRecord = ref(false)
-
-// 检查
-const examItems = ref([])
-const examCatalogFailed = ref(false)
-const examCatalogLoading = ref(false)
-let examCatalogRequest = 0
-const examTypeFilter = ref('')
-const existingExams = ref([])
-const completedExamCount = computed(() => existingExams.value.filter(item => item.status === '已完成').length)
-const examCatalogDialogVisible = ref(false)
-const examDialogKeyword = ref('')
-const selectedExamItems = ref([])
-
-// 处方
-const medicineKeyword = ref('')
-const medicineList = ref([])
-const medicineCatalogFailed = ref(false)
-const medicineCatalogLoading = ref(false)
-let medicineCatalogRequest = 0
-const prescriptionDrugs = ref([])
-const savingPrescription = ref(false)
-const completing = ref(false)
-const existingPrescriptions = ref([])
-const drugCatalogDialogVisible = ref(false)
-const selectedDrugItems = ref([])
-
-// AI 相关状态
-const aiInputText = ref('')
-const aiGenerating = ref(false)
-const aiGeneratedRecord = ref(null)
-const aiReviewDialogVisible = ref(false)
-const aiReviewResult = ref(null)
-const aiReviewing = ref(false)
-const manualReviewConfirmed = ref(false)
-let reviewedPrescription = null
-
-const totalAmount = computed(() => {
-  return prescriptionDrugs.value.reduce((sum, d) => sum + d.price * d.quantity, 0).toFixed(2)
-})
-const dialogExamItems = computed(() => {
-  const keyword = examDialogKeyword.value.trim().toLowerCase()
-  return examItems.value.filter(item => !keyword || [item.name, item.type, item.description, item.id].join(' ').toLowerCase().includes(keyword))
-})
-
-const statusTagType = (status) => {
-  const map = { '待就诊': 'warning', '就诊中': 'primary', '已就诊': 'success', '已取消': 'danger' }
-  return map[status] || 'info'
-}
-
-const formatTime = (time) => {
-  if (!time) return '-'
-  return new Date(time).toLocaleString('zh-CN')
-}
-const openPatientSummary = () => router.push({ name: 'PatientSummary', params: { regId } })
-const examStatusType = status => ({ '已完成': 'success', '待检查': 'warning', '已撤销': 'info' }[status] || 'info')
-const isAiReviewPassed = result =>
-  ['safe', 'pass', 'passed', '通过', '审核通过'].includes(result?.reviewResult) &&
-  Number(result.reviewScore) >= 80 &&
-  !['warnings', 'drugInteractions', 'dosageIssues', 'allergyRisks'].some(field => result[field]?.length)
-
-const canSubmitReviewedPrescription = computed(() =>
-  canEdit.value && aiReviewDialogVisible.value && !aiReviewing.value && !savingPrescription.value &&
-  !!aiReviewResult.value && (isAiReviewPassed(aiReviewResult.value) || manualReviewConfirmed.value)
-)
-const formatReviewIssue = item => {
-  if (!item) return ''
-  if (typeof item === 'string') return item
-  const drug = item.drug || item.medicineName || item.name
-  const issue = item.content || item.issue || item.reason || item.message || JSON.stringify(item)
-  return drug ? `${drug}：${issue}` : issue
-}
-
-// 解析处方里的 drugs JSON 字符串
-const parseDrugs = (drugsStr) => {
-  try {
-    return JSON.parse(drugsStr) || []
-  } catch (e) {
-    return []
-  }
-}
-
-// 加载该挂号下的已开检查
-const loadExistingExams = async () => {
-  if (isLocalSampleDataEnabled && isSampleData.value) {
-    existingExams.value = getSampleExaminations(regId)
-    return
-  }
-  try {
-    const res = await getExaminationsByRegistration(regId, { quiet: true })
-    existingExams.value = res.data?.length || !isSampleData.value
-      ? res.data || []
-      : getSampleExaminations(regId)
-  } catch (e) {
-    existingExams.value = isLocalSampleDataEnabled && isSampleData.value ? getSampleExaminations(regId) : []
-  }
-}
-
-// 加载该挂号下的已开处方
-const loadExistingPrescriptions = async () => {
-  if (isLocalSampleDataEnabled && isSampleData.value) {
-    existingPrescriptions.value = getSamplePrescriptions(regId)
-    return
-  }
-  try {
-    const res = await getPrescriptionsByRegistration(regId, { quiet: true })
-    const records = (res.data || []).filter(item => item.status !== '已撤销')
-    existingPrescriptions.value = records.length || !isSampleData.value
-      ? records
-      : getSamplePrescriptions(regId)
-  } catch (e) {
-    existingPrescriptions.value = isLocalSampleDataEnabled && isSampleData.value ? getSamplePrescriptions(regId) : []
-  }
-}
-
-// 先确认挂号可以查看，开单目录由各自区域独立加载。
-const loadPage = async () => {
-  pageLoading.value = true
-  detailError.value = ''
-  try {
-    let response
-    try {
-      response = await getRegistrationDetail(regId, { quiet: true })
-    } catch (error) {
-      const sampleRegistration = isLocalSampleDataEnabled ? getSampleRegistration(regId) : null
-      if (!sampleRegistration) throw error
-      registration.value = sampleRegistration
-    }
-    if (!registration.value && response?.data) registration.value = normalizeRegistration(response.data)
-    if (!registration.value && isLocalSampleDataEnabled) registration.value = getSampleRegistration(regId)
-    if (!registration.value) {
-      detailError.value = '挂号记录不存在'
-      return
-    }
-    // 本地演示数据也需要把检查和药品目录加载出来，页面才能完整展示开单内容。
-    // 演示数据仍保持只读，目录按钮不会向后端提交虚构单据。
-    if (isSampleData.value || registration.value.status === '就诊中') {
-      void loadExamItems()
-      void searchMedicine()
-    }
-    if (isLocalSampleDataEnabled && isSampleData.value) {
-      Object.assign(recordForm, getSampleMedicalRecord(regId) || {})
-      await Promise.all([loadExistingExams(), loadExistingPrescriptions()])
-      return
-    }
-    const [recordRes] = await Promise.allSettled([
-      getMedicalRecordByReg(regId, { quiet: true }),
-      loadExistingExams(),
-      loadExistingPrescriptions()
-    ])
-    if (recordRes.status === 'fulfilled' && recordRes.value.data) {
-      Object.assign(recordForm, recordRes.value.data)
-    } else if (isSampleData.value) {
-      Object.assign(recordForm, getSampleMedicalRecord(regId) || {})
-    }
-  } catch (error) {
-    const sampleRegistration = isLocalSampleDataEnabled ? getSampleRegistration(regId) : null
-    if (sampleRegistration) {
-      registration.value = sampleRegistration
-      Object.assign(recordForm, getSampleMedicalRecord(regId) || {})
-      existingExams.value = getSampleExaminations(regId)
-      existingPrescriptions.value = getSamplePrescriptions(regId)
-      detailError.value = ''
-    } else {
-      const message = error.message || ''
-      detailError.value = /无权|不存在/.test(message) ? message : '挂号详情加载失败，请重试。'
-    }
-  } finally {
-    pageLoading.value = false
-  }
-}
-
-// 保存病历
-const saveRecord = async () => {
-  if (!recordForm.chiefComplaint.trim() || !recordForm.diagnosis.trim() || !recordForm.treatment.trim()) {
-    ElMessage.warning('请先填写主诉、诊断结果和治疗意见')
-    return
-  }
-  savingRecord.value = true
-  try {
-    await saveMedicalRecord({ ...recordForm })
-    ElMessage.success('病历保存成功')
-    try {
-      const res = await getMedicalRecordByReg(regId)
-      if (res.data) recordForm.id = res.data.id
-    } catch (e) {}
-  } finally {
-    savingRecord.value = false
-  }
-}
-
-// 加载检查项目
-const loadExamItems = async () => {
-  const requestId = ++examCatalogRequest
-  examCatalogFailed.value = false
-  examCatalogLoading.value = true
-  try {
-    const res = await getExaminationItems(examTypeFilter.value || undefined, { quiet: true })
-    if (requestId === examCatalogRequest) {
-      const items = res.data || []
-      examItems.value = items.length || !isSampleData.value
-        ? items
-        : sampleExaminationCatalog.filter(item => !examTypeFilter.value || item.type === examTypeFilter.value)
-    }
-  } catch {
-    if (requestId === examCatalogRequest) {
-      if (isSampleData.value) examItems.value = sampleExaminationCatalog.filter(item => !examTypeFilter.value || item.type === examTypeFilter.value)
-      else examCatalogFailed.value = true
-    }
-  } finally {
-    if (requestId === examCatalogRequest) examCatalogLoading.value = false
-  }
-}
-
-// 开立检查
-const createExam = async (item) => {
-  await createExamination({ registrationId: Number(regId), itemId: item.id })
-  ElMessage.success(`已开立检查：${item.name}`)
-  await loadExistingExams()
-}
-const openExamCatalog = () => {
-  examTypeFilter.value = ''
-  examDialogKeyword.value = ''
-  selectedExamItems.value = []
-  examCatalogDialogVisible.value = true
-  void loadExamItems()
-}
-const confirmExamCatalog = async () => {
-  for (const item of selectedExamItems.value) await createExam(item)
-  examCatalogDialogVisible.value = false
-}
-
-const refreshExams = async () => {
-  const before = completedExamCount.value
-  await loadExistingExams()
-  const added = completedExamCount.value - before
-  if (added > 0) ElMessage.success(`有 ${added} 项新检查结果，请及时查看`)
-  else ElMessage.info('已刷新，暂无新的检查结果')
-}
-
-const handleCancelExam = async row => {
-  await ElMessageBox.confirm(`确认撤销“${row.itemName}”吗？`, '撤销检查', { type: 'warning' })
-  await cancelExamination(row.id)
-  ElMessage.success('检查项目已撤销')
-  await loadExistingExams()
-}
-
-// 搜索药品
-const searchMedicine = async () => {
-  const requestId = ++medicineCatalogRequest
-  medicineCatalogFailed.value = false
-  medicineCatalogLoading.value = true
-  try {
-    const res = await getMedicineList({ keyword: medicineKeyword.value, page: 1, size: 50 }, { quiet: true })
-    if (requestId === medicineCatalogRequest) {
-      const items = res.data?.content || []
-      const fallback = sampleMedicineCatalog.filter(item => !medicineKeyword.value || item.name.includes(medicineKeyword.value.trim()))
-      medicineList.value = items.length || !isSampleData.value ? items : fallback
-    }
-  } catch {
-    if (requestId === medicineCatalogRequest) {
-      if (isSampleData.value) medicineList.value = sampleMedicineCatalog.filter(item => !medicineKeyword.value || item.name.includes(medicineKeyword.value.trim()))
-      else medicineCatalogFailed.value = true
-    }
-  } finally {
-    if (requestId === medicineCatalogRequest) medicineCatalogLoading.value = false
-  }
-}
-
-// 添加药品
-const addDrug = (medicine) => {
-  if (!medicine.stock || medicine.stock <= 0) {
-    ElMessage.warning(`${medicine.name}当前无库存`)
-    return
-  }
-  const exists = prescriptionDrugs.value.find(d => d.medicineId === medicine.id)
-  if (exists) {
-    if (exists.quantity >= exists.stock) {
-      ElMessage.warning(`${medicine.name}最多可开 ${exists.stock}${medicine.unit}`)
-      return
-    }
-    exists.quantity++
-    return
-  }
-  prescriptionDrugs.value.push({
-    medicineId: medicine.id,
-    medicineName: medicine.name,
-    specification: medicine.specification,
-    quantity: 1,
-    unit: medicine.unit,
-    dosage: '',
-    price: medicine.price,
-    stock: medicine.stock
-  })
-}
-const openDrugCatalog = () => {
-  medicineKeyword.value = ''
-  selectedDrugItems.value = []
-  drugCatalogDialogVisible.value = true
-  void searchMedicine()
-}
-const confirmDrugCatalog = () => {
-  selectedDrugItems.value.forEach(item => addDrug(item))
-  drugCatalogDialogVisible.value = false
-}
-
-const removeDrug = (index) => {
-  prescriptionDrugs.value.splice(index, 1)
-}
-
-
-// AI 生成病历（SSE 流式）
-const handleAiGenerate = async () => {
-  if (!aiInputText.value.trim()) {
-    ElMessage.warning('请输入患者症状描述')
-    return
-  }
-  aiGenerating.value = true
-  aiGeneratedRecord.value = {
-    chiefComplaint: '',
-    presentIllness: '',
-    pastHistory: '',
-    physicalExamination: '',
-    diagnosis: '',
-    treatment: ''
-  }
-  try {
-    const response = await aiGenerateRecordStream({
-      patientId: registration.value?.patientId,
-      inputText: aiInputText.value,
-      inputType: 'symptom'
-    })
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      // 解析 SSE 事件（以 \n\n 分隔）
-      while (true) {
-        const idx = buffer.indexOf('\n\n')
-        if (idx < 0) break
-        const eventText = buffer.slice(0, idx)
-        buffer = buffer.slice(idx + 2)
-        let eventName = ''
-        let eventData = ''
-        for (const rawLine of eventText.split('\n')) {
-          const line = rawLine.replace(/\r$/, '')
-          if (line.startsWith('event:')) {
-            eventName = line.slice(6).trim()
-          } else if (line.startsWith('data:')) {
-            eventData += line.slice(5).trim()
-          }
-        }
-        if (eventName && eventData) {
-          try {
-            const data = JSON.parse(eventData)
-            if (eventName === 'data' && data.field && data.char !== undefined) {
-              if (!aiGeneratedRecord.value[data.field]) aiGeneratedRecord.value[data.field] = ''
-              aiGeneratedRecord.value[data.field] += data.char
-            }
-            if (eventName === 'complete' && data.status === 'complete') {
-              ElMessage.success('AI 病历生成完成')
-            }
-          } catch (e) {
-            // 忽略解析失败的行
-          }
-        }
-      }
-    }
-  } catch (e) {
-    ElMessage.error('AI 流式生成失败：' + (e.message || '请检查后端服务'))
-    // 降级为普通 API
-    try {
-      aiGenerating.value = true
-      const res = await aiGenerateRecord({
-        patientId: registration.value?.patientId,
-        inputText: aiInputText.value,
-        inputType: 'symptom'
-      })
-      aiGeneratedRecord.value = res.data
-      ElMessage.success('AI 病历生成完成（降级模式）')
-    } catch (e2) {
-      ElMessage.error('降级调用也失败：' + (e2.message || '请检查后端服务'))
-    }
-  } finally {
-    aiGenerating.value = false
-  }
-}
-
-// 将AI生成的病历应用到表单
-const applyAiRecord = () => {
-  if (!aiGeneratedRecord.value) return
-  const fields = ['chiefComplaint', 'presentIllness', 'pastHistory', 'physicalExamination', 'diagnosis', 'treatment']
-  fields.forEach(f => {
-    if (aiGeneratedRecord.value[f]) {
-      recordForm[f] = aiGeneratedRecord.value[f]
-    }
-  })
-  ElMessage.success('AI 生成内容已应用到表单，请核对后保存')
-}
-
-const submitPrescriptionWithAiReview = async () => {
-  if (!canEdit.value || aiReviewDialogVisible.value || aiReviewing.value || savingPrescription.value) return
-  if (!prescriptionDrugs.value.length || prescriptionDrugs.value.some(drug => !drug.dosage.trim())) {
-    ElMessage.warning('请添加药品并填写所有用法用量')
-    return
-  }
-  if (prescriptionDrugs.value.some(drug => !Number.isInteger(drug.quantity) || drug.quantity < 1 || drug.quantity > drug.stock)) {
-    ElMessage.warning('请填写有效的药品数量，且不能超过当前库存')
-    return
-  }
-
-  const drugs = prescriptionDrugs.value.map(({ price, stock, ...drug }) => ({
-    ...drug, dosage: drug.dosage.trim()
-  }))
-  reviewedPrescription = {
-    registrationId: Number(regId),
-    drugs: JSON.stringify(drugs),
-    totalAmount: Number(totalAmount.value)
-  }
-  manualReviewConfirmed.value = false
-  aiReviewResult.value = null
-  aiReviewing.value = true
-  aiReviewDialogVisible.value = true
-  try {
-    const res = await aiCheckPrescription({
-      patientId: registration.value.patientId,
-      patientAge: registration.value.patientAge,
-      patientGender: registration.value.patientGender,
-      drugs: drugs.map(({ medicineId, ...drug }) => drug)
-    })
-    if (!res.data?.reviewResult) throw new Error('AI 审核未返回有效结果')
-    aiReviewResult.value = res.data
-  } catch {
-    aiReviewResult.value = {
-      reviewResult: 'manual',
-      suggestions: 'AI 审核暂不可用，请核对处方和患者情况后进行人工复核。'
-    }
-  } finally {
-    aiReviewing.value = false
-  }
-}
-
-const confirmPrescriptionAfterReview = async () => {
-  if (!canSubmitReviewedPrescription.value || !reviewedPrescription) return
-  savingPrescription.value = true
-  try {
-    await createPrescription(reviewedPrescription)
-    ElMessage.success('处方开具成功')
-    aiReviewDialogVisible.value = false
-    reviewedPrescription = null
-    prescriptionDrugs.value = []
-    await loadExistingPrescriptions()
-  } catch {
-    // 请求层已提示错误，保留本次审核结果和处方供医生检查。
-  } finally {
-    savingPrescription.value = false
-  }
-}
-
-const handleCancelPrescription = async rx => {
-  await ElMessageBox.confirm('确认撤销该处方吗？撤销后药品库存将自动返还。', '撤销处方', { type: 'warning' })
-  await cancelPrescription(rx.id)
-  ElMessage.success('处方已撤销，库存已返还')
-  await loadExistingPrescriptions()
-  if (canEdit.value) await searchMedicine()
-}
-
-const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
-const printPrescription = rx => {
-  const drugs = parseDrugs(rx.drugs)
-  const rows = drugs.map(d => `<tr><td>${escapeHtml(d.medicineName)}</td><td>${escapeHtml(d.specification)}</td><td>${escapeHtml(d.quantity)}${escapeHtml(d.unit)}</td><td>${escapeHtml(d.dosage)}</td></tr>`).join('')
-  const win = window.open('', '_blank', 'width=860,height=720')
-  if (!win) return ElMessage.warning('浏览器阻止了打印窗口，请允许弹窗后重试')
-  win.document.write(`<!doctype html><html><head><title>处方单</title><style>body{font-family:Arial,"Microsoft YaHei";padding:40px;color:var(--yn-ink)}h1{text-align:center}table{width:100%;border-collapse:collapse;margin:24px 0}th,td{border:1px solid var(--yn-teal-mark);padding:10px;text-align:left}.meta{display:flex;justify-content:space-between;line-height:2}.total{text-align:right;font-size:18px}.sign{margin-top:55px;text-align:right}</style></head><body><h1>云脑诊疗平台处方单</h1><div class="meta"><span>患者：${escapeHtml(registration.value?.patientName)}</span><span>科室：${escapeHtml(registration.value?.departmentName)}</span><span>医生：${escapeHtml(registration.value?.doctorName)}</span></div><div class="meta"><span>处方编号：RX${String(rx.id).padStart(6,'0')}</span><span>开方时间：${escapeHtml(formatTime(rx.createTime))}</span></div><table><thead><tr><th>药品</th><th>规格</th><th>数量</th><th>用法用量</th></tr></thead><tbody>${rows}</tbody></table><div class="total">合计：¥${escapeHtml(rx.totalAmount)}</div><div class="sign">医师签名：________________</div></body></html>`)
-  win.document.close(); win.focus(); setTimeout(() => win.print(), 250)
-}
-
-const completeConsult = async () => {
-  if (!recordForm.id || !recordForm.chiefComplaint.trim() || !recordForm.diagnosis.trim() || !recordForm.treatment.trim()) {
-    document.getElementById('record')?.focus()
-    ElMessage.warning('请先保存完整病历，再完成看诊')
-    return
-  }
-  await ElMessageBox.confirm('确认完成本次看诊？结束后无法修改病历或新开单据，待处理单据仍可撤销。', '提示', { type: 'warning' })
-  completing.value = true
-  try {
-    await completeConsultation(regId)
-    ElMessage.success('看诊已完成')
-    router.push('/workbench')
-  } finally {
-    completing.value = false
-  }
-}
-
-const patientInfoColumns = ref(4)
-const updatePatientInfoColumns = () => {
-  patientInfoColumns.value = window.innerWidth < 560 ? 1 : window.innerWidth < 900 ? 2 : 4
-}
-
-onMounted(async () => {
-  updatePatientInfoColumns()
-  window.addEventListener('resize', updatePatientInfoColumns)
-  await loadPage()
-  if (route.query.tab) {
-    await nextTick()
-    document.getElementById(requestedTab)?.focus()
-  }
-})
-onUnmounted(() => window.removeEventListener('resize', updatePatientInfoColumns))
+const {
+  regId,
+  pageLoading,
+  detailError,
+  registration,
+  isSampleData,
+  canEdit,
+  isReadonly,
+  readonlyMessage,
+  hasAllergy,
+  recordForm,
+  savingRecord,
+  existingExams,
+  examCatalogFailed,
+  examCatalogLoading,
+  examTypeFilter,
+  examCatalogDialogVisible,
+  examDialogKeyword,
+  selectedExamItems,
+  dialogExamItems,
+  medicineKeyword,
+  medicineList,
+  medicineCatalogFailed,
+  medicineCatalogLoading,
+  prescriptionDrugs,
+  savingPrescription,
+  completing,
+  existingPrescriptions,
+  drugCatalogDialogVisible,
+  selectedDrugItems,
+  aiInputText,
+  aiGenerating,
+  aiGeneratedRecord,
+  aiReviewDialogVisible,
+  aiReviewResult,
+  aiReviewing,
+  manualReviewConfirmed,
+  totalAmount,
+  canSubmitReviewedPrescription,
+  statusTagType,
+  formatTime,
+  examStatusType,
+  isAiReviewPassed,
+  formatReviewIssue,
+  parseDrugs,
+  loadPage,
+  openPatientSummary,
+  saveRecord,
+  openExamCatalog,
+  refreshExams,
+  handleCancelExam,
+  confirmExamCatalog,
+  loadExamItems,
+  openDrugCatalog,
+  searchMedicine,
+  confirmDrugCatalog,
+  removeDrug,
+  submitPrescriptionWithAiReview,
+  confirmPrescriptionAfterReview,
+  handleCancelPrescription,
+  printPrescription,
+  handleAiGenerate,
+  applyAiRecord,
+  completeConsult,
+  patientInfoColumns,
+} = useConsultationPage()
 </script>
 
-<style scoped>
-.load-error { margin: 12px 0; }
-.manual-review { margin-top: 12px; white-space: normal; height: auto; }
-.manual-review :deep(.el-checkbox__label) { white-space: normal; }
-.patient-card{border:1px solid var(--yn-teal-border);border-radius:var(--yn-radius-card);box-shadow:none}.patient-card :deep(.el-card__header){padding:16px 22px;border-bottom:1px solid var(--yn-line)}.patient-card :deep(.el-card__body){padding:18px 22px}
-.consultation-page > .patient-card { margin-top: 0; }
-
-.card-header, .patient-card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.card-header { font-weight: 700; }
-.patient-card :deep(.el-descriptions__label) { width: 90px; font-weight: 650; color: var(--yn-muted); background: var(--yn-paper); }
-.patient-card :deep(.el-descriptions__content) { color: var(--yn-ink); font-weight: 600; overflow-wrap: anywhere; }
-.patient-card :deep(.el-descriptions__cell) { padding: 13px 15px !important; border-color: var(--yn-line) !important; }
-.record-layout { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); align-items: start; gap: 12px; margin-top: 16px; }
-.right-stack { display: grid; gap: 12px; min-width: 0; }
-.record-panel { min-width: 0; border: 1px solid var(--yn-teal-border); border-radius: var(--yn-radius-card); background: var(--yn-paper); }
-.panel-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 52px; padding: 12px 18px; background: var(--yn-paper); border-bottom: 1px solid var(--yn-line); }
-.panel-header h2 { font-size: 16px; font-weight: 700; }
-.panel-header > span { margin-left: auto; color: var(--yn-muted); font-size: 13px; }
-.panel-body, .exam-section, .prescription-section { min-width: 0; padding: 18px; }
-.record-form :deep(.el-form-item) { margin-bottom: 19px; }
-.record-form :deep(.el-form-item__label) { padding-bottom: 7px; color: var(--yn-ink); font-weight: 600; }
-.record-form :deep(.el-input__wrapper) { min-height: 43px; box-shadow: 0 0 0 1px var(--yn-teal-border) inset; }
-.record-form :deep(.el-textarea__inner) { border: 1px solid var(--yn-teal-border); box-shadow: none; line-height: 1.65; }
-.exam-section :deep(.el-table), .prescription-section :deep(.el-table), .catalog-table {
-  --el-table-header-bg-color: var(--yn-teal-ink); --el-table-text-color: var(--yn-ink); font-size: 14px;
-}
-.exam-section :deep(.el-table th.el-table__cell), .prescription-section :deep(.el-table th.el-table__cell), .catalog-table :deep(th.el-table__cell) { color: #fff; }
-.catalog-table {
-  --el-table-border-color: #b9d1be;
-  --el-table-border: 1px solid var(--el-table-border-color);
-  --el-table-row-hover-bg-color: #f7faf7;
-  border-radius: var(--yn-radius-card);
-}
-.catalog-table :deep(th.el-table__cell) { height: 38px; }
-.catalog-table :deep(td.el-table__cell) { height: 50px; }
-.section-heading, .rx-header, .ai-result-header { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; justify-content: space-between; margin-bottom: 8px; }
-.section-title, .drugs-title { font-weight: 650; }
-.rx-block { margin-bottom: 10px; }
-.rx-time, .rx-total, .total-amount, .panel-note { color: var(--yn-muted); font-size: 13px; }
-.rx-total, .total-amount { text-align: right; }
-.quantity-input { width: 84px; }
-.ai-panel { margin-top: 12px; border: 1px solid var(--yn-line); }
-.ai-panel-header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--yn-teal-light); color: var(--yn-teal-ink); font-weight: 650; }
-.ai-panel-body { padding: 10px; }
-.ai-actions { display: flex; justify-content: flex-end; margin-block: 8px; }
-.complete-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding: 10px; background: white; border: 1px solid var(--yn-line); }
-.complete-bar > div { display: flex; align-items: center; gap: 6px; color: var(--yn-muted); }
-.dialog-selection { margin-right: auto; color: var(--yn-muted); font-size: 13px; }
-@media (max-width: 850px) { .record-layout { grid-template-columns: minmax(0, 1fr); } }
-</style>
+<style scoped src="./styles/consultation.css"></style>

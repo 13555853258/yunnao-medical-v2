@@ -104,7 +104,6 @@ import type { Route } from '@/features/indoor-navigation/types'
 import type { Position } from '@/features/indoor-navigation/layout'
 import { isWithinTarget, locationProgress, SimulatedLocationProvider } from '@/features/indoor-navigation/location-provider'
 import type { LocationProvider } from '@/features/indoor-navigation/location-provider'
-import { getNavigationLocations, getNavigationPath } from '@/features/indoor-navigation/api'
 import {
   getAppointmentQueue,
   getExamOrder,
@@ -121,67 +120,18 @@ import {
   taskAction,
 } from '@/features/exam-journey/api'
 import type { ExamOrderDetail, Journey, JourneyQueue } from '@/features/exam-journey/api'
+import { useNormalNavigation } from './useNormalNavigation'
 
-interface JourneyLocation { id: string; name: string; floor: number; x: number; z: number }
 const formalTask = isFormalTask
 const queueIsCalled = isQueueCalled
 
 const navigationMode = ref<'exam'|'normal'>('exam')
 const navigationView = ref<{pause?:()=>void;refresh?:()=>Promise<void>}>()
-const normalTargetId = ref('')
-const normalLocations = ref<JourneyLocation[]>([])
-const normalCatalogVersion = ref<string | null>(null)
-const normalTargetLoading = ref(false)
-const normalTargetError = ref('')
-const normalStartId = ref('')
-const normalPickerOpen = ref(false)
-const normalRoute = ref<Route>()
-const normalBusy = ref(false)
-let normalLoadSequence = 0
-
-const normalTarget = computed(() => normalLocations.value.find(location => location.id === normalTargetId.value))
-const normalStart = computed(() => normalLocations.value.find(location => location.id === normalStartId.value))
-
-function selectNormalStart(id: string) {
-  normalStartId.value = id
-  normalRoute.value = undefined
-  normalPickerOpen.value = false
-}
-
-async function loadNormalTarget() {
-  if (!normalTargetId.value) return
-  const sequence = ++normalLoadSequence
-  normalTargetLoading.value = true
-  normalTargetError.value = ''
-  try {
-    const data = await getNavigationLocations()
-    if (sequence !== normalLoadSequence) return
-    normalLocations.value = data.locations
-    normalCatalogVersion.value = data.navigation_cost_version
-    if (!data.locations.some(location => location.id === normalTargetId.value)) {
-      normalTargetError.value = '暂未找到回诊目的地，可继续使用常规导航选择地点。'
-    }
-  } catch (e) {
-    if (sequence !== normalLoadSequence) return
-    normalLocations.value = []
-    normalTargetError.value = '回诊导航服务暂不可用，可继续使用常规导航选择地点。'
-  } finally {
-    if (sequence === normalLoadSequence) normalTargetLoading.value = false
-  }
-}
-
-async function planNormalRoute() {
-  if (normalBusy.value || !normalStart.value || !normalTarget.value) return
-  normalBusy.value = true
-  normalTargetError.value = ''
-  try {
-    normalRoute.value = await getNavigationPath(normalStartId.value, normalTargetId.value, normalCatalogVersion.value)
-  } catch (e) {
-    normalTargetError.value = e instanceof Error ? e.message : '回诊路线暂不可用，请稍后重试。'
-  } finally {
-    normalBusy.value = false
-  }
-}
+const {
+  normalTargetId, normalLocations, normalCatalogVersion, normalTargetLoading,
+  normalTargetError, normalStartId, normalPickerOpen, normalRoute, normalBusy,
+  normalTarget, normalStart, selectNormalStart, loadNormalTarget, planNormalRoute,
+} = useNormalNavigation()
 
 onLoad(options=>{
   navigationMode.value=options?.mode === 'normal' ? 'normal' : 'exam'
@@ -531,23 +481,4 @@ onShow(() => {
 })
 onUnmounted(() => { stopPolling(); pageVisible.value = false; simulator.pause(); unsubscribe() })
 </script>
-<style scoped>
-.journey-page{max-width:1140px;margin:auto;padding:12px 16px 32px;color:var(--yn-ink,#233d35);background:var(--yn-neutral,#f4f8f5)}
-.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.panel{display:flex;flex-direction:column;gap:14px;padding:18px;margin:14px 0;background:white;border:1px solid #dde7e1;border-radius:12px}.map-panel{border-radius:12px;overflow:hidden;background:white}.map-note{display:block;padding:0 18px 14px;font-size:12px;color:#60746a}.heading{font-size:18px;font-weight:700}.destination-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}.destination{font-size:20px;font-weight:700}.destination-floor{font-size:14px;font-weight:600;color:#60746a}.hint{font-size:12px;color:#60746a;line-height:1.6}.error{padding:12px;background:#fff1ec;color:#a83131;margin-bottom:12px;border-radius:8px}.task{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #e6ede8}.mine{color:#277056;font-weight:700}.location{display:flex;align-items:center;gap:8px;width:100%;padding:12px;border:1px solid #cbdcd2;border-radius:8px;background:white;color:#233d35;text-align:left;line-height:1.6}.location::after{border:0}.location-text{flex:1;min-width:0}.location-floor{margin-left:6px;color:#60746a;font-size:13px}.location-arrow{width:16px;height:16px;flex-shrink:0}button{margin:0;background:#477f6b;color:white;font-size:14px}.queue-summary{display:flex;gap:40px}.queue-summary>view{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#60746a}.number{font-size:28px;color:#233d35;font-weight:700}
-.called-card{display:flex;flex-direction:column;gap:4px;padding:14px;border:1px solid #d6b36a;border-radius:10px;background:#fff8e7;color:#7c5212;font-size:14px;line-height:1.6}.called-title{font-size:18px;font-weight:700}.queue-detail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;padding:12px 14px;border:1px solid #dce7e1;border-radius:8px;background:#f7faf8;font-size:13px;color:#38574a}.normal-target-panel{margin-top:0}
-
-/* Navigation controls retain separate destinations; the active segment is a page label. */
-.page-header{display:flex;align-items:center;justify-content:space-between;padding:2px 0 12px;gap:12px}
-.header-action{display:flex;align-items:center;justify-content:center;gap:4px;min-height:36px;padding:0 12px;border:1px solid #dbe5df;border-radius:18px;background:#fff;color:#496557;font-size:13px;line-height:1.4}.header-icon{width:15px;height:15px;flex-shrink:0}
-.header-action::after,.nav-pill::after{border:0}
-.navigation-tabs{display:flex;align-items:stretch;gap:5px;padding:5px;margin:0 0 18px;border:1px solid #d8e3dc;border-radius:14px;background:#e9efeb}
-.nav-pill{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-width:0;min-height:44px;padding:10px 12px;border:0;border-radius:10px;font-size:15px;font-weight:500;line-height:1.4}
-.current-navigation{background:#fff;color:#2d5d47;font-weight:700;box-shadow:0 1px 4px rgba(39,74,54,.08)}
-.current-navigation::before{content:'';width:6px;height:6px;border-radius:50%;background:#477f6b}
-.nav-pill{margin:0;background:transparent;color:#607469}.nav-pill.current-navigation{background:#fff;color:#2d5d47}
-.map-panel{margin-top:20px;border:1px solid #dde7e1}
-.restart-row{display:flex;justify-content:flex-end;margin:4px 0 0;padding:0 2px}.restart-link{margin:0;padding:2px 6px;min-height:0;background:transparent;color:#7c8982;font-size:11px;line-height:1.6;font-weight:400}.restart-link::after{border:0}
-.arrival-overlay{position:fixed;top:0;right:0;bottom:0;left:0;z-index:110;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(25,46,37,.4)}
-.arrival-dialog{box-sizing:border-box;width:100%;max-width:380px;margin:0;line-height:1.6}.arrival-actions{display:flex;justify-content:flex-end;gap:12px}.arrival-actions button{padding:8px 14px;line-height:1.5}
-button[disabled]{background:#e5ebe7;color:#7c8982}
-</style>
+<style scoped src="./exam-journey.css"></style>

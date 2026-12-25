@@ -165,42 +165,25 @@
 
 <script setup lang="ts">
 import LocationPicker from './LocationPicker.vue'
-import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onReady, onResize, onUnload, onHide, onShow } from '@dcloudio/uni-app'
 import { simulationFrame } from '@/features/indoor-navigation/simulation'
-import { clampZoom, createMapGesture, maxMapZoom } from '@/features/indoor-navigation/map-gesture'
+import { maxMapZoom } from '@/features/indoor-navigation/map-gesture'
 import { areaLabels, floors, roomById, zones } from '@/features/indoor-navigation/layout'
 import type { Position, Room } from '@/features/indoor-navigation/layout'
 import { getNavigationLocations, getNavigationPath } from './api'
 import type { Route, TravelMode } from '@/features/indoor-navigation/types'
-import { cameraBounds, drawFloor, hitRoom, planPan } from '@/features/indoor-navigation/map-view'
-import type { Camera } from '@/features/indoor-navigation/map-view'
-// #ifdef H5 || MP-WEIXIN
-import { createWebglView } from '@/features/indoor-navigation/map-view'
-// #endif
-import type { createWebglView as CreateWebglView } from '@/features/indoor-navigation/map-view'
+import { useIndoorMap } from './useIndoorMap'
 
 const sourceExpanded = ref(false)
 const props = defineProps<{ embedded?: boolean; examRoute?: Route; examPosition?: Position; examProgress?: number; simulationStarted?: boolean; overlayOpen?: boolean; simulationDisabled?: boolean; examStart?: string; examTarget?: string; examStartName?: string; examTargetName?: string; examLocations?: {id:string;name:string;floor:number;x:number;z:number}[] }>()
 const emit = defineEmits<{ (event: 'restart-simulation'): void }>()
-const mapOwner = getCurrentInstance()?.proxy
-function mapQuery() {
-  const query = uni.createSelectorQuery()
-  return mapOwner ? query.in(mapOwner) : query
-}
 
 type Picker = 'start' | 'end'
 const modes: { id: TravelMode; label: string }[] = [
   { id: 'auto', label: '推荐' }, { id: 'elevator', label: '电梯' }, { id: 'stairs', label: '楼梯' },
 ]
-const defaultAngle = 0.21
 const floor = ref(1)
-const flat = ref(false)
-const panMode = ref(false)
-const full = ref(true)
-const angle = ref(defaultAngle)
-const tilt = ref(.8)
-const zoom = ref(1)
 const picker = ref<Picker>()
 const mode = ref<TravelMode>('auto')
 const start = ref<Room>()
@@ -220,8 +203,6 @@ watch(() => [props.examRoute, props.examStart, props.examTarget, props.examStart
 const selected = ref<Room>()
 const planning = ref(props.embedded === true)
 const notice = ref('')
-const mapUnavailable = ref(false)
-const modelState = ref<'loading' | 'ready' | 'error'>('loading')
 
 const catalog=ref<Room[]>([])
 const catalogVersion=ref<string|null>(null)
@@ -268,10 +249,6 @@ const route = computed(() => props.embedded ? props.examRoute ?? null : (plannin
 const routeFloors = computed(() => new Set(route.value?.points.map(point => point.floor)))
 const feedback = computed(() => notice.value || (planning.value && !route.value ? '所选方式无法到达，请更换跨楼层方式。' : ''))
 
-const expanded = ref(false)
-const landscape = ref(false)
-const panX = ref(0)
-const panY = ref(0)
 const running = ref(false)
 const progress = ref(0)
 const displayProgress = computed(() => props.embedded ? props.examProgress ?? 0 : progress.value)
@@ -398,268 +375,14 @@ function buildRoute() {
   void loadServerRoute()
 }
 
-function changeZoom(delta: number) {
-  pause()
-  if (delta > 0 && selected.value && zoom.value < maxMapZoom) {
-    const [left, back, right, front] = cameraBounds(getCamera(), floor.value)
-    panX.value = selected.value.x - (left + right) / 2
-    panY.value = selected.value.z - (back + front) / 2
-  }
-  zoom.value = clampZoom(zoom.value * (delta > 0 ? 1.4 : 1 / 1.4))
-}
-
-function toggleExtent() {
-  full.value = !full.value
-  resetView()
-}
-
-function resetView() {
-  gesture.cancel()
-  panX.value = 0
-  panY.value = 0
-  zoom.value = 1
-  angle.value = defaultAngle
-  tilt.value = .8
-}
-
-let context: CanvasRenderingContext2D | undefined
-let planLabels: ReturnType<typeof drawFloor> = []
-let webglView: ReturnType<typeof CreateWebglView> | undefined
-let mountedCanvas: HTMLCanvasElement | undefined
-let measuredGeneration = 0
-let releaseMouse: (() => void) | undefined
-const emptyRoute: [] = []
-let width = 0
-let height = 0
-let active = true
-const gesture = createMapGesture()
-
-function getCamera(): Camera {
-  return { width, height, angle: angle.value, zoom: zoom.value, flat: flat.value, full: full.value, panX: panX.value, panY: panY.value, tilt: tilt.value, focus: frame.value?.position }
-}
-
-function redraw() {
-  const points = route.value?.points ?? emptyRoute
-  if (flat.value && context) {
-    planLabels = drawFloor(context, getCamera(), floor.value, points, start.value, stops.value, selected.value, frame.value)
-  } else if (webglView && modelState.value === 'ready') {
-    webglView.draw(getCamera(), points, start.value, stops.value, selected.value, frame.value?.position)
-  }
-}
-
-function releaseMap() {
-  measuredGeneration++
-  webglView?.dispose()
-  webglView = undefined
-  mountedCanvas = undefined
-  context = undefined
-  planLabels = []
-  releaseMouse?.()
-  releaseMouse = undefined
-}
-
-function loadModel() {
-  const viewer = webglView
-  if (!viewer || flat.value) return
-  modelState.value = 'loading'
-  try {
-    viewer.loadFloor(floor.value)
-    modelState.value = 'ready'
-  } catch (error) {
-    console.warn('Hospital cutaway creation failed', error)
-    modelState.value = 'error'
-    pause()
-  }
-}
-
-function switchToPlan() {
-  flat.value = true
-}
-
-function mountMap() {
-  if (props.overlayOpen || !active) return
-  const generation = ++measuredGeneration
-  const plan = flat.value
-  function mount(canvas: HTMLCanvasElement | undefined, w: number, h: number, ratio: number) {
-    if (!active || generation !== measuredGeneration || flat.value !== plan) return
-    width = w
-    height = h
-    if (!canvas || !width || !height) {
-      if (plan) mapUnavailable.value = true
-      else modelState.value = 'error'
-      return
-    }
-    if (plan) {
-      canvas.width = Math.floor(width * ratio)
-      canvas.height = Math.floor(height * ratio)
-      context = canvas.getContext('2d') ?? undefined
-      mapUnavailable.value = !context
-      context?.scale(ratio, ratio)
-    } else if (mountedCanvas !== canvas) {
-      // #ifdef H5 || MP-WEIXIN
-      try {
-        webglView?.dispose()
-        webglView = createWebglView(canvas, ratio)
-        mountedCanvas = canvas
-        loadModel()
-      } catch (error) {
-        console.warn('Hospital WebGL initialization failed', error)
-        modelState.value = 'error'
-      }
-      // #endif
-    }
-    redraw()
-  }
-  // #ifdef MP-WEIXIN
-  mapQuery().select(plan ? '#indoor-map' : '#indoor-webgl').fields({ node: true, size: true }, (result) => {
-    const surface = result as unknown as { node?: HTMLCanvasElement; width?: number; height?: number } | null
-    mount(surface?.node, surface?.width ?? 0, surface?.height ?? 0, uni.getWindowInfo().pixelRatio)
-  }).exec()
-  // #endif
-  // #ifdef H5
-  requestAnimationFrame(() => {
-    if (!active || generation !== measuredGeneration) return
-    const host = document.getElementById(plan ? 'indoor-map-surface' : 'indoor-webgl')
-    let canvas = host?.querySelector('canvas')
-    if (host && !plan && !canvas) {
-      canvas = document.createElement('canvas')
-      canvas.style.cssText = 'display:block;width:100%;height:100%'
-      host.appendChild(canvas)
-    }
-    mount(canvas ?? undefined, host?.clientWidth ?? 0, host?.clientHeight ?? 0, Math.min(window.devicePixelRatio, 2))
-    const surface = document.getElementById('indoor-map-surface')
-    if (surface && !releaseMouse) releaseMouse = bindMouse(surface)
-  })
-  // #endif
-  // #ifndef H5 || MP-WEIXIN
-  mapUnavailable.value = true
-  // #endif
-}
-
-type MapTouch = { identifier?: number; clientX?: number; clientY?: number; x?: number; y?: number }
-type MapEvent = {
-  touches?: ArrayLike<MapTouch>
-  changedTouches?: ArrayLike<MapTouch>
-  detail?: number | { x?: number; y?: number }
-  clientX?: number
-  clientY?: number
-}
-
-function beginDrag(event: MapEvent) {
-  gesture.start(event.touches)
-}
-
-function dragMap(event: MapEvent, forcePan = false) {
-  const next = gesture.move(event.touches, {
-    zoom: zoom.value, panX: panX.value, panY: panY.value, angle: angle.value, tilt: tilt.value,
-  }, flat.value || panMode.value || forcePan, (dx, dy) =>
-    flat.value ? planPan(getCamera(), floor.value, dx, dy) : webglView?.pan(dx, dy) ?? [0, 0])
-  if (!next) return
-  pause()
-  zoom.value = next.zoom
-  panX.value = next.panX
-  panY.value = next.panY
-  angle.value = next.angle
-  tilt.value = next.tilt
-}
-
-function cancelDrag() {
-  gesture.cancel()
-  lastTouchTime = Date.now()
-}
-
-function selectMapPoint(x: number, y: number) {
-  selectRoom(flat.value ? hitRoom(getCamera(), floor.value, x, y, planLabels) : webglView?.pick(x, y))
-}
-
-function selectRoom(room: Room | undefined) {
-  if (props.embedded) return
-  room=catalog.value.find(item=>item.id===room?.id)
-  pause()
-  if (picker.value && room && room.navigable !== false) setPlaces(picker.value, [room])
-  else selected.value = room
-}
-
-function endMapTouch(event: MapEvent) {
-  const touchTime = Date.now()
-  lastTouchTime = touchTime
-  if (!gesture.end(event.touches)) return
-  const touch = event.changedTouches?.[0]
-  if (!touch) return
-  // #ifdef H5
-  const rect = document.getElementById('indoor-map-surface')?.getBoundingClientRect()
-  if (rect && touch.clientX !== undefined && touch.clientY !== undefined) {
-    selectMapPoint(touch.clientX - rect.left, touch.clientY - rect.top)
-  }
-  // #endif
-  // #ifdef MP-WEIXIN
-  if (touch.x !== undefined && touch.y !== undefined) {
-    selectMapPoint(touch.x, touch.y)
-  } else if (touch.clientX !== undefined && touch.clientY !== undefined) {
-    const { clientX, clientY } = touch
-    mapQuery().select('#indoor-map-surface').boundingClientRect(result => {
-      const rect = Array.isArray(result) ? result[0] : result
-      if (rect?.left !== undefined && rect.top !== undefined && active && lastTouchTime === touchTime) {
-        selectMapPoint(clientX - rect.left, clientY - rect.top)
-      }
-    }).exec()
-  }
-  // #endif
-}
-
-let lastTouchTime = 0
-// #ifdef H5
-function bindMouse(surface: HTMLElement) {
-  let pressed: number | undefined
-  const contact = (e: PointerEvent) => ({ identifier: e.pointerId, clientX: e.clientX, clientY: e.clientY })
-  function down(e: PointerEvent) {
-    if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as Element).closest('button')) return
-    pressed = e.pointerId
-    surface.setPointerCapture(pressed)
-    beginDrag({ touches: [contact(e)] })
-  }
-  function move(e: PointerEvent) {
-    if (e.pointerId === pressed) dragMap({ touches: [contact(e)] }, e.shiftKey)
-  }
-  function end(e: PointerEvent) {
-    if (e.pointerId !== pressed) return
-    pressed = undefined
-    if (e.type === 'pointercancel') cancelDrag()
-    else endMapTouch({ touches: [], changedTouches: [contact(e)] })
-  }
-  function wheel(e: WheelEvent) {
-    if (!e.deltaY) return
-    e.preventDefault()
-    changeZoom(e.deltaY < 0 ? 1 : -1)
-  }
-  surface.addEventListener('pointerdown', down)
-  surface.addEventListener('pointermove', move)
-  surface.addEventListener('pointerup', end)
-  surface.addEventListener('pointercancel', end)
-  surface.addEventListener('wheel', wheel, { passive: false })
-  return () => {
-    surface.removeEventListener('pointerdown', down)
-    surface.removeEventListener('pointermove', move)
-    surface.removeEventListener('pointerup', end)
-    surface.removeEventListener('pointercancel', end)
-    surface.removeEventListener('wheel', wheel)
-  }
-}
-// #endif
-
-function tapMap(event: MapEvent) {
-  if (props.embedded) return
-  // #ifdef H5
-  if (Date.now() - lastTouchTime < 500) return
-  const rect = document.getElementById('indoor-map-surface')?.getBoundingClientRect()
-  if (!rect) return
-  const detail = typeof event.detail === 'object' ? event.detail : undefined
-  const x = event.clientX ?? (detail?.x === undefined ? undefined : detail.x - window.scrollX)
-  const y = event.clientY ?? (detail?.y === undefined ? undefined : detail.y - window.scrollY)
-  if (x === undefined || y === undefined) return
-  selectMapPoint(x - rect.left, y - rect.top)
-  // #endif
-}
+const {
+  expanded, landscape, flat, panMode, full, angle, tilt, zoom, panX, panY,
+  mapUnavailable, modelState, changeZoom, toggleExtent, resetView, redraw, loadModel,
+  switchToPlan, mountMap, beginDrag, dragMap, cancelDrag, endMapTouch, tapMap,
+  fitScreen, releaseMap, deactivate,
+} = useIndoorMap({
+  props, route, floor, start, stops, selected, frame, catalog, picker, pause, setPlaces,
+})
 
 watch(() => props.examRoute, () => { if (props.embedded) { rewind(); followPatient() } })
 watch(mode, () => {rewind();if(planning.value)void loadServerRoute()})
@@ -676,14 +399,6 @@ watch([selected, planning], () => {
   if (expanded.value) nextTick(mountMap)
 })
 watch([floor, flat, full, angle, tilt, zoom, route, start, stops, selected, frame, panX, panY], redraw, { flush: 'post' })
-function fitScreen(size?: { size?: { windowWidth: number; windowHeight: number } }) {
-  const info = size?.size?.windowWidth && size.size.windowHeight ? size.size : uni.getWindowInfo()
-  const wide = info.windowWidth > info.windowHeight
-  if (wide !== landscape.value && !picker.value) expanded.value = wide
-  landscape.value = wide
-  nextTick(mountMap)
-}
-
 let ordinarySelection: { start: Room | undefined; stops: Room[]; planning: boolean; floor: number; progress: number } | undefined
 watch(() => props.embedded, embedded => {
   pause(); routeRequest++; selected.value=undefined; closePicker()
@@ -707,138 +422,15 @@ onMounted(() => {
   if(props.embedded){if(props.examLocations)useCatalog(props.examLocations);followPatient()}else void loadCatalog()
   nextTick(()=>fitScreen())
 })
-onUnmounted(() => { pause(); routeRequest++; active=false; releaseMap() })
+onUnmounted(() => { pause(); routeRequest++; deactivate() })
 onShow(() => {if(!props.embedded)void loadCatalog()})
 onReady(() => fitScreen())
 onResize(fitScreen)
 onHide(pause)
 onUnload(() => {
   pause()
-  active = false
-  releaseMap()
+  deactivate()
 })
 </script>
 
-<style scoped>
-.navigation-page{box-sizing:border-box;max-width:1140px;margin:0 auto;padding:20px 16px calc(24px + env(safe-area-inset-bottom));color:var(--yn-ink);font-size:14px;line-height:1.45}
-.navigation-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.title{font-size:21px;line-height:1.3;font-weight:800}
-.navigation-layout{display:grid;gap:12px;align-items:start}
-.planner,.map-card,.directions{min-width:0;border:1px solid var(--yn-line);background:var(--yn-paper)}
-.planner{padding:8px 12px 12px;border-radius:var(--yn-radius-card)}
-.navigation-page button{box-sizing:border-box;display:flex;align-items:center;min-width:0;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;line-height:1.25;text-align:left}
-.navigation-page button::after{border:0}
-.navigation-page button:focus-visible{outline:2px solid var(--patient-primary);outline-offset:2px}
-.navigation-page .place-field{width:100%;min-height:45px;gap:9px;padding:0 6px;font-size:14px}
-.place-field+.place-field{border-top:1px solid var(--yn-line)}
-.dot{flex:0 0 9px;height:9px;border-radius:50%}
-.start-dot{background:#cc4449}.end-dot{background:var(--patient-primary)}
-.field-label{width:44px;flex-shrink:0;color:var(--yn-muted);font-size:13px}
-.field-value{flex:1;font-size:15px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
-.field-value.placeholder{color:var(--yn-muted);font-weight:400}
-.chevron-icon{width:16px;height:16px;flex-shrink:0}
-.planner-actions{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin-top:8px}
-.modes{display:flex;flex:1;align-items:stretch;min-height:42px;background:var(--yn-neutral);border-radius:6px;padding:3px}
-.navigation-page .mode{justify-content:center;flex:1;padding:0 7px;white-space:nowrap;font-size:13px;color:var(--yn-muted);border-radius:6px}
-.navigation-page .mode.active{background:var(--yn-paper);color:var(--patient-primary-dark);font-weight:700;box-shadow:var(--yn-edge)}
-.navigation-page .plan-button{justify-content:center;min-height:42px;padding:0 13px;border-radius:6px;background:var(--patient-primary);color:var(--yn-paper);font-size:15px;font-weight:700;white-space:nowrap}
-.navigation-page .plan-button[disabled]{background:var(--yn-neutral);color:var(--yn-muted)}
-.navigation-page .chip{justify-content:center;min-height:36px;padding:0 9px;border-radius:6px;background:var(--yn-neutral);color:var(--patient-primary-dark);font-size:12px;white-space:nowrap}
-.navigation-page .chip.active{background:var(--yn-teal-light);color:var(--patient-primary-dark);font-weight:700}
-.empty-directions{color:var(--yn-muted);font-size:13px}
-.feedback{display:block;margin-top:8px;color:#96413c;font-size:13px}
-.map-card{overflow:hidden;border-radius:var(--yn-radius-card);background:var(--yn-neutral);border-color:var(--yn-line)}
-.map-header,.map-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px}
-.map-title{display:flex;align-items:baseline;gap:8px;min-width:0}
-.floor-number{font-size:22px;font-weight:750;line-height:1}
-.floor-name{font-size:12px;color:var(--yn-muted)}
-.navigation-page .view-toggle{min-height:36px;padding:0 10px;border:1px solid var(--yn-line);border-radius:6px;background:var(--yn-paper);font-size:12px;color:var(--patient-primary-dark);white-space:nowrap}
-.floor-switch{display:flex;flex-wrap:wrap;gap:5px;padding:0 12px 8px}
-.navigation-page .drag-mode{margin-left:auto;padding:0 6px;font-size:12px}
-.navigation-page .floor-button{justify-content:center;gap:4px;min-width:43px;min-height:36px;border-radius:8px;background:var(--yn-paper);color:var(--yn-muted);font-size:13px}
-.navigation-page .floor-button.active{background:var(--patient-primary);color:white;font-weight:700}
-.floor-route-dot{width:5px;height:5px;border-radius:50%;background:var(--patient-primary)}
-.floor-button.active .floor-route-dot{background:#fff}
-.map-surface{position:relative;overflow:hidden;height:296px;height:clamp(258px,77vw,410px);background:var(--yn-neutral);touch-action:none}
-.zone-legend{display:flex;flex-wrap:wrap;gap:5px 11px;padding:5px 12px 9px}
-.zone-key{display:flex;align-items:center;gap:4px;color:var(--yn-muted);font-size:12px;white-space:nowrap}
-.zone-swatch{box-sizing:border-box;width:10px;height:10px;border:1px solid;border-radius:2px}
-.selection-zone{font-size:12px;color:var(--yn-muted)}
-.map-canvas{position:absolute;top:0;right:0;bottom:0;left:0;display:block;width:100%;height:100%;touch-action:none}
-.native-map-canvas{position:relative;top:auto;right:auto;bottom:auto;left:auto}
-.map-error{position:absolute;top:50%;left:10px;right:10px;text-align:center;color:var(--yn-muted);font-size:13px}
-.model-message{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:16px;text-align:center;font-size:13px;color:var(--yn-muted);background:var(--yn-neutral)}
-.result-count{display:block;padding:4px 0;color:var(--yn-muted);font-size:12px}
-.zoom-value{align-self:center;color:var(--yn-muted);font-size:12px;font-variant-numeric:tabular-nums}
-.map-footer{padding-top:0}
-.map-hint{color:var(--yn-muted);font-size:12px}
-.zoom-controls{display:flex;flex-shrink:0;gap:4px}
-.navigation-page .zoom-button,.navigation-page .zoom-reset{justify-content:center;min-width:34px;height:36px;border-radius:6px;background:var(--yn-paper);font-size:17px;color:var(--patient-primary-dark)}
-.navigation-page .zoom-button[disabled]{color:#7c9289}
-.navigation-page .zoom-reset{padding:0 5px;font-size:12px}
-.map-selection{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px 11px;border-top:1px solid var(--yn-line);background:var(--yn-neutral)}
-.selection-name{flex:1;min-width:76px;font-size:14px;font-weight:700}
-.directions{padding:13px 13px 10px;border-radius:var(--yn-radius-card)}
-.directions-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
-.directions-title{font-size:18px;font-weight:750}
-.summary{font-size:12px;color:var(--patient-primary);font-weight:700}
-.empty-directions{display:block;padding:5px 0 3px;line-height:1.6}
-.navigation-page .direction-step{width:100%;min-height:46px;gap:8px;padding:5px 1px;border-top:1px solid var(--yn-line)}
-.step-marker{display:flex;justify-content:center;align-items:center;flex:0 0 23px;height:23px;border-radius:50%;background:var(--yn-teal-light);color:var(--patient-primary-dark);font-size:12px;font-weight:700}.step-icon{width:13px;height:13px}
-.step-marker.origin-marker{background:#fae8e7;color:#9f383a}
-.step-marker.transfer{background:#e1edf5;color:#2c5b77}
-.step-text{flex:1;min-width:0;font-size:15px;font-weight:600}
-.step-note{display:block;margin-top:2px;color:var(--yn-muted);font-size:12px;font-weight:400}
-.step-floor{display:flex;align-items:center;gap:2px;color:var(--patient-primary-dark);font-size:12px;white-space:nowrap}.step-chevron{width:12px;height:12px;flex-shrink:0}
-@media (min-width: 760px){
-  .navigation-page{padding:24px}
-  .navigation-layout{grid-template-columns:minmax(265px,0.85fr) minmax(0,1.6fr)}
-  .map-card{grid-column:2;grid-row:1 / span 2}
-  .directions{grid-column:1}
-  .map-surface{height:370px}
-}
-.wing{display:flex;gap:6px;font-size:13px;color:var(--yn-muted);margin-top:3px}
-.source{margin:16px 4px 0;color:var(--yn-muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
-.source text{display:block}
-.map-title{flex:1}
-.navigation-page .expand-button{color:var(--patient-primary-dark);background:var(--yn-teal-light)}
-.simulation{display:flex;align-items:center;gap:10px;border-top:1px solid var(--yn-line);background:var(--yn-teal-light);color:var(--yn-ink);padding:11px 14px}
-.sim-info{flex:1;min-width:0}
-.sim-title{font-weight:600;font-size:14px}
-.track{height:4px;border-radius:3px;background:var(--yn-teal-border);margin-top:8px;overflow:hidden}
-.progress{height:100%;background:var(--patient-primary)}
-.navigation-page .play{flex-shrink:0;background:var(--patient-primary);color:#fff;padding:0 15px;min-height:40px;border-radius:6px;font-size:14px;font-weight:700}
-.navigation-page .play[disabled]{background:var(--yn-neutral);color:var(--yn-muted)}
-.navigation-page .restart{color:var(--patient-primary-dark);font-size:13px;min-height:40px}
-.navigation-page .close-selection{justify-content:center;width:36px;height:36px;padding:0}.icon-close{width:18px;height:18px}
-.map-card.expanded{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:0;top:var(--window-top,0px);z-index:99;border:0;border-radius:0;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-.expanded .map-surface{flex:1;min-width:0;min-height:0;height:auto;touch-action:none}
-.map-card.expanded.wide-layout{display:grid;grid-template-columns:84px minmax(0,1fr) 70px;grid-template-rows:minmax(0,1fr) auto auto}
-.wide-layout.expanded .map-surface{grid-area:1 / 2}
-.wide-layout.expanded .zone-legend{grid-area:2 / 1 / 3 / 4;justify-content:center}
-.wide-layout.expanded .map-header{grid-area:1 / 1;flex-direction:column;justify-content:flex-start;align-items:flex-start;padding:12px 8px;gap:6px}
-.wide-layout.expanded .view-toggle{padding:0 5px}
-.wide-layout.expanded .map-title{flex:none;flex-direction:column;gap:2px}
-.wide-layout.expanded .floor-switch{grid-area:1 / 3;flex-direction:column;padding:8px;align-self:start}
-.wide-layout.expanded .drag-mode{margin-left:0;padding:0}
-.wide-layout.expanded .map-footer{grid-area:1 / 3;align-self:end;padding:8px}
-.wide-layout.expanded .zoom-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;width:100%}
-.wide-layout.expanded .zoom-button,.wide-layout.expanded .zoom-reset{width:100%;min-width:0;padding:0}
-.wide-layout.expanded .zoom-value{text-align:center}
-.map-hints{display:flex;flex-direction:column;gap:3px}
-.wide-layout.expanded .map-hints{display:none}
-.wide-layout.expanded .simulation,.wide-layout.expanded .map-selection{grid-area:3 / 1 / 4 / 4;padding:5px 12px}
-.expanded .simulation{justify-content:space-between}
-.expanded .map-canvas{touch-action:none}
-@media (max-height:345px){
-  .expanded .zoom-button,.expanded .zoom-reset,.expanded .floor-button{height:30px;min-height:30px}
-}
-@media (orientation:landscape) and (min-width:550px){
-  .navigation-layout{grid-template-columns:minmax(255px,.9fr) minmax(0,1.65fr)}
-  .map-card{grid-column:2;grid-row:1 / span 2}
-  .directions{grid-column:1}
-}
-.source-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:36px;padding:6px 0;background:transparent;color:var(--yn-muted);font-size:12px;line-height:1.5;text-align:left}
-.source-toggle::after{border:0}.source-toggle-state{display:flex;align-items:center;gap:3px;flex-shrink:0}.source-chevron{width:14px;height:14px;flex-shrink:0}
-.source-details{display:flex;flex-direction:column;gap:6px;padding:6px 0 4px;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
-</style>
+<style scoped src="./indoor-navigation.css"></style>

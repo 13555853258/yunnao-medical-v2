@@ -1,0 +1,115 @@
+<template>
+  <div class="ca-card">
+    <div class="ca-card-head">
+      <div><h3>文书状态与操作</h3></div>
+    </div>
+    <div class="side-actions">
+      <el-button
+        v-if="canSubmit"
+        type="primary"
+        style="width: 100%"
+        :disabled="dirty || editorStale || versionConflict"
+        @click="emit('submit')"
+      >提交文书</el-button>
+      <span v-if="canSubmit && (dirty || editorStale || versionConflict)" class="ca-meta">
+        当前有未保存的修改或版本冲突，请先保存/载入最新版本后再提交。
+      </span>
+      <el-button
+        v-if="document.status === 'SUBMITTED'"
+        type="primary"
+        style="width: 100%"
+        @click="emit('sign')"
+      >医生签署</el-button>
+      <el-button
+        v-if="canRevise"
+        plain
+        style="width: 100%"
+        @click="emit('revision')"
+      >{{ document.status === 'ARCHIVED' ? '归档后修订' : '发起修订' }}</el-button>
+      <el-button
+        v-if="canGenerate"
+        plain
+        style="width: 100%"
+        :disabled="generationActive"
+        @click="emit('generate')"
+      >AI 生成草稿{{ generationActive ? '（任务处理中）' : '' }}</el-button>
+    </div>
+    <div class="ca-meta" style="margin-top: 10px">
+      <template v-if="canEdit">可编辑状态：保存新版本后，再完成质控、提交与签署。</template>
+      <template v-else-if="document.status === 'SUBMITTED'">已提交，下一步由医生核对内容并签署。</template>
+      <template v-else-if="document.status === 'SIGNED'">已签署，内容锁定；更正需发起修订并重新质控、签署。</template>
+      <template v-else-if="document.status === 'ARCHIVED'">已归档，更正需走修订流程。</template>
+      <template v-else>当前状态不可编辑。</template>
+    </div>
+
+    <div class="ca-section-title">当前版本信息</div>
+    <div class="side-info">
+      <div><span>版本</span><b>v{{ document.current_version }}</b></div>
+      <div><span>版本 ID</span><b class="ca-mono">{{ document.current?.version_id || '—' }}</b></div>
+      <div><span>来源</span><b>{{ labelOf(DOCUMENT_SOURCE_LABELS, document.current?.source_type) }}</b></div>
+      <div v-if="document.current?.author_id"><span>作者</span><b class="ca-mono">{{ document.current.author_id }}</b></div>
+      <template v-if="document.current?.model_provider">
+        <div><span>模型提供方</span><b>{{ document.current.model_provider }}</b></div>
+        <div v-if="document.current?.model_name"><span>模型</span><b>{{ document.current.model_name }}</b></div>
+      </template>
+      <div v-if="document.current?.prompt_version"><span>Prompt 版本</span><b>{{ document.current.prompt_version }}</b></div>
+      <div v-if="document.current?.generation_task_id"><span>生成任务</span><b class="ca-mono">{{ document.current.generation_task_id }}</b></div>
+      <div v-if="document.current?.revision_of_version"><span>修订自</span><b>v{{ document.current.revision_of_version }}</b></div>
+      <div v-if="document.current?.reason"><span>原因</span><b>{{ document.current.reason }}</b></div>
+      <div><span>创建时间</span><b>{{ formatDateTime(document.current?.created_at_ms) }}</b></div>
+      <div><span>模板</span><b class="ca-mono">{{ document.template_id || '—' }}</b></div>
+      <div v-if="document.template_version"><span>模板版本</span><b>v{{ document.template_version }}</b></div>
+      <div><span>发生时间</span><b>{{ formatDateTime(document.occurred_at_ms) }}</b></div>
+      <div v-if="document.sequence_no"><span>同类序号</span><b>#{{ document.sequence_no }}</b></div>
+    </div>
+
+    <template v-if="document.current?.signature">
+      <div class="ca-section-title">签署信息</div>
+      <div class="side-info">
+        <div><span>签署人</span><b class="ca-mono">{{ document.current.signature.signer_id || '—' }}</b></div>
+        <div><span>签署时间</span><b>{{ formatDateTime(document.current.signature.signed_at_ms) }}</b></div>
+        <div><span>签署声明</span><b>{{ document.current.signature.statement || '—' }}</b></div>
+        <div><span>内容哈希</span><b class="ca-mono">{{ document.current.signature.content_hash || '—' }}</b></div>
+      </div>
+    </template>
+
+    <template v-if="document.current?.citations && document.current.citations.length > 0">
+      <div class="ca-section-title">引用来源（{{ document.current.citations.length }}）</div>
+      <div v-for="(citation, index) in document.current.citations" :key="index" class="citation-item">
+        <div class="ca-meta">
+          <span class="ca-chip ca-mono">{{ citation.field || '—' }}</span>
+          <span class="ca-mono" style="margin-left: 6px">{{ citation.evidence_id || '—' }}</span>
+        </div>
+        <div class="ca-pre" style="font-size: 13px">{{ citation.quote || '—' }}</div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<script setup>
+import { DOCUMENT_SOURCE_LABELS, formatDateTime, labelOf } from '@/utils/caseAssistant'
+
+defineProps({
+  document: { type: Object, required: true },
+  canEdit: { type: Boolean, default: false },
+  canSubmit: { type: Boolean, default: false },
+  canRevise: { type: Boolean, default: false },
+  canGenerate: { type: Boolean, default: false },
+  generationActive: { type: Boolean, default: false },
+  dirty: { type: Boolean, default: false },
+  editorStale: { type: Boolean, default: false },
+  versionConflict: { type: Boolean, default: false }
+})
+
+const emit = defineEmits(['submit', 'sign', 'revision', 'generate'])
+</script>
+
+<style scoped>
+.side-actions { display: flex; flex-direction: column; gap: 8px; }
+.side-actions .el-button { margin-left: 0; }
+.side-info { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.side-info > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; font-size: 12px; line-height: 1.55; }
+.side-info span { color: #68716b; }
+.side-info b { color: #242724; font-weight: 400; word-break: break-word; }
+.citation-item { margin-bottom: 8px; padding: 6px 8px; border-left: 2px solid #cbd3ce; background: #fafcfa; }
+</style>
