@@ -31,7 +31,7 @@ const medicine = {
   strength: '演示规格',
   dosage_form: '片剂',
   route: '口服',
-  common_uses: ['演示退热用途'],
+  common_uses: ['演示退热用途', '演示镇痛用途'],
   directions: '请按药品说明书或医生、药师指导使用。',
   pediatric_guidance: '儿童资料未提供。',
   contraindications: '对本品成分过敏者禁用。',
@@ -39,7 +39,7 @@ const medicine = {
   storage: '按说明书要求保存。',
   interaction_notes: '合用前请咨询医生或药师。',
   source_title: '演示药品资料',
-  source_url: null,
+  source_url: 'https://example.com/medicine',
   source_note: '虚构演示资料',
   updated_at_ms: 1797609600000,
   demo: true,
@@ -115,7 +115,7 @@ describe('用药助手页面', () => {
       return {
         answer: '请以已审核资料和医生、药师指导为准。',
         answer_status: 'INSUFFICIENT_EVIDENCE',
-        sources: [{ medicine_id: medicine.id, version: 1, generic_name: medicine.generic_name, title: medicine.source_title, url: null, note: medicine.source_note }],
+        sources: [{ medicine_id: medicine.id, version: 1, generic_name: medicine.generic_name, title: medicine.source_title, url: medicine.source_url, note: medicine.source_note }],
       }
     })
     vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
@@ -132,6 +132,11 @@ describe('用药助手页面', () => {
     await flushPromises()
     expect(page.text()).toContain('用法用量')
     expect(page.text()).toContain(medicine.directions)
+    const uses = page.get('.detail-item')
+    expect(uses.get('.detail-content').findAll('text').map(line => line.text()))
+      .toEqual(medicine.common_uses.map(line => '• ' + line))
+    await uses.get('.detail-toggle').trigger('tap')
+    expect(uses.find('.detail-content').exists()).toBe(false)
 
     await page.get('.question-input').setValue('5 岁孩子能不能使用？')
     await page.get('.send-button').trigger('tap')
@@ -144,6 +149,7 @@ describe('用药助手页面', () => {
     expect(page.text()).toContain('已审核资料不足')
     expect(page.text()).toContain('请以已审核资料和医生、药师指导为准。')
     expect(page.text()).toContain(medicine.source_title)
+    expect(page.text()).not.toContain('复制来源链接')
     page.unmount()
   })
 
@@ -174,6 +180,7 @@ describe('用药助手页面', () => {
     await page.get('.photo-button').trigger('tap')
     await flushPromises()
 
+    expect(page.get('.result-heading').text()).toBe('识别候选')
     expect(page.text()).toContain('请核对候选药品名称和规格。')
     expect(page.text()).toContain(medicine.generic_name)
     expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ url: `/v1/ai-triage/medicines/${medicine.id}` }))
@@ -182,6 +189,39 @@ describe('用药助手页面', () => {
     await flushPromises()
     expect(request).toHaveBeenCalledWith({ url: `/v1/ai-triage/medicines/${medicine.id}` })
     expect(page.text()).toContain(medicine.directions)
+    page.unmount()
+  })
+
+  it('clears previous candidates when the photographed medicine has no published match', async () => {
+    vi.mocked(uni.chooseImage).mockImplementation((options: any) => {
+      options.success({ tempFilePaths: ['/tmp/medicine-box.jpg'] })
+      return {} as any
+    })
+    const message = '照片上识别到「芬必得 布洛芬缓释胶囊」，知识库暂无对应资料。'
+    vi.mocked(uni.uploadFile).mockImplementation((options: any) => {
+      options.success({ statusCode: 200, data: JSON.stringify({
+        code: 0,
+        data: { status: 'NO_MATCH', message, candidates: [] },
+      }) })
+      return {} as any
+    })
+
+    const page = mount(MedicationAssistant)
+    await page.get('.search-input').setValue('对乙酰氨基酚')
+    await page.get('.search-button').trigger('tap')
+    await flushPromises()
+    expect(page.get('.result-heading').text()).toBe('搜索结果')
+
+    await page.get('.photo-button').trigger('tap')
+    await flushPromises()
+    expect(page.get('.recognition-message').text()).toBe(message)
+    expect(page.find('.select-button').exists()).toBe(false)
+    expect(page.find('.empty-copy').exists()).toBe(false)
+
+    await page.get('.search-button').trigger('tap')
+    await flushPromises()
+    expect(page.find('.recognition-message').exists()).toBe(false)
+    expect(page.get('.result-heading').text()).toBe('搜索结果')
     page.unmount()
   })
 })

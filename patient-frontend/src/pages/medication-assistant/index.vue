@@ -26,7 +26,7 @@
             :placeholder="selectedMedicines.length ? '搜索另一种药品，可用于合用问题' : '输入通用名、商品名或药品别名'"
             @confirm="searchMedicines"
           />
-          <button class="primary-button search-button" :loading="searching" :disabled="searching" @tap="searchMedicines">搜索</button>
+          <button class="primary-button search-button" :loading="searching" :disabled="searching || recognizing" @tap="searchMedicines">搜索</button>
         </view>
         <view class="search-actions">
           <button class="outline-button photo-button" :loading="recognizing" :disabled="recognizing || searching" @tap="chooseAndRecognize">拍药盒识别</button>
@@ -35,7 +35,7 @@
         <text v-if="recognitionMessage" class="hint recognition-message">{{ recognitionMessage }}</text>
         <text v-if="searchError" class="error-text">{{ searchError }}</text>
         <view v-if="searchResults.length" class="search-results">
-          <text class="result-heading">搜索结果</text>
+          <text class="result-heading">{{ searched ? '搜索结果' : '识别候选' }}</text>
           <view v-for="medicine in searchResults" :key="medicine.id" class="result-row">
             <view class="result-copy">
               <text class="medicine-name">{{ medicine.generic_name }}</text>
@@ -88,7 +88,7 @@
                   <image class="toggle-icon" :src="isSectionOpen(summary.id, section.key) ? '/static/icons/care/chevron-up.svg' : '/static/icons/care/chevron-down.svg'" mode="aspectFit" aria-hidden="true" />
                 </button>
                 <view v-if="isSectionOpen(summary.id, section.key)" class="detail-content">
-                  <text v-for="(line, index) in section.lines" :key="`${section.key}-${index}`" selectable>{{ line }}</text>
+                  <text v-for="(line, index) in section.lines" :key="`${section.key}-${index}`" selectable>{{ section.key === 'uses' ? '• ' : '' }}{{ line }}</text>
                 </view>
               </view>
               <text v-if="!medicineSections(detailById[summary.id]).length" class="empty-copy">其他药品说明暂未提供。</text>
@@ -97,7 +97,6 @@
             <view class="source-block">
               <view class="source-label source-label-row"><text>资料来源</text><text>{{ detailById[summary.id].source_title }}</text></view>
               <text v-if="detailById[summary.id].source_note" class="source-note" selectable>{{ detailById[summary.id].source_note }}</text>
-              <button v-if="detailById[summary.id].source_url" class="text-button" @tap="copySource(detailById[summary.id].source_url!)">复制来源链接</button>
             </view>
           </template>
         </view>
@@ -143,7 +142,6 @@
             <view v-for="(source, sourceIndex) in item.reply.sources" :key="`${source.medicine_id}-${source.version}-${sourceIndex}`" class="answer-source">
               <view class="answer-source-heading"><text>{{ source.generic_name }}</text><text>{{ source.title }}</text></view>
               <text v-if="source.note" class="source-note">{{ source.note }}</text>
-              <button v-if="source.url" class="text-button" @tap="copySource(source.url)">复制来源链接</button>
             </view>
           </view>
         </view>
@@ -218,10 +216,11 @@ function requireLogin() {
 
 async function searchMedicines() {
   const query = searchText.value.trim()
-  if (!query || searching.value) return
+  if (!query || searching.value || recognizing.value) return
   if (!requireLogin()) return
   searching.value = true
   searched.value = true
+  recognitionMessage.value = ''
   searchError.value = ''
   searchResults.value = []
   try {
@@ -234,7 +233,7 @@ async function searchMedicines() {
 }
 
 function chooseAndRecognize() {
-  if (!requireLogin() || recognizing.value) return
+  if (searching.value || recognizing.value || !requireLogin()) return
   uni.chooseImage({
     count: 1,
     sizeType: ['compressed'],
@@ -248,18 +247,15 @@ function chooseAndRecognize() {
       recognizing.value = true
       recognitionMessage.value = ''
       searchError.value = ''
+      searchResults.value = []
+      searched.value = false
       try {
         const response = await recognizeMedicinePhoto(imagePath)
-        if (response.status === 'NO_MATCH' || !response.candidates.length) {
-          recognitionMessage.value = `${response.message} 也可以直接输入药品名称。`
-          return
-        }
-        searchResults.value = response.candidates
-        searched.value = true
+        if (response.status === 'CANDIDATES') searchResults.value = response.candidates
         recognitionMessage.value = response.message
       } catch (error) {
         recognitionMessage.value = error instanceof Error
-          ? `${error.message} 也可以直接输入药品名称。`
+          ? error.message
           : '照片识别暂不可用，你可以直接输入药品名称。'
       } finally {
         recognizing.value = false
@@ -349,16 +345,12 @@ function sectionKey(medicineId: string, key: string) {
 }
 
 function isSectionOpen(medicineId: string, key: string) {
-  return Boolean(openSections.value[sectionKey(medicineId, key)])
+  return openSections.value[sectionKey(medicineId, key)] ?? (key === 'uses')
 }
 
 function toggleSection(medicineId: string, key: string) {
   const id = sectionKey(medicineId, key)
-  openSections.value = { ...openSections.value, [id]: !openSections.value[id] }
-}
-
-function copySource(url: string) {
-  uni.setClipboardData({ data: url, fail: () => uni.showToast({ title: '复制失败，请稍后重试', icon: 'none' }) })
+  openSections.value = { ...openSections.value, [id]: !isSectionOpen(medicineId, key) }
 }
 
 function askSuggested(question: string) {
