@@ -1,0 +1,63 @@
+.lab {
+  --el-color-primary: #287c39;
+  --el-border-radius-base: 2px;
+  --lab-green: #287c39;
+  --lab-line: #d8e2da;
+  --lab-line-strong: #c5d4c8;
+  --lab-text: #26302a;
+  --lab-muted: #6d7b71;
+  --lab-soft: #f4f7f5;
+  min-height: 100vh;
+  background: #fff;
+  color: var(--lab-text);
+  font:
+    14px/1.6 'Microsoft YaHei',
+    'PingFang SC',
+    sans-serif;
+}
+
+.strip {
+  color: #fff;
+  background: var(--lab-green);
+}
+
+.strip-inner,
+.brand-bar-inner,
+.desk {
+  width: min(1380px, calc(100% - 48px));
+  margin: 0 auto;
+}
+
+.strip-inner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 36px;
+  gap: 20px;
+  font-size: 13px;
+}
+
+.strip-date {
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
+
+.strip button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.strip button:hover {
+  text-decoration: underline;
+}
+
+.strip button:disabled {
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}

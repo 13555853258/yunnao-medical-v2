@@ -1,0 +1,59 @@
+.review {
+  display: block;
+}
+.review-card {
+  padding: 0 16px 16px;
+  border: 1px solid #d7e2d9;
+  background: #fff;
+}
+.checklist {
+  min-width: 0;
+  margin: 14px 0 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid #d7e2d9;
+}
+.checklist legend {
+  padding: 0 8px 0 0;
+  color: #24352b;
+  font-size: 14px;
+  font-weight: 600;
+}
+.checklist-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 4px 0 8px;
+}
+.checklist-group :deep(.el-checkbox) {
+  height: 30px;
+  margin-right: 0;
+}
+.checklist-note {
+  margin: 6px 0 14px;
+  color: #7c8a80;
+  font-size: 12px;
+}
+.pickup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.pickup-field {
+  flex: 1 1 260px;
+  max-width: 360px;
+}
+.pickup-field label {
+  display: block;
+  margin-bottom: 6px;
+  color: #3d4c42;
+  font-size: 13px;
+}
+.pickup-field :deep(.el-input__wrapper) {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #c8d4cb;
+}
+.pickup-code :deep(input) {
+  text-transform: uppercase;
+}
