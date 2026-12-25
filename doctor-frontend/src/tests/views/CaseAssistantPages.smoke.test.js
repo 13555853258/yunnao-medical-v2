@@ -8,7 +8,8 @@ const mockRouter = { push: vi.fn(), replace: vi.fn() }
 vi.mock('vue-router', () => ({
   useRoute: () => mockRoute,
   useRouter: () => mockRouter,
-  onBeforeRouteLeave: () => {}
+  onBeforeRouteLeave: () => {},
+  onBeforeRouteUpdate: () => {}
 }))
 
 vi.mock('@/api/caseAssistant', async (importOriginal) => {

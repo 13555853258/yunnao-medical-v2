@@ -1,19 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus, { ElMessage } from 'element-plus'
-
-const mockRoute = {
-  path: '/case-assistant/encounters/ENC_001/documents/DOC_001',
-  fullPath: '/case-assistant/encounters/ENC_001/documents/DOC_001',
-  query: {}
-}
-const mockRouter = { push: vi.fn(), replace: vi.fn() }
-vi.mock('vue-router', () => ({
-  useRoute: () => mockRoute,
-  useRouter: () => mockRouter,
-  onBeforeRouteLeave: () => {}
-}))
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 
 vi.mock('@/api/caseAssistant', async (importOriginal) => {
   const actual = await importOriginal()
@@ -83,25 +72,36 @@ function makeQualityRun({
   }
 }
 
-function mountWorkspace() {
+async function mountWorkspace() {
   const pinia = createPinia()
   setActivePinia(pinia)
-  return mount(DocumentWorkspace, {
-    props: { encounterNo: 'ENC_001', documentId: 'DOC_001' },
-    global: { plugins: [pinia, ElementPlus] }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: '/case-assistant/encounters/:encounterNo/documents/:documentId',
+        name: 'CaseAssistantDocument',
+        component: DocumentWorkspace,
+        props: true
+      }
+    ]
   })
+  await router.push({ name: 'CaseAssistantDocument', params: { encounterNo: 'ENC_001', documentId: 'DOC_001' } })
+  return mount(RouterView, { global: { plugins: [pinia, ElementPlus, router] } })
 }
 
 function findButton(wrapper, text) {
   return wrapper.findAll('button').find((button) => button.text().trim() === text)
 }
 
+enableAutoUnmount(afterEach)
+
 describe('文书工作区交互', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   beforeEach(() => {
     sessionStorage.clear()
     localStorage.clear()
-    mockRouter.push.mockReset()
-    mockRouter.replace.mockReset()
     Object.values(api).forEach((fn) => {
       if (typeof fn?.mockReset === 'function') fn.mockReset()
     })
@@ -122,7 +122,7 @@ describe('文书工作区交互', () => {
         sections: { '主观资料': '发热 3 天', '客观检查': '体温 37.8℃' }
       })
     })
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     const textareas = wrapper.findAll('.doc-editor textarea')
@@ -147,7 +147,7 @@ describe('文书工作区交互', () => {
   it('保存期间禁用编辑并在响应返回时保留请求期间输入，不覆盖草稿', async () => {
     let resolveSave
     api.updateDocumentVersion.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve }))
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     const textareas = wrapper.findAll('.doc-editor textarea')
@@ -210,14 +210,15 @@ describe('文书工作区交互', () => {
       .mockResolvedValueOnce({ document: makeDocument() })
       .mockResolvedValue({ document: doc2 })
 
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
     await wrapper.findAll('.doc-editor textarea')[0].setValue('第一份文书修改')
     await findButton(wrapper, '保存为新草稿版本').trigger('click')
     await flushPromises()
     expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
 
-    await wrapper.setProps({ documentId: 'DOC_002' })
+    vi.stubGlobal('confirm', () => true)
+    await wrapper.vm.$router.push({ name: 'CaseAssistantDocument', params: { documentId: 'DOC_002' } })
     await flushPromises()
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第二份文书内容')
 
@@ -238,6 +239,43 @@ describe('文书工作区交互', () => {
     expect(findButton(wrapper, '保存为新草稿版本').attributes('disabled')).toBeUndefined()
   }, 30000)
 
+  it('同路由切换文书时取消离开保留草稿，确认后加载另一份文书', async () => {
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument() })
+      .mockResolvedValueOnce({
+        document: makeDocument({
+          documentId: 'DOC_002',
+          sections: { '主观资料': '第二份文书内容' }
+        })
+      })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const router = wrapper.vm.$router
+    const otherDocument = { name: 'CaseAssistantDocument', params: { documentId: 'DOC_002' } }
+    const confirmLeave = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirmLeave)
+
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('第一份文书未保存的修改')
+    await router.push({ query: { preview: '1' } })
+    expect(confirmLeave).not.toHaveBeenCalled()
+
+    await router.push(otherDocument)
+    await flushPromises()
+    expect(confirmLeave).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.params.documentId).toBe('DOC_001')
+    expect(api.getDocument).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第一份文书未保存的修改')
+
+    await router.push(otherDocument)
+    await flushPromises()
+    expect(confirmLeave).toHaveBeenCalledTimes(2)
+    expect(router.currentRoute.value.params.documentId).toBe('DOC_002')
+    expect(api.getDocument).toHaveBeenLastCalledWith('DOC_002')
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第二份文书内容')
+    expect(wrapper.text()).not.toContain('有未保存修改')
+  }, 30000)
+
   it('保存遇到 40901 版本冲突后保留输入，载入最新版本后可重新保存', async () => {
     const v2 = makeDocument({
       version: 2,
@@ -254,7 +292,7 @@ describe('文书工作区交互', () => {
     api.updateDocumentVersion.mockRejectedValueOnce(
       Object.assign(new Error('文书版本已变化，请刷新后重试'), { code: 40901 })
     )
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     await wrapper.findAll('.doc-editor textarea')[0].setValue('患者自述症状改善')
@@ -311,7 +349,7 @@ describe('文书工作区交互', () => {
         created_at_ms: 1700000000000
       }
     })
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     expect(wrapper.text()).toContain('质控阻断')
@@ -345,7 +383,7 @@ describe('文书工作区交互', () => {
         }
       })
     })
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     await findButton(wrapper, '提交文书').trigger('click')
@@ -379,7 +417,7 @@ describe('文书工作区交互', () => {
     api.submitDocument.mockRejectedValueOnce(
       Object.assign(new Error('当前文书版本尚未通过质控，请等待或发起质控'), { code: 40001 })
     )
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     await findButton(wrapper, '提交文书').trigger('click')
@@ -395,7 +433,7 @@ describe('文书工作区交互', () => {
     api.listDocumentTemplates.mockReturnValueOnce(
       new Promise((resolve) => { resolveTemplates = resolve })
     )
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     expect(api.getDocument).toHaveBeenCalledTimes(1)
@@ -431,7 +469,7 @@ describe('文书工作区交互', () => {
     api.getDocument
       .mockRejectedValueOnce(new Error('加载文书失败'))
       .mockResolvedValue({ document: makeDocument() })
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     expect(wrapper.text()).toContain('加载文书失败')
@@ -456,7 +494,7 @@ describe('文书工作区交互', () => {
     api.getDocument
       .mockResolvedValueOnce({ document: draftDoc })
       .mockResolvedValue({ document: submittedDoc })
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     await wrapper.findAll('.doc-editor textarea')[0].setValue('我的未保存草稿内容')
@@ -484,7 +522,63 @@ describe('文书工作区交互', () => {
     const afterDiscard = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(afterDiscard)
     expect(afterDiscard.defaultPrevented).toBe(false)
-    wrapper.unmount()
+  }, 30000)
+
+  it('已签署文书的本地修改带入新修订草稿并可按新版本保存', async () => {
+    const signedDocument = makeDocument({
+      status: 'SIGNED',
+      signed: true,
+      sections: { '主观资料': '发热 2 天', '客观检查': '体温 37℃' }
+    })
+    const revisionSections = { '主观资料': '发热 2 天', '客观检查': '体温 37℃' }
+    const savedSections = { ...revisionSections, '主观资料': '发热 3 天' }
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument() })
+      .mockResolvedValue({ document: signedDocument })
+    api.reviseDocument.mockResolvedValueOnce({
+      document: makeDocument({ version: 2, sections: revisionSections })
+    })
+    api.updateDocumentVersion.mockResolvedValueOnce({
+      document: makeDocument({ version: 3, sections: savedSections, narrative: '查房时补充的正文' })
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const editor = wrapper.findAll('.doc-editor textarea')
+    await editor[0].setValue('发热 3 天')
+    await editor[2].setValue('查房时补充的正文')
+    await findButton(wrapper, '刷新缺陷').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('已签署')
+    expect(wrapper.text()).toContain('未保存的草稿内容')
+
+    await findButton(wrapper, '发起修订').trigger('click')
+    await flushPromises()
+    await wrapper.get('input[placeholder="例如 更正文书中的书写错误"]').setValue('补充查房记录')
+    await findButton(wrapper, '确认发起修订').trigger('click')
+    await flushPromises()
+    expect(api.reviseDocument).toHaveBeenCalledWith('DOC_001', {
+      expected_version: 1,
+      reason: '补充查房记录'
+    })
+    expect(wrapper.text()).toContain('当前版本 v2')
+    expect(wrapper.text()).toContain('有未保存修改')
+    expect(wrapper.findAll('.doc-editor textarea').map((field) => field.element.value)).toEqual([
+      '发热 3 天',
+      '体温 37℃',
+      '查房时补充的正文'
+    ])
+
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+    expect(api.updateDocumentVersion).toHaveBeenCalledWith('DOC_001', {
+      expected_version: 2,
+      sections: savedSections,
+      narrative: '查房时补充的正文',
+      reason: '人工修订文书内容'
+    })
+    expect(wrapper.text()).toContain('当前版本 v3')
+    expect(wrapper.text()).not.toContain('有未保存修改')
   }, 30000)
 
   it('刷新质控运行期间发起新运行时，旧响应不覆盖新运行也不残留轮询', async () => {
@@ -494,7 +588,7 @@ describe('文书工作区交互', () => {
         .mockResolvedValueOnce({ run: makeQualityRun({ runId: 'QRUN_1', aiStatus: 'PROCESSING' }) })
         .mockResolvedValueOnce({ run: makeQualityRun({ runId: 'QRUN_2', aiStatus: 'NOT_REQUESTED' }) })
       api.getQualityRun.mockRejectedValueOnce(new Error('查询质控状态失败'))
-      const wrapper = mountWorkspace()
+      const wrapper = await mountWorkspace()
       await flushPromises()
 
       await findButton(wrapper, '对当前版本发起质控').trigger('click')
@@ -532,7 +626,6 @@ describe('文书工作区交互', () => {
       await vi.advanceTimersByTimeAsync(5000)
       await flushPromises()
       expect(api.getQualityRun.mock.calls.length).toBe(qualityCalls)
-      wrapper.unmount()
     } finally {
       vi.useRealTimers()
     }
@@ -550,7 +643,7 @@ describe('文书工作区交互', () => {
     api.getDocument
       .mockResolvedValueOnce({ document: v1 })
       .mockResolvedValue({ document: v3 })
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     await wrapper.findAll('.doc-editor textarea')[0].setValue('我的保存内容')
@@ -596,7 +689,7 @@ describe('文书工作区交互', () => {
     api.updateDocumentVersion.mockRejectedValueOnce(
       Object.assign(new Error('文书版本已变化，请刷新后重试'), { code: 40901 })
     )
-    const wrapper = mountWorkspace()
+    const wrapper = await mountWorkspace()
     await flushPromises()
 
     await wrapper.findAll('.doc-editor textarea')[0].setValue('我的本地修改')

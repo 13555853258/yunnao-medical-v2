@@ -435,7 +435,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   createDocumentGenerationTask,
@@ -1122,6 +1122,19 @@ async function confirmSign() {
   }
 }
 
+function carryEditsIntoRevision() {
+  const baseline = editorBaseline.value
+  const editedSections = Object.entries(draft.sections).filter(
+    ([key, value]) => normalizeSectionInput(value) !== normalizeSectionInput(baseline.sections[key])
+  )
+  const narrative = draft.narrative
+  const narrativeEdited = normalizeSectionInput(narrative) !== normalizeSectionInput(baseline.narrative)
+
+  syncEditorFromDocument()
+  Object.assign(draft.sections, Object.fromEntries(editedSections))
+  if (narrativeEdited) draft.narrative = narrative
+}
+
 function openRevisionDialog() {
   if (!canRevise.value) {
     ElMessage.warning('只有已签署的当前版本才能发起修订')
@@ -1138,23 +1151,39 @@ async function confirmRevision() {
     ElMessage.warning('请填写修订原因')
     return
   }
+  const documentId = document.value.document_id
+  const signedVersion = document.value.current_version
   revising.value = true
   try {
-    const data = await reviseDocument(document.value.document_id, {
-      expected_version: document.value.current_version,
-      reason
-    })
+    const data = await reviseDocument(documentId, { expected_version: signedVersion, reason })
+    if (disposed || props.documentId !== documentId) return
     const updated = data?.document
     if (!updated) throw new Error('服务端未返回修订后的文书')
-    document.value = updated
     revisionVisible.value = false
+    if (document.value?.current_version > updated.current_version) return
+
     stopQualityPolling()
     qualityRun.value = null
-    syncEditorFromDocument()
-    saveReason.value = '人工修订文书内容'
-    ElMessage.success('已创建修订草稿，请修改后重新保存、质控、提交与签署')
+    if (updated.current_version !== signedVersion + 1) {
+      applyLoadedDocument(updated)
+    } else {
+      document.value = updated
+      if (dirty.value) {
+        carryEditsIntoRevision()
+      } else {
+        syncEditorFromDocument()
+        saveReason.value = '人工修订文书内容'
+      }
+    }
+
+    if (dirty.value) {
+      ElMessage.success('已创建修订草稿。之前的修改仍未保存，请核对内容后继续。')
+    } else {
+      ElMessage.success('已创建修订草稿，请修改后重新保存、质控、提交与签署')
+    }
     await Promise.all([loadVersions(), refreshDefects()])
   } catch (failure) {
+    if (disposed || props.documentId !== documentId) return
     if (failure?.code === 40901) {
       await handleMutationVersionConflict()
       revisionVisible.value = false
@@ -1294,8 +1323,9 @@ function previewVersion(version) {
 }
 
 watch(
-  () => props.documentId,
+  [() => props.encounterNo, () => props.documentId],
   () => {
+    revisionVisible.value = false
     stopQualityPolling()
     stopGenerationPolling()
     document.value = null
@@ -1314,7 +1344,7 @@ watch(
   }
 )
 
-onBeforeRouteLeave(() => {
+function confirmLeavingDraft() {
   if (dirty.value) {
     try {
       return window.confirm('当前文书有未保存的修改，确定离开吗？')
@@ -1323,6 +1353,13 @@ onBeforeRouteLeave(() => {
     }
   }
   return true
+}
+
+onBeforeRouteLeave(confirmLeavingDraft)
+onBeforeRouteUpdate((to, from) => {
+  const sameDocument = to.params.documentId === from.params.documentId &&
+    to.params.encounterNo === from.params.encounterNo
+  return sameDocument || confirmLeavingDraft()
 })
 
 function handleBeforeUnload(event) {
