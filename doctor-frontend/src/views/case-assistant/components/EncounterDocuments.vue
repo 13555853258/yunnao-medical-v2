@@ -20,49 +20,14 @@
     <div v-else-if="!canCreateNew" class="ca-warn">
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，不能新建人工草稿或发起 AI 生成；已有文书仍可打开查看（已签署文书可发起修订）。
     </div>
-    <div v-if="generationTask" class="task-card" :class="'task-' + generationTask.status">
-      <div class="task-head">
-        <div class="task-tags">
-          <strong>AI 文书生成任务</strong>
-          <el-tag size="small" effect="plain" :type="GENERATION_STATUS_TONES[generationTask.status] || 'info'">
-            {{ labelOf(GENERATION_STATUS_LABELS, generationTask.status) }}
-          </el-tag>
-          <span class="ca-meta">{{ labelOf(DOC_TYPE_LABELS, generationTask.doc_type) }} · 任务 <span class="ca-mono">{{ generationTask.task_id }}</span></span>
-        </div>
-        <div class="ca-inline-actions">
-          <el-button
-            v-if="['PENDING', 'PROCESSING'].includes(generationTask.status)"
-            size="small"
-            plain
-            :loading="generationRefreshing"
-            @click="refreshGenerationTask"
-          >刷新状态</el-button>
-          <el-button
-            v-if="generationTask.status === 'READY' && generationTask.result_document_id"
-            size="small"
-            type="primary"
-            @click="openDocument(generationTask.result_document_id)"
-          >打开生成结果文书</el-button>
-          <el-button size="small" text @click="clearGenerationTask">收起</el-button>
-        </div>
-      </div>
-      <div v-if="generationAwaitingRefresh" class="ca-warn" style="margin: 8px 0 0" role="alert">
-        自动轮询已暂停（任务可能仍未结束）。请点击“刷新状态”确认最新结果，或点击“收起”后重新发起新的生成任务。
-      </div>
-      <div v-if="generationTask.status === 'READY'" class="ca-hint" style="margin: 8px 0 0">
-        AI 已生成候选内容并创建文书版本，仍须医生审核、质控、提交和签署，不代表已通过质控或归档。
-        <template v-if="generationTask.document_id"> 文书 ID：<span class="ca-mono">{{ generationTask.document_id }}</span></template>
-      </div>
-      <div v-else-if="generationTask.status === 'FAILED'" class="ca-warn" style="margin: 8px 0 0">
-        AI 文书生成失败，未创建文书版本。错误码：<span class="ca-mono">{{ generationTask.error_code || '—' }}</span>
-        <template v-if="generationTask.error_message">，原因：{{ generationTask.error_message }}</template>。
-        失败不会自动恢复，请确认模型配置后由医生重新发起生成任务。
-      </div>
-      <div v-else class="ca-meta" style="margin-top: 6px">
-        {{ generationTask.status === 'PENDING' ? '任务已受理，等待处理…' : 'AI 正在生成候选草稿，请稍候…' }}
-        （{{ modelText(generationTask) }}，模板 v{{ generationTask.template_version ?? '—' }}）
-      </div>
-    </div>
+    <EncounterDocumentGenerationTask
+      :task="generationTask"
+      :polling="generationPolling"
+      :refreshing="generationRefreshing"
+      @refresh="refreshGenerationTask"
+      @clear="clearGenerationTask"
+      @open="openDocument"
+    />
 
     <div v-if="error" class="ca-error">{{ error }}</div>
 
@@ -203,13 +168,12 @@ import {
   DOC_TYPES,
   DOC_TYPE_LABELS,
   ENCOUNTER_STATUS_LABELS,
-  GENERATION_STATUS_LABELS,
-  GENERATION_STATUS_TONES,
   formatDateTime,
   labelOf,
   toEpochMs
 } from '@/utils/caseAssistant'
 import CaPager from './CaPager.vue'
+import EncounterDocumentGenerationTask from './EncounterDocumentGenerationTask.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
@@ -243,10 +207,6 @@ const canCreateNew = computed(() => !CLOSED_ENCOUNTER_STATUSES.includes(props.en
 const isDischarged = computed(() => props.encounter?.status === 'DISCHARGED')
 const canCreateManualDraft = computed(() => canCreateNew.value || isDischarged.value)
 const draftTypeOptions = computed(() => (isDischarged.value ? ['DISCHARGE_SUMMARY'] : DOC_TYPES))
-const generationAwaitingRefresh = computed(() =>
-  Boolean(generationTask.value && ['PENDING', 'PROCESSING'].includes(generationTask.value.status) && !generationPolling.value)
-)
-
 const publishedTemplates = computed(() => {
   const byType = new Map()
   for (const template of templates.value) {
@@ -266,13 +226,6 @@ const generationCandidateDocuments = computed(() =>
     (doc) => doc.doc_type === generationForm.doc_type && AI_EDITABLE_DOCUMENT_STATUSES.includes(doc.status)
   )
 )
-
-function modelText(task) {
-  if (!task) return ''
-  const provider = task.model_provider || '未配置模型'
-  const name = task.model_name ? ` / ${task.model_name}` : ''
-  return `${provider}${name}`
-}
 
 async function loadTemplates() {
   try {
@@ -544,11 +497,3 @@ onBeforeUnmount(() => {
   stopGenerationPolling()
 })
 </script>
-
-<style scoped>
-.task-card { margin-bottom: 14px; padding: 12px 14px; border: 1px solid #d7e5da; border-radius: 3px; background: #f7fbf8; }
-.task-card.task-FAILED { border-color: #efc4c4; background: #fff7f7; }
-.task-card.task-READY { border-color: #b9d1be; background: #f3faf5; }
-.task-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.task-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-</style>

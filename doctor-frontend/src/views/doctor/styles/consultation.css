@@ -1,0 +1,48 @@
+.load-error { margin: 12px 0; }
+.manual-review { margin-top: 12px; white-space: normal; height: auto; }
+.manual-review :deep(.el-checkbox__label) { white-space: normal; }
+.patient-card{border:1px solid var(--yn-teal-border);border-radius:var(--yn-radius-card);box-shadow:none}.patient-card :deep(.el-card__header){padding:16px 22px;border-bottom:1px solid var(--yn-line)}.patient-card :deep(.el-card__body){padding:18px 22px}
+.consultation-page > .patient-card { margin-top: 0; }
+
+.card-header, .patient-card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.card-header { font-weight: 700; }
+.patient-card :deep(.el-descriptions__label) { width: 90px; font-weight: 650; color: var(--yn-muted); background: var(--yn-paper); }
+.patient-card :deep(.el-descriptions__content) { color: var(--yn-ink); font-weight: 600; overflow-wrap: anywhere; }
+.patient-card :deep(.el-descriptions__cell) { padding: 13px 15px !important; border-color: var(--yn-line) !important; }
+.record-layout { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr); align-items: start; gap: 12px; margin-top: 16px; }
+.right-stack { display: grid; gap: 12px; min-width: 0; }
+.record-panel { min-width: 0; border: 1px solid var(--yn-teal-border); border-radius: var(--yn-radius-card); background: var(--yn-paper); }
+.panel-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 52px; padding: 12px 18px; background: var(--yn-paper); border-bottom: 1px solid var(--yn-line); }
+.panel-header h2 { font-size: 16px; font-weight: 700; }
+.panel-header > span { margin-left: auto; color: var(--yn-muted); font-size: 13px; }
+.panel-body, .exam-section, .prescription-section { min-width: 0; padding: 18px; }
+.record-form :deep(.el-form-item) { margin-bottom: 19px; }
+.record-form :deep(.el-form-item__label) { padding-bottom: 7px; color: var(--yn-ink); font-weight: 600; }
+.record-form :deep(.el-input__wrapper) { min-height: 43px; box-shadow: 0 0 0 1px var(--yn-teal-border) inset; }
+.record-form :deep(.el-textarea__inner) { border: 1px solid var(--yn-teal-border); box-shadow: none; line-height: 1.65; }
+.exam-section :deep(.el-table), .prescription-section :deep(.el-table), .catalog-table {
+  --el-table-header-bg-color: var(--yn-teal-ink); --el-table-text-color: var(--yn-ink); font-size: 14px;
+}
+.exam-section :deep(.el-table th.el-table__cell), .prescription-section :deep(.el-table th.el-table__cell), .catalog-table :deep(th.el-table__cell) { color: #fff; }
+.catalog-table {
+  --el-table-border-color: #b9d1be;
+  --el-table-border: 1px solid var(--el-table-border-color);
+  --el-table-row-hover-bg-color: #f7faf7;
+  border-radius: var(--yn-radius-card);
+}
+.catalog-table :deep(th.el-table__cell) { height: 38px; }
+.catalog-table :deep(td.el-table__cell) { height: 50px; }
+.section-heading, .rx-header, .ai-result-header { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; justify-content: space-between; margin-bottom: 8px; }
+.section-title, .drugs-title { font-weight: 650; }
+.rx-block { margin-bottom: 10px; }
+.rx-time, .rx-total, .total-amount, .panel-note { color: var(--yn-muted); font-size: 13px; }
+.rx-total, .total-amount { text-align: right; }
+.quantity-input { width: 84px; }
+.ai-panel { margin-top: 12px; border: 1px solid var(--yn-line); }
+.ai-panel-header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--yn-teal-light); color: var(--yn-teal-ink); font-weight: 650; }
+.ai-panel-body { padding: 10px; }
+.ai-actions { display: flex; justify-content: flex-end; margin-block: 8px; }
+.complete-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; padding: 10px; background: white; border: 1px solid var(--yn-line); }
+.complete-bar > div { display: flex; align-items: center; gap: 6px; color: var(--yn-muted); }
+.dialog-selection { margin-right: auto; color: var(--yn-muted); font-size: 13px; }
+@media (max-width: 850px) { .record-layout { grid-template-columns: minmax(0, 1fr); } }

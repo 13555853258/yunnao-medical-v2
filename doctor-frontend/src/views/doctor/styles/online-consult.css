@@ -1,0 +1,259 @@
+button:not(.el-button) {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:not(.el-button):disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.business-page-heading {
+  align-items: center;
+  min-height: 65px;
+}
+.business-page-heading .el-button {
+  margin-left: auto;
+}
+.toolbar,
+.row,
+.desk header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.toolbar {
+  padding: 16px;
+  background: #f6f8f6;
+  border: 1px solid var(--yn-line);
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toolbar .el-button + .el-button {
+  margin-left: 0;
+}
+input,
+textarea,
+select {
+  padding: 6px 10px;
+  min-width: 0;
+  font: inherit;
+  color: var(--yn-ink);
+  border: 1px solid #c9d2cc;
+  background: white;
+  border-radius: 2px;
+}
+input,
+select {
+  height: 32px;
+}
+select {
+  width: 160px;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  outline: 1px solid var(--yn-teal-mark);
+  outline-offset: -1px;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+.queue {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  text-align: left;
+  table-layout: fixed;
+}
+th,
+td {
+  border: 1px solid #cddbd0;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+th {
+  background: #edf4ef;
+  color: #365240;
+  font-weight: 600;
+}
+th:first-child,
+th:nth-last-child(-n + 3) {
+  width: 122px;
+}
+th:last-child {
+  width: 100px;
+}
+.queue :is(th, td):last-child {
+  text-align: center;
+}
+.queue .el-button {
+  min-width: 60px;
+  height: 28px;
+}
+.queue tbody tr:hover {
+  background: var(--yn-hover);
+}
+.queue .empty {
+  height: 180px;
+  color: var(--yn-muted);
+  text-align: center;
+  background: white;
+}
+.history,
+summary {
+  color: var(--yn-teal-text);
+}
+.history:hover {
+  text-decoration: underline;
+}
+.pending {
+  color: #bf3d2d;
+}
+.desk {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) minmax(340px, 30%);
+  align-items: start;
+  gap: 14px;
+}
+.desk > * {
+  min-width: 0;
+  border: 1px solid var(--yn-line);
+  max-height: max(440px, calc(100vh - 210px));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.row,
+.desk header {
+  justify-content: space-between;
+}
+.desk header {
+  padding: 0 14px;
+  background: #f4f7f5;
+  min-height: 44px;
+  border-bottom: 1px solid var(--yn-line);
+}
+h2 {
+  font-size: var(--yn-type-section);
+}
+.desk .patient,
+.history,
+.drug {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--yn-line);
+}
+.desk .patient:hover,
+.drug:hover {
+  background: #f5f8f5;
+}
+.desk .patient[aria-current='true'] {
+  background: #eaf5ed;
+  box-shadow: inset 3px 0 #287c39;
+}
+.brief {
+  display: block;
+  color: var(--yn-muted);
+  margin-top: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+dl {
+  display: grid;
+  grid-template-columns: 76px 1fr 65px 1fr;
+}
+dt,
+dd {
+  border-bottom: 1px solid var(--yn-line);
+  padding: 8px 12px;
+}
+dt {
+  background: #fafbfa;
+  color: var(--yn-muted);
+}
+.wide {
+  grid-column: 2 / -1;
+}
+summary,
+details p,
+.hint {
+  padding: 10px 14px;
+}
+summary {
+  cursor: pointer;
+}
+fieldset {
+  border: 0;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 14px 16px;
+}
+.actions {
+  margin: 0 -14px;
+  display: flex;
+  border-bottom: 1px solid var(--yn-line);
+  padding: 0 6px;
+}
+.actions button {
+  flex: auto;
+  padding: 10px 2px;
+  border-bottom: 2px solid transparent;
+}
+.actions button:hover,
+.actions .selected {
+  color: var(--yn-teal-text);
+  border-color: var(--yn-teal-mark);
+}
+fieldset input,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  resize: vertical;
+}
+.row input {
+  margin: 0;
+}
+.drug {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 6px 0;
+  color: var(--yn-teal-text);
+}
+.drug span:first-child {
+  width: 100%;
+}
+@media (max-width: 1050px) {
+  .desk {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+  .desk aside:first-child {
+    grid-column: 1 / -1;
+    max-height: 165px;
+  }
+  .desk > * {
+    max-height: none;
+  }
+}
+@media (max-width: 760px) {
+  .desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toolbar label,
+  .toolbar input,
+  .toolbar select {
+    width: 100%;
+    white-space: nowrap;
+  }
+}
