@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="ca-toolbar">
-      <el-button type="primary" :disabled="!canCreateNew" @click="openDraftDialog">新建人工文书草稿</el-button>
+      <el-button type="primary" :disabled="!canCreateManualDraft" @click="openDraftDialog">新建人工文书草稿</el-button>
       <el-button plain :disabled="!canCreateNew" @click="openGenerationDialog">AI 生成文书草稿</el-button>
       <el-button :loading="loading" @click="loadDocuments">刷新</el-button>
       <span class="ca-toolbar-label">类型</span>
@@ -14,7 +14,10 @@
       </el-select>
     </div>
 
-    <div v-if="!canCreateNew" class="ca-warn">
+    <div v-if="isDischarged" class="ca-warn">
+      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，仅可人工补建缺失的出院小结，不能新建其他类型文书或发起 AI 生成。已有出院小结仍可打开查看。
+    </div>
+    <div v-else-if="!canCreateNew" class="ca-warn">
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，不能新建人工草稿或发起 AI 生成；已有文书仍可打开查看（已签署文书可发起修订）。
     </div>
     <div v-if="generationTask" class="task-card" :class="'task-' + generationTask.status">
@@ -106,13 +109,16 @@
     <CaPager v-model:page="page" v-model:limit="limit" :count="documents.length" :loading="loading" />
 
     <el-dialog v-model="draftVisible" title="新建人工文书草稿" width="560px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
+      <div v-if="isDischarged" class="ca-dialog-tip">
+        待归档住院周期仅可人工补建缺失的出院小结。当前页已有出院小结时会优先打开。若因分页未展示，服务端会拦截重复创建。
+      </div>
+      <div v-else class="ca-dialog-tip">
         草稿将按所选文书类型对应的已发布模板创建，初始为空内容。创建后可填写内容并保存为新版本。
       </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="文书类型（必填）" required>
-          <el-select v-model="draftForm.doc_type" style="width: 100%" @change="onDraftTypeChange">
-            <el-option v-for="type in DOC_TYPES" :key="type" :label="DOC_TYPE_LABELS[type]" :value="type" />
+          <el-select v-model="draftForm.doc_type" :disabled="isDischarged" style="width: 100%" @change="onDraftTypeChange">
+            <el-option v-for="type in draftTypeOptions" :key="type" :label="DOC_TYPE_LABELS[type]" :value="type" />
           </el-select>
           <div v-if="draftTemplate" class="ca-meta" style="margin-top: 4px">
             当前发布模板：{{ draftTemplate.name }}（v{{ draftTemplate.version }}，时限 {{ draftTemplate.due_minutes }} 分钟）
@@ -234,6 +240,9 @@ let generationAttempts = 0
 let disposed = false
 
 const canCreateNew = computed(() => !CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
+const isDischarged = computed(() => props.encounter?.status === 'DISCHARGED')
+const canCreateManualDraft = computed(() => canCreateNew.value || isDischarged.value)
+const draftTypeOptions = computed(() => (isDischarged.value ? ['DISCHARGE_SUMMARY'] : DOC_TYPES))
 const generationAwaitingRefresh = computed(() =>
   Boolean(generationTask.value && ['PENDING', 'PROCESSING'].includes(generationTask.value.status) && !generationPolling.value)
 )
@@ -313,12 +322,27 @@ function openDocument(documentId) {
   })
 }
 
+function findExistingDischargeSummary() {
+  return documents.value.find((doc) => doc.doc_type === 'DISCHARGE_SUMMARY') || null
+}
+
+function openExistingDischargeSummary() {
+  if (!isDischarged.value) return false
+  const existing = findExistingDischargeSummary()
+  if (!existing?.document_id) return false
+  ElMessage.info('该住院周期已有出院小结，已为您打开已有文书')
+  draftVisible.value = false
+  openDocument(existing.document_id)
+  return true
+}
+
 function openDraftDialog() {
-  if (!canCreateNew.value) {
+  if (!canCreateManualDraft.value) {
     ElMessage.warning('当前住院状态不允许新建文书')
     return
   }
-  draftForm.doc_type = 'ADMISSION_RECORD'
+  if (openExistingDischargeSummary()) return
+  draftForm.doc_type = isDischarged.value ? 'DISCHARGE_SUMMARY' : 'ADMISSION_RECORD'
   draftForm.title = ''
   draftForm.occurred_at = null
   draftForm.reason = '创建人工文书草稿'
@@ -331,10 +355,15 @@ function onDraftTypeChange() {
 
 async function submitDraft() {
   if (draftCreating.value) return
-  if (!canCreateNew.value) {
+  if (!canCreateManualDraft.value) {
     ElMessage.warning('当前住院状态不允许新建文书')
     return
   }
+  if (isDischarged.value && draftForm.doc_type !== 'DISCHARGE_SUMMARY') {
+    ElMessage.warning('待归档住院周期仅允许补建出院小结')
+    return
+  }
+  if (openExistingDischargeSummary()) return
   if (!draftForm.doc_type) {
     ElMessage.warning('请选择文书类型')
     return
@@ -358,10 +387,19 @@ async function submitDraft() {
     draftVisible.value = false
     openDocument(doc.document_id)
   } catch (failure) {
+    if (isDischarged.value && isDuplicateDischargeSummaryError(failure)) {
+      ElMessage.warning('该住院周期已有出院小结，不能重复创建。请关闭弹窗并在文书列表或分页中打开已有出院小结')
+      return
+    }
     ElMessage.error(failure?.message || '创建文书草稿失败')
   } finally {
     draftCreating.value = false
   }
+}
+
+function isDuplicateDischargeSummaryError(failure) {
+  const message = `${failure?.rawMessage || ''} ${failure?.message || ''}`.toLowerCase()
+  return message.includes('document already exists for this encounter and type') || message.includes('该住院周期已存在相同文书')
 }
 
 function openGenerationDialog() {
