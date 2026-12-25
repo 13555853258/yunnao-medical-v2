@@ -4,9 +4,11 @@
 .navigation-layout{display:grid;gap:12px;align-items:start}
 .planner,.map-card,.directions{min-width:0;border:1px solid var(--yn-line);background:var(--yn-paper)}
 .planner{padding:8px 12px 12px;border-radius:var(--yn-radius-card)}
-.navigation-page button{box-sizing:border-box;display:flex;align-items:center;min-width:0;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;line-height:1.25;text-align:left}
-.navigation-page button::after{border:0}
-.navigation-page button:focus-visible{outline:2px solid var(--patient-primary);outline-offset:2px}
+.navigation-page .nav-control{box-sizing:border-box;display:flex;align-items:center;min-width:0;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;line-height:1.25;text-align:left}
+.navigation-page .nav-control::after{border:0}
+/* #ifdef H5 */
+.navigation-page .nav-control:focus-visible{outline:2px solid var(--patient-primary);outline-offset:2px}
+/* #endif */
 .navigation-page .place-field{width:100%;min-height:45px;gap:9px;padding:0 6px;font-size:14px}
 .place-field+.place-field{border-top:1px solid var(--yn-line)}
 .dot{flex:0 0 9px;height:9px;border-radius:50%}
@@ -20,7 +22,7 @@
 .navigation-page .mode{justify-content:center;flex:1;padding:0 7px;white-space:nowrap;font-size:13px;color:var(--yn-muted);border-radius:6px}
 .navigation-page .mode.active{background:var(--yn-paper);color:var(--patient-primary-dark);font-weight:700;box-shadow:var(--yn-edge)}
 .navigation-page .plan-button{justify-content:center;min-height:42px;padding:0 13px;border-radius:6px;background:var(--patient-primary);color:var(--yn-paper);font-size:15px;font-weight:700;white-space:nowrap}
-.navigation-page .plan-button[disabled]{background:var(--yn-neutral);color:var(--yn-muted)}
+.navigation-page .plan-button.is-disabled{background:var(--yn-neutral);color:var(--yn-muted)}
 .navigation-page .chip{justify-content:center;min-height:36px;padding:0 9px;border-radius:6px;background:var(--yn-neutral);color:var(--patient-primary-dark);font-size:12px;white-space:nowrap}
 .navigation-page .chip.active{background:var(--yn-teal-light);color:var(--patient-primary-dark);font-weight:700}
 .empty-directions{color:var(--yn-muted);font-size:13px}
@@ -52,7 +54,7 @@
 .map-hint{color:var(--yn-muted);font-size:12px}
 .zoom-controls{display:flex;flex-shrink:0;gap:4px}
 .navigation-page .zoom-button,.navigation-page .zoom-reset{justify-content:center;min-width:34px;height:36px;border-radius:6px;background:var(--yn-paper);font-size:17px;color:var(--patient-primary-dark)}
-.navigation-page .zoom-button[disabled]{color:#7c9289}
+.navigation-page .zoom-button.is-disabled{color:#7c9289}
 .navigation-page .zoom-reset{padding:0 5px;font-size:12px}
 .map-selection{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px 11px;border-top:1px solid var(--yn-line);background:var(--yn-neutral)}
 .selection-name{flex:1;min-width:76px;font-size:14px;font-weight:700}
@@ -77,7 +79,7 @@
 }
 .wing{display:flex;gap:6px;font-size:13px;color:var(--yn-muted);margin-top:3px}
 .source{margin:16px 4px 0;color:var(--yn-muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
-.source text{display:block}
+.source .source-text{display:block}
 .map-title{flex:1}
 .navigation-page .expand-button{color:var(--patient-primary-dark);background:var(--yn-teal-light)}
 .simulation{display:flex;align-items:center;gap:10px;border-top:1px solid var(--yn-line);background:var(--yn-teal-light);color:var(--yn-ink);padding:11px 14px}
@@ -86,7 +88,7 @@
 .track{height:4px;border-radius:3px;background:var(--yn-teal-border);margin-top:8px;overflow:hidden}
 .progress{height:100%;background:var(--patient-primary)}
 .navigation-page .play{flex-shrink:0;background:var(--patient-primary);color:#fff;padding:0 15px;min-height:40px;border-radius:6px;font-size:14px;font-weight:700}
-.navigation-page .play[disabled]{background:var(--yn-neutral);color:var(--yn-muted)}
+.navigation-page .play.is-disabled{background:var(--yn-neutral);color:var(--yn-muted)}
 .navigation-page .restart{color:var(--patient-primary-dark);font-size:13px;min-height:40px}
 .navigation-page .close-selection{justify-content:center;width:36px;height:36px;padding:0}.icon-close{width:18px;height:18px}
 .map-card.expanded{display:flex;flex-direction:column;position:fixed;left:0;right:0;bottom:0;top:var(--window-top,0px);z-index:99;border:0;border-radius:0;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}

@@ -8,6 +8,11 @@
       <button class="nav-pill" :class="{ 'current-navigation': navigationMode === 'exam' }" @tap="setNavigationMode('exam')">检查导航</button>
       <button class="nav-pill" :class="{ 'current-navigation': navigationMode === 'normal' }" @tap="setNavigationMode('normal')">常规导航</button>
     </view>
+    <!-- #ifdef MP-WEIXIN -->
+    <VoiceDestinationInput :context="navigationMode" :start-id="voiceStartId" :target-id="voiceTargetId" :disabled="busy || normalBusy || !loggedIn" @start="voiceNavigationNotice = ''" @select="applyVoiceDestination" @origin="applyVoiceOrigin" @route="applyVoiceRoute" @manual="openManualDestination" @auth-expired="loggedIn = false" />
+    <text v-if="voiceNavigationNotice" class="voice-navigation-notice" role="status">{{ voiceNavigationNotice }}</text>
+    <!-- #endif -->
+    <LocationPicker v-if="navigationMode === 'exam' && originPickerOpen && journey?.status !== 'EMPTY'" :locations="locations" title="选择您附近的地标" hint="检查目的地沿用已有检查安排。" :selected-id="selectedLocationId" @select="applyExamOrigin" @close="originPickerOpen = false" />
     <view v-if="!loggedIn" class="panel"><text>登录后查看您的检查安排与导航地点</text><button @tap="login">前往小程序登录</button></view>
     <view v-if="normalTargetId" v-show="navigationMode === 'normal'" class="panel normal-target-panel">
       <view class="section-title"><text class="heading">回诊导航</text><text class="hint">前往诊室</text></view>
@@ -80,8 +85,8 @@
       </view>
     </template>
     </view>
-    <view class="map-panel">
-      <IndoorNavigation ref="navigationView" :embedded="mapEmbedded" :exam-route="mapRoute" :exam-position="patientPosition" :exam-progress="progress" :simulation-started="simulationStarted" :overlay-open="arrivalReminderOpen" :simulation-disabled="busy" :exam-start="mapStartId" :exam-target="mapTargetId" :exam-locations="mapLocations" :exam-start-name="mapStartName" :exam-target-name="mapTargetName" @simulation-ended="simulationEnded = true" @restart-simulation="restartSimulation" />
+    <view id="journey-navigation-map" class="map-panel">
+      <IndoorNavigation ref="navigationView" @selection-change="ordinarySelection = $event" :embedded="mapEmbedded" :exam-route="mapRoute" :exam-position="patientPosition" :exam-progress="progress" :simulation-started="simulationStarted" :overlay-open="arrivalReminderOpen" :simulation-disabled="busy" :exam-start="mapStartId" :exam-target="mapTargetId" :exam-locations="mapLocations" :exam-start-name="mapStartName" :exam-target-name="mapTargetName" @simulation-ended="simulationEnded = true" @restart-simulation="restartSimulation" />
       <text class="map-note">红点为模拟患者位置，不会代替正式到达确认；普通检查进入目标范围后可签到入队。地图与路线仅供参考。</text>
     </view>
     <view v-if="navigationMode === 'exam' && journey?.can_restart && !hasFormalTasks && !showReturnToClinic" class="restart-row"><button class="restart-link" :disabled="busy" @tap="confirmRestart">重新开始</button></view>
@@ -100,6 +105,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { onLoad, onHide, onShow } from '@dcloudio/uni-app'
 import LocationPicker from '@/features/indoor-navigation/LocationPicker.vue'
 import IndoorNavigation from '@/features/indoor-navigation/IndoorNavigationView.vue'
+import VoiceDestinationInput from '@/features/indoor-navigation/VoiceDestinationInput.vue'
 import type { Route } from '@/features/indoor-navigation/types'
 import type { Position } from '@/features/indoor-navigation/layout'
 import { isWithinTarget, locationProgress, SimulatedLocationProvider } from '@/features/indoor-navigation/location-provider'
@@ -121,24 +127,24 @@ import {
 } from '@/features/exam-journey/api'
 import type { ExamOrderDetail, Journey, JourneyQueue } from '@/features/exam-journey/api'
 import { useNormalNavigation } from './useNormalNavigation'
+import { useVoiceNavigation } from './useVoiceNavigation'
 
 const formalTask = isFormalTask
 const queueIsCalled = isQueueCalled
-
 const navigationMode = ref<'exam'|'normal'>('exam')
-const navigationView = ref<{pause?:()=>void;refresh?:()=>Promise<void>}>()
+const normalNavigation = useNormalNavigation()
 const {
-  normalTargetId, normalLocations, normalCatalogVersion, normalTargetLoading,
+  normalTargetId, normalLocations, normalTargetLoading,
   normalTargetError, normalStartId, normalPickerOpen, normalRoute, normalBusy,
   normalTarget, normalStart, selectNormalStart, loadNormalTarget, planNormalRoute,
-} = useNormalNavigation()
+} = normalNavigation
 
 onLoad(options=>{
   navigationMode.value=options?.mode === 'normal' ? 'normal' : 'exam'
   normalTargetId.value = String(options?.target || '')
   uni.setNavigationBarTitle?.({title:'院内导航'})
 })
-onHide(()=>{pageVisible.value=false;arrivalReminderOpen.value=false;simulator.pause();navigationView.value?.pause?.();stopPolling()})
+onHide(()=>{voiceNavigationSequence.value++;voiceNavigationNotice.value='';pageVisible.value=false;arrivalReminderOpen.value=false;simulator.pause();navigationView.value?.pause?.();stopPolling()})
 const loggedIn = ref(Boolean(uni.getStorageSync(PATIENT_TOKEN_KEY)))
 const error = ref(''), busy = ref(false), simulationEnded = ref(false)
 const journey = ref<Journey>(), route = ref<Route>()
@@ -205,6 +211,13 @@ const currentDestinationName = computed(() => journey.value?.current_task?.room_
   || roomName(currentTargetId.value)
   || '检查室')
 const currentTaskKey = computed(() => journey.value?.plan && journey.value.current_task ? journey.value.plan.plan_id + ':' + journey.value.current_task.task_id : '')
+const { navigationView, ordinarySelection, voiceStartId, voiceTargetId, voiceNavigationNotice,
+  voiceNavigationSequence, applyVoiceDestination, applyVoiceOrigin, applyExamOrigin, applyVoiceRoute,
+  openManualDestination, revealExamMap } = useVoiceNavigation({
+  navigationMode, selectedLocationId, pageVisible, busy, loggedIn, journey, locations, originPickerOpen,
+  examInProgress, simulator, simulationStarted, simulatedAway, simulationEnded, arrivalReminderOpen,
+  mapStart, mapTarget, route, currentDestinationName, normalNavigation, selectOrigin, setNavigationMode, run,
+})
 const target = computed(() => locations.value.find(location => location.id === journey.value?.current_task?.room_id) ||
   (mapTarget.value === journey.value?.current_task?.room_id ? route.value?.points[route.value.points.length - 1] : undefined))
 const inTarget = computed(() => isWithinTarget(patientPosition.value, target.value))
@@ -258,6 +271,8 @@ function queueCallKey(queue?: JourneyQueue | null) {
 }
 function setNavigationMode(mode:'exam'|'normal') {
   if(mode === navigationMode.value)return
+  voiceNavigationSequence.value++
+  voiceNavigationNotice.value = ''
   navigationView.value?.pause?.()
   arrivalReminderOpen.value = false
   if (mode === 'normal') simulator.pause()
@@ -267,6 +282,7 @@ function setNavigationMode(mode:'exam'|'normal') {
   if(mode === 'exam' && loggedIn.value){void refresh();ensurePolling()}
   if(mode === 'normal' && normalTargetId.value)void loadNormalTarget()
 }
+
 function refreshCurrent(){
   if(navigationMode.value === 'exam')return refresh()
   if(normalTargetId.value)return loadNormalTarget().then(() => { if (normalTarget.value && normalStart.value && normalRoute.value) return planNormalRoute() })
@@ -399,7 +415,7 @@ async function run(action: () => Promise<void>) {
   finally { busy.value = false; loggedIn.value = Boolean(uni.getStorageSync(PATIENT_TOKEN_KEY)) }
 }
 function refresh() { return run(async () => { await apply(await getJourney()) }) }
-function start() { const origin = selectedLocation.value; if (!origin) return; return run(async () => { await apply(await startJourney(origin.id)) }) }
+function start() { const origin = selectedLocation.value; if (!origin) return; const sequence = voiceNavigationSequence.value; return run(async () => { await apply(await startJourney(origin.id)); revealExamMap(sequence) }) }
 function replan() { return run(async () => { await apply(await replanJourney()) }) }
 function confirmArrival() {
   if (busy.value || !journey.value?.plan || !journey.value.current_task || journey.value.current_task.arrived_at_ms || examInProgress.value) return
@@ -473,12 +489,12 @@ async function pollJourney() {
 onShow(() => {
   pageVisible.value = true
   const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
-  if (token !== sessionToken) { simulator.prepare(); simulationStarted.value=false; journey.value = undefined; route.value = undefined; routeKey=''; completionKey = ''; arrivalKey=''; arrivalReminderOpen.value=false; simulatedAway.value=false; simulationEnded.value=false; sawFormalTask.value=false; examDetail.value=undefined; examDetailLoading.value=false; examAppointmentId.value=''; returnLocationId.value=''; returnLocationName.value=''; returnTargetError.value=''; remindedTasks.clear(); sessionToken = token; selectedLocationId.value = undefined; originPickerOpen.value = false }
+  if (token !== sessionToken) { ordinarySelection.value={startId:'',targetId:''}; voiceNavigationSequence.value++; voiceNavigationNotice.value=''; simulator.prepare(); simulationStarted.value=false; journey.value = undefined; route.value = undefined; routeKey=''; completionKey = ''; arrivalKey=''; arrivalReminderOpen.value=false; simulatedAway.value=false; simulationEnded.value=false; sawFormalTask.value=false; examDetail.value=undefined; examDetailLoading.value=false; examAppointmentId.value=''; returnLocationId.value=''; returnLocationName.value=''; returnTargetError.value=''; remindedTasks.clear(); sessionToken = token; selectedLocationId.value = undefined; originPickerOpen.value = false }
   loggedIn.value = Boolean(uni.getStorageSync(PATIENT_TOKEN_KEY))
   if (navigationMode.value === 'normal' && normalTargetId.value) void loadNormalTarget()
   if (loggedIn.value && navigationMode.value === 'exam') { if(simulationStarted.value) simulator.resume(); refresh(); ensurePolling() }
   else if(!loggedIn.value) { simulator.prepare(); simulationStarted.value=false; journey.value = undefined; route.value = undefined; routeKey=''; completionKey = ''; arrivalKey=''; arrivalReminderOpen.value=false; simulatedAway.value=false; simulationEnded.value=false; sawFormalTask.value=false; examDetail.value=undefined; examDetailLoading.value=false; examAppointmentId.value=''; returnLocationId.value=''; returnLocationName.value=''; mapStart.value = ''; mapTarget.value = ''; stopPolling() }
 })
-onUnmounted(() => { stopPolling(); pageVisible.value = false; simulator.pause(); unsubscribe() })
+onUnmounted(() => { voiceNavigationSequence.value++; stopPolling(); pageVisible.value = false; simulator.pause(); unsubscribe() })
 </script>
 <style scoped src="./exam-journey.css"></style>

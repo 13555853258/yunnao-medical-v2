@@ -6,13 +6,13 @@
 
     <view class="navigation-layout">
       <view v-if="!embedded" class="planner">
-        <button class="place-field" @tap="openPicker('start')">
+        <button class="nav-control place-field" @tap="openPicker('start')">
           <text class="dot start-dot" />
           <text class="field-label">起点</text>
           <text class="field-value" :class="{ placeholder: !start }">{{ start ? placeName(start) : '确认我的位置' }}</text>
           <image class="chevron-icon" src="/static/icons/nav/chevron-right.svg" mode="aspectFit" />
         </button>
-        <button class="place-field" @tap="openPicker('end')">
+        <button class="nav-control place-field" @tap="openPicker('end')">
           <text class="dot end-dot" />
           <text class="field-label">目的地</text>
           <text class="field-value" :class="{ placeholder: !stops.length }">{{ destinationLabel || '搜索科室或地点' }}</text>
@@ -27,12 +27,12 @@
 
         <view class="planner-actions">
           <view class="modes" aria-label="跨楼层方式">
-            <button v-for="option in modes" :key="option.id" class="mode"
+            <button v-for="option in modes" :key="option.id" class="nav-control mode"
               :class="{ active: mode === option.id }" :aria-pressed="mode === option.id"
               @tap="mode = option.id"
             >{{ option.label }}</button>
           </view>
-          <button class="plan-button" :disabled="!start || !stops.length" @tap="buildRoute">规划路线</button>
+          <button class="nav-control plan-button" :disabled="!start || !stops.length" @tap="buildRoute" :class="{ 'is-disabled': !start || !stops.length }">规划路线</button>
         </view>
         <text v-if="feedback" class="feedback" role="status">{{ feedback }}</text>
       </view>
@@ -43,18 +43,18 @@
             <text class="floor-number">{{ floor }}F</text>
             <text class="floor-name">{{ floorName }}</text>
           </view>
-          <button class="view-toggle expand-button" @tap="toggleFullscreen">{{ expanded ? '退出全屏' : '全屏' }}</button>
-          <button class="view-toggle" @tap="flat = !flat">{{ flat ? '切换 3D' : '切换平面' }}</button>
+          <button class="nav-control view-toggle expand-button" @tap="toggleFullscreen">{{ expanded ? '退出全屏' : '全屏' }}</button>
+          <button class="nav-control view-toggle" @tap="flat = !flat">{{ flat ? '切换 3D' : '切换平面' }}</button>
         </view>
         <view class="floor-switch" aria-label="切换楼层">
           <button
-            v-for="item in floors" :key="item.id" class="floor-button"
+            v-for="item in floors" :key="item.id" class="nav-control floor-button"
             :class="{ active: floor === item.id }" :aria-pressed="floor === item.id" @tap="showFloor(item.id)"
           >
             {{ item.id }}F<text v-if="routeFloors.has(item.id)" class="floor-route-dot" />
           </button>
-          <button class="floor-button" :aria-pressed="full" @tap="toggleExtent">{{ full ? '路线区' : '全楼层' }}</button>
-          <button v-if="!flat" class="floor-button drag-mode"
+          <button class="nav-control floor-button" :aria-pressed="full" @tap="toggleExtent">{{ full ? '路线区' : '全楼层' }}</button>
+          <button v-if="!flat" class="nav-control floor-button drag-mode"
             @tap="panMode = !panMode">{{ panMode ? '切换旋转' : '切换平移' }}</button>
         </view>
         <view id="indoor-map-surface" class="map-surface" @tap.stop="tapMap" @touchstart.stop="beginDrag"
@@ -73,7 +73,7 @@
           </template>
           <view v-if="!flat && modelState !== 'ready'" class="model-message" @tap.stop>
             <text>{{ modelState === 'loading' ? '正在生成楼层立体图…' : '无法绘制 3D 楼层，可切换平面查看。' }}</text>
-            <button v-if="modelState === 'error'" class="view-toggle" @tap.stop="switchToPlan">查看平面</button>
+            <button v-if="modelState === 'error'" class="nav-control view-toggle" @tap.stop="switchToPlan">查看平面</button>
           </view>
           <view v-if="flat && mapUnavailable" class="map-error">地图暂不可用，可按楼层选点并查看文字路线。</view>
         </view>
@@ -91,34 +91,34 @@
             <!-- #endif -->
           </view>
           <view class="zoom-controls">
-            <button aria-label="缩小地图" class="zoom-button" :disabled="zoom <= 1" @tap="changeZoom(-1)">−</button>
-            <button aria-label="放大地图" class="zoom-button" :disabled="zoom >= maxMapZoom" @tap="changeZoom(1)">＋</button>
+            <button aria-label="缩小地图" class="nav-control zoom-button" :disabled="zoom <= 1" @tap="changeZoom(-1)" :class="{ 'is-disabled': zoom <= 1 }">−</button>
+            <button aria-label="放大地图" class="nav-control zoom-button" :disabled="zoom >= maxMapZoom" @tap="changeZoom(1)" :class="{ 'is-disabled': zoom >= maxMapZoom }">＋</button>
             <text class="zoom-value">{{ Math.round(zoom * 100) }}%</text>
-            <button class="zoom-reset" @tap="resetView">复位</button>
+            <button class="nav-control zoom-reset" @tap="resetView">复位</button>
           </view>
         </view>
         <view v-if="expanded && !route && !selected" class="simulation">
           <text class="sim-title">{{ feedback || '从 ' + (start ? placeName(start) : '请选择起点') + ' 到 ' + (destinationLabel || '请选择目的地') }}</text>
-          <button v-if="!feedback" class="play" @tap="buildRoute">规划路线</button>
+          <button v-if="!feedback" class="nav-control play" @tap="buildRoute">规划路线</button>
         </view>
         <view v-else-if="route && !selected" class="simulation">
           <view class="sim-info">
             <text class="sim-title">{{ simulationTitle }}</text>
             <view class="track" role="progressbar" aria-label="导航进度" :aria-valuenow="Math.round(displayProgress * 100)" aria-valuemin="0" aria-valuemax="100"><view class="progress" :style="{ width: displayProgress * 100 + '%' }" /></view>
           </view>
-          <button v-if="embedded" class="play" :disabled="simulationDisabled" @tap="restartExamSimulation">{{ simulationStarted ? '重新模拟' : '开始模拟' }}</button>
+          <button v-if="embedded" class="nav-control play" :disabled="simulationDisabled" @tap="restartExamSimulation" :class="{ 'is-disabled': simulationDisabled }">{{ simulationStarted ? '重新模拟' : '开始模拟' }}</button>
           <template v-else>
-            <button v-if="progress > 0 && progress < 1" class="restart" @tap="rewind">重置</button>
-            <button class="play" :disabled="!running && !flat && modelState !== 'ready'"
-              @tap="playPause">{{ running ? '暂停' : progress >= 1 ? '重新模拟' : progress ? '继续' : '模拟导航' }}</button>
+            <button v-if="progress > 0 && progress < 1" class="nav-control restart" @tap="rewind">重置</button>
+            <button class="nav-control play" :disabled="!running && !flat && modelState !== 'ready'"
+              @tap="playPause" :class="{ 'is-disabled': !running && !flat && modelState !== 'ready' }">{{ running ? '暂停' : progress >= 1 ? '重新模拟' : progress ? '继续' : '模拟导航' }}</button>
           </template>
         </view>
         <view v-if="selected && !embedded" class="map-selection">
-          <button class="close-selection" aria-label="关闭" @tap="selected = undefined"><image class="icon-close" src="/static/icons/nav/close.svg" mode="aspectFit" /></button><text class="selection-name">{{ placeName(selected) }}</text>
+          <button class="nav-control close-selection" aria-label="关闭" @tap="selected = undefined"><image class="icon-close" src="/static/icons/nav/close.svg" mode="aspectFit" /></button><text class="selection-name">{{ placeName(selected) }}</text>
           <text v-if="selected.navigable === false" class="selection-zone">{{ zones[selected.zone].name }}，仅显示位置</text>
           <template v-else>
-            <button class="chip" @tap="useSelected('start')">设为起点</button>
-            <button class="chip active" @tap="useSelected('end')">设为目的地</button>
+            <button class="nav-control chip" @tap="useSelected('start')">设为起点</button>
+            <button class="nav-control chip active" @tap="useSelected('end')">设为目的地</button>
           </template>
         </view>
       </view>
@@ -129,12 +129,12 @@
           <text v-if="route" class="summary">步行约 {{ Math.round(route.walking) }} 米</text>
         </view>
         <template v-if="route && start">
-          <button class="direction-step" @tap="showFloor(start.floor)">
+          <button class="nav-control direction-step" @tap="showFloor(start.floor)">
             <view class="step-marker origin-marker"><image class="step-icon" src="/static/icons/nav/flag-start.svg" mode="aspectFit" aria-label="起点" /></view>
             <text class="step-text">{{ placeName(start) }}出发</text>
             <view class="step-floor"><text>{{ start.floor }}F</text><image class="step-chevron" src="/static/icons/nav/chevron-right.svg" mode="aspectFit" /></view>
           </button>
-          <button v-for="(step, index) in route.steps" :key="index" class="direction-step"
+          <button v-for="(step, index) in route.steps" :key="index" class="nav-control direction-step"
             @tap="showFloor(step.to)"
           >
             <view class="step-marker" :class="{ transfer: step.kind !== 'walk' }"><text v-if="step.kind === 'walk'">{{ index + 1 }}</text><image v-else class="step-icon" src="/static/icons/nav/transfer.svg" mode="aspectFit" aria-label="换层" /></view>
@@ -149,15 +149,15 @@
       </view>
     </view>
     <view class="source">
-      <button class="source-toggle" :aria-expanded="sourceExpanded" @tap="sourceExpanded = !sourceExpanded">
-        <text>地图说明</text><view class="source-toggle-state" aria-hidden="true"><text>{{ sourceExpanded ? '收起' : '展开' }}</text><image class="source-chevron" :src="sourceExpanded ? '/static/icons/nav/chevron-up.svg' : '/static/icons/nav/chevron-down.svg'" mode="aspectFit" /></view>
+      <button class="nav-control source-toggle" :aria-expanded="sourceExpanded" @tap="sourceExpanded = !sourceExpanded">
+        <text class="source-text">地图说明</text><view class="source-toggle-state" aria-hidden="true"><text class="source-text">{{ sourceExpanded ? '收起' : '展开' }}</text><image class="source-chevron" :src="sourceExpanded ? '/static/icons/nav/chevron-up.svg' : '/static/icons/nav/chevron-down.svg'" mode="aspectFit" /></view>
       </button>
       <view v-if="sourceExpanded" class="source-details">
-        <text>浅棕色短线为门洞，蓝色标记为换层点。功能分区与房间标注用于演示，以现场标识为准。</text>
-        <text>West Riverside Hospital IFC Models，由 W. Solihin 提供，收录于奥克兰大学 OpenIFC Model Repository。本项目作了楼层裁切与导航标注。</text>
-        <text selectable>模型来源：https://openifcmodel.cs.auckland.ac.nz/</text>
-        <text selectable>许可：CC BY 3.0</text>
-        <text selectable>https://creativecommons.org/licenses/by/3.0/</text>
+        <text class="source-text">浅棕色短线为门洞，蓝色标记为换层点。功能分区与房间标注用于演示，以现场标识为准。</text>
+        <text class="source-text">West Riverside Hospital IFC Models，由 W. Solihin 提供，收录于奥克兰大学 OpenIFC Model Repository。本项目作了楼层裁切与导航标注。</text>
+        <text class="source-text" selectable>模型来源：https://openifcmodel.cs.auckland.ac.nz/</text>
+        <text class="source-text" selectable>许可：CC BY 3.0</text>
+        <text class="source-text" selectable>https://creativecommons.org/licenses/by/3.0/</text>
       </view>
     </view>
   </view>
@@ -169,15 +169,19 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onReady, onResize, onUnload, onHide, onShow } from '@dcloudio/uni-app'
 import { simulationFrame } from '@/features/indoor-navigation/simulation'
 import { maxMapZoom } from '@/features/indoor-navigation/map-gesture'
-import { areaLabels, floors, roomById, zones } from '@/features/indoor-navigation/layout'
+import { areaLabels, floors, zones } from '@/features/indoor-navigation/layout'
 import type { Position, Room } from '@/features/indoor-navigation/layout'
 import { getNavigationLocations, getNavigationPath } from './api'
+import type { NavigationDirectory, NavigationLocation } from './api'
 import type { Route, TravelMode } from '@/features/indoor-navigation/types'
 import { useIndoorMap } from './useIndoorMap'
 
 const sourceExpanded = ref(false)
 const props = defineProps<{ embedded?: boolean; examRoute?: Route; examPosition?: Position; examProgress?: number; simulationStarted?: boolean; overlayOpen?: boolean; simulationDisabled?: boolean; examStart?: string; examTarget?: string; examStartName?: string; examTargetName?: string; examLocations?: {id:string;name:string;floor:number;x:number;z:number}[] }>()
-const emit = defineEmits<{ (event: 'restart-simulation'): void }>()
+const emit = defineEmits<{
+  (event: 'restart-simulation'): void
+  (event: 'selection-change', selection: { startId: string; targetId: string }): void
+}>()
 
 type Picker = 'start' | 'end'
 const modes: { id: TravelMode; label: string }[] = [
@@ -208,23 +212,26 @@ const catalog=ref<Room[]>([])
 const catalogVersion=ref<string|null>(null)
 const ordinaryRoute=ref<Route>()
 let routeRequest=0
-function displayRoom(location:{id:string;name:string;floor:number;x:number;z:number}):Room {
-  return {...location,code:location.id,aliases:[],zone:'service',bounds:[location.x,location.z,location.x,location.z]}
+let catalogRequest=0
+function displayRoom(location:NavigationLocation):Room {
+  return {...location,code:location.id,aliases:location.aliases || [],zone:'service',bounds:[location.x,location.z,location.x,location.z]}
 }
 function useCatalog(locations:{id:string;name:string;floor:number;x:number;z:number}[]) {
   catalog.value=locations.map(displayRoom)
-  // Static objects supply building geometry only. All visible business labels come from the API.
-  const names=new Map(locations.map(location=>[location.id,location.name]))
-  for(const room of roomById.values()) room.name=names.get(room.id) || ''
   redraw()
 }
 watch(()=>props.examLocations, locations=>{if(props.embedded && locations)useCatalog(locations)})
 async function loadCatalog(){
   if(props.embedded)return
-  try { const data=await getNavigationLocations();catalogVersion.value=data.navigation_cost_version;useCatalog(data.locations);notice.value='' }
-  catch(error){notice.value=error instanceof Error?error.message:'地点加载失败，请稍后重试'}
+  const request=++catalogRequest
+  try {
+    const data=await getNavigationLocations()
+    if(request!==catalogRequest || props.embedded)return
+    catalogVersion.value=data.navigation_cost_version;useCatalog(data.locations);notice.value=''
+  }
+  catch(error){if(request===catalogRequest)notice.value=error instanceof Error?error.message:'地点加载失败，请稍后重试'}
 }
-async function loadServerRoute(){
+async function loadServerRoute(revealMap = false){
   const request=++routeRequest
   if(props.embedded || !start.value || !stops.value.length)return
   notice.value='正在获取路线…';ordinaryRoute.value=undefined
@@ -240,6 +247,7 @@ async function loadServerRoute(){
     }
     if(request!==routeRequest)return
     ordinaryRoute.value=combined;notice.value=''
+    if(revealMap) await revealRouteMap(() => request === routeRequest)
   }catch(error){if(request===routeRequest)notice.value=error instanceof Error?error.message:'路线加载失败，请重试'}
 }
 const floorName = computed(() => floors.find(item => item.id === floor.value)?.name)
@@ -345,6 +353,39 @@ function setPlaces(kind: Picker, places: Room[]) {
   showFloor(places[0].floor)
 }
 
+function setDestination(id: string, directory: NavigationDirectory, originId?: string) {
+  if (props.embedded || !directory.locations.some(location => location.id === id)) return false
+  catalogRequest++
+  catalogVersion.value = directory.navigation_cost_version
+  useCatalog(directory.locations)
+  start.value = catalog.value.find(location => location.id === (originId || start.value?.id))
+  const destination = catalog.value.find(location => location.id === id)!
+  setPlaces('end', [destination])
+  ordinaryRoute.value = undefined
+  notice.value = start.value ? '目的地已设置，请点击规划路线。' : '目的地已设置，请先确认您当前的位置。'
+  return true
+}
+
+function openDestinationPicker() {
+  if (!props.embedded) openPicker('end')
+}
+
+function openOriginPicker() {
+  if (!props.embedded) openPicker('start')
+}
+
+function setOrigin(id: string, directory: NavigationDirectory) {
+  if (props.embedded || !directory.locations.some(location => location.id === id)) return false
+  catalogRequest++
+  catalogVersion.value = directory.navigation_cost_version
+  useCatalog(directory.locations)
+  stops.value = stops.value.map(stop => catalog.value.find(location => location.id === stop.id)).filter((room): room is Room => Boolean(room))
+  setPlaces('start', [catalog.value.find(location => location.id === id)!])
+  ordinaryRoute.value = undefined
+  notice.value = stops.value.length ? '当前位置已设置，请核对目的地后规划路线。' : '当前位置已设置，请说出或选择目的地。'
+  return true
+}
+
 function chooseLocation(id: string) {
   const room = catalog.value.find(location => location.id === id)
   if (picker.value && room) setPlaces(picker.value, [room])
@@ -372,14 +413,14 @@ function buildRoute() {
   planning.value = true
   rewind()
   showFloor(start.value.floor)
-  void loadServerRoute()
+  void loadServerRoute(true)
 }
 
 const {
   expanded, landscape, flat, panMode, full, angle, tilt, zoom, panX, panY,
   mapUnavailable, modelState, changeZoom, toggleExtent, resetView, redraw, loadModel,
   switchToPlan, mountMap, beginDrag, dragMap, cancelDrag, endMapTouch, tapMap,
-  fitScreen, releaseMap, deactivate,
+  fitScreen, releaseMap, deactivate, revealRouteMap,
 } = useIndoorMap({
   props, route, floor, start, stops, selected, frame, catalog, picker, pause, setPlaces,
 })
@@ -401,7 +442,7 @@ watch([selected, planning], () => {
 watch([floor, flat, full, angle, tilt, zoom, route, start, stops, selected, frame, panX, panY], redraw, { flush: 'post' })
 let ordinarySelection: { start: Room | undefined; stops: Room[]; planning: boolean; floor: number; progress: number } | undefined
 watch(() => props.embedded, embedded => {
-  pause(); routeRequest++; selected.value=undefined; closePicker()
+  pause(); routeRequest++; catalogRequest++; selected.value=undefined; closePicker()
   let restoredProgress=0, restoredFloor=1
   if(embedded){
     ordinarySelection={start:start.value,stops:stops.value,planning:planning.value,floor:floor.value,progress:progress.value}
@@ -417,12 +458,15 @@ watch(() => props.embedded, embedded => {
   rewind();progress.value=restoredProgress;floor.value=restoredFloor
   nextTick(()=>fitScreen())
 })
-defineExpose({ pause, refresh: loadCatalog })
+watch([start, stops, () => props.embedded], () => {
+  if (!props.embedded) emit('selection-change', { startId: start.value?.id || '', targetId: stops.value[0]?.id || '' })
+}, { immediate: true })
+defineExpose({ pause, refresh: loadCatalog, setDestination, setOrigin, openDestinationPicker, openOriginPicker, planRoute: buildRoute })
 onMounted(() => {
   if(props.embedded){if(props.examLocations)useCatalog(props.examLocations);followPatient()}else void loadCatalog()
   nextTick(()=>fitScreen())
 })
-onUnmounted(() => { pause(); routeRequest++; deactivate() })
+onUnmounted(() => { pause(); routeRequest++; catalogRequest++; deactivate() })
 onShow(() => {if(!props.embedded)void loadCatalog()})
 onReady(() => fitScreen())
 onResize(fitScreen)

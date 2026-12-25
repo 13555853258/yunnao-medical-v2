@@ -11,11 +11,30 @@ vi.mock('@dcloudio/uni-app', () => ({ onReady: vi.fn(), onResize: vi.fn(), onUnl
 vi.mock('@/features/indoor-navigation/map-view', () => ({
   createWebglView: vi.fn(() => map), cameraBounds: vi.fn(), drawFloor: vi.fn(() => []), hitRoom: vi.fn(), planPan: vi.fn(),
 }))
+vi.mock('@/features/indoor-navigation/api', () => ({ getNavigationLocations: vi.fn(), getNavigationPath: vi.fn() }))
+import * as api from '@/features/indoor-navigation/api'
+import type { NavigationDirectory } from '@/features/indoor-navigation/api'
 import Navigation from '@/features/indoor-navigation/IndoorNavigationView.vue'
+import { roomById } from '@/features/indoor-navigation/layout'
 
 const route: Route = {
   points: [{ floor: 1, x: 0, z: 0 }, { floor: 1, x: 10, z: 0 }],
   steps: [{ kind: 'walk', from: 1, to: 1, name: 'CT室', distance: 10, endIndex: 1 }], walking: 10,
+}
+const directory: NavigationDirectory = {
+  locations: [
+    { id: 'origin', name: '门诊大厅', floor: 1, x: 0, z: 0 },
+    { id: 'ct', name: 'CT检查', floor: 2, x: 10, z: 0 },
+    { id: 'blood', name: '采血处', floor: 1, x: 4, z: 0 },
+  ],
+  navigation_cost_version: 'current-v2',
+}
+interface Controls {
+  setDestination(id: string, directory: NavigationDirectory): boolean
+  setOrigin(id: string, directory: NavigationDirectory): boolean
+  planRoute(): void
+  openDestinationPicker(): void
+  openOriginPicker(): void
 }
 const button = (page: ReturnType<typeof mount>, text: string) => page.findAll('button').find(item => item.text() === text)!
 async function open() {
@@ -26,23 +45,152 @@ async function open() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(api.getNavigationLocations).mockReset().mockResolvedValue(directory)
+  vi.mocked(api.getNavigationPath).mockReset().mockResolvedValue(route)
   map.size = { width: 360, height: 300 }
   Object.assign(uni, {
+    pageScrollTo: vi.fn(),
     getWindowInfo: () => ({ windowWidth: 390, windowHeight: 844, pixelRatio: 2 }),
     createSelectorQuery: () => {
       const query = {
-        in: () => query, select: () => query,
+        in: () => query, select: () => query, selectViewport: () => query,
+        boundingClientRect: () => query, scrollOffset: () => query,
         fields: (_options: unknown, callback: (result: unknown) => void) => {
           callback({ node: map.canvas, ...map.size })
           return query
         },
-        exec: vi.fn(),
+        exec: vi.fn(callback => callback?.([{ top: 480 }, { scrollTop: 120 }])),
       }
       return query
     },
   })
   // Exercise the mini-program canvas lifecycle, without scheduling the H5 branch.
   vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(0)
+})
+
+describe('voice destination applied to the ordinary planner', () => {
+  it('passes the live catalog to the renderer without mutating shared static room names', async () => {
+    const original = roomById.get('ct')!.name
+    const page = mount(Navigation)
+    await flushPromises()
+    expect(roomById.get('ct')!.name).toBe(original)
+    const locations = map.draw.mock.lastCall?.[6]
+    expect(locations?.map((location: { id: string }) => location.id)).toEqual(['origin', 'ct', 'blood'])
+    page.unmount()
+  })
+  async function ordinary() {
+    const page = mount(Navigation)
+    await flushPromises()
+    return page
+  }
+  async function selectStart(page: Awaited<ReturnType<typeof ordinary>>) {
+    await page.findAll('.place-field')[0].trigger('tap')
+    await page.find('.location-result').trigger('tap')
+  }
+  it('keeps the origin and travel mode and waits for an explicit route request', async () => {
+    const page = await ordinary()
+    await selectStart(page)
+    await button(page, '电梯').trigger('tap')
+    const controls = page.vm as unknown as Controls
+    expect(controls.setDestination('ct', directory)).toBe(true)
+    await flushPromises()
+    expect(page.findAll('.place-field')[0].text()).toContain('门诊大厅')
+    expect(page.findAll('.place-field')[1].text()).toContain('CT检查')
+    expect(api.getNavigationPath).not.toHaveBeenCalled()
+    expect(uni.pageScrollTo).not.toHaveBeenCalled()
+    await page.get('.plan-button').trigger('tap'); await flushPromises()
+    expect(api.getNavigationPath).toHaveBeenCalledWith('origin', 'ct', 'current-v2', 'elevator')
+    expect(uni.pageScrollTo).toHaveBeenCalledWith({ scrollTop: 588, duration: 300 })
+    page.unmount()
+  })
+  it('requires an origin and rejects IDs outside the provided directory', async () => {
+    const page = await ordinary(), controls = page.vm as unknown as Controls
+    expect(controls.setDestination('unknown', directory)).toBe(false)
+    expect(controls.setDestination('ct', directory)).toBe(true)
+    await flushPromises()
+    expect(page.get('.plan-button').attributes('disabled')).toBeDefined()
+    expect(page.text()).toContain('请先确认您当前的位置')
+    controls.openDestinationPicker(); await flushPromises()
+    expect(page.find('.location-picker').exists()).toBe(true)
+    page.unmount()
+  })
+  it('sets an origin, retains a valid destination, and publishes only actual selections', async () => {
+    const page = await ordinary(), controls = page.vm as unknown as Controls
+    controls.setDestination('ct', directory)
+    expect(controls.setOrigin('origin', directory)).toBe(true)
+    await flushPromises()
+    expect(page.findAll('.place-field')[0].text()).toContain('门诊大厅')
+    expect(page.findAll('.place-field')[1].text()).toContain('CT检查')
+    expect(page.emitted('selection-change')?.at(-1)).toEqual([{ startId: 'origin', targetId: 'ct' }])
+    expect(api.getNavigationPath).not.toHaveBeenCalled()
+    controls.planRoute(); await flushPromises()
+    expect(api.getNavigationPath).toHaveBeenCalledWith('origin', 'ct', 'current-v2', 'auto')
+    page.unmount()
+  })
+  it('does not use embedded examination markers as voice-selected origins', async () => {
+    const page = await open(), controls = page.vm as unknown as Controls
+    expect(controls.setOrigin('origin', directory)).toBe(false)
+    expect(page.emitted('selection-change')).toBeUndefined()
+    page.unmount()
+  })
+  it('opens the ordinary origin picker and does not invent an endpoint', async () => {
+    const page = await ordinary(), controls = page.vm as unknown as Controls
+    expect(controls.setOrigin('unknown', directory)).toBe(false)
+    controls.openOriginPicker(); await flushPromises()
+    expect(page.find('.location-picker').text()).toContain('选择您附近的地标')
+    expect(page.get('.plan-button').attributes('disabled')).toBeDefined()
+    page.unmount()
+  })
+  it('discards an old route response after a new voice destination is selected', async () => {
+    const page = await ordinary(), controls = page.vm as unknown as Controls
+    await selectStart(page)
+    controls.setDestination('ct', directory)
+    let finish!: (value: Route) => void
+    vi.mocked(api.getNavigationPath).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await page.get('.plan-button').trigger('tap')
+    controls.setDestination('blood', directory)
+    finish(route); await flushPromises()
+    expect(page.findAll('.place-field')[1].text()).toContain('采血处')
+    expect(page.find('.simulation').exists()).toBe(false)
+    expect(page.findAll('.direction-step')).toHaveLength(0)
+    expect(uni.pageScrollTo).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('keeps the current viewport when route planning fails', async () => {
+    const page = await ordinary(), controls = page.vm as unknown as Controls
+    controls.setOrigin('origin', directory)
+    controls.setDestination('ct', directory)
+    vi.mocked(api.getNavigationPath).mockRejectedValueOnce(new Error('路线暂不可用'))
+    controls.planRoute(); await flushPromises()
+    expect(page.text()).toContain('路线暂不可用')
+    expect(uni.pageScrollTo).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('does not let an older directory request overwrite a voice selection', async () => {
+    let finish!: (value: NavigationDirectory) => void
+    vi.mocked(api.getNavigationLocations).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const page = mount(Navigation), controls = page.vm as unknown as Controls
+    controls.setDestination('ct', directory)
+    finish({ locations: [], navigation_cost_version: 'old-version' }); await flushPromises()
+    controls.openDestinationPicker(); await flushPromises()
+    expect(page.findAll('.location-result')).toHaveLength(3)
+    expect(page.findAll('.place-field')[1].text()).toContain('CT检查')
+    page.unmount()
+  })
+  it('applies after exam mode restores ordinary state and leaves the exam route untouched', async () => {
+    const page = await ordinary(), controls = page.vm as unknown as Controls
+    await selectStart(page)
+    controls.setDestination('blood', directory)
+    await page.setProps({ embedded: true, examRoute: route })
+    expect(controls.setDestination('ct', directory)).toBe(false)
+    await page.setProps({ embedded: false })
+    expect(controls.setDestination('ct', directory)).toBe(true)
+    await flushPromises()
+    expect(page.findAll('.place-field')[1].text()).toContain('CT检查')
+    expect(page.props('examRoute')).toEqual(route)
+    expect(api.getNavigationPath).not.toHaveBeenCalled()
+    page.unmount()
+  })
 })
 afterEach(() => { vi.restoreAllMocks() })
 

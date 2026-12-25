@@ -1,9 +1,10 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent } from 'vue'
+const mapActions = vi.hoisted(() => ({ setDestination: vi.fn(() => true), setOrigin: vi.fn(() => true), openDestinationPicker: vi.fn(), openOriginPicker: vi.fn(), planRoute: vi.fn() }))
 const hooks = vi.hoisted(() => ({ show: undefined as undefined | (() => void), hide: undefined as undefined | (() => void), load: undefined as undefined | ((options:Record<string,string>)=>void) }))
 vi.mock('@dcloudio/uni-app', () => ({ onShow: (fn: () => void) => { hooks.show = fn }, onLoad:(fn:(options:Record<string,string>)=>void)=>{hooks.load=fn},onHide:(fn:()=>void)=>{hooks.hide=fn} }))
-vi.mock('@/features/indoor-navigation/IndoorNavigationView.vue', () => ({ default: defineComponent({ name: 'IndoorNavigation', props: ['embedded', 'examRoute', 'examPosition', 'examProgress', 'simulationStarted', 'overlayOpen', 'simulationDisabled', 'examStart', 'examTarget', 'examLocations', 'examStartName', 'examTargetName'], emits: ['simulation-ended', 'restart-simulation'], template: '<div class="persistent-map" />' }) }))
+vi.mock('@/features/indoor-navigation/IndoorNavigationView.vue', () => ({ default: defineComponent({ name: 'IndoorNavigation', props: ['embedded', 'examRoute', 'examPosition', 'examProgress', 'simulationStarted', 'overlayOpen', 'simulationDisabled', 'examStart', 'examTarget', 'examLocations', 'examStartName', 'examTargetName'], emits: ['simulation-ended', 'restart-simulation', 'selection-change'], setup(_props, { expose }) { expose(mapActions) }, template: '<div class="persistent-map" />' }) }))
 vi.mock('@/features/exam-journey/api', async importOriginal => {
   const actual = await importOriginal<typeof import('@/features/exam-journey/api')>()
   return {
@@ -19,11 +20,15 @@ vi.mock('@/features/exam-journey/api', async importOriginal => {
   }
 })
 vi.mock('@/features/indoor-navigation/api', () => ({ getNavigationLocations: vi.fn(), getNavigationPath: vi.fn() }))
+vi.mock('@/features/indoor-navigation/VoiceDestinationInput.vue', () => ({ default: defineComponent({ name: 'VoiceDestinationInput', props: ['context', 'disabled', 'startId', 'targetId'], emits: ['select', 'origin', 'route', 'manual', 'auth-expired'], template: '<div class="voice-input" />' }) }))
 import Page from '@/pages/exam-journey/index.vue'
 import * as api from '@/features/exam-journey/api'
 import * as navigationApi from '@/features/indoor-navigation/api'
 beforeEach(() => {
   vi.clearAllMocks()
+  Object.assign(uni, { pageScrollTo: vi.fn() })
+  mapActions.setDestination.mockReturnValue(true)
+  mapActions.setOrigin.mockReturnValue(true)
   vi.mocked(uni.getStorageSync).mockReturnValue('patient-session')
   vi.mocked(api.getExamOrder).mockResolvedValue({
     status: 'PAID', called_at_ms: null, performed_at_ms: null,
@@ -458,5 +463,201 @@ describe('location checked arrival and queue entry', () => {
     expect(restored.findComponent({ name: 'IndoorNavigation' }).props('examPosition')).toMatchObject(path.points[1])
     expect(api.taskAction).toHaveBeenCalledTimes(2)
     restored.unmount()
+  })
+})
+
+
+describe('voice destination navigation integration', () => {
+  const directory = { locations: [{ id: 'voice-ct', name: 'CT检查', floor: 2, x: 1, z: 2 }], navigation_cost_version: 'voice-v3' }
+  const empty = { status: 'EMPTY' as const, current_location: '', current_location_name: '', locations: [], plan: null, current_task: null, tasks: [], queue: null }
+  it.each(['exam', 'normal'])('fills the normal planner from %s without remounting the map or planning a route', async mode => {
+    vi.mocked(api.getJourney).mockResolvedValue(empty)
+    const page = mount(Page)
+    hooks.load?.({ mode }); hooks.show?.(); await flushPromises()
+    const map = page.findComponent({ name: 'IndoorNavigation' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('select', 'voice-ct', directory)
+    await flushPromises()
+    expect(mapActions.setDestination).toHaveBeenCalledWith('voice-ct', directory, undefined)
+    expect(page.findComponent({ name: 'IndoorNavigation' }).vm).toBe(map.vm)
+    expect(map.props('embedded')).toBe(false)
+    expect(page.text()).toContain('已选择：2楼 CT检查')
+    expect(navigationApi.getNavigationPath).not.toHaveBeenCalled()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    expect(api.startJourney).not.toHaveBeenCalled()
+    await page.findAll('button').find(button => button.text() === '检查导航')!.trigger('tap')
+    await flushPromises()
+    expect(page.findComponent({ name: 'IndoorNavigation' }).vm).toBe(map.vm)
+    page.unmount()
+  })
+  it('exits return-to-clinic mode while preserving its selected origin', async () => {
+    const locations = [...directory.locations, { id: 'return-room', name: '原诊室', floor: 1, x: 0, z: 0 }]
+    vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({ ...directory, locations })
+    const page = mount(Page)
+    hooks.load?.({ mode: 'normal', target: 'return-room' }); hooks.show?.(); await flushPromises()
+    await page.find('button.location').trigger('tap')
+    await page.findAll('.location-result')[1].trigger('tap')
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('select', 'voice-ct', directory)
+    await flushPromises()
+    expect(mapActions.setDestination).toHaveBeenCalledWith('voice-ct', directory, 'return-room')
+    expect(page.find('.normal-target-panel').exists()).toBe(false)
+    expect(page.findComponent({ name: 'IndoorNavigation' }).props('embedded')).toBe(false)
+    page.unmount()
+  })
+  it('does not fill a destination if the page hides before the mode transition finishes', async () => {
+    const page = mount(Page); hooks.load?.({ mode: 'normal' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('select', 'voice-ct', directory)
+    hooks.hide?.(); await flushPromises()
+    expect(mapActions.setDestination).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('invalidates a pending return-location load when voice switches to an ordinary destination', async () => {
+    let resolve!: (value: typeof directory) => void
+    vi.mocked(navigationApi.getNavigationLocations).mockReturnValueOnce(new Promise(done => { resolve = done }))
+    const page = mount(Page)
+    hooks.load?.({ mode: 'normal', target: 'return-room' }); hooks.show?.(); await flushPromises()
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('select', 'voice-ct', directory)
+    await flushPromises()
+    resolve(directory); await flushPromises()
+    expect(mapActions.setDestination).toHaveBeenCalledWith('voice-ct', directory, '')
+    expect(page.find('.normal-target-panel').exists()).toBe(false)
+    expect(page.findComponent({ name: 'IndoorNavigation' }).props('embedded')).toBe(false)
+    expect(page.text()).not.toContain('暂未找到回诊目的地')
+    page.unmount()
+  })
+  it('opens the normal destination picker for manual fallback', async () => {
+    const page = mount(Page); hooks.load?.({ mode: 'normal' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('manual')
+    await flushPromises()
+    expect(mapActions.openDestinationPicker).toHaveBeenCalledOnce()
+    expect(navigationApi.getNavigationPath).not.toHaveBeenCalled()
+    page.unmount()
+  })
+})
+
+
+describe('voice origin and confirmed route integration', () => {
+  const directory = { locations: [
+    { id: 'blood', name: '采血处', floor: 1, x: 0, z: 0 },
+    { id: 'ct', name: 'CT检查', floor: 2, x: 2, z: 2 },
+  ], navigation_cost_version: 'voice-pair-v1' }
+  const pending = { status: 'EMPTY' as const, current_location: '', current_location_name: '', locations: directory.locations,
+    plan: null, current_task: null, tasks: [{ task_id: 'T1', exam_item_id: 'E1', exam_name: 'CT检查', status: 'PENDING' }], queue: null }
+  const task = { task_id: 'T1', exam_item_id: 'E1', exam_name: 'CT检查', room_id: 'ct', room_name: 'CT检查', floor: 2, estimated_wait_s: 0 }
+  const active = { ...pending, status: 'ACTIVE' as const, current_location: 'ct', current_location_name: 'CT检查',
+    plan: { plan_id: 'P1', revision: 1, exam_sequence: [task], navigation_cost_version: 'exam-v1' }, current_task: task }
+  const examPath = { points: [{ floor: 1, x: 0, z: 0 }, { floor: 2, x: 2, z: 2 }], steps: [], walking: 10 }
+  it('fills the examination origin while retaining the examination workflow and its destination', async () => {
+    vi.mocked(api.getJourney).mockResolvedValue(pending)
+    const page = mount(Page); hooks.show?.(); await flushPromises()
+    const input = page.findComponent({ name: 'VoiceDestinationInput' })
+    input.vm.$emit('origin', 'blood', directory); await flushPromises()
+    expect(input.props('context')).toBe('exam')
+    expect(input.props('startId')).toBe('blood')
+    expect(input.props('targetId')).toBe('')
+    expect(page.find('button.location').text()).toContain('采血处')
+    expect(page.findAll('button').find(button => button.text() === '安排检查路线')!.attributes('disabled')).toBeUndefined()
+    expect(mapActions.setOrigin).not.toHaveBeenCalled()
+    expect(mapActions.setDestination).not.toHaveBeenCalled()
+    expect(api.startJourney).not.toHaveBeenCalled()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('replans only the walking path to the existing examination destination from the spoken origin', async () => {
+    vi.mocked(api.getJourney).mockResolvedValue(active)
+    vi.mocked(api.getExamPath).mockResolvedValue(examPath)
+    const page = mount(Page); hooks.show?.(); await flushPromises()
+    vi.mocked(api.getExamPath).mockClear()
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('origin', 'blood', directory)
+    await flushPromises()
+    expect(api.getExamPath).toHaveBeenCalledWith('blood', 'ct', 'exam-v1')
+    expect(page.findComponent({ name: 'VoiceDestinationInput' }).props('context')).toBe('exam')
+    expect(page.findComponent({ name: 'IndoorNavigation' }).props()).toMatchObject({ embedded: true, examStart: 'blood', examTarget: 'ct', examRoute: examPath, simulationStarted: false })
+    expect(api.startJourney).not.toHaveBeenCalled()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    expect(mapActions.planRoute).not.toHaveBeenCalled()
+    expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#journey-navigation-map', duration: 300 })
+    page.unmount()
+  })
+  it('does not apply a late examination path after switching to normal navigation', async () => {
+    vi.mocked(api.getJourney).mockResolvedValue(active)
+    vi.mocked(api.getExamPath).mockResolvedValue(examPath)
+    const page = mount(Page); hooks.show?.(); await flushPromises()
+    let resolve!: (path: typeof examPath) => void
+    vi.mocked(api.getExamPath).mockReturnValueOnce(new Promise(done => { resolve = done }))
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('origin', 'blood', directory)
+    await flushPromises()
+    await page.findAll('button').find(button => button.text() === '常规导航')!.trigger('tap')
+    resolve(examPath); await flushPromises()
+    expect(page.findComponent({ name: 'VoiceDestinationInput' }).props('context')).toBe('normal')
+    expect(page.text()).not.toContain('已从采血处重新规划')
+    expect(mapActions.setOrigin).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('opens the examination origin picker without switching modes', async () => {
+    vi.mocked(api.getJourney).mockResolvedValue(active)
+    vi.mocked(api.getExamPath).mockResolvedValue(examPath)
+    const page = mount(Page); hooks.show?.(); await flushPromises()
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('manual', 'start')
+    await flushPromises()
+    expect(page.find('.location-picker').text()).toContain('检查目的地沿用已有检查安排')
+    expect(page.findComponent({ name: 'VoiceDestinationInput' }).props('context')).toBe('exam')
+    expect(mapActions.openOriginPicker).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('applies a confirmed pair and plans only the ordinary route without changing examinations', async () => {
+    const page = mount(Page)
+    hooks.load?.({ mode: 'exam' })
+    const map = page.findComponent({ name: 'IndoorNavigation' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('route', 'blood', 'ct', directory)
+    await flushPromises()
+    expect(mapActions.setDestination).toHaveBeenCalledWith('ct', directory, 'blood')
+    expect(mapActions.planRoute).toHaveBeenCalledOnce()
+    expect(map.props('embedded')).toBe(false)
+    expect(page.findComponent({ name: 'IndoorNavigation' }).vm).toBe(map.vm)
+    expect(api.startJourney).not.toHaveBeenCalled()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('sets a confirmed origin without planning a route or inventing a destination', async () => {
+    const page = mount(Page); hooks.load?.({ mode: 'normal' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('origin', 'blood', directory)
+    await flushPromises()
+    expect(mapActions.setOrigin).toHaveBeenCalledWith('blood', directory)
+    expect(mapActions.planRoute).not.toHaveBeenCalled()
+    expect(page.text()).toContain('当前位置已设置：1楼 采血处')
+    page.unmount()
+  })
+  it('passes actual ordinary selections back to voice input without using exam simulation coordinates', async () => {
+    const page = mount(Page); hooks.load?.({ mode: 'normal' })
+    const map = page.findComponent({ name: 'IndoorNavigation' })
+    map.vm.$emit('selection-change', { startId: 'blood', targetId: 'ct' }); await flushPromises()
+    const input = page.findComponent({ name: 'VoiceDestinationInput' })
+    expect(input.props('startId')).toBe('blood')
+    expect(input.props('targetId')).toBe('ct')
+    page.unmount()
+  })
+  it('opens the start picker for voice origin fallback', async () => {
+    const page = mount(Page); hooks.load?.({ mode: 'normal' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('manual', 'start')
+    await flushPromises()
+    expect(mapActions.openOriginPicker).toHaveBeenCalledOnce()
+    expect(mapActions.openDestinationPicker).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it.each([['ct', 'ct'], ['unknown', 'ct'], ['blood', 'unknown']])('rejects invalid confirmed endpoints %s -> %s', async (start, target) => {
+    const page = mount(Page); hooks.load?.({ mode: 'normal' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('route', start, target, directory)
+    await flushPromises()
+    expect(mapActions.setDestination).not.toHaveBeenCalled()
+    expect(mapActions.planRoute).not.toHaveBeenCalled()
+    page.unmount()
+  })
+  it('does not apply a confirmed route after the page hides', async () => {
+    const page = mount(Page); hooks.load?.({ mode: 'normal' })
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('route', 'blood', 'ct', directory)
+    hooks.hide?.(); await flushPromises()
+    expect(mapActions.setDestination).not.toHaveBeenCalled()
+    expect(mapActions.planRoute).not.toHaveBeenCalled()
+    page.unmount()
   })
 })

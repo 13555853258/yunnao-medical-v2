@@ -25,6 +25,15 @@ export function useNormalNavigation() {
   const normalTarget = computed(() => normalLocations.value.find(location => location.id === normalTargetId.value))
   const normalStart = computed(() => normalLocations.value.find(location => location.id === normalStartId.value))
 
+  function clearNormalTarget() {
+    normalLoadSequence++
+    normalTargetId.value = ''
+    normalRoute.value = undefined
+    normalTargetLoading.value = false
+    normalTargetError.value = ''
+    normalPickerOpen.value = false
+  }
+
   function selectNormalStart(id: string) {
     normalStartId.value = id
     normalRoute.value = undefined
@@ -69,6 +78,6 @@ export function useNormalNavigation() {
   return {
     normalTargetId, normalLocations, normalCatalogVersion, normalTargetLoading,
     normalTargetError, normalStartId, normalPickerOpen, normalRoute, normalBusy,
-    normalTarget, normalStart, selectNormalStart, loadNormalTarget, planNormalRoute,
+    normalTarget, normalStart, selectNormalStart, loadNormalTarget, planNormalRoute, clearNormalTarget,
   }
 }

@@ -96,9 +96,9 @@ export function useIndoorMap(options: IndoorMapOptions) {
   function redraw() {
     const points = route.value?.points ?? emptyRoute
     if (flat.value && context) {
-      planLabels = drawFloor(context, getCamera(), floor.value, points, start.value, stops.value, selected.value, frame.value)
+      planLabels = drawFloor(context, getCamera(), floor.value, points, start.value, stops.value, selected.value, frame.value, catalog.value)
     } else if (webglView && modelState.value === 'ready') {
-      webglView.draw(getCamera(), points, start.value, stops.value, selected.value, frame.value?.position)
+      webglView.draw(getCamera(), points, start.value, stops.value, selected.value, frame.value?.position, catalog.value)
     }
   }
 
@@ -224,7 +224,7 @@ export function useIndoorMap(options: IndoorMapOptions) {
   }
 
   function selectMapPoint(x: number, y: number) {
-    selectRoom(flat.value ? hitRoom(getCamera(), floor.value, x, y, planLabels) : webglView?.pick(x, y))
+    selectRoom(flat.value ? hitRoom(getCamera(), floor.value, x, y, planLabels, catalog.value) : webglView?.pick(x, y))
   }
 
   function selectRoom(room: Room | undefined) {
@@ -329,10 +329,23 @@ export function useIndoorMap(options: IndoorMapOptions) {
     releaseMap()
   }
 
+  async function revealRouteMap(isCurrent: () => boolean) {
+    await nextTick()
+    if (!active || !isCurrent() || props.embedded || expanded.value) return
+    const query = mapQuery()
+    query.select('.map-card').boundingClientRect(() => {})
+    query.selectViewport().scrollOffset(() => {})
+    query.exec(([rect, viewport]: UniApp.NodeInfo[]) => {
+      if (active && isCurrent() && !props.embedded && !expanded.value && rect?.top !== undefined && viewport?.scrollTop !== undefined) {
+        uni.pageScrollTo({ scrollTop: Math.max(0, viewport.scrollTop + rect.top - 12), duration: 300 })
+      }
+    })
+  }
+
   return {
     expanded, landscape, flat, panMode, full, angle, tilt, zoom, panX, panY,
     mapUnavailable, modelState, changeZoom, toggleExtent, resetView, redraw, loadModel,
     switchToPlan, mountMap, beginDrag, dragMap, cancelDrag, endMapTouch, tapMap,
-    fitScreen, releaseMap, deactivate,
+    fitScreen, releaseMap, deactivate, revealRouteMap,
   }
 }

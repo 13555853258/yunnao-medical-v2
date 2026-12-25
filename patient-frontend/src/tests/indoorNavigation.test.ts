@@ -242,6 +242,48 @@ describe('West Riverside navigation', () => {
     expect(hitRoom(camera, 1, 160 + (lobby.x - 1.75) * scale, 160 + (lobby.z + 2) * scale)).toBe(lobby)
   })
 
+  it('renders catalog locations whose business IDs do not exist in the static model', () => {
+    const location = { ...lobby, id: 'server-new-id', name: '接口新地点', x: 4, z: 7, bounds: [4, 7, 4, 7] as [number, number, number, number] }
+    const camera = { width: 420, height: 380, angle: 0, zoom: 4, flat: true, full: false }
+    const project = (x: number, z: number): [number, number] => [210 + x, 190 + z]
+    const labels = mapLabels(camera, 1, project, name => name.length * 12, [], [], [location])
+    expect(labels.filter(label => label.room && label.selectable).map(label => label.room)).toEqual([location])
+    const label = labels.find(label => label.selectable)!
+    expect(label.worldX).toBe(4)
+    expect(label.z).toBe(7)
+    expect(mapLabels(camera, 1, project, name => name.length * 12, [], [], []).some(label => label.selectable)).toBe(false)
+  })
+
+  it('restores second-floor model room names as display-only labels without moving navigation points', () => {
+    const room = roomsAt(2).find(room => room.name === '临床检验室')!
+    const before = { x: room.x, z: room.z, name: room.name }
+    const camera = { width: 420, height: 380, angle: 0, zoom: 2.74, flat: true, full: true }
+    const project = (x: number, z: number): [number, number] => [210 + (x - room.x) * 35, 190 + (z - room.z) * 35]
+    const labels = mapLabels(camera, 2, project, name => name.length * 12, [], [], [])
+    const label = labels.find(label => label.name === '临床检验室')!
+    expect(label).toBeDefined()
+    expect(label.selectable).toBe(false)
+    expect(hitRoom(camera, 2, label.x, label.y, labels, [])).toBeUndefined()
+    expect(room).toMatchObject(before)
+    for (const [index, a] of labels.entries()) {
+      for (const b of labels.slice(index + 1)) {
+        expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 || Math.abs(a.y - b.y) >= (a.height + b.height) / 2).toBe(true)
+      }
+    }
+  })
+
+  it('picks catalog IDs by coordinates and never falls back to a static business ID', () => {
+    const camera = { width: 320, height: 320, angle: 0, zoom: 1, flat: true }
+    const scale = 300 / 34
+    const x = 160 + (lobby.x - 1.75) * scale, y = 160 + (lobby.z + 2) * scale
+    const location = { ...lobby, id: 'server-new-id', name: '接口新地点' }
+    expect(hitRoom(camera, 1, x, y, [], [location])).toBe(location)
+    expect(hitRoom(camera, 1, x, y, [], [])).toBeUndefined()
+    expect(hitRoom(camera, 1, x, y, [], [{ ...location, floor: 2 }])).toBeUndefined()
+    const other = { ...location, id: 'another-id' }
+    expect(hitRoom(camera, 1, x, y, [], [location, other])).toBeUndefined()
+  })
+
   it.each(['elevator', 'stairs'] as const)('visits all three model floors by %s', mode => {
     const clinic = roomById.get('clinic3')!
     const route = planRoute(lobby, [clinic], mode)!
