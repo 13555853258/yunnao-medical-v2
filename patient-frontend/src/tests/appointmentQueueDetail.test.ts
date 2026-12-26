@@ -22,7 +22,8 @@ vi.mock('@/api/patient-visit-guidance', async () => {
 
 vi.mock('@/api/gateway-triage', () => ({
   bookingStatus: (record: { status: string; checkedInAtMs?: number | null }) => record.checkedInAtMs != null ? '已报到，候诊中' : record.status,
-  canCheckIn: () => false,
+  canCheckIn: vi.fn(() => false),
+  newBookingRequestId: () => 'check-in-test',
   getGatewayBooking: vi.fn(),
   updateGatewayBooking: vi.fn(),
 }))
@@ -70,8 +71,8 @@ describe('挂号详情叫号', () => {
   it('已报到后展示叫号卡片，轮询更新且同一次叫号不重复提醒', async () => {
     const wrapper = mount(AppointmentDetail, { global: { stubs: { PrevisitForm: true } } })
     await flushPromises()
-    expect(wrapper.text()).toContain('正在更新叫号信息')
-    expect(getAppointmentQueue).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('已叫号')
+    expect(getAppointmentQueue).toHaveBeenCalledOnce()
 
     await vi.advanceTimersByTimeAsync(5000)
     await flushPromises()
@@ -84,7 +85,7 @@ describe('挂号详情叫号', () => {
 
     await vi.advanceTimersByTimeAsync(10000)
     await flushPromises()
-    expect(getAppointmentQueue).toHaveBeenCalledTimes(2)
+    expect(getAppointmentQueue).toHaveBeenCalledTimes(4)
     expect(uni.showToast).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })

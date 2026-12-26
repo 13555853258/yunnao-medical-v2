@@ -29,9 +29,7 @@ interface VoiceNavigationOptions {
   examInProgress: Ref<boolean>
   simulator: SimulatedLocationProvider
   simulationStarted: Ref<boolean>
-  simulatedAway: Ref<boolean>
   simulationEnded: Ref<boolean>
-  arrivalReminderOpen: Ref<boolean>
   mapStart: Ref<string>
   mapTarget: Ref<string>
   route: Ref<Route | undefined>
@@ -44,8 +42,7 @@ interface VoiceNavigationOptions {
 
 export function useVoiceNavigation(options: VoiceNavigationOptions) {
   const { navigationMode, selectedLocationId, pageVisible, busy, loggedIn, journey, locations,
-    originPickerOpen, examInProgress, simulator, simulationStarted, simulatedAway, simulationEnded,
-    arrivalReminderOpen, mapStart, mapTarget, route, currentDestinationName, selectOrigin,
+    originPickerOpen, examInProgress, simulator, simulationStarted, simulationEnded, mapStart, mapTarget, route, currentDestinationName, selectOrigin,
     setNavigationMode, run } = options
   const { normalTargetId, normalStartId, normalPickerOpen, clearNormalTarget } = options.normalNavigation
   const navigationView = ref<VoiceNavigationView>()
@@ -107,7 +104,7 @@ export function useVoiceNavigation(options: VoiceNavigationOptions) {
       if (sequence !== voiceNavigationSequence.value || !pageVisible.value || navigationMode.value !== 'exam' || uni.getStorageSync(PATIENT_TOKEN_KEY) !== token || journey.value?.status !== 'ACTIVE' || journey.value.current_task?.task_id !== task.task_id || journey.value.current_task.arrived_at_ms || examInProgress.value) return
       selectOrigin(id)
       simulator.prepare(nextRoute)
-      simulationStarted.value = simulatedAway.value = simulationEnded.value = arrivalReminderOpen.value = false
+      simulationStarted.value = simulationEnded.value = false
       mapStart.value = id; mapTarget.value = targetId; route.value = nextRoute
       voiceNavigationNotice.value = `已从${location.name}重新规划前往${currentDestinationName.value}的路线，检查安排未变。`
       revealExamMap(sequence)

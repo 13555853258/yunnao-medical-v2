@@ -4,6 +4,7 @@ import type { Registration, RegistrationStatus } from '@/types/api'
 import { API_BASE_URL, requestGateway } from '@/utils/request'
 import { localDoctorAvatar } from '@/utils/doctor-avatar'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
+import { outpatientCheckInWindow } from '@/utils/check-in-hours'
 
 const triageUrl = '/v1/ai-triage'
 const appointmentStatuses = {
@@ -69,6 +70,7 @@ export interface BookingAvailability extends ScheduleAvailability {
 export type BookingRecord = Pick<Registration, 'patientName' | 'departmentName' | 'doctorName' | 'registrationDate' | 'timeSlot' | 'status'> & {
   id: number | string
   checkedInAtMs?: number | null
+  rawTimeSlot?: string
   encounterId?: string
   signedRecordId?: string
 }
@@ -87,7 +89,7 @@ export interface BookingReply {
   booking?: Pick<BookingRecord, 'id' | 'doctorName'> & { date: string; timeSlot: string }
 }
 
-const periodName = (period: GatewayTimeSlot): Registration['timeSlot'] => period === 'AM' ? '上午' : '下午'
+const periodName = (period: GatewayTimeSlot): Registration['timeSlot'] => period === 'AM' ? '上午' : period === 'PM' ? '下午' : '' as Registration['timeSlot']
 
 export function hospitalDate() {
   return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
@@ -119,7 +121,8 @@ export function bookingStatus(record: BookingRecord) {
 }
 
 export function canCheckIn(record: BookingRecord) {
-  return record.status === '待就诊' && record.checkedInAtMs == null && record.registrationDate === hospitalDate()
+  return record.status === '待就诊' && record.checkedInAtMs == null
+    && outpatientCheckInWindow(record.registrationDate, record.rawTimeSlot ?? record.timeSlot).allowed
 }
 
 function toBooking(appointment: GatewayAppointment): BookingRecord {
@@ -130,6 +133,7 @@ function toBooking(appointment: GatewayAppointment): BookingRecord {
     doctorName: appointment.doctor_name,
     registrationDate: appointment.date,
     timeSlot: periodName(appointment.time_slot),
+    rawTimeSlot: appointment.time_slot,
     status: appointmentStatuses[appointment.status],
     checkedInAtMs: appointment.checked_in_at_ms,
     ...(appointment.encounter_id ? { encounterId: appointment.encounter_id } : {}),
@@ -314,9 +318,10 @@ export async function getGatewayBooking(id: string) {
   return toBooking(await requestGateway<GatewayAppointment>({ url: triageUrl + '/appointments/' + encodeURIComponent(id) }))
 }
 
-export async function updateGatewayBooking(id: string, action: 'cancel' | 'check-in') {
+export async function updateGatewayBooking(id: string, action: 'cancel' | 'check-in', requestId?: string) {
   return toBooking(await requestGateway<GatewayAppointment>({
     url: triageUrl + '/appointments/' + encodeURIComponent(id) + '/' + action,
     method: 'POST',
+    requestId: requestId || newBookingRequestId(),
   }))
 }

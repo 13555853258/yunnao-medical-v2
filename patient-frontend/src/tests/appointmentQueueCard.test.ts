@@ -4,7 +4,7 @@ import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
 import type { AppointmentQueue } from '@/api/patient-visit-guidance'
 
 vi.mock('@/api/patient-visit-guidance', () => ({
-  examJourneyUrl: (id: string) => `/pages/exam-journey/index?mode=normal&target=${id}`,
+  examJourneyUrl: (id?: string) => id ? `/pages/exam-journey/index?mode=normal&target=${id}` : '/pages/exam-journey/index?mode=exam',
 }))
 
 const baseQueue: AppointmentQueue = {
@@ -48,7 +48,8 @@ describe('AppointmentQueueCard 状态展示', () => {
     expect(text).not.toContain('实时叫号')
     expect(text).not.toContain('预计等待')
     expect(text).not.toContain('前方人数')
-    expect(wrapper.find('navigator').exists()).toBe(false)
+    expect(wrapper.find('navigator').exists()).toBe(true)
+    expect(wrapper.find('navigator').attributes('url')).toBe('/pages/exam-journey/index?mode=normal&target=DOC_001')
     expect(text).not.toContain('请以现场叫号为准')
   })
 
@@ -66,5 +67,16 @@ describe('AppointmentQueueCard 状态展示', () => {
     expect(text).not.toContain('A021')
     expect(wrapper.find('navigator').exists()).toBe(false)
     expect(wrapper.find('.queue-metrics').exists()).toBe(false)
+  })
+
+  it('检查复用呈现但不填充门诊号或推算前方人数', () => {
+    const wrapper = mount(AppointmentQueueCard, { props: { kind: 'exam', queue: { queue_status: 'WAITING', location_id: 'blood', location_name: '采血处', my_position: 3 }, error: '离线' } })
+    expect(wrapper.text()).toContain('候检中')
+    expect(wrapper.text()).toContain('第 3 位')
+    expect(wrapper.text()).toContain('暂不可用')
+    expect(wrapper.text()).not.toContain('2 人')
+    expect(wrapper.text()).not.toContain('NaN')
+    expect(wrapper.text()).toContain('以上为上次查询结果')
+    expect(wrapper.get('navigator').attributes('url')).toBe('/pages/exam-journey/index?mode=exam')
   })
 })

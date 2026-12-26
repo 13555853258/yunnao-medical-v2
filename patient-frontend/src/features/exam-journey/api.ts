@@ -2,6 +2,7 @@ import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import { gatewayRequest } from '@/utils/gateway-request'
 import { API_BASE_URL } from '@/utils/request'
 import { getNavigationPath } from '@/features/indoor-navigation/api'
+import { markCall } from '@/utils/call-reminders'
 export interface PlanItem {
   task_id: string
   exam_item_id?: string
@@ -51,6 +52,7 @@ export interface ExamOrderDetail {
   performed_at_ms: number | null
   appointment_id: string
   encounter_id: string
+  billing_status?: string | null
 }
 export interface JourneyAppointmentQueue {
   location_id: string | null
@@ -125,23 +127,6 @@ export const getExamPath = getNavigationPath
 
 export async function restartJourney(){await examRequest(prefix+'/journey/restart','POST');return getJourney()}
 
-const examReminderPrefix = 'yunnao-patient-exam-call-reminder:'
-const remindedExamCalls = new Set<string>()
-
 export function shouldNotifyExamCall(examId: string, exam?: ExamOrderDetail | null) {
-  if (!isExamCalled(exam) || exam?.called_at_ms == null) return false
-  const key = `${examId}:${exam.called_at_ms}`
-  if (remindedExamCalls.has(key)) return false
-  const storageKey = examReminderPrefix + examId
-  try {
-    if (String(uni.getStorageSync(storageKey)) === String(exam.called_at_ms)) {
-      remindedExamCalls.add(key)
-      return false
-    }
-    uni.setStorageSync(storageKey, exam.called_at_ms)
-  } catch {
-    // The in-memory key still prevents repeats during this session.
-  }
-  remindedExamCalls.add(key)
-  return true
+  return isExamCalled(exam) && exam?.called_at_ms != null && markCall('exam', examId, exam.called_at_ms)
 }

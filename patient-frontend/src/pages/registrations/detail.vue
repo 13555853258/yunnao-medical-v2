@@ -5,6 +5,7 @@
       <text v-if="item.status === '待就诊'" class="status-tip">{{ item.checkedInAtMs != null ? '请在预约科室候诊，等待医生接诊。' : '请按预约时间提前到院报到。' }}</text>
       <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '就诊中'" class="status-tip">医生签署后，您可以在这里查看本次门诊病历。</text>
       <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '已就诊' && !item.signedRecordId" class="status-tip">本次就诊暂无门诊病历。</text>
+      <text v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs == null" class="status-tip">{{ checkWindow.message }}</text>
       <text v-if="errorText" class="sync-error">{{ errorText }}</text>
       <button v-if="tracking" class="refresh" size="mini" :disabled="loading" @tap="refreshProgress">刷新进度</button>
     </view>
@@ -13,7 +14,7 @@
       v-if="showQueuePanel"
       :queue="queue"
       :loading="queueLoading || (!queue && !queueError)"
-      :error="queue ? '' : queueError"
+      :error="queueError"
     />
 
     <PrevisitForm v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs != null"
@@ -34,7 +35,7 @@
       <view><text>预约编号</text><b class="appointment-id">{{ typeof item.id === 'number' ? 'YN' + String(item.id).padStart(6, '0') : item.id }}</b></view>
     </view>
 
-    <button v-if="USE_UNIFIED_GATEWAY && canCheckIn(item)" class="finish-button" :disabled="busy || loading" :loading="busy" @tap="checkIn">就诊报到</button>
+    <button v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs == null" class="finish-button" :disabled="busy || loading || !checkWindow.allowed" :loading="busy" @tap="checkIn">就诊报到</button>
     <navigator v-if="item.encounterId" class="home-button" :url="examListUrl(item.encounterId)">本次检查缴费与报告</navigator>
     <navigator v-if="item.signedRecordId" class="finish-button" :url="recordDetailUrl(item.signedRecordId, 'outpatient')">查看本次门诊病历</navigator>
     <navigator
@@ -54,15 +55,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
 import PrevisitForm from '@/components/PrevisitForm.vue'
-import { bookingStatus, canCheckIn, getGatewayBooking, updateGatewayBooking } from '@/api/gateway-triage'
+import { bookingStatus, canCheckIn, getGatewayBooking, newBookingRequestId, updateGatewayBooking } from '@/api/gateway-triage'
+import { outpatientCheckInWindow } from '@/utils/check-in-hours'
 import { examListUrl } from '@/api/gateway-exams'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import type { BookingRecord } from '@/api/gateway-triage'
-import { getAppointmentQueue, shouldNotifyQueueCall } from '@/api/patient-visit-guidance'
+import { examJourneyUrl, getAppointmentQueue, shouldNotifyQueueCall } from '@/api/patient-visit-guidance'
 import type { AppointmentQueue } from '@/api/patient-visit-guidance'
 import { cancelRegistration, getRegistrationDetail } from '@/api/patient'
 import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
@@ -75,6 +77,13 @@ const errorText = ref('')
 const queue = ref<AppointmentQueue>()
 const queueLoading = ref(false)
 const queueError = ref('')
+const clock = ref(Date.now())
+const checkWindow = computed(() => item.value
+  ? outpatientCheckInWindow(item.value.registrationDate, item.value.rawTimeSlot ?? item.value.timeSlot, clock.value)
+  : { allowed: false, message: '' })
+let visible = false
+let pageEpoch = 0
+let requestId = ''
 
 const loading = ref(false)
 const tracking = computed(() => USE_UNIFIED_GATEWAY && (
@@ -89,22 +98,23 @@ let queueRequest = false
 let lastQueueAttemptAt = 0
 let sessionToken = String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
 
-async function loadQueue(booking: BookingRecord, requestToken: string) {
+async function loadQueue(booking: BookingRecord, requestToken: string): Promise<AppointmentQueue | undefined> {
   if (queueRequest || typeof booking.id !== 'string' || booking.status !== '待就诊' || booking.checkedInAtMs == null) return
   queueRequest = true
   queueLoading.value = true
   lastQueueAttemptAt = Date.now()
   try {
     const next = await getAppointmentQueue(booking.id)
-    if (requestToken !== uni.getStorageSync(PATIENT_TOKEN_KEY) || id.value !== booking.id) return
+    if (!visible || requestToken !== uni.getStorageSync(PATIENT_TOKEN_KEY) || id.value !== booking.id) return
     queue.value = next
     queueError.value = ''
     if (shouldNotifyQueueCall(next)) {
       uni.showToast({ title: '医生正在叫号，请前往诊室', icon: 'none', duration: 5000 })
     }
+    return next
   } catch (error) {
-    if (requestToken !== uni.getStorageSync(PATIENT_TOKEN_KEY) || id.value !== booking.id) return
-    if (!queue.value) queueError.value = error instanceof Error ? error.message : '叫号信息暂时无法更新，请稍后重试。'
+    if (!visible || requestToken !== uni.getStorageSync(PATIENT_TOKEN_KEY) || id.value !== booking.id) return
+    queueError.value = error instanceof Error ? error.message : '叫号信息暂时无法更新，请稍后重试。'
   } finally {
     queueRequest = false
     queueLoading.value = false
@@ -119,16 +129,16 @@ async function load(forceQueue = false) {
   if (String(token || '') !== sessionToken) {
     sessionToken = String(token || '')
     accountChanged = true
+    requestId = ''
     item.value = undefined
     queue.value = undefined
     queueError.value = ''
     lastQueueAttemptAt = 0
   }
-  const hadBooking = item.value?.id === key
   loading.value = true
   try {
     const booking = typeof key === 'string' ? await getGatewayBooking(key) : await getRegistrationDetail(key)
-    if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) {
+    if (!visible || token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) {
       item.value = undefined
       queue.value = undefined
       queueError.value = ''
@@ -143,8 +153,8 @@ async function load(forceQueue = false) {
       queueError.value = ''
       return
     }
-    const queueDue = forceQueue || queue.value == null || Date.now() - lastQueueAttemptAt >= 10000
-    if ((hadBooking || accountChanged) && queueDue) await loadQueue(booking as BookingRecord, token)
+    const queueDue = forceQueue || accountChanged || queue.value == null || Date.now() - lastQueueAttemptAt >= 5000
+    if (queueDue) await loadQueue(booking as BookingRecord, token)
   } catch (error) {
     if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) {
       item.value = undefined
@@ -162,7 +172,10 @@ function refreshProgress() {
 }
 
 function stopTracking() {
+  visible = false
+  pageEpoch++
   clearInterval(timer)
+  timer = undefined
   queue.value = undefined
   queueError.value = ''
   lastQueueAttemptAt = 0
@@ -181,30 +194,74 @@ onLoad((query) => {
 
 onShow(() => {
   stopTracking()
+  visible = true
+  clock.value = Date.now()
   void load()
   if (USE_UNIFIED_GATEWAY) {
     timer = setInterval(() => {
+      clock.value = Date.now()
       if (tracking.value && !busy.value) void load()
     }, 5000)
   }
 })
 onHide(stopTracking)
 onUnload(stopTracking)
+onUnmounted(stopTracking)
 
 async function checkIn() {
   const key = id.value
   if (busy.value || typeof key !== 'string' || !item.value || !canCheckIn(item.value)) return
   busy.value = true
+  const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
+  const epoch = pageEpoch
+  const current = () => Boolean(token) && visible && epoch === pageEpoch && token === uni.getStorageSync(PATIENT_TOKEN_KEY) && key === id.value
   try {
-    const checkedIn = await updateGatewayBooking(key, 'check-in')
+    const confirmed = await new Promise<boolean>(resolve => uni.showModal({
+      title: '确认已到达医院',
+      content: '请确认您本人已到达医院。报到后请前往对应候诊区域，留意叫号。',
+      confirmText: '确认到院',
+      success: result => resolve(result.confirm), fail: () => resolve(false),
+    }))
+    if (!confirmed || !current()) return
+    const latest = await getGatewayBooking(key)
+    if (!current()) return
+    item.value = latest
+    if (latest.checkedInAtMs != null) { await loadQueue(latest, token); return }
+    if (!canCheckIn(latest)) throw new Error(outpatientCheckInWindow(latest.registrationDate, latest.rawTimeSlot ?? latest.timeSlot).message || '该预约当前不可报到，请刷新。')
+    if (!requestId) requestId = newBookingRequestId()
+    let checkedIn: BookingRecord
+    try {
+      checkedIn = await updateGatewayBooking(key, 'check-in', requestId)
+    } catch (error) {
+      if (!current()) return
+      checkedIn = await getGatewayBooking(key)
+      if (current()) item.value = checkedIn
+      if (checkedIn.checkedInAtMs == null) throw error
+    }
+    if (!current()) return
+    if (checkedIn.checkedInAtMs == null) throw new Error('报到结果尚未确认，请刷新预约状态后重试。')
     item.value = checkedIn
+    requestId = ''
     queue.value = undefined
     queueError.value = ''
     lastQueueAttemptAt = 0
-    if (USE_UNIFIED_GATEWAY) void loadQueue(checkedIn, String(uni.getStorageSync(PATIENT_TOKEN_KEY)))
     uni.showToast({ title: '报到成功' })
+    if (USE_UNIFIED_GATEWAY) {
+      const nextQueue = await loadQueue(checkedIn, token)
+      if (current() && nextQueue?.location_id) {
+        const wantsNavigation = await new Promise<boolean>(resolve => uni.showModal({
+          title: '报到成功',
+          content: `是否需要导航前往${nextQueue.location_name || '预约科室'}？`,
+          confirmText: '跳转导航',
+          cancelText: '暂不需要',
+          success: result => resolve(result.confirm),
+          fail: () => resolve(false),
+        }))
+        if (wantsNavigation && current()) uni.navigateTo({ url: examJourneyUrl(nextQueue.location_id) })
+      }
+    }
   } catch (error) {
-    showError(error)
+    if (current()) showError(error)
   } finally {
     busy.value = false
   }

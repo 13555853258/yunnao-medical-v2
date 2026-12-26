@@ -14,7 +14,7 @@
 
 检查页读取 /v1/ai-triage/journey/view 的 exam_name、room_name、floor、locations 等字段；写入后重新读取展示视图。常规导航也从 navigation/locations 获取地点，使用 navigation/path 获取路线，travel_mode=auto/elevator/stairs。前端不维护项目ID到名字的对照表。既有三维模型仍是渲染资源，建筑几何不是业务名录。
 
-地图持续显示；路线演示结束不登记到达。患者实际到达后确认，再在检查结束后确认完成。队列仅显示摘要和本人位置。
+地图持续显示；路线演示结束不登记到达。患者实际到达后扫码核对地点并提交，正式完成由科室回传；患者不能确认完成。队列仅显示后端实际提供的摘要与本人信息。见 patient-flow-delivery.md。
 
 ## 统一导航容器
 

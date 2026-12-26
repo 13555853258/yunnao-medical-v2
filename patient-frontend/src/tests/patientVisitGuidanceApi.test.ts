@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { requestGateway } from '@/utils/request'
+import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import {
   appointmentDetailUrl,
   billingOrderUrl,
@@ -27,6 +28,7 @@ const storage = new Map<string, unknown>()
 beforeEach(() => {
   gateway.mockReset()
   storage.clear()
+  storage.set(PATIENT_TOKEN_KEY, 'call-test-patient')
   vi.mocked(uni.getStorageSync).mockImplementation(key => storage.get(key))
   vi.mocked(uni.setStorageSync).mockImplementation((key, value) => { storage.set(key, value) })
 })
@@ -93,5 +95,15 @@ describe('患者就诊引导接口', () => {
     expect(shouldNotifyExamOrderCall('EXAM_1', called)).toBe(false)
     expect(shouldNotifyExamOrderCall('EXAM_1', { ...called, called_at_ms: 2000 })).toBe(true)
     expect(shouldNotifyExamOrderCall('EXAM_LIST', { status: 'ACCEPTED', called_at_ms: 3000, performed_at_ms: null })).toBe(true)
+  })
+
+  it('切换账号和退出后不会保留上一会话的叫号记录', () => {
+    const exam = { status: 'PAID' as const, called_at_ms: 9876, performed_at_ms: null }
+    expect(shouldNotifyExamOrderCall('EXAM_SESSION', exam)).toBe(true)
+    expect(shouldNotifyExamOrderCall('EXAM_SESSION', exam)).toBe(false)
+    storage.set(PATIENT_TOKEN_KEY, 'another-patient')
+    expect(shouldNotifyExamOrderCall('EXAM_SESSION', exam)).toBe(true)
+    storage.delete(PATIENT_TOKEN_KEY)
+    expect(shouldNotifyExamOrderCall('EXAM_SESSION', exam)).toBe(false)
   })
 })

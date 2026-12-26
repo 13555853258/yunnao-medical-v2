@@ -13,30 +13,33 @@
     </view>
 
     <view v-if="!isCompleted && queue.queue_status === 'CALLED'" class="called-banner" role="status" aria-live="polite">
-      <text>正在叫号，请立即前往{{ queue.location_name || '诊室' }}</text>
+      <text>正在叫号，请立即前往{{ queue.location_name || (kind === 'exam' ? '检查区域' : '诊室') }}</text>
     </view>
     <text v-else-if="!isCompleted && queue.queue_status === 'SKIPPED'" class="queue-tip warning">
-      已过号，请联系分诊台重新排号。
+      已过号，请联系{{ kind === 'exam' ? '检查科室工作人员' : '分诊台' }}处理。
     </text>
     <text v-else-if="!isCompleted" class="queue-tip">{{ tip }}</text>
 
     <view v-if="showWaitingMetrics" class="queue-metrics">
       <view>
         <text class="metric-label">候诊号</text>
-        <text class="metric-value">{{ queue.queue_no }}</text>
+        <text class="metric-value">{{ queue.queue_no || '暂不可用' }}</text>
       </view>
       <view>
         <text class="metric-label">当前号</text>
-        <text class="metric-value">{{ queue.current_no || '更新中' }}</text>
+        <text class="metric-value">{{ queue.current_no || (kind === 'exam' ? '暂不可用' : '更新中') }}</text>
       </view>
       <view>
         <text class="metric-label">前方人数</text>
-        <text class="metric-value">{{ Math.max(0, queue.ahead_count) }} 人</text>
+        <text class="metric-value">{{ queue.ahead_count != null ? queue.ahead_count + ' 人' : '暂不可用' }}</text>
       </view>
       <view>
         <text class="metric-label">预计等待</text>
-        <text class="metric-value">约 {{ Math.max(0, queue.estimated_minutes) }} 分钟</text>
+        <text class="metric-value">{{ queue.estimated_minutes != null ? '约 ' + queue.estimated_minutes + ' 分钟' : '暂不可用' }}</text>
       </view>
+      <view v-if="queue.my_position != null"><text class="metric-label">我的候检位置</text><text class="metric-value">第 {{ queue.my_position }} 位</text></view>
+      <view v-if="queue.waiting_count != null"><text class="metric-label">候检人数</text><text class="metric-value">{{ queue.waiting_count }}</text></view>
+      <view v-if="queue.in_service_count != null"><text class="metric-label">检查中</text><text class="metric-value">{{ queue.in_service_count }}</text></view>
     </view>
 
     <view v-if="!isCompleted && queue.location_name" class="queue-location">
@@ -44,11 +47,13 @@
       <text>{{ queue.location_name }}</text>
     </view>
     <navigator
-      v-if="showWaitingDetail && queue.location_id"
+      v-if="showLocationNavigation"
       class="queue-action"
-      :url="examJourneyUrl(queue.location_id)"
+      :url="kind === 'exam' ? examJourneyUrl() : examJourneyUrl(queue.location_id)"
       hover-class="queue-action-hover"
-    >前往诊室</navigator>
+    >{{ kind === 'exam' ? '前往当前检查' : '前往科室' }}</navigator>
+    <text v-else-if="!isCompleted" class="queue-tip">地点信息暂不可用，请稍后刷新。</text>
+    <text v-if="error" class="queue-tip warning">刷新失败：{{ error }}，以上为上次查询结果。</text>
     <text v-if="showWaitingDetail" class="queue-privacy">仅展示您的候诊信息，请以现场叫号为准。</text>
   </view>
   <view v-else-if="loading || error" class="queue-card queue-placeholder">
@@ -62,7 +67,8 @@ import { examJourneyUrl } from '@/api/patient-visit-guidance'
 import type { AppointmentQueue } from '@/api/patient-visit-guidance'
 
 const props = defineProps<{
-  queue?: AppointmentQueue
+  queue?: Partial<AppointmentQueue> & { queue_status: AppointmentQueue['queue_status']; my_position?: number | null; waiting_count?: number; in_service_count?: number }
+  kind?: 'outpatient' | 'exam'
   loading?: boolean
   error?: string
 }>()
@@ -72,24 +78,25 @@ const isConsulting = computed(() => props.queue?.queue_status === 'IN_PROGRESS')
 const showWaitingDetail = computed(() => !isCompleted.value && !isConsulting.value)
 const showWaitingMetrics = computed(() => showWaitingDetail.value)
 const showQueueNumber = computed(() => showWaitingDetail.value)
+const showLocationNavigation = computed(() => !isCompleted.value && Boolean(props.queue?.location_id))
 
 const kicker = computed(() => showWaitingDetail.value ? '实时叫号' : '就诊状态')
 
 const title = computed(() => {
   switch (props.queue?.queue_status) {
     case 'CALLED': return '已叫号'
-    case 'WAITING': return '候诊中'
+    case 'WAITING': return props.kind === 'exam' ? '候检中' : '候诊中'
     case 'SKIPPED': return '已过号'
-    case 'IN_PROGRESS': return '医生正在接诊'
-    case 'COMPLETED': return '本次就诊已完成'
+    case 'IN_PROGRESS': return props.kind === 'exam' ? '科室已受理' : '医生正在接诊'
+    case 'COMPLETED': return props.kind === 'exam' ? '本项检查已完成' : '本次就诊已完成'
     default: return '候诊中'
   }
 })
 
 const tip = computed(() => {
   switch (props.queue?.queue_status) {
-    case 'WAITING': return '请在候诊区留意叫号，预计时间仅供参考。'
-    case 'IN_PROGRESS': return '医生正在接诊，请按现场安排完成本次就诊。'
+    case 'WAITING': return props.kind === 'exam' ? '已登记到达，请在检查区域留意现场叫号。' : '请在候诊区留意叫号，预计时间仅供参考。'
+    case 'IN_PROGRESS': return props.kind === 'exam' ? '科室已受理，请按现场工作人员指引完成检查。' : '医生正在接诊，请按现场安排完成本次就诊。'
     case 'COMPLETED': return '本次叫号流程已结束。'
     default: return '请留意现场叫号。'
   }

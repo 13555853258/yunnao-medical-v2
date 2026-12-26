@@ -132,7 +132,7 @@ function examAction(exam: VisitExam, billingOrder: VisitBillingOrder | undefined
     return examBillingAction(billingOrder.status, billingOrder.order_no, billingOrder.total_amount_cents, name)
   }
   const room = examRoom(current.exam_id, journey)
-  const journeyUrl = examJourneyUrl(room.id)
+  const journeyUrl = examJourneyUrl()
   if (isExamOrderCalled(current)) {
     const destination = room.id ? `请前往${room.name || '检查室'}` : '请核对检查地点'
     return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `${destination}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: journeyUrl, linkLabel: room.id ? '前往检查室' : '查看检查安排', tone: 'called', priority: 0 }
@@ -146,7 +146,7 @@ function examAction(exam: VisitExam, billingOrder: VisitBillingOrder | undefined
     }
     case 'PAID': {
       const destination = room.id ? `请前往${room.name || '检查室'}候检` : '请查看检查安排'
-      return { key: `exam-${current.exam_id}`, title: `${name}已缴费，等待叫号`, detail: `${destination}，叫号后将在此提醒`, url: journeyUrl, linkLabel: room.id ? '检查导航' : '查看检查安排', tone: 'exam', priority: 20 }
+      return { key: `exam-${current.exam_id}`, title: `${name}已缴费，查看检查安排`, detail: `${destination}；按当前检查顺序扫码报到后候检`, url: journeyUrl, linkLabel: room.id ? '检查导航' : '查看检查安排', tone: 'exam', priority: 20 }
     }
     case 'ACCEPTED':
       return { key: `exam-${current.exam_id}`, title: `${name}已受理`, detail: '检验科正在安排采样或检查，请留意现场叫号', url: journeyUrl, linkLabel: room.id ? '检查导航' : '查看检查安排', tone: 'exam', priority: 25 }

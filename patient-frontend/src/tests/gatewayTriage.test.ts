@@ -198,10 +198,10 @@ describe('联合网关导诊和挂号', () => {
 
   it('当天待就诊预约可以报到，报到后保留服务端状态', async () => {
     vi.useFakeTimers()
-    const now = new Date('2026-12-18T16:01:00.000Z')
+    const now = new Date('2026-12-18T00:01:00.000Z')
     vi.setSystemTime(now)
-    respond({ appointments: [appointment] })
-    respond({ ...appointment, checked_in_at_ms: now.getTime() })
+    respond({ appointments: [{ ...appointment, date: '2026-12-18' }] })
+    respond({ ...appointment, date: '2026-12-18', checked_in_at_ms: now.getTime() })
 
     const [record] = await listGatewayBookings(20, 0, '待就诊')
     expect(requestMock.mock.calls[0][0].data).toEqual({ limit: 20, offset: 0, status: 'BOOKED' })

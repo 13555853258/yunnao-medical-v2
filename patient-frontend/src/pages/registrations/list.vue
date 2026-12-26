@@ -4,7 +4,9 @@
     <view class="tabs">
       <text v-for="s in statuses" :key="s" :class="{ on: status === s }" @tap="change(s)">{{ s || '全部' }}</text>
     </view>
-    <view v-for="r in list" :key="r.id" class="card" @tap="open(r.id)">
+    <template v-for="(r, index) in displayRecords" :key="r.id">
+    <view v-if="index === 0 || groupOf(r) !== groupOf(displayRecords[index - 1])" class="check-in-note">{{ groupOf(r) }}</view>
+    <view class="card" @tap="open(r.id)">
       <view class="head">
         <text>{{ r.departmentName }}</text>
         <text class="status">{{ bookingStatus(r) }}</text>
@@ -19,6 +21,7 @@
         </view>
       </view>
     </view>
+    </template>
     <view v-if="loading && !list.length" class="empty">正在查询预约</view>
     <view v-else-if="!list.length && errorText" class="empty">
       <text>{{ errorText }}</text>
@@ -30,9 +33,9 @@
 </template>
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
-import { appointmentDetailUrl, bookingStatus, canCheckIn } from '@/api/gateway-triage'
+import { appointmentDetailUrl, bookingStatus, canCheckIn, hospitalDate, type BookingRecord } from '@/api/gateway-triage'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 import { useRegistrationsStore } from '@/stores/registrations'
@@ -43,6 +46,11 @@ const { records: list, activeStatus: status, loading, hasMore } = storeToRefs(re
 const statuses: (RegistrationStatus | '')[] = ['', '待就诊', '就诊中', '已就诊', '已取消']
 const checkingIn = ref(false)
 const errorText = ref('')
+const today = ref(hospitalDate())
+const groupOf = (record: BookingRecord) => record.status === '待就诊' && record.checkedInAtMs != null
+  ? '已报到 · 候诊' : record.registrationDate === today.value && record.status === '待就诊' ? '今日待报到' : '其他预约记录'
+const groupOrder = ['已报到 · 候诊', '今日待报到', '其他预约记录']
+const displayRecords = computed(() => [...list.value].sort((a, b) => groupOrder.indexOf(groupOf(a)) - groupOrder.indexOf(groupOf(b))))
 
 async function load() {
   await change(status.value)
@@ -65,7 +73,7 @@ onLoad(query => {
   checkingIn.value = USE_UNIFIED_GATEWAY && query?.checkIn === '1'
   if (checkingIn.value) status.value = '待就诊'
 })
-onShow(load)
+onShow(() => { today.value = hospitalDate(); return load() })
 </script>
 <style scoped>
 .page { min-height: 100vh; padding: 20rpx 24rpx 48rpx; background: var(--yn-canvas); color: var(--yn-ink); }

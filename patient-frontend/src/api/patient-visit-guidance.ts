@@ -1,3 +1,4 @@
+import { markCall } from '@/utils/call-reminders'
 import { requestGateway } from '@/utils/request'
 
 const triageRoot = '/v1/ai-triage'
@@ -220,29 +221,9 @@ export function examJourneyUrl(target?: string | null) {
     : '/pages/exam-journey/index?mode=exam'
 }
 
-const reminderPrefix = 'yunnao-patient-call-reminder:'
-const remindedCalls = new Set<string>()
-
 export function shouldNotifyQueueCall(queue: AppointmentQueue) {
-  if (queue.queue_status !== 'CALLED' || queue.called_at_ms == null) return false
-  const key = `${queue.appointment_id}:${queue.called_at_ms}`
-  if (remindedCalls.has(key)) return false
-  const storageKey = reminderPrefix + queue.appointment_id
-  try {
-    if (String(uni.getStorageSync(storageKey)) === String(queue.called_at_ms)) {
-      remindedCalls.add(key)
-      return false
-    }
-    uni.setStorageSync(storageKey, queue.called_at_ms)
-  } catch {
-    // The in-memory key still prevents repeated reminders during this session.
-  }
-  remindedCalls.add(key)
-  return true
+  return queue.queue_status === 'CALLED' && queue.called_at_ms != null && markCall('outpatient', queue.appointment_id, queue.called_at_ms)
 }
-
-const examReminderPrefix = 'yunnao-patient-exam-call-reminder:'
-const remindedExamCalls = new Set<string>()
 
 export function isExamOrderCalled(exam?: {
   status: ExamStatus
@@ -261,18 +242,5 @@ export function shouldNotifyExamOrderCall(
   exam?: { status: ExamStatus; called_at_ms?: number | null; performed_at_ms?: number | null } | null,
 ) {
   if (!isExamOrderCalled(exam) || exam?.called_at_ms == null) return false
-  const key = `${examId}:${exam.called_at_ms}`
-  if (remindedExamCalls.has(key)) return false
-  const storageKey = examReminderPrefix + examId
-  try {
-    if (String(uni.getStorageSync(storageKey)) === String(exam.called_at_ms)) {
-      remindedExamCalls.add(key)
-      return false
-    }
-    uni.setStorageSync(storageKey, exam.called_at_ms)
-  } catch {
-    // The in-memory key still prevents repeats during this session.
-  }
-  remindedExamCalls.add(key)
-  return true
+  return markCall('exam', examId, exam.called_at_ms)
 }
