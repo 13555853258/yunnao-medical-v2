@@ -55,9 +55,9 @@
         >
           <view class="doctor-main" @tap="openDoctor(entry.doctor.id)">
             <image
-              v-if="doctorAvatar(entry.doctor.avatar)"
+              v-if="doctorAvatar(entry.doctor)"
               class="doctor-avatar"
-              :src="doctorAvatar(entry.doctor.avatar)"
+              :src="doctorAvatar(entry.doctor)"
               mode="aspectFill"
             />
             <view v-else class="doctor-avatar avatar-fallback">{{ entry.doctor.name.slice(0, 1) }}</view>
@@ -78,11 +78,11 @@
 
           <view class="slot-list">
             <view v-if="!entry.slots.length" class="slot-empty">
-              {{ entry.failed ? '排班信息暂时无法加载' : '暂未公布出诊排班' }}
+              {{ entry.failed ? '排班信息暂时无法加载' : USE_UNIFIED_GATEWAY ? '暂无可预约号源' : '暂未公布出诊排班' }}
             </view>
             <view
               v-for="slot in entry.slots"
-              :key="slot.date + slot.timeSlot"
+              :key="slot.slotId || slot.date + slot.timeSlot"
               class="slot-row"
             >
               <view class="slot-info">
@@ -93,6 +93,7 @@
                 </text>
               </view>
               <view class="slot-actions">
+                <text v-if="slot.registrationFeeCents != null || entry.doctor.fee != null" class="slot-fee">{{ registrationFeeText(slot.registrationFeeCents, entry.doctor.fee) }}</text>
                 <text v-if="slot.remaining <= 0" class="full-badge">已挂满</text>
                 <button
                   v-if="slot.remaining > 0"
@@ -150,6 +151,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { listGatewayDoctors } from '@/api/gateway-doctors'
+import type { DirectoryDoctor } from '@/api/gateway-doctors'
+import { bookingConfirmationUrl, getGatewaySlots, hospitalDate } from '@/api/gateway-triage'
+import type { BookingAvailability } from '@/api/gateway-triage'
 import {
   getDepartments,
   getDoctorSchedule,
@@ -157,6 +162,9 @@ import {
 } from '@/api/patient'
 import type { ScheduleAvailability } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
+import { registrationFeeText } from '@/utils/registration-fee'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import type { Doctor } from '@/types/api'
 
 type DateOption = {
@@ -177,10 +185,10 @@ type FilterKey = 'period' | 'title' | 'source'
 
 const departmentId = ref(0)
 const departmentName = ref('门诊排班')
-const doctors = ref<Doctor[]>([])
-const doctorSchedules = ref<Record<number, ScheduleAvailability[]>>({})
+const doctors = ref<DirectoryDoctor[]>([])
+const doctorSchedules = ref<Record<string | number, BookingAvailability[]>>({})
 const scheduleDates = ref<string[]>([])
-const failedScheduleIds = ref<number[]>([])
+const failedScheduleIds = ref<(number | string)[]>([])
 const loading = ref(true)
 const loadFailed = ref(false)
 const selectedDate = ref('ALL')
@@ -188,7 +196,8 @@ const selectedPeriod = ref('全部时段')
 const selectedTitle = ref('全部职称')
 const selectedSource = ref('全天号源')
 const activeFilter = ref<FilterKey | ''>('')
-const expandedDoctorIds = ref<number[]>([])
+const expandedDoctorIds = ref<(number | string)[]>([])
+let selectedDepartment = ''
 
 const titleOptions = computed(() => [
   '全部职称',
@@ -220,7 +229,7 @@ const filterTitle = computed(() => {
 const filterOptions = computed(() => {
   if (activeFilter.value === 'period') return ['全部时段', '上午', '下午']
   if (activeFilter.value === 'title') return titleOptions.value
-  if (activeFilter.value === 'source') return ['全天号源', '仅看有号', '仅看已挂满']
+  if (activeFilter.value === 'source') return USE_UNIFIED_GATEWAY ? ['全天号源', '仅看有号'] : ['全天号源', '仅看有号', '仅看已挂满']
   return []
 })
 
@@ -266,6 +275,7 @@ const emptyCopy = computed(() => {
 })
 
 function todayDate() {
+  if (USE_UNIFIED_GATEWAY) return hospitalDate()
   const today = new Date()
   return [
     today.getFullYear(),
@@ -292,7 +302,7 @@ function dateStatus(date: string) {
   return slots.some(slot => slot.remaining > 0) ? '有号' : '挂满'
 }
 
-function visibleSlots(doctorId: number) {
+function visibleSlots(doctorId: number | string) {
   let slots = doctorSchedules.value[doctorId] || []
 
   if (selectedDate.value !== 'ALL') {
@@ -324,9 +334,8 @@ function periodOrder(period: string) {
   return period === '上午' ? 0 : 1
 }
 
-function doctorAvatar(avatar?: string) {
-  if (!avatar) return ''
-  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+function doctorAvatar(doctor: DirectoryDoctor) {
+  return doctorAvatarUrl(doctor.id, doctor.avatar, API_BASE_URL)
 }
 
 function openFilter(key: FilterKey) {
@@ -353,19 +362,14 @@ function resetFilters() {
   selectedSource.value = '全天号源'
 }
 
-function toggleDoctor(id: number) {
+function toggleDoctor(id: number | string) {
   expandedDoctorIds.value = expandedDoctorIds.value.includes(id)
     ? expandedDoctorIds.value.filter(item => item !== id)
     : [...expandedDoctorIds.value, id]
 }
 
-function book(doctorId: number, slot: ScheduleAvailability) {
-  const query = [
-    'doctorId=' + doctorId,
-    'registrationDate=' + encodeURIComponent(slot.date),
-    'timeSlot=' + encodeURIComponent(slot.timeSlot),
-  ].join('&')
-  uni.navigateTo({ url: '/pages/booking/confirm?' + query })
+function book(doctorId: number | string, slot: BookingAvailability) {
+  if (slot.remaining > 0) uni.navigateTo({ url: bookingConfirmationUrl(doctorId, slot) })
 }
 
 function showWaitlistNotice() {
@@ -424,7 +428,7 @@ async function loadScheduleBatch(doctorList: Doctor[]) {
 }
 
 async function loadData() {
-  if (!departmentId.value) {
+  if (!USE_UNIFIED_GATEWAY && !departmentId.value) {
     loadFailed.value = true
     loading.value = false
     return
@@ -433,6 +437,30 @@ async function loadData() {
   loading.value = true
   loadFailed.value = false
   try {
+    if (USE_UNIFIED_GATEWAY) {
+      const [profiles, slots] = await Promise.all([
+        listGatewayDoctors(),
+        getGatewaySlots({ department: selectedDepartment || undefined }),
+      ])
+      departmentName.value = selectedDepartment || '门诊排班'
+      const scheduleMap: Record<string, BookingAvailability[]> = {}
+      const departmentDoctors = new Map<string | number, DirectoryDoctor>(profiles
+        .filter(doctor => !selectedDepartment || doctor.departmentName === selectedDepartment)
+        .map(doctor => [doctor.id, doctor]))
+      for (const slot of slots) {
+        const schedule = scheduleMap[slot.doctorId] ?? (scheduleMap[slot.doctorId] = [])
+        schedule.push(slot)
+        if (!departmentDoctors.has(slot.doctorId)) {
+          departmentDoctors.set(slot.doctorId, { id: slot.doctorId, name: slot.doctorName, departmentName: slot.department })
+        }
+      }
+      doctors.value = [...departmentDoctors.values()]
+      doctorSchedules.value = scheduleMap
+      scheduleDates.value = [...new Set(slots.map(slot => slot.date))].sort()
+      failedScheduleIds.value = []
+      uni.setNavigationBarTitle({ title: departmentName.value })
+      return
+    }
     const [departmentList, doctorList] = await Promise.all([
       getDepartments(),
       getDoctors(departmentId.value),
@@ -441,7 +469,7 @@ async function loadData() {
     departmentName.value = department?.name || '门诊排班'
     uni.setNavigationBarTitle({ title: departmentName.value })
     doctors.value = doctorList || []
-    await loadScheduleBatch(doctors.value)
+    await loadScheduleBatch(doctorList || [])
   } catch (error) {
     loadFailed.value = true
     showError(error)
@@ -450,416 +478,18 @@ async function loadData() {
   }
 }
 
-function openDoctor(id: number) {
-  uni.navigateTo({ url: '/pages/doctors/detail?id=' + id })
+function openDoctor(id: number | string) {
+  uni.navigateTo({ url: '/pages/doctors/detail?id=' + encodeURIComponent(id) })
 }
 
 onLoad(query => {
-  departmentId.value = Number(query?.departmentId)
+  if (USE_UNIFIED_GATEWAY) {
+    const name = String(query?.deptName || '')
+    try { selectedDepartment = decodeURIComponent(name) } catch { selectedDepartment = name }
+  }
+  else departmentId.value = Number(query?.departmentId)
   void loadData()
 })
 </script>
 
-<style scoped>
-.page {
-  min-height: 100vh;
-  padding-bottom: 36rpx;
-  background: var(--yn-canvas);
-  color: var(--yn-ink);
-}
-
-.schedule-intro {
-  padding: 14rpx 26rpx 12rpx;
-  background: var(--yn-paper);
-}
-
-.intro-note {
-  display: block;
-  margin-top: 6rpx;
-  color: var(--yn-muted);
-  font-size: 19rpx;
-}
-
-.date-scroll {
-  width: 100%;
-  padding: 12rpx 18rpx 16rpx;
-  background: var(--yn-paper);
-  white-space: nowrap;
-}
-
-.date-list {
-  display: flex;
-  gap: 10rpx;
-}
-
-.date-card {
-  width: 132rpx;
-  height: 138rpx;
-  flex: none;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 7rpx;
-  border: 1rpx solid var(--yn-line);
-  border-radius: 10rpx;
-  background: var(--yn-paper);
-  color: var(--yn-ink);
-}
-
-.date-card.selected {
-  border-color: var(--yn-teal-mark);
-  background: var(--yn-teal-mark);
-  color: #fff;
-}
-
-.date-week,
-.date-status {
-  color: var(--yn-muted);
-  font-size: 18rpx;
-}
-
-.date-card.selected .date-week,
-.date-card.selected .date-status {
-  color: rgba(255,255,255,.9);
-}
-
-.date-value {
-  font-size: 25rpx;
-  font-weight: 700;
-}
-
-.filter-row {
-  display: flex;
-  justify-content: space-around;
-  margin-top: 12rpx;
-  padding: 10rpx 18rpx 14rpx;
-  background: var(--yn-paper);
-  border-bottom: 1rpx solid var(--yn-line);
-}
-
-.filter-button {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  padding: 8rpx 5rpx;
-  color: var(--yn-ink);
-  font-size: 22rpx;
-}
-
-.filter-arrow {
-  color: var(--yn-muted);
-  font-size: 23rpx;
-}
-
-.notice {
-  margin: 12rpx 22rpx;
-  color: #D1843B;
-  font-size: 20rpx;
-  line-height: 1.55;
-}
-
-.partial-warning {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12rpx;
-  margin: 0 22rpx 12rpx;
-  padding: 14rpx 17rpx;
-  background: #FFF4E7;
-  color: #8A5420;
-  font-size: 20rpx;
-  line-height: 1.5;
-}
-
-.retry-link {
-  flex: none;
-  color: var(--yn-teal-mark);
-}
-
-.doctor-list {
-  padding: 0 20rpx;
-}
-
-.doctor-card {
-  margin-bottom: 16rpx;
-  padding: 20rpx 18rpx 0;
-  border: 1rpx solid var(--yn-line);
-  border-radius: 12rpx;
-  background: var(--yn-paper);
-}
-
-.doctor-main {
-  display: flex;
-  align-items: flex-start;
-}
-
-.doctor-avatar {
-  width: 88rpx;
-  height: 88rpx;
-  flex: none;
-  border-radius: 50%;
-  background: var(--yn-neutral);
-}
-
-.avatar-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--yn-teal-mark);
-  font-size: 35rpx;
-  font-weight: 700;
-}
-
-.doctor-copy {
-  flex: 1;
-  min-width: 0;
-  margin-left: 17rpx;
-}
-
-.doctor-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 10rpx;
-}
-
-.doctor-name {
-  color: var(--yn-ink);
-  font-size: 29rpx;
-  font-weight: 700;
-}
-
-.doctor-title {
-  color: var(--yn-ink);
-  font-size: 21rpx;
-}
-
-.doctor-department {
-  display: block;
-  margin-top: 6rpx;
-  color: var(--yn-muted);
-  font-size: 20rpx;
-}
-
-.doctor-specialty {
-  display: -webkit-box;
-  overflow: hidden;
-  margin-top: 8rpx;
-  color: var(--yn-muted);
-  font-size: 21rpx;
-  line-height: 1.45;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
-
-.doctor-specialty.expanded {
-  -webkit-line-clamp: unset;
-}
-
-.expand-link {
-  display: inline-block;
-  margin-top: 6rpx;
-  color: var(--yn-teal-mark);
-  font-size: 20rpx;
-}
-
-.slot-list {
-  margin-top: 16rpx;
-  border-top: 1rpx solid var(--yn-line);
-}
-
-.slot-empty {
-  padding: 20rpx 0;
-  color: var(--yn-muted);
-  font-size: 21rpx;
-}
-
-.slot-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 76rpx;
-  border-bottom: 1rpx solid var(--yn-line);
-}
-
-.slot-info,
-.slot-actions {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-
-.slot-date {
-  color: var(--yn-muted);
-  font-size: 18rpx;
-}
-
-.slot-period {
-  color: var(--yn-ink);
-  font-size: 21rpx;
-}
-
-.slot-status {
-  color: var(--yn-muted);
-  font-size: 19rpx;
-}
-
-.slot-status.available {
-  color: var(--yn-teal-mark);
-}
-
-.full-badge {
-  padding: 5rpx 10rpx;
-  background: var(--yn-neutral);
-  color: var(--yn-muted);
-  font-size: 19rpx;
-}
-
-.book-button,
-.waitlist-button {
-  min-width: 100rpx;
-  height: 54rpx;
-  margin: 0;
-  padding: 0 17rpx;
-  border-radius: 8rpx;
-  font-size: 21rpx;
-  line-height: 54rpx;
-}
-
-.book-button {
-  background: var(--yn-accent);
-  color: var(--yn-accent-ink);
-}
-
-.waitlist-button {
-  background: var(--yn-teal-mark);
-  color: #fff;
-}
-
-.empty-state,
-.page-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 120rpx 24rpx;
-  color: var(--yn-muted);
-  text-align: center;
-}
-
-.empty-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 92rpx;
-  height: 92rpx;
-  border: 1rpx solid var(--yn-line);
-  border-radius: 50%;
-  font-size: 43rpx;
-}
-
-.empty-title {
-  margin-top: 21rpx;
-  color: var(--yn-ink);
-  font-size: 27rpx;
-  font-weight: 650;
-}
-
-.empty-copy {
-  margin-top: 8rpx;
-  font-size: 21rpx;
-}
-
-.reset-link {
-  margin-top: 20rpx;
-  color: var(--yn-teal-mark);
-  font-size: 22rpx;
-}
-
-.filter-mask {
-  position: fixed;
-  z-index: 20;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  background: var(--yn-overlay);
-}
-
-.filter-sheet {
-  width: 100%;
-  padding: 14rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
-  background: var(--yn-paper);
-}
-
-.sheet-handle {
-  width: 66rpx;
-  height: 6rpx;
-  margin: 0 auto 18rpx;
-  background: var(--yn-line);
-}
-
-.sheet-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 17rpx;
-  border-bottom: 1rpx solid var(--yn-line);
-}
-
-.sheet-title {
-  color: var(--yn-ink);
-  font-size: 27rpx;
-  font-weight: 700;
-}
-
-.sheet-close {
-  color: var(--yn-muted);
-  font-size: 38rpx;
-}
-
-.filter-options {
-  padding-top: 7rpx;
-}
-
-.filter-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 78rpx;
-  border-bottom: 1rpx solid var(--yn-line);
-  color: var(--yn-ink);
-  font-size: 23rpx;
-}
-
-.filter-option.active {
-  color: var(--yn-teal-mark);
-  font-weight: 700;
-}
-
-.selected-mark {
-  color: var(--yn-teal-mark);
-  font-size: 24rpx;
-}
-
-/* PUMCH visual treatment */
-.page { background: #F7F8F7; color: #202621; }
-.schedule-intro, .date-scroll, .filter-row { background: #fff; }
-.intro-note, .date-week, .date-status, .slot-date, .slot-status, .full-badge, .empty-copy { color: #4D5751; }
-.date-card { border-color: #D5DAD6; border-radius: 12rpx; }
-.date-card.selected { border-color: #477F6B; background: #477F6B; }
-.filter-row { border-bottom-color: #D5DAD6; }
-.filter-button { color: #202621; }
-.notice { color: #C9792B; }
-.partial-warning { border: 1rpx solid #E7C69D; border-radius: 10rpx; background: #FFF7EE; color: #70451F; }
-.retry-link, .expand-link, .slot-status.available, .reset-link, .filter-option.active, .selected-mark { color: #477F6B; }
-.doctor-card { border-color: #D5DAD6; border-radius: 12rpx; box-shadow: none; }
-.doctor-name, .doctor-title, .slot-period, .filter-option { color: #202621; }
-.doctor-department, .doctor-specialty { color: #4D5751; }
-.slot-list, .slot-row, .sheet-heading, .filter-option { border-color: #D5DAD6; }
-.full-badge { border-radius: 4rpx; background: #ECEFEC; }
-.book-button, .waitlist-button { border-radius: 8rpx; background: #477F6B; color: #fff; }
-.filter-sheet { border-radius: 14rpx 14rpx 0 0; }
-.filter-option.active { font-weight: 750; }
-.empty-mark { border-color: #D5DAD6; color: #477F6B; }
-.empty-title { color: #202621; }
-</style>
+<style scoped src="./schedules-clinic-style.css"></style>

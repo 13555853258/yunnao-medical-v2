@@ -1,0 +1,89 @@
+.detail {
+  padding: 16px;
+  border: 1px solid var(--lab-line);
+  background: #fff;
+}
+
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--lab-line);
+}
+
+.detail-head h2 {
+  display: inline;
+  margin: 0 8px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.detail-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 14px 0;
+  font-size: 13px;
+}
+
+.detail-meta span,
+.detail-meta strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.detail-meta span {
+  color: var(--lab-muted);
+  font-size: 12px;
+}
+
+.detail-meta strong {
+  font-weight: 400;
+}
+
+.report-form {
+  padding-top: 12px;
+  border-top: 1px solid var(--lab-line);
+}
+
+.report-form .el-button {
+  width: 100%;
+}
+
+.next-step {
+  padding-top: 14px;
+  border-top: 1px solid var(--lab-line);
+}
+
+.next-step p {
+  margin: 0 0 10px;
+  color: var(--lab-muted);
+  font-size: 13px;
+}
+
+.next-step .el-button + .el-button {
+  margin-left: 8px;
+}
+
+.published-time {
+  margin: 14px 0 0;
+  color: var(--lab-muted);
+  font-size: 13px;
+}
+
+.detail h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.report-text {
+  padding: 10px 12px;
+  border: 1px solid var(--lab-line);
+  background: var(--lab-soft);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 13px;
+}

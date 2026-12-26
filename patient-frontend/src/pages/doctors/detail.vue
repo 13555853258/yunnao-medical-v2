@@ -11,7 +11,7 @@
               <text class="doctor-name">{{ doctor.name }}</text>
               <text v-if="doctor.title" class="doctor-title">{{ doctor.title }}</text>
             </view>
-            <text class="department-name">{{ doctor.departmentName || '门诊' }}</text>
+            <text v-if="doctor.departmentName || !USE_UNIFIED_GATEWAY" class="department-name">{{ doctor.departmentName || '门诊' }}</text>
           </view>
         </view>
         <view v-if="doctor.specialty" class="profile-section">
@@ -44,12 +44,15 @@
             </view>
           </view>
         </scroll-view>
-        <view v-else class="empty-schedule">暂无出诊排班</view>
+        <view v-else class="empty-schedule">
+          <text>{{ scheduleError || (USE_UNIFIED_GATEWAY ? '未来一周暂无可预约号源' : '暂无出诊排班') }}</text>
+          <text v-if="scheduleError" class="back-link" @tap="load">重新加载</text>
+        </view>
 
         <view v-if="dates.length" class="slot-list">
           <view
             v-for="item in selectedAvailability"
-            :key="item.date + item.timeSlot"
+            :key="item.slotId || item.date + item.timeSlot"
             class="slot-row"
           >
             <view class="slot-period">
@@ -58,10 +61,11 @@
                 {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
               </text>
             </view>
+            <text v-if="item.registrationFeeCents != null || doctor.fee != null" class="slot-fee">{{ registrationFeeText(item.registrationFeeCents, doctor.fee) }}</text>
             <button
               class="book-button"
               :disabled="item.remaining <= 0"
-              @tap="book(item.timeSlot)"
+              @tap="book(item)"
             >{{ item.remaining > 0 ? '预约' : '已约满' }}</button>
           </view>
           <view v-if="!selectedAvailability.length" class="empty-schedule">
@@ -80,22 +84,25 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import type { DirectoryDoctor } from '@/api/gateway-doctors'
+import { bookingConfirmationUrl, getGatewayDoctorBooking } from '@/api/gateway-triage'
+import type { BookingAvailability } from '@/api/gateway-triage'
 import { getDoctorDetail, getDoctorSchedule } from '@/api/patient'
-import type { ScheduleAvailability } from '@/api/patient'
 import { API_BASE_URL, showError } from '@/utils/request'
-import type { Doctor } from '@/types/api'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
+import { registrationFeeText } from '@/utils/registration-fee'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-const doctor = ref<Doctor>()
+const doctor = ref<DirectoryDoctor>()
 const dates = ref<string[]>([])
-const availability = ref<ScheduleAvailability[]>([])
+const availability = ref<BookingAvailability[]>([])
 const selectedDate = ref('')
 const loading = ref(true)
-const doctorId = ref(0)
+const scheduleError = ref('')
+let selectedId = ''
 
 const avatarUrl = computed(() => {
-  const avatar = doctor.value?.avatar
-  if (!avatar) return ''
-  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+  return doctor.value ? doctorAvatarUrl(doctor.value.id, doctor.value.avatar, API_BASE_URL) : ''
 })
 const selectedAvailability = computed(() =>
   availability.value.filter(item => item.date === selectedDate.value)
@@ -116,40 +123,45 @@ function hasAvailableSlot(date: string) {
   return availability.value.some(item => item.date === date && item.remaining > 0)
 }
 
-function book(timeSlot: '上午' | '下午') {
-  if (!selectedDate.value || !doctorId.value) return
-  const query = [
-    'doctorId=' + doctorId.value,
-    'registrationDate=' + encodeURIComponent(selectedDate.value),
-    'timeSlot=' + encodeURIComponent(timeSlot),
-  ].join('&')
-  uni.navigateTo({ url: '/pages/booking/confirm?' + query })
+function book(slot: BookingAvailability) {
+  if (doctor.value && slot.remaining > 0) uni.navigateTo({ url: bookingConfirmationUrl(doctor.value.id, slot) })
 }
 
 function goBack() {
-  uni.navigateBack()
+  if (getCurrentPages().length > 1) uni.navigateBack()
+  else uni.redirectTo({ url: '/pages/doctors/list' })
 }
 
-onLoad(async query => {
-  doctorId.value = Number(query?.id)
-  if (!doctorId.value) {
-    loading.value = false
-    return
-  }
+async function load() {
+  loading.value = true
+  scheduleError.value = ''
   try {
-    const [profile, schedule] = await Promise.all([
-      getDoctorDetail(doctorId.value),
-      getDoctorSchedule(doctorId.value),
-    ])
-    doctor.value = profile
-    dates.value = schedule.dates || []
-    availability.value = schedule.availability || []
+    if (USE_UNIFIED_GATEWAY) {
+      const result = await getGatewayDoctorBooking(selectedId)
+      doctor.value = result.doctor
+      availability.value = result.slots
+      dates.value = [...new Set(result.slots.map(slot => slot.date))]
+      scheduleError.value = result.scheduleError
+    } else {
+      const id = Number(selectedId)
+      if (!Number.isSafeInteger(id) || id <= 0) return
+      const [profile, schedule] = await Promise.all([getDoctorDetail(id), getDoctorSchedule(id)])
+      doctor.value = profile
+      dates.value = schedule.dates || []
+      availability.value = schedule.availability || []
+    }
     selectedDate.value = dates.value[0] || ''
   } catch (error) {
     showError(error)
   } finally {
     loading.value = false
   }
+}
+
+onLoad(query => {
+  selectedId = String(query?.id || '')
+  if (selectedId) void load()
+  else loading.value = false
 })
 </script>
 
@@ -187,6 +199,7 @@ onLoad(async query => {
 .slot-period { display: flex; align-items: center; gap: 17rpx; }
 .period-name { color: var(--patient-ink); font-size: 25rpx; font-weight: 650; }
 .slot-status { color: #7A827E; font-size: 21rpx; }
+.slot-fee { flex: none; color: #B17A3B; font-size: 24rpx; font-weight: 700; }
 .slot-status.available { color: var(--patient-primary); }
 .book-button { width: 128rpx; height: 56rpx; margin: 0; padding: 0; border-radius: 5rpx; background: var(--patient-primary); color: #fff; font-size: 22rpx; line-height: 56rpx; }
 .book-button[disabled] { background: #ECEFEC; color: #8A928E; }

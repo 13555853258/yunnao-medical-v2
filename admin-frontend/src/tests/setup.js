@@ -35,5 +35,8 @@ vi.mock('@element-plus/icons-vue', () => ({
   Lock: { template: '<span class="icon"></span>' },
   User: { template: '<span class="icon"></span>' },
   FirstAidKit: { template: '<span class="icon"></span>' },
-  Right: { template: '<span class="icon"></span>' }
+  Right: { template: '<span class="icon"></span>' },
+  Plus: { template: '<span class="icon"></span>' },
+  Download: { template: '<span class="icon"></span>' },
+  Upload: { template: '<span class="icon"></span>' }
 }))

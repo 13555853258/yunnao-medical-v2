@@ -1,5 +1,55 @@
-# Vue 3 + Vite
+# 云脑医疗医生端
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+## 启动联合工作台
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+在 unmanned-hospital 仓库启动联合后端并完成演示数据初始化。医生端在此目录运行以下命令。
+
+```sh
+npm ci
+VITE_DOCTOR_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run dev -- --port 5178
+```
+
+打开 http://127.0.0.1:5178/doctor/ ，用演示账号 `doc_zhang` 和密码 `123456` 登录。登录后默认进入工作台。右上角的在线开关只影响在线问诊。Vite 将 /v1 转发至联合网关，生产构建需设置相同的模式变量并配置同源 /v1 反向代理。不设置模式变量时保留原 /api 门诊系统的登录与路由。
+
+在另一个终端启动同一分支的患者端。
+
+```sh
+cd ../patient-frontend
+npm ci
+VITE_PATIENT_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run dev:h5
+```
+
+打开 http://127.0.0.1:5177/ ，用 `patient_zhang` 和密码 `123456` 登录。
+
+## 验证线下门诊
+
+1. 患者进入「预约挂号」，选择全科/呼吸内科张文远医生当天的号源，预约后在挂号详情报到。若当天没有余号，请核对已发布的排班。
+2. 医生打开「门诊接诊」，核对预约编号并点击「接诊」。未报到的预约不可接诊。核对健康档案，填写门诊病历，保存草稿后刷新页面验证。跨日未完成的记录在「未结门诊」中继续。
+3. 填写主诉、诊断和医嘱，点击「签署并结束接诊」并确认。签署后医生可从「门诊历史」查阅，不能再编辑。两个窗口同时修改时保留冲突窗口的输入供核对。
+4. 患者在原挂号详情查看本次门诊病历，也可从电子病历进入。核对预约编号、签署时间和医嘱。手动挂号无需大模型。AI 挂号提供患者确认的首条主诉。
+5. 需要开药时，签署前在「门诊处方」查药并填写用量、频次和疗程。草稿也保存选药。签署后可刷新查看支付进度，打印处方，或在取药前说明原因并撤方。已付款的先退款，已取药的不能普通撤销。撤方后允许重新签发，原病历正文保持只读。
+6. 医生可开检查单。患者缴纳模拟检查费后，由检验科受理并发布。医生从待阅报告进入原就诊并逐项确认。未处理完的申请不能签署。签署时可选择一次七天随访。
+
+## 库存与辅助功能
+
+「库存管理」允许登录医生查询药品。只有后端 INVENTORY_MANAGER_IDS 名单中的医生可以调整库存与上下架。版本冲突时按最新库存重新核对。线上与线下的 AI 助手均需主动确认，建议由医生审核后使用。
+
+## 验证在线接诊
+
+医生点击「开启在线接诊」后，在患者端「在线就诊」指定张文远医生，输入演示主诉。指定医生无需配置模型，自动匹配需要后端的问诊模型。
+
+- 医生选择待回复患者，核对过敏史和病历，发送追问。患者收到回复后可以继续回答。
+- 医生建议检查后，患者在当前页面填写报告日期、检查名和结果。提交后该会话重新进入医生队列。患者可从电子病历或就医动态恢复仍有效的会话。
+- 仅给医嘱或签发处方会结束本次接诊。签发处方可能触发预存扣款，请用演示账号。患者可在「缴费取药」查看药费、模拟支付、取药或在取药前退款。
+- 线上接诊与线下预约队列独立。此页面不处理线下报到。
+
+## 病历助手（住院病案）
+
+医生工作站中的住院病案模块，不改动上述线下门诊、库存管理与在线接诊流程。`unified` 联合工作台模式下，病历助手嵌入统一工作台（顶栏一级导航「病历助手」，其下方为「住院病案 / 归档检索 / 住院统计」二级导航，沿用统一顶栏与登录态）；默认 `/api` 门诊模式保留独立布局与登录页，两种模式共用同一组页面与接口。
+
+- **入口与登录**：联合工作台从顶栏「病历助手」进入（`/doctor/case-assistant`），未登录时跳转当前模式的登录页（`unified` 为 `/doctor/login`，默认 `/api` 模式为独立 `/case-assistant/login`）。使用统一网关医生账号（演示 `doc_zhang` / `123456`，另有 `doc_li`、`doc_zhao`、`doc_wang`）；令牌与统一工作台共用 `sessionStorage['yunnao_online_doctor']`，与旧门诊登录态 `localStorage['token']` 相互独立。
+- **联调前置**：病历助手按医生-病区授权与医生-患者授权控制访问范围。后端 `seed-caseassistant` 以 `DEMO_SYSTEM` 创建演示病区/病案，不会自动授权给 `doc_zhang`（`DOC_001`）。联调前请按后端运维文档，用统一网关的 `Authorization: Bearer <AdminToken>` 调用 `POST /admin/case-assistant/doctor-ward-assignments`、`POST /admin/case-assistant/doctor-patient-grants` 为医生授权（例如 `target_doctor_id=DOC_001`、`ward_id=WARD_DEMO_01`、`patient_id=P_DEMO_CASE_01` 或 `P10001`），否则病案列表为空且新建病案会提示未找到/无权限。前端不提供这些管理员接口，也不实现患者端只读归档入口。
+- **功能范围**：住院病案与资料维护、健康档案导入候选、病区与床位、入院/转床/出院及事件时间线、7 类医疗文书草稿/版本/提交/签署/修订、AI 文书生成任务、质控缺陷整改与医生裁决、病案首页与 ICD 编码确认、护理来源与任务、受控归档、归档检索、导出下载（SHA-256 校验）、住院统计与 CSV 导出（常规统计直接展示，仅演示数据单独注明）。
+- **接口约定**：同源 `/v1` 网关，登录 `POST /v1/auth/doctor/login`；写请求自动携带 `X-Request-ID`，网络失败以同一 ID 重试一次；带 `expected_version` 的修改遇到 `40901` 时不自动覆盖，刷新并由医生重新确认；异步任务仅按接口返回状态展示，`FAILED` 不视为通过，`demo=true` 显式标注。
+- **启动配置与已知限制**：Vite 通过 `loadEnv` 读取 `.env.local` 中的 `VITE_API_BASE_URL`，同时用于 `/v1` 与 `/api` 代理。接口契约未提供列表 `total`、`GET /quality-runs` 列表接口，页面刷新后 AI 生成/质控/导出任务卡片与未决导入候选不保留；部分列表最多读取前 100 条；业务错误以中文映射展示，未收录消息在中文兜底后附带原始信息。生产部署需配置同源 `/v1` 反向代理。
+- **验证**：在本目录运行 `npm test` 与 `npm run build`。

@@ -1,0 +1,49 @@
+.page {
+  max-width: 720px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 24rpx 24rpx calc(40rpx + env(safe-area-inset-bottom));
+  min-height: calc(100vh - var(--window-top, 0px));
+  color: var(--yn-ink);
+  background: var(--yn-hover);
+  font-size: 28rpx;
+  line-height: 1.55;
+}
+.header, .row, .actions, .section {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+.header, .row { justify-content: space-between; }
+.title, .section { padding-left: 14rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 32rpx; font-weight: 700; line-height: 1.25; }
+.title { font-size: 38rpx; }
+.section { font-size: 29rpx; margin: 14rpx 0 24rpx; }
+.panel {
+  display: block;
+  margin-top: 20rpx;
+  padding: 22rpx 24rpx;
+  background: var(--yn-paper);
+  border: 1rpx solid var(--yn-line);
+  border-radius: 8rpx;
+}
+.row { padding: 16rpx 0; }
+.row + .row { border-top: 1rpx solid var(--yn-rail); }
+.label { flex: none; color: var(--yn-muted); }
+.value { text-align: right; overflow-wrap: anywhere; }
+.muted, .error { display: block; font-size: 24rpx; color: var(--yn-muted); }
+.muted { margin-top: 6rpx; }
+.error { color: #a63525; margin-top: 16rpx; }
+.amount { font-size: 38rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
+.text-link { display: inline-flex; align-items: center; gap: 6rpx; color: var(--yn-teal-mark); font-size: 26rpx; }
+.navigator-inline { display: inline-flex; align-items: center; gap: 6rpx; max-width: 100%; vertical-align: middle; }
+.navigator-inline > text { min-width: 0; }
+.care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
+.page button { margin: 0; line-height: 76rpx; background: white; border: 1rpx solid var(--yn-teal-border); color: var(--patient-primary-dark); font-size: 28rpx; border-radius: 6rpx; }
+.page button::after { border: none; }
+.page .primary { background: var(--yn-accent); color: white; border-color: var(--yn-accent); font-weight: 650; }
+.page button[disabled] { background: var(--yn-neutral); color: var(--yn-subtle); border-color: var(--yn-line); }
+.page .link { flex: none; background: transparent; border: 0; padding: 0; font-size: 26rpx; line-height: 60rpx; }
+.actions { margin-top: 20rpx; }
+.actions > button { flex: 1; }
+.field { box-sizing: border-box; width: 100%; background: var(--yn-hover); border: 1rpx solid var(--yn-line); padding: 12rpx 16rpx; font-size: 28rpx; border-radius: 6rpx; }
+.empty { padding: 70rpx 8rpx; text-align: center; color: var(--yn-muted); }

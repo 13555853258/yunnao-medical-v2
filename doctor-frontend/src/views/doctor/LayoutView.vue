@@ -2,7 +2,7 @@
   <el-container class="portal-shell pumch-workbench-shell">
     <el-header class="portal-layout-header">
       <div class="portal-strip"><div class="portal-strip-inner"><span>云脑医疗 · 医生工作站</span><div class="portal-links"><span class="portal-active">医生端</span><span>患者端</span><span>药房端</span><span>检验科端</span></div></div></div>
-      <div class="portal-main-nav"><router-link to="/workbench" class="portal-brand" aria-label="返回医生工作台"><span class="portal-brand-mark">✚</span><strong>云脑医疗</strong><small>医生工作站</small></router-link><nav class="portal-top-nav" aria-label="医生工作站导航"><router-link to="/workbench" :class="{ active: route.path === '/workbench' || route.path === '/schedule' }">工作台与排班</router-link><router-link :to="patientRoute" :class="{ active: route.path.startsWith('/patient/') || route.path === '/history' }">患者接诊</router-link><router-link :to="recordRoute" :class="{ active: route.path.startsWith('/consultation/') }">病历与处方</router-link><router-link to="/profile" :class="{ active: route.path === '/profile' }">个人中心</router-link></nav><div class="portal-header-right"><button type="button" class="notification-bell" aria-label="打开通知中心" @click="showNotificationDrawer = true"><el-badge :value="doctorStore.unreadCount" :hidden="doctorStore.unreadCount === 0"><el-icon size="20"><Bell /></el-icon></el-badge></button><div class="portal-divider"></div><div class="portal-date"><span>{{ weekday }}</span><strong>{{ today }}</strong></div><div class="portal-divider"></div><div class="portal-doctor"><span class="portal-avatar">{{ doctorStore.doctorInitial }}</span><div><strong>{{ doctorStore.doctorName }}</strong><small>{{ doctorStore.doctorTitle }} · {{ doctorStore.departmentName }}</small></div></div><el-dropdown trigger="click" popper-class="pumch-workbench-overlay"><button type="button" class="more-button" aria-label="账户菜单"><el-icon><ArrowDown /></el-icon></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="handleLogout"><el-icon><SwitchButton /></el-icon>退出登录</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div>
+      <div class="portal-main-nav"><router-link to="/workbench" class="portal-brand" aria-label="返回医生工作台"><span class="portal-brand-mark">✚</span><strong>云脑医疗</strong><small>医生工作站</small></router-link><nav class="portal-top-nav" aria-label="医生工作站导航"><router-link to="/workbench" :class="{ active: route.path === '/workbench' || route.path === '/schedule' }">工作台与排班</router-link><router-link :to="patientRoute" :class="{ active: route.path.startsWith('/patient/') || route.path === '/history' }">患者接诊</router-link><router-link :to="recordRoute" :class="{ active: route.path.startsWith('/consultation/') }">病历与处方</router-link><router-link to="/case-assistant" :class="{ active: route.path.startsWith('/case-assistant') }">病历助手</router-link><router-link to="/profile" :class="{ active: route.path === '/profile' }">个人中心</router-link></nav><div class="portal-header-right"><button type="button" class="notification-bell" aria-label="打开通知中心" @click="showNotificationDrawer = true"><el-badge :value="doctorStore.unreadCount" :hidden="doctorStore.unreadCount === 0"><el-icon size="20"><Bell /></el-icon></el-badge></button><div class="portal-divider"></div><div class="portal-date"><span>{{ weekday }}</span><strong>{{ today }}</strong></div><div class="portal-divider"></div><div class="portal-doctor"><span class="portal-avatar">{{ doctorStore.doctorInitial }}</span><div><strong>{{ doctorStore.doctorName }}</strong><small>{{ doctorStore.doctorTitle }} · {{ doctorStore.departmentName }}</small></div></div><el-dropdown trigger="click" popper-class="pumch-workbench-overlay"><button type="button" class="more-button" aria-label="账户菜单"><el-icon><ArrowDown /></el-icon></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="handleLogout"><el-icon><SwitchButton /></el-icon>退出登录</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div>
     </el-header>
     <el-main class="portal-main-content"><router-view /></el-main>
   </el-container>
@@ -18,6 +18,7 @@ import {
   Calendar, ArrowDown, SwitchButton
 } from '@element-plus/icons-vue'
 import { useDoctorStore, useRegistrationStore } from '../../stores'
+import { useCaseAssistantStore } from '../../stores/caseAssistant'
 import { API_BASE_URL } from '../../utils/api-base'
 
 const route = useRoute()
@@ -71,6 +72,9 @@ const handleLogout = async () => {
   if (!confirmed) return
   doctorStore.clearDoctorInfo()
   regStore.clearAll()
+  // 旧门诊模式与病历助手共用同一标签页的 sessionStorage；退出时一并清理病历助手会话，
+  // 避免下一位医生从旧门诊进入病历助手时沿用上一位医生的令牌与资料。
+  useCaseAssistantStore().clearSession()
   ElMessage.success({
     message: '已安全退出',
     customClass: usesPumchTheme.value ? 'pumch-workbench-overlay' : ''
@@ -320,162 +324,8 @@ const handleNotification = (msg) => {
   .site-breadcrumb { padding-inline: 16px; }
 }
 
-/* 顶部门户导航。各业务页面保留自己的内容布局，外层只统一成协和风格的顶部结构。 */
-.portal-shell {
-  min-height: 100vh;
-  background: #fff;
-  color: var(--yn-ink);
-}
-
-.portal-layout-header {
-  height: auto;
-  padding: 0;
-  background: #fff;
-  border-bottom: 1px solid var(--yn-line);
-}
-
-.portal-strip {
-  min-height: 36px;
-  background: #287c39;
-  color: rgba(255, 255, 255, .94);
-  font-size: 13px;
-}
-
-.portal-strip-inner,
-.portal-main-nav {
-  width: min(1380px, calc(100% - 64px));
-  margin: 0 auto;
-}
-
-.portal-strip-inner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
-}
-
-.portal-links {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-}
-
-.portal-links span { opacity: .78; }
-.portal-links .portal-active { opacity: 1; font-weight: 600; }
-
-.portal-main-nav {
-  display: flex;
-  align-items: center;
-  min-height: 84px;
-  gap: 42px;
-}
-
-.portal-brand {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 10px;
-  color: #287c39;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.portal-brand-mark {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid #83b68b;
-  border-radius: 50%;
-  color: #287c39;
-  font-size: 22px;
-  font-weight: 700;
-}
-
-.portal-brand strong { font-size: 24px; font-weight: 700; letter-spacing: 1px; }
-.portal-brand small { margin-top: 4px; color: #8ca691; font-size: 11px; letter-spacing: .08em; }
-
-.portal-top-nav {
-  display: flex;
-  align-self: stretch;
-  align-items: stretch;
-  gap: 4px;
-  min-width: 0;
-}
-
-.portal-top-nav a {
-  position: relative;
-  display: flex;
-  align-items: center;
-  padding: 0 18px;
-  color: #34443a;
-  font-size: 16px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.portal-top-nav a::after {
-  position: absolute;
-  right: 18px;
-  bottom: 0;
-  left: 18px;
-  height: 3px;
-  background: transparent;
-  content: '';
-}
-
-.portal-top-nav a:hover,
-.portal-top-nav a.active { color: #287c39; }
-.portal-top-nav a.active::after { background: #287c39; }
-
-.portal-header-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-.portal-divider { width: 1px; height: 28px; background: var(--yn-line); }
-.portal-date { display: flex; flex-direction: column; gap: 2px; color: #849188; font-size: 12px; line-height: 1.25; }
-.portal-date strong { color: #34443a; font-size: 14px; font-weight: 500; }
-.portal-doctor { display: flex; align-items: center; gap: 8px; }
-.portal-doctor strong, .portal-doctor small { display: block; }
-.portal-doctor strong { color: #34443a; font-size: 14px; font-weight: 500; }
-.portal-doctor small { margin-top: 2px; color: #849188; font-size: 11px; }
-.portal-avatar { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #9bc2a0; border-radius: 50%; color: #287c39; background: #f5fbf5; font-size: 14px; }
-.notification-bell, .more-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--yn-line); border-radius: 50%; background: #fff; color: #64746a; cursor: pointer; }
-.notification-bell:hover, .more-button:hover { border-color: #287c39; color: #287c39; }
-
-
-
-.portal-main-content {
-  min-width: 0;
-  min-height: calc(100vh - 142px);
-  padding: 0 32px 42px;
-  background: #fff;
-}
-
-@media (max-width: 1100px) {
-  .portal-main-nav { gap: 18px; }
-  .portal-top-nav a { padding-inline: 10px; }
-  .portal-top-nav a::after { right: 10px; left: 10px; }
-  .portal-date, .portal-divider { display: none; }
-}
-
-@media (max-width: 760px) {
-  .portal-strip-inner, .portal-main-nav { width: calc(100% - 32px); }
-  .portal-strip-inner { font-size: 12px; }
-  .portal-links { gap: 10px; }
-  .portal-main-nav { flex-wrap: wrap; gap: 10px; padding-top: 12px; }
-  .portal-brand strong { font-size: 21px; }
-  .portal-brand small, .portal-doctor { display: none; }
-  .portal-top-nav { order: 3; width: 100%; min-height: 44px; overflow-x: auto; }
-  .portal-top-nav a { padding-inline: 12px; font-size: 14px; }
-  .portal-header-right { margin-left: auto; }
-  .portal-main-content { padding-inline: 16px; }
-}
 </style>
+<style scoped src="../../doctor-portal.css"></style>
 
 <style>
 .pumch-workbench-overlay {

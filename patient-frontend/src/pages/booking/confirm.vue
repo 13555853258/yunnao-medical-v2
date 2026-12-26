@@ -44,6 +44,10 @@
           <text class="row-label">当前号源</text>
           <text class="row-value available">剩余 {{ selectedAvailability.remaining }} 个</text>
         </view>
+        <view class="appointment-row">
+          <text class="row-label">挂号费用</text>
+          <text class="row-value fee-value">{{ registrationFeeText(selectedAvailability.registrationFeeCents, doctor.fee) || "暂未提供" }}</text>
+        </view>
       </view>
 
       <view v-else class="schedule-panel">
@@ -81,10 +85,10 @@
         <view v-if="dates.length" class="slot-list">
           <view
             v-for="item in visibleAvailability"
-            :key="item.date + item.timeSlot"
+            :key="item.slotId || item.date + item.timeSlot"
             class="slot-row"
-            :class="{ selected: selectedSlot === item.timeSlot }"
-            @tap="chooseSlot(item.timeSlot)"
+            :class="{ selected: selectedAvailability === item }"
+            @tap="chooseSlot(item)"
           >
             <view class="slot-main">
               <text class="slot-name">{{ item.timeSlot }}门诊</text>
@@ -92,7 +96,8 @@
                 {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
               </text>
             </view>
-            <text class="slot-action">{{ item.remaining > 0 ? (selectedSlot === item.timeSlot ? '已选择' : '选择') : '约满' }}</text>
+            <text v-if="item.registrationFeeCents != null || doctor.fee != null" class="slot-fee">{{ registrationFeeText(item.registrationFeeCents, doctor.fee) }}</text>
+            <text class="slot-action">{{ item.remaining > 0 ? (selectedAvailability === item ? '已选择' : '选择') : '约满' }}</text>
           </view>
           <view v-if="!visibleAvailability.length" class="empty-state">
             当前日期暂无出诊时段，请查看其他日期。
@@ -110,11 +115,11 @@
           <view class="patient-info">
             <text class="patient-name">{{ patientName }}</text>
             <text v-if="patientMeta" class="patient-meta">{{ patientMeta }}</text>
-            <text v-if="auth.patient?.phone" class="patient-phone">{{ auth.patient.phone }}</text>
+            <text v-if="patientPhone" class="patient-phone">{{ patientPhone }}</text>
           </view>
         </view>
         <view class="health-info-row">
-          <text class="health-info-label">既往病史</text>
+          <text class="health-info-label">{{ USE_UNIFIED_GATEWAY ? '慢性病史' : '既往病史' }}</text>
           <text class="health-info-value">{{ patientHealthInfo.pastHistory || '未填写' }}</text>
         </view>
         <view class="health-info-row">
@@ -131,7 +136,7 @@
       <view class="bottom-bar">
         <button
           class="submit-button"
-          :disabled="!selectedAvailability || selectedAvailability.remaining <= 0 || showSchedule || submitting"
+          :disabled="!selectedAvailability || selectedAvailability.remaining <= 0 || showSchedule || submitting || booked"
           :loading="submitting"
           @tap="submit"
         >确认预约</button>
@@ -148,40 +153,57 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
+import { appointmentDetailUrl, createGatewayBooking, getGatewayDoctorBooking, hospitalDate, newBookingRequestId } from '@/api/gateway-triage'
+import type { BookingAvailability } from '@/api/gateway-triage'
+import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { createRegistration, getDoctorDetail, getDoctorSchedule } from '@/api/patient'
-import type { ScheduleAvailability } from '@/api/patient'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
+import { doctorAvatarUrl } from '@/utils/doctor-avatar'
+import { registrationFeeText } from '@/utils/registration-fee'
 import { getPatientHealthInfo } from '@/utils/patient-health-profile'
 import { useAuthStore } from '@/stores/auth'
-import type { Doctor } from '@/types/api'
 
-const doctor = ref<Doctor>()
+const doctor = ref<DirectoryDoctor>()
 const dates = ref<string[]>([])
-const availability = ref<ScheduleAvailability[]>([])
+const availability = ref<BookingAvailability[]>([])
 const selectedDate = ref('')
-const selectedSlot = ref<'上午' | '下午' | ''>('')
+const selectedAvailability = ref<BookingAvailability>()
+const selectedSlot = computed(() => selectedAvailability.value?.timeSlot)
 const activePeriod = ref('全部时段')
 const periods = ['全部时段', '上午', '下午']
 const loading = ref(true)
 const submitting = ref(false)
+const booked = ref(false)
 const showSchedule = ref(false)
 const selectionWarning = ref('')
-const doctorId = ref(0)
+const requestIds = new Map<string, string>()
 const departmentName = ref('门诊')
 const auth = useAuthStore()
-const patientHealthInfo = ref(getPatientHealthInfo(auth.patient?.id, auth.patient))
+const localHealthInfo = ref(getPatientHealthInfo(auth.patient?.id, auth.patient))
+const patientHealthInfo = computed(() => {
+  if (!USE_UNIFIED_GATEWAY) return localHealthInfo.value
+  const profile = auth.gatewayProfile
+  return {
+    age: profile?.is_initialized && profile.age > 0 ? profile.age : null,
+    gender: profile?.gender === 'MALE' ? '男' : profile?.gender === 'FEMALE' ? '女' : profile?.gender === 'UNKNOWN' ? '' : profile?.gender || '',
+    pastHistory: profile?.chronic_diseases?.join('、') || '',
+    allergyHistory: profile?.allergies?.join('、') || '',
+  }
+})
 
-const patientName = computed(() => auth.patient?.name || '当前就诊人')
+const patientName = computed(() => (USE_UNIFIED_GATEWAY
+  ? auth.gatewayContact?.display_name || auth.gatewayUsername
+  : auth.patient?.name) || '当前就诊人')
+const patientPhone = computed(() => USE_UNIFIED_GATEWAY ? auth.gatewayContact?.phone : auth.patient?.phone)
 const patientMeta = computed(() => {
   const details = []
   if (patientHealthInfo.value.gender) details.push(patientHealthInfo.value.gender)
   if (patientHealthInfo.value.age !== null) details.push(String(patientHealthInfo.value.age) + '岁')
-  return details.join(' · ')
+  return details.join('　')
 })
 const avatarUrl = computed(() => {
-  const avatar = doctor.value?.avatar
-  if (!avatar) return ''
-  return avatar.startsWith('/') ? API_BASE_URL + avatar : avatar
+  return doctor.value ? doctorAvatarUrl(doctor.value.id, doctor.value.avatar, API_BASE_URL) : ''
 })
 const visibleAvailability = computed(() =>
   availability.value.filter(item =>
@@ -189,10 +211,6 @@ const visibleAvailability = computed(() =>
     (activePeriod.value === '全部时段' || item.timeSlot === activePeriod.value)
   )
 )
-const selectedAvailability = computed(() => availability.value.find(item =>
-  item.date === selectedDate.value && item.timeSlot === selectedSlot.value
-))
-
 function week(date: string) {
   if (date === todayDate()) return '当日'
   const day = new Date(date + 'T00:00:00').getDay()
@@ -200,6 +218,7 @@ function week(date: string) {
 }
 
 function todayDate() {
+  if (USE_UNIFIED_GATEWAY) return hospitalDate()
   const today = new Date()
   return [
     today.getFullYear(),
@@ -219,38 +238,37 @@ function dateStatus(date: string) {
 }
 
 function changeTime() {
-  selectedSlot.value = ''
+  if (submitting.value || booked.value) return
+  selectedAvailability.value = undefined
   selectionWarning.value = ''
   showSchedule.value = true
 }
 
 function selectDate(date: string) {
   selectedDate.value = date
-  selectedSlot.value = ''
+  selectedAvailability.value = undefined
   selectionWarning.value = ''
 }
 
-function chooseSlot(timeSlot: '上午' | '下午') {
-  const selected = availability.value.find(item =>
-    item.date === selectedDate.value && item.timeSlot === timeSlot
-  )
-  if (!selected || selected.remaining <= 0) {
+function chooseSlot(slot: BookingAvailability) {
+  if (slot.remaining <= 0) {
     uni.showToast({ title: '该时段已约满', icon: 'none' })
     return
   }
-  selectedSlot.value = timeSlot
+  selectedAvailability.value = slot
   selectionWarning.value = ''
   showSchedule.value = false
 }
 
 async function submit() {
-  if (submitting.value || !doctor.value || !selectedDate.value || !selectedSlot.value) return
-  if (!selectedAvailability.value || selectedAvailability.value.remaining <= 0) {
+  if (submitting.value || booked.value || !doctor.value || !selectedDate.value) return
+  const slot = selectedAvailability.value
+  if (!slot || slot.remaining <= 0 || (USE_UNIFIED_GATEWAY && !slot.slotId)) {
     selectionWarning.value = '当前号源已变化，请重新选择就诊时间。'
     showSchedule.value = true
     return
   }
-  if (!uni.getStorageSync('patient_token')) {
+  if (!auth.isLoggedIn()) {
     uni.showModal({
       title: '请先登录',
       content: '登录后才能提交预约。',
@@ -264,15 +282,22 @@ async function submit() {
 
   submitting.value = true
   try {
-    const registration = await createRegistration({
-      doctorId: doctor.value.id,
-      registrationDate: selectedDate.value,
-      timeSlot: selectedSlot.value,
-    })
+    let id: string | number
+    if (slot.slotId) {
+      const requestId = requestIds.get(slot.slotId) ?? newBookingRequestId()
+      requestIds.set(slot.slotId, requestId)
+      id = (await createGatewayBooking(slot.slotId, requestId)).id
+    } else {
+      if (typeof doctor.value.id !== 'number') return
+      id = (await createRegistration({
+        doctorId: doctor.value.id,
+        registrationDate: slot.date,
+        timeSlot: slot.timeSlot,
+      })).id
+    }
+    booked.value = true
     uni.showToast({ title: '预约成功', icon: 'success' })
-    setTimeout(() => {
-      uni.redirectTo({ url: '/pages/registrations/detail?id=' + registration.id })
-    }, 700)
+    uni.redirectTo({ url: appointmentDetailUrl(id) })
   } catch (error) {
     showError(error)
   } finally {
@@ -281,15 +306,11 @@ async function submit() {
 }
 
 function openDoctor() {
-  if (doctorId.value) uni.navigateTo({ url: '/pages/doctors/detail?id=' + doctorId.value })
+  if (doctor.value) uni.navigateTo({ url: '/pages/doctors/detail?id=' + encodeURIComponent(doctor.value.id) })
 }
 
 function editPatientInfo() {
   uni.navigateTo({ url: '/pages/profile/edit' })
-}
-
-function refreshPatientHealthInfo() {
-  patientHealthInfo.value = getPatientHealthInfo(auth.patient?.id, auth.patient)
 }
 
 function goBack() {
@@ -297,30 +318,30 @@ function goBack() {
 }
 
 onLoad(async query => {
-  doctorId.value = Number(query?.doctorId)
-  if (!doctorId.value) {
+  const doctorId = USE_UNIFIED_GATEWAY ? String(query?.doctorId ?? '') : Number(query?.doctorId)
+  if (!doctorId || (typeof doctorId === 'number' && (!Number.isSafeInteger(doctorId) || doctorId < 1))) {
     loading.value = false
     return
   }
 
   const requestedDate = String(query?.registrationDate || '')
   const requestedSlot = String(query?.timeSlot || '')
-  const hasRequestedSlot = Boolean(requestedDate && (requestedSlot === '上午' || requestedSlot === '下午'))
-  if (auth.isLoggedIn()) {
-    void auth.loadProfile()
-      .then(refreshPatientHealthInfo)
-      .catch(showError)
-  }
-
+  const requestedSlotId = query?.slotId ? String(query.slotId) : ''
+  const hasRequestedSlot = Boolean(requestedSlotId || (requestedDate && (requestedSlot === '上午' || requestedSlot === '下午')))
   try {
-    const [profile, schedule] = await Promise.all([
-      getDoctorDetail(doctorId.value),
-      getDoctorSchedule(doctorId.value),
-    ])
-    doctor.value = profile
-    departmentName.value = profile.departmentName || '门诊'
-    dates.value = schedule.dates || []
-    availability.value = schedule.availability || []
+    if (typeof doctorId === 'string') {
+      const result = await getGatewayDoctorBooking(doctorId)
+      doctor.value = result.doctor
+      availability.value = result.slots
+      dates.value = [...new Set(result.slots.map(slot => slot.date))]
+      selectionWarning.value = result.scheduleError
+    } else {
+      const [profile, schedule] = await Promise.all([getDoctorDetail(doctorId), getDoctorSchedule(doctorId)])
+      doctor.value = profile
+      dates.value = schedule.dates || []
+      availability.value = schedule.availability || []
+    }
+    departmentName.value = doctor.value.departmentName || '门诊'
 
     if (requestedDate && dates.value.includes(requestedDate)) {
       selectedDate.value = requestedDate
@@ -328,13 +349,14 @@ onLoad(async query => {
       selectedDate.value = dates.value[0] || ''
     }
 
-    if ((requestedSlot === '上午' || requestedSlot === '下午') &&
-      availability.value.some(item =>
-        item.date === selectedDate.value && item.timeSlot === requestedSlot && item.remaining > 0
-      )) {
-      selectedSlot.value = requestedSlot
+    const requested = availability.value.find(slot => slot.remaining > 0 && (
+      USE_UNIFIED_GATEWAY ? slot.slotId === requestedSlotId : slot.date === selectedDate.value && slot.timeSlot === requestedSlot
+    ))
+    if (requested) {
+      selectedAvailability.value = requested
+      selectedDate.value = requested.date
     } else if (hasRequestedSlot) {
-      selectionWarning.value = '您选择的号源已变化，请重新选择。'
+      selectionWarning.value ||= '您选择的号源已变化，请重新选择。'
       showSchedule.value = true
     }
   } catch (error) {
@@ -344,7 +366,14 @@ onLoad(async query => {
   }
 })
 
-onShow(refreshPatientHealthInfo)
+onShow(() => {
+  if (!USE_UNIFIED_GATEWAY) localHealthInfo.value = getPatientHealthInfo(auth.patient?.id, auth.patient)
+  if (!auth.isLoggedIn()) return
+  void auth.loadProfile().then(() => {
+    if (!USE_UNIFIED_GATEWAY) localHealthInfo.value = getPatientHealthInfo(auth.patient?.id, auth.patient)
+  }).catch(showError)
+  if (USE_UNIFIED_GATEWAY) void auth.loadGatewayContact().catch(showError)
+})
 </script>
 
 <style scoped>
@@ -368,6 +397,7 @@ onShow(refreshPatientHealthInfo)
 .appointment-date-value { color: var(--patient-ink); font-size: 34rpx; font-weight: 750; }
 .appointment-row { display: flex; justify-content: space-between; gap: 18rpx; padding: 16rpx 0; border-bottom: 1rpx solid var(--patient-line); font-size: 22rpx; }
 .appointment-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.fee-value { color: #B17A3B; font-weight: 700; }
 .row-label { flex: none; color: var(--patient-muted); }
 .row-value { color: var(--patient-ink); text-align: right; }
 .row-value.available { color: var(--patient-primary); }
@@ -388,6 +418,7 @@ onShow(refreshPatientHealthInfo)
 .slot-row { display: flex; align-items: center; justify-content: space-between; min-height: 80rpx; border-bottom: 1rpx solid var(--patient-line); }
 .slot-row.selected { background: #F6FAF7; }
 .slot-main { display: flex; align-items: center; gap: 17rpx; }
+.slot-fee { flex: none; color: #B17A3B; font-size: 23rpx; font-weight: 700; }
 .slot-name { color: var(--patient-ink); font-size: 24rpx; font-weight: 650; }
 .slot-availability { color: #7A827E; font-size: 20rpx; }
 .slot-availability.available { color: var(--patient-primary); }

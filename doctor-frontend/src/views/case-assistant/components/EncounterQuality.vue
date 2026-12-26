@@ -1,0 +1,234 @@
+<template>
+  <div>
+    <div class="ca-toolbar">
+      <el-button type="primary" :loading="creating" :disabled="isArchived" @click="startEncounterQuality">发起住院级质控</el-button>
+      <el-button :loading="defectsLoading" @click="loadDefects">刷新缺陷</el-button>
+      <span class="ca-toolbar-label">缺陷状态</span>
+      <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 200px" @change="loadDefects">
+        <el-option v-for="(label, value) in DEFECT_STATUS_LABELS" :key="value" :label="label" :value="value" />
+      </el-select>
+      <span class="ca-meta">住院级质控省略文书 ID，检查出院完整性、时限、签署与病案首页规则；当前版本质控需在文书页发起。</span>
+    </div>
+    <div v-if="isArchived" class="ca-warn">住院病案已归档，不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。</div>
+    <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
+
+    <div v-if="runs.length > 0" class="ca-section-title">本次会话发起的质控运行</div>
+    <div v-for="run in runs" :key="run.run_id" class="run-card">
+      <div class="run-head">
+        <div class="run-tags">
+          <el-tag size="small" effect="plain" :type="run.deterministic_status === 'PASS' ? 'success' : 'danger'">
+            {{ labelOf(QUALITY_DETERMINISTIC_LABELS, run.deterministic_status) }}
+          </el-tag>
+          <el-tag size="small" effect="plain" :type="AI_STATUS_TONES[run.ai_status] || 'info'">
+            {{ labelOf(AI_STATUS_LABELS, run.ai_status) }}
+          </el-tag>
+          <span class="ca-meta">阻断缺陷 {{ run.blocker_count ?? 0 }} · 缺陷总数 {{ run.defect_count ?? 0 }}</span>
+        </div>
+        <span class="ca-meta">
+          {{ formatDateTime(run.created_at_ms) }}
+          <template v-if="run.completed_at_ms"> · 完成 {{ formatDateTime(run.completed_at_ms) }}</template>
+          <el-button
+            v-if="['PENDING', 'PROCESSING'].includes(run.ai_status)"
+            size="small"
+            text
+            type="primary"
+            :loading="pollingIds.has(run.run_id)"
+            @click="refreshRun(run.run_id)"
+          >刷新状态</el-button>
+        </span>
+      </div>
+      <div class="ca-meta">
+        运行编号 <span class="ca-mono">{{ run.run_id }}</span>
+        <template v-if="run.document_id"> · 文书 <span class="ca-mono">{{ run.document_id }}</span></template>
+        <template v-if="run.ai_task_id"> · AI 任务 <span class="ca-mono">{{ run.ai_task_id }}</span></template>
+        <template v-if="run.document_version"> · 版本 v{{ run.document_version }}</template>
+      </div>
+      <div v-if="run.ai_status === 'FAILED'" class="ca-warn" style="margin: 8px 0 0">
+        AI 质控任务失败：这不代表质控通过，请稍后重新发起住院级质控或人工核查。
+      </div>
+    </div>
+
+    <div class="ca-section-title">质控缺陷{{ statusFilter ? `（${labelOf(DEFECT_STATUS_LABELS, statusFilter)}）` : '' }}</div>
+    <div v-if="defectsLoading" class="ca-empty">正在加载缺陷…</div>
+    <QualityDefectList v-else :defects="defects" :archived="isArchived" @updated="loadDefects" />
+
+    <div v-if="!defectsLoading && defects.length >= limit" class="ca-pager">
+      <span>当前显示前 {{ limit }} 条缺陷；如数量更多请按状态筛选。</span>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import {
+  createQualityRun,
+  getQualityRun,
+  listQualityDefects
+} from '@/api/caseAssistant'
+import {
+  AI_STATUS_LABELS,
+  AI_STATUS_TONES,
+  DEFECT_STATUS_LABELS,
+  QUALITY_DETERMINISTIC_LABELS,
+  formatDateTime,
+  labelOf
+} from '@/utils/caseAssistant'
+import QualityDefectList from './QualityDefectList.vue'
+
+const props = defineProps({
+  encounter: { type: Object, required: true }
+})
+
+const runs = ref([])
+const creating = ref(false)
+const defects = ref([])
+const defectsLoading = ref(false)
+const error = ref('')
+const isArchived = computed(() => props.encounter?.status === 'ARCHIVED')
+const statusFilter = ref('')
+const limit = 100
+const pollingIds = ref(new Set())
+const timers = new Map()
+const pollAttempts = new Map()
+const MAX_POLL_ATTEMPTS = 90
+let disposed = false
+
+function updateRun(run) {
+  if (!run?.run_id) return
+  const index = runs.value.findIndex((item) => item.run_id === run.run_id)
+  if (index >= 0) {
+    const next = [...runs.value]
+    next[index] = { ...next[index], ...run }
+    runs.value = next
+  } else {
+    runs.value = [run, ...runs.value]
+  }
+}
+
+function stopPolling(runId) {
+  const timer = timers.get(runId)
+  if (timer) clearTimeout(timer)
+  timers.delete(runId)
+  const nextSet = new Set(pollingIds.value)
+  nextSet.delete(runId)
+  pollingIds.value = nextSet
+}
+
+function schedulePoll(runId) {
+  if (disposed || timers.has(runId)) return
+  const attempts = pollAttempts.get(runId) || 0
+  if (attempts >= MAX_POLL_ATTEMPTS) {
+    stopPolling(runId)
+    ElMessage.info('AI 质控仍在处理中，请稍后点击“刷新状态”查看结果')
+    return
+  }
+  pollAttempts.set(runId, attempts + 1)
+  const nextSet = new Set(pollingIds.value)
+  nextSet.add(runId)
+  pollingIds.value = nextSet
+  const timer = setTimeout(async () => {
+    timers.delete(runId)
+    try {
+      const data = await getQualityRun(runId)
+      if (disposed) return
+      updateRun(data?.run)
+      const latest = data?.run
+      if (latest && ['PENDING', 'PROCESSING'].includes(latest.ai_status)) {
+        schedulePoll(runId)
+      } else {
+        stopPolling(runId)
+        await loadDefects()
+      }
+    } catch (failure) {
+      if (disposed) return
+      stopPolling(runId)
+      ElMessage.error(failure?.message || '查询质控运行状态失败')
+    }
+  }, 2000)
+  timers.set(runId, timer)
+}
+
+async function refreshRun(runId) {
+  try {
+    const data = await getQualityRun(runId)
+    if (disposed) return
+    updateRun(data?.run)
+    if (data?.run && ['PENDING', 'PROCESSING'].includes(data.run.ai_status)) {
+      pollAttempts.set(runId, 0)
+      schedulePoll(runId)
+    } else {
+      stopPolling(runId)
+      await loadDefects()
+    }
+  } catch (failure) {
+    if (disposed) return
+    ElMessage.error(failure?.message || '刷新质控状态失败')
+  }
+}
+
+async function startEncounterQuality() {
+  if (creating.value) return
+  if (isArchived.value) {
+    ElMessage.warning('住院病案已归档，不能发起新的质控')
+    return
+  }
+  creating.value = true
+  error.value = ''
+  try {
+    const data = await createQualityRun({ encounter_no: props.encounter.encounter_no })
+    if (disposed) return
+    const run = data?.run
+    if (!run) throw new Error('服务端未返回质控运行结果')
+    updateRun(run)
+    ElMessage.success('质控运行已创建')
+    if (['PENDING', 'PROCESSING'].includes(run.ai_status)) {
+      pollAttempts.set(run.run_id, 0)
+      schedulePoll(run.run_id)
+    }
+    await loadDefects()
+  } catch (failure) {
+    if (disposed) return
+    error.value = failure?.message || '发起质控失败'
+    ElMessage.error(error.value)
+  } finally {
+    creating.value = false
+  }
+}
+
+let defectsSeq = 0
+async function loadDefects() {
+  if (disposed || !props.encounter?.encounter_no) return
+  const seq = ++defectsSeq
+  defectsLoading.value = true
+  try {
+    const data = await listQualityDefects({
+      encounter_no: props.encounter.encounter_no,
+      status: statusFilter.value || undefined,
+      limit,
+      offset: 0
+    })
+    if (disposed || seq !== defectsSeq) return
+    defects.value = Array.isArray(data?.defects) ? data.defects : []
+  } catch (failure) {
+    if (disposed || seq !== defectsSeq) return
+    ElMessage.error(failure?.message || '加载质控缺陷失败')
+  } finally {
+    if (seq === defectsSeq) defectsLoading.value = false
+  }
+}
+
+onMounted(loadDefects)
+onBeforeUnmount(() => {
+  disposed = true
+  defectsSeq += 1
+  timers.forEach((timer) => clearTimeout(timer))
+  timers.clear()
+})
+</script>
+
+<style scoped>
+.run-card { margin-bottom: 10px; padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
+.run-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.run-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+</style>

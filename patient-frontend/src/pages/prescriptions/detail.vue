@@ -3,14 +3,42 @@
     <view v-if="loading" class="state">正在加载处方…</view>
     <view v-else-if="errorMessage" class="state">
       <text>{{ errorMessage }}</text>
-      <button v-if="prescriptionId" class="action-button" @tap="load">重新加载</button>
+      <button v-if="prescriptionId || orderNo" class="action-button" @tap="load">重新加载</button>
     </view>
+
+    <template v-else-if="order">
+      <view v-if="isExamOrder(order)" class="state">
+        <text>此订单为检查费，不属于处方。</text>
+        <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">查看检查费订单</navigator>
+      </view>
+      <template v-else>
+        <view class="heading">
+          <view class="heading-copy">
+            <text class="title">{{ prescriptionSource(order) }}</text>
+            <text class="metadata">开单时间　{{ timestamp(order.created_at_ms) }}</text>
+          </view>
+          <text class="status" :class="{ done: order.status === 'PAID', pending: order.status === 'UNPAID' }">
+            {{ orderStatusLabel(order.status) }}
+          </text>
+        </view>
+        <text v-if="order.status === 'CANCELLED' || order.status === 'REFUNDED'" class="inactive">
+          此订单已失效，无法继续缴费或取药。请从本次病历核对最新处方。
+        </text>
+        <PrescriptionItems :prescription="order">
+          <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">
+            {{ order.status === 'UNPAID' || order.status === 'FAILED' ? '前往缴费' : order.status === 'PAID' ? '查看取药码' : '查看药费订单' }}
+          </navigator>
+        </PrescriptionItems>
+        <MedicationSheet :key="order.order_no" :order="order" />
+        <navigator v-if="order.session_id" class="action-button" :url="recordDetailUrl(order.session_id, order.source === 'OUTPATIENT' ? 'outpatient' : 'consult')">查看本次病历</navigator>
+      </template>
+    </template>
 
     <template v-else-if="prescription">
       <view class="heading">
         <view class="heading-copy">
-          <text class="title">处方 RX{{ String(prescription.id).padStart(6, '0') }}</text>
-          <text class="metadata">{{ prescription.doctorName || '医生' }} · {{ prescription.createTime?.slice(0, 10) || '暂无时间' }}</text>
+          <text class="title">处方 {{ formatCareId(prescription.id, 'RX') }}</text>
+          <text class="metadata">{{ prescription.doctorName || '医生' }}　{{ prescription.createTime?.slice(0, 10) || '暂无时间' }}</text>
         </view>
         <text class="status" :class="{ done: prescription.status === '已发药', pending: !prescription.status || prescription.status === '待发药' }">
           {{ prescription.status || '待发药' }}
@@ -37,33 +65,32 @@
       <navigator
         v-if="prescription.status === '已发药'"
         class="action-button"
-        :url="`/pages/ai/medication-detail?prescriptionId=${prescription.id}`"
-      >AI 用药指导</navigator>
+        :url="`/pages/ai/medication-detail?prescriptionId=${encodeURIComponent(prescription.id)}`"
+      >{{ USE_UNIFIED_GATEWAY ? '用药指导' : 'AI 用药指导' }}</navigator>
     </template>
   </scroll-view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { getPrescriptionDetail } from '@/api/patient'
-import type { Prescription, PrescriptionDrug } from '@/types/api'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import MedicationSheet from '@/components/MedicationSheet.vue'
+import PrescriptionItems from '@/components/PrescriptionItems.vue'
+import { getOrder, isExamOrder, orderDetailUrl, orderStatusLabel, type BillingOrder } from '@/api/gateway-billing'
+import { prescriptionSource } from '@/api/gateway-prescriptions'
+import { recordDetailUrl } from '@/api/gateway-visit-records'
+import { isCurrent, requirePatient, timestamp } from '../billing/shared'
+import { formatCareId, getPrescriptionDetail, parseCareId, parsePrescriptionDrugs, type CareId, type CarePrescription } from '@/api/gateway-care'
+import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 
-const prescription = ref<Prescription>()
-const prescriptionId = ref(0)
+const orderNo = ref('')
+const order = ref<BillingOrder>()
+const prescription = ref<CarePrescription>()
+const prescriptionId = ref<CareId>()
 const loading = ref(false)
 const errorMessage = ref('')
 
-const drugs = computed<PrescriptionDrug[]>(() => {
-  try {
-    const parsed: unknown = JSON.parse(prescription.value?.drugs || '[]')
-    return Array.isArray(parsed)
-      ? parsed.filter(drug => drug && typeof drug === 'object' && !Array.isArray(drug))
-      : []
-  } catch {
-    return []
-  }
-})
+const drugs = computed(() => parsePrescriptionDrugs(prescription.value?.drugs))
 
 const totalAmount = computed(() => {
   const amount = prescription.value?.totalAmount
@@ -72,11 +99,21 @@ const totalAmount = computed(() => {
 })
 
 async function load() {
-  if (loading.value || !prescriptionId.value) return
+  if (loading.value) return
+  const token = USE_UNIFIED_GATEWAY ? requirePatient() : undefined
+  if (USE_UNIFIED_GATEWAY && !token) return
+  order.value = prescription.value = undefined
   loading.value = true
   errorMessage.value = ''
   try {
-    prescription.value = await getPrescriptionDetail(prescriptionId.value)
+    if (orderNo.value) {
+      const result = await getOrder(orderNo.value)
+      if (result.order_no !== orderNo.value) throw Error('处方与订单不匹配，请返回列表重试。')
+      if (token && isCurrent(token)) order.value = result
+    } else if (prescriptionId.value) {
+      const result = await getPrescriptionDetail(prescriptionId.value)
+      if (!token || isCurrent(token)) prescription.value = result
+    }
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '加载处方失败，请稍后重试'
   } finally {
@@ -85,20 +122,30 @@ async function load() {
 }
 
 onLoad(query => {
-  const id = Number(query?.id)
-  if (!Number.isSafeInteger(id) || id <= 0) {
+  if (USE_UNIFIED_GATEWAY && query?.orderNo !== undefined) {
+    if (/^ORD_[a-zA-Z0-9_-]{1,60}$/.test(query.orderNo)) orderNo.value = query.orderNo
+    else errorMessage.value = '订单编号无效，请返回列表重新选择。'
+    return
+  }
+  const id = parseCareId(query?.id)
+  if (id === undefined) {
     errorMessage.value = '处方编号无效，请返回列表重新选择。'
     return
   }
   prescriptionId.value = id
-  void load()
+})
+
+onShow(() => {
+  if (orderNo.value || prescriptionId.value) void load()
 })
 </script>
 
 <style scoped>
+.inactive { display: block; margin-top: 18rpx; font-size: 26rpx; line-height: 1.6; color: #8a4725; }
 .page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx calc(38rpx + env(safe-area-inset-bottom)); background: var(--yn-hover); color: var(--yn-ink); }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 4rpx 0 22rpx; border-bottom: 2rpx solid var(--yn-line); }
-.heading-copy { flex: 1; min-width: 0; }
+.action-button.primary { background: var(--yn-accent); color: var(--yn-accent-ink); }
+.heading-copy { overflow-wrap: anywhere; flex: 1; min-width: 0; }
 .title { display: block; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 36rpx; font-weight: 750; line-height: 1.3; }
 .metadata { display: block; margin-top: 10rpx; color: var(--yn-muted); font-size: 24rpx; }
 .status { flex: none; padding: 6rpx 11rpx; border-radius: 4rpx; background: var(--yn-neutral); color: var(--yn-muted); font-size: 22rpx; font-weight: 650; }

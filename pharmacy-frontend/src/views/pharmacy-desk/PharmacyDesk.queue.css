@@ -1,0 +1,81 @@
+.desk {
+  padding: 4px 0 40px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 0 12px;
+}
+.toolbar-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.toolbar-heading h1 {
+  margin: 0;
+  color: #24352b;
+  font-size: 20px;
+  font-weight: 600;
+}
+.toolbar-count {
+  color: #6d7d72;
+  font-size: 13px;
+}
+.status-alert {
+  margin-bottom: 12px;
+  border-radius: 2px;
+}
+.queue-table,
+.items-table {
+  width: 100%;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.queue-table :deep(th.el-table__cell),
+.items-table :deep(th.el-table__cell) {
+  background: #edf4ef;
+  color: #3d4c42;
+  font-size: 13px;
+  font-weight: 600;
+}
+.queue-table :deep(td.el-table__cell),
+.items-table :deep(td.el-table__cell) {
+  padding: 10px 0;
+  color: #2f3a33;
+  font-size: 13px;
+}
+.queue-table :deep(.el-table__empty-block) {
+  min-height: 160px;
+}
+.queue-table :deep(.el-table__empty-text) {
+  color: #6d7d72;
+  font-size: 13px;
+}
+.order-no {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+}
+.drug-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  color: #6d7d72;
+  font-size: 13px;
+}
+.pager-actions {
+  display: flex;
+  gap: 8px;
+}

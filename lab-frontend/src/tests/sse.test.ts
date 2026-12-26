@@ -6,7 +6,7 @@ describe('lab sse utility', () => {
     vi.clearAllMocks()
   })
 
-  function makeStream(chunks) {
+  function makeStream(chunks: string[]) {
     let index = 0
     const encoder = new TextEncoder()
     return vi.fn(async () => ({
@@ -22,7 +22,7 @@ describe('lab sse utility', () => {
     }))
   }
 
-  function makeFetch(mockBody) {
+  function makeFetch(mockBody: object) {
     return vi.fn(async () => ({ ok: true, ...mockBody }))
   }
 
@@ -36,11 +36,11 @@ describe('lab sse utility', () => {
     })
 
     expect(fetch).toHaveBeenCalled()
-    const [, opts] = fetch.mock.calls[0]
-    expect(opts.headers.token).toBe('lab-token-xyz')
-    expect(opts.headers.Authorization).toBe('Bearer lab-token-xyz')
-    expect(opts.headers.Accept).toBe('text/event-stream')
-    expect(opts.headers['Content-Type']).toBe('application/json')
+    const headers = vi.mocked(fetch).mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers.token).toBe('lab-token-xyz')
+    expect(headers.Authorization).toBe('Bearer lab-token-xyz')
+    expect(headers.Accept).toBe('text/event-stream')
+    expect(headers['Content-Type']).toBe('application/json')
   })
 
   it('yields delta events via onDelta', async () => {
@@ -155,7 +155,7 @@ describe('lab sse utility', () => {
 
     await streamSse('http://localhost:8080/api/test', { handlers: {} })
 
-    const headers = fetch.mock.calls[0][1].headers
+    const headers = vi.mocked(fetch).mock.calls[0][1]?.headers as Record<string, string>
     expect(headers.token).toBeUndefined()
     expect(headers.Authorization).toBeUndefined()
   })
@@ -166,6 +166,6 @@ describe('lab sse utility', () => {
 
     await streamSse('http://localhost:8080/api/test', { handlers: {} })
 
-    expect(fetch.mock.calls[0][1].body).toBeUndefined()
+    expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBeUndefined()
   })
 })

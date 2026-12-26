@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import ElementPlus from 'element-plus'
+
+vi.mock('@/api/caseAssistant', async (importOriginal) => {
+  const actual = await importOriginal()
+  const mocked = {}
+  Object.keys(actual).forEach((key) => {
+    mocked[key] = vi.fn()
+  })
+  return mocked
+})
+
+import * as api from '@/api/caseAssistant'
+import EncounterHomepage from '@/views/case-assistant/components/EncounterHomepage.vue'
+
+const encounter = {
+  encounter_no: 'ENC_001',
+  case_no: 'CASE_001',
+  patient_id: 'P10001',
+  department: '呼吸内科',
+  ward_id: 'WARD_001',
+  bed_id: 'BED_001',
+  attending_doctor_id: 'DOC_001',
+  nursing_level: '二级护理',
+  condition_level: '稳定',
+  chief_complaint: '发热 2 天',
+  admission_diagnosis: '发热待查',
+  status: 'DISCHARGED',
+  version: 3
+}
+
+const homepage = {
+  encounter_no: 'ENC_001',
+  version: 1,
+  status: 'DRAFT',
+  fields: {
+    patient_id: 'P10001',
+    display_name: '张明',
+    gender: 'MALE',
+    admission_diagnosis: '发热待查',
+    department: '呼吸内科',
+    ward_id: 'WARD_001',
+    attending_doctor_id: 'DOC_001',
+    admitted_at_ms: '1700000000000',
+    discharged_at_ms: '0',
+    outcome: '',
+    surgery: '',
+    procedures: '',
+    prescriptions: '',
+    expenses: ''
+  },
+  field_states: {
+    discharge_at_ms: 'MISSING',
+    discharged_at_ms: 'MISSING',
+    outcome: 'MISSING',
+    surgery: 'NOT_CONNECTED',
+    procedures: 'NOT_CONNECTED',
+    prescriptions: 'NOT_CONNECTED',
+    expenses: 'NOT_CONNECTED'
+  },
+  diagnoses: [],
+  generated_at_ms: 1700000000000,
+  updated_at_ms: 1700000000000
+}
+
+function mountHomepage(encounterData = encounter) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  return mount(EncounterHomepage, {
+    props: { encounter: encounterData },
+    global: { plugins: [pinia, ElementPlus] }
+  })
+}
+
+function findButton(wrapper, text) {
+  return wrapper.findAll('button').find((button) => button.text().trim() === text)
+}
+
+describe('病案首页：未生成时生成与刷新', () => {
+  beforeEach(() => {
+    Object.values(api).forEach((fn) => {
+      if (typeof fn?.mockReset === 'function') fn.mockReset()
+    })
+    api.listStandardPackages.mockResolvedValue({ packages: [] })
+  })
+
+  it('首次查询 40401 时展示生成入口，可调用 refresh 生成病案首页', async () => {
+    api.getHomepage.mockRejectedValueOnce(
+      Object.assign(new Error('未找到对应记录，或当前账号无权访问'), { code: 40401 })
+    )
+    api.refreshHomepage.mockResolvedValue({ homepage })
+    const wrapper = mountHomepage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('尚未生成病案首页')
+    expect(wrapper.text()).not.toContain('未找到对应记录')
+    const openButton = findButton(wrapper, '从已确认住院数据生成病案首页')
+    expect(openButton).toBeTruthy()
+    await openButton.trigger('click')
+    await flushPromises()
+
+    const reasonInput = wrapper.find('.el-dialog input')
+    await reasonInput.setValue('首次生成病案首页')
+    await findButton(wrapper, '确认生成').trigger('click')
+    await flushPromises()
+
+    expect(api.refreshHomepage).toHaveBeenCalledWith('ENC_001', { reason: '首次生成病案首页' })
+    expect(wrapper.text()).toContain('首页状态')
+    expect(wrapper.text()).not.toContain('尚未生成病案首页')
+  }, 30000)
+
+  it('未出院患者的出院时间 0 不显示为日期', async () => {
+    api.getHomepage.mockResolvedValue({ homepage })
+    const wrapper = mountHomepage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('出院时间')
+    expect(wrapper.text()).not.toContain('1970-01-01')
+  })
+
+  it('已归档时禁用首页编辑、确认与 ICD 操作并显示只读说明', async () => {
+    api.getHomepage.mockResolvedValue({ homepage })
+    const wrapper = mountHomepage({ ...encounter, status: 'ARCHIVED' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('住院病案已归档，病案首页只读')
+    expect(findButton(wrapper, '编辑首页字段').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '确认主要诊断与出院诊断').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '从已确认住院数据刷新首页').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '生成编码建议').attributes('disabled')).toBeDefined()
+  })
+})

@@ -273,28 +273,35 @@ export function planPan(camera: Camera, floor: number, dx: number, dy: number): 
 
 type MapLabel = {
   name: string; x: number; y: number; width: number; height: number
-  worldX: number; z: number; room?: Room; ink: string; color: string; active: boolean
+  worldX: number; z: number; room?: Room; ink: string; color: string; active: boolean; selectable: boolean
 }
 type Project = (x: number, z: number, room?: Room) => Point | undefined
 type LabelMetrics = (name: string, prominent: boolean) => number
 
 export function mapLabels(camera: Camera, floor: number, project: Project, measure: LabelMetrics,
-  activeRooms: Room[] = [], markers: Point[] = []) {
+  activeRooms: Room[] = [], markers: Point[] = [], locations?: Room[]) {
   const overview = camera.full && camera.zoom < 2.1
   const showAreas = overview || camera.zoom < 3
+  const onFloor = locations?.filter(room => room.floor === floor)
+  const occupied = new Set(onFloor?.map(room => roomAtPoint(floor, room.x, room.z)))
+  const names = new Set(onFloor?.map(room => room.name))
+  // Model annotations describe rooms; only API catalog locations can be navigation targets.
+  const annotations = onFloor ? roomsAt(floor).filter(room => !occupied.has(room) && !names.has(room.name)) : []
   const candidates = [
-    ...areaLabels(floor).map(zone => ({ ...zone, room: undefined, priority: 1, active: false })),
-    ...roomsAt(floor).map(room => {
+    ...areaLabels(floor).map(zone => ({ ...zone, room: undefined, priority: overview ? 1 : 3, active: false, selectable: false })),
+    ...(onFloor ?? roomsAt(floor)).map(room => {
       const [left, back, right, front] = room.bounds
       const active = activeRooms.some(item => item.id === room.id)
       return { ...zones[room.zone], room, active, name: room.name,
-        x: room.id.startsWith('demo-') ? room.x : (left + right) / 2,
-        z: room.id.startsWith('demo-') ? room.z : (back + front) / 2,
-        priority: active ? 0 : 2 }
+        x: locations || room.id.startsWith('demo-') ? room.x : (left + right) / 2,
+        z: locations || room.id.startsWith('demo-') ? room.z : (back + front) / 2,
+        priority: active ? 0 : 1, selectable: true }
     }),
+    ...annotations.map(room => ({ ...zones[room.zone], room, name: room.name, x: room.x, z: room.z,
+      active: false, priority: 2, selectable: false })),
   ].sort((a, b) => a.priority - b.priority)
   const placed: MapLabel[] = []
-  for (const { name, x: worldX, z, room, active, ink, color } of candidates) {
+  for (const { name, x: worldX, z, room, active, ink, color, selectable } of candidates) {
     if (!room && !showAreas) continue
     if (room && !active) {
       if (overview) continue
@@ -302,8 +309,8 @@ export function mapLabels(camera: Camera, floor: number, project: Project, measu
       const a = project(left, back, room)
       const b = project(right, back, room)
       const c = project(left, front, room)
-      if (!a || !b || !c || Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]),
-        Math.hypot(c[0] - a[0], c[1] - a[1])) < 14) continue
+      if (!locations && (!a || !b || !c || Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]),
+        Math.hypot(c[0] - a[0], c[1] - a[1])) < 14)) continue
     }
     const anchor = project(worldX, z, room)
     if (!anchor) continue
@@ -316,7 +323,7 @@ export function mapLabels(camera: Camera, floor: number, project: Project, measu
       if (markers.some(([a, b]) => Math.abs(x - a) < width / 2 + 10 && Math.abs(y - b) < height / 2 + 10)) continue
       if (placed.some(label => Math.abs(x - label.x) < (width + label.width) / 2 + 3 &&
         Math.abs(y - label.y) < (height + label.height) / 2 + 2)) continue
-      placed.push({ room, x, y, worldX, z, name, width, height, active, color, ink })
+      placed.push({ room, x, y, worldX, z, name, width, height, active, color, ink, selectable })
       break
     }
   }
@@ -328,13 +335,24 @@ function activeLabels(start?: Room, stops: Room[] = [], selected?: Room) {
 }
 
 function labelAt(labels: MapLabel[], x: number, y: number) {
-  return labels.find(label => label.room &&
+  return labels.find(label => label.room && label.selectable &&
     Math.abs(label.x - x) <= label.width / 2 && Math.abs(label.y - y) <= label.height / 2)?.room
 }
 
-export function hitRoom(camera: Camera, floor: number, x: number, y: number, labels: MapLabel[] = []) {
+function locationAtPoint(floor: number, x: number, z: number, locations?: Room[]) {
+  if (!locations) return roomAtPoint(floor, x, z)
+  const nearby = locations.filter(room => room.floor === floor && Math.hypot(x - room.x, z - room.z) <= .8)
+  if (nearby.length) return nearby.length === 1 ? nearby[0] : undefined
+  const footprint = roomAtPoint(floor, x, z)
+  if (!footprint) return undefined
+  // Geometry identifies a footprint, never a business ID. Shared rooms require label selection.
+  const inside = locations.filter(room => room.floor === floor && roomAtPoint(floor, room.x, room.z) === footprint)
+  return inside.length === 1 ? inside[0] : undefined
+}
+
+export function hitRoom(camera: Camera, floor: number, x: number, y: number, labels: MapLabel[] = [], locations?: Room[]) {
   const [u, v] = planProjection(camera, floor).ground(x, y)
-  return labelAt(labels, x, y) ?? roomAtPoint(floor, u, v)
+  return labelAt(labels, x, y) ?? locationAtPoint(floor, u, v, locations)
 }
 
 function rect(x: number, z: number, w: number, d: number) {
@@ -342,7 +360,7 @@ function rect(x: number, z: number, w: number, d: number) {
 }
 
 export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: number,
-  route: Position[], start?: Room, stops: Room[] = [], selected?: Room, frame?: Frame) {
+  route: Position[], start?: Room, stops: Room[] = [], selected?: Room, frame?: Frame, locations?: Room[]) {
   const { width, height } = camera
   const { point } = planProjection(camera, floor)
   const section = sectionAt(floor, true)
@@ -428,7 +446,8 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
     ctx.stroke()
   }
 
-  function marker(p: Position, color: string, label: string) {
+  type MarkerIcon = 'start' | 'stop' | 'transfer' | 'position' | number
+  function marker(p: Position, color: string, icon: MarkerIcon) {
     if (p.floor !== floor) return
     const [x, y] = point(p.x, p.z)
     ctx.beginPath()
@@ -438,9 +457,54 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
     ctx.lineWidth = 2
     ctx.strokeStyle = '#fff'
     ctx.stroke()
+    ctx.save()
+    ctx.strokeStyle = '#fff'
     ctx.fillStyle = '#fff'
-    ctx.font = 'bold 10px sans-serif'
-    ctx.fillText(label, x, y)
+    ctx.lineWidth = 1.6
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    if (icon === 'start') {
+      ctx.beginPath()
+      ctx.moveTo(x - 3.5, y + 4)
+      ctx.lineTo(x - 3.5, y - 4.5)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(x - 3.5, y - 4.5)
+      ctx.lineTo(x + 3.5, y - 2.5)
+      ctx.lineTo(x - 3.5, y - .5)
+      ctx.closePath()
+      ctx.fill()
+    } else if (icon === 'stop') {
+      ctx.beginPath()
+      ctx.arc(x, y, 3.2, 0, 2 * Math.PI)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x, y, 1.2, 0, 2 * Math.PI)
+      ctx.fill()
+    } else if (icon === 'transfer') {
+      ctx.beginPath()
+      ctx.moveTo(x - 2.8, y + 4)
+      ctx.lineTo(x - 2.8, y - 4)
+      ctx.moveTo(x - 5, y - 1.2)
+      ctx.lineTo(x - 2.8, y - 4)
+      ctx.lineTo(x - .6, y - 1.2)
+      ctx.moveTo(x + 2.8, y - 4)
+      ctx.lineTo(x + 2.8, y + 4)
+      ctx.moveTo(x + .6, y + 1.2)
+      ctx.lineTo(x + 2.8, y + 4)
+      ctx.lineTo(x + 5, y + 1.2)
+      ctx.stroke()
+    } else if (icon === 'position') {
+      ctx.beginPath()
+      ctx.arc(x, y, 3.2, 0, 2 * Math.PI)
+      ctx.fill()
+    } else {
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 10px sans-serif'
+      ctx.fillText(String(icon), x, y)
+    }
+    ctx.restore()
   }
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -449,25 +513,25 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
   const labels = mapLabels(camera, floor, point, (name, prominent) => {
     ctx.font = labelFont(prominent)
     return ctx.measureText(name).width
-  }, activeLabels(start, stops, selected), markerPositions)
+  }, activeLabels(start, stops, selected), markerPositions, locations)
   for (const label of labels) {
     paintLabel(ctx, label)
   }
   for (let i = 1; i < route.length; i++) {
     if (route[i].floor !== route[i - 1].floor) {
-      marker(route[i - 1], '#437493', '⇅')
-      marker(route[i], '#437493', '⇅')
+      marker(route[i - 1], '#437493', 'transfer')
+      marker(route[i], '#437493', 'transfer')
     }
   }
-  stops.forEach((room, index) => marker(room, '#00806e', stops.length > 1 ? String(index + 1) : '终'))
-  if (start) marker(start, '#d64d4a', '起')
+  stops.forEach((room, index) => marker(room, '#00806e', stops.length > 1 ? index + 1 : 'stop'))
+  if (start) marker(start, '#d64d4a', 'start')
   if (frame && frame.position.floor === floor) {
     const [x, y] = point(frame.position.x, frame.position.z)
     ctx.beginPath()
     ctx.arc(x, y, 15, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(234,79,56,.24)'
     ctx.fill()
-    marker(frame.position, '#eb5039', '●')
+    marker(frame.position, '#eb5039', 'position')
   }
   return labels
 }
@@ -562,6 +626,7 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
   let latestRoute: Position[] | undefined
   let latestStart: Room | undefined
   let latestStops: Room[] | undefined
+  let latestLocations: Room[] | undefined
   let lastWidth = 0
   let lastHeight = 0
   let panScale = 0
@@ -619,7 +684,8 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
     floor = id
   }
 
-  function draw(view: Camera, route: Position[], start: Room | undefined, stops: Room[], selected?: Room, progress?: Position) {
+  function draw(view: Camera, route: Position[], start: Room | undefined, stops: Room[], selected?: Room, progress?: Position, locations?: Room[]) {
+    latestLocations = locations
     const { width, height, zoom, angle } = view
     if (width < 21 || height < 23 || disposed || !floor) return
     if (lastWidth !== width || lastHeight !== height) {
@@ -727,7 +793,7 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
     visibleLabels = ctx ? mapLabels(view, floor, (x, z, room) => project(x, z, labelY(room)), (name, prominent) => {
       ctx.font = labelFont(prominent)
       return ctx.measureText(name).width
-    }, activeLabels(start, stops, selected), markerPositions) : []
+    }, activeLabels(start, stops, selected), markerPositions, locations) : []
     const screenScale = 2 * halfFov / (height * camera.zoom)
     for (const label of visibleLabels) {
       const entry = roomLabel(label)
@@ -749,7 +815,7 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
     if (label) return label
     ray.setFromCamera(new three.Vector2(2 * x / lastWidth - 1, 1 - 2 * y / lastHeight), camera)
     const hit = ray.ray.intersectPlane(ground, new three.Vector3())
-    return hit ? roomAtPoint(floor, hit.x, hit.z) : undefined
+    return hit ? locationAtPoint(floor, hit.x, hit.z, latestLocations) : undefined
   }
 
   return {

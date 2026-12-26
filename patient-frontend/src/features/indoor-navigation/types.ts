@@ -17,4 +17,3 @@ export interface Route {
   estimated_time_s?: number
   navigation_cost_version?: string | null
 }
-
