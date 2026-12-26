@@ -24,6 +24,8 @@ export function useCombinedSchedule(base: ScheduleBase, view: ScheduleView) {
   const minRestDaysPerWeek = ref<number>()
   const balanceWeight = ref<number>(0)
   const consecutiveWeight = ref<number>(0)
+  const historyAware = ref(true)
+  const historyWeeks = ref(4)
   const combinedPlan = ref<CombinedSchedulePlan | null>(null)
   const combinedLockedAssignments = ref<CombinedScheduleSlot[]>([])
   const combinedCanManage = computed(() => combinedMode.value && !loadFailed.value
@@ -120,6 +122,7 @@ export function useCombinedSchedule(base: ScheduleBase, view: ScheduleView) {
   return {
     combinedDepartments, combinedCandidates, combinedRuleText, maxConsecutiveWorkDays,
     minRestDaysPerWeek, balanceWeight, consecutiveWeight, combinedPlan,
+    historyAware, historyWeeks,
     combinedLockedAssignments, combinedCanManage, combinedDoctorCount, combinedPreferences,
     combinedLockConflict, combinedCanGenerate, combinedChanged, isCombinedSlotLocked,
     toggleCombinedSlotLock, departmentDoctorsFor, selectAllDepartments, applyCombinedPlan,

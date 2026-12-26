@@ -5,6 +5,7 @@ import {
   getScheduleRevision,
   getScheduleRevisions,
   getScheduleWeek,
+  getScheduleHistoryAnalysis,
   compareScheduleRevisions,
   publishSchedule,
   restoreScheduleRevision,
@@ -41,6 +42,16 @@ describe('scheduling gateway contract', () => {
 
     await expect(getDepartmentSchedule(scope)).resolves.toEqual(department)
     expect(client.get).toHaveBeenNthCalledWith(2, '/v1/admin/schedules', { headers, params: scope })
+  })
+
+  it('loads historical outpatient demand for an auditable scheduling forecast', async () => {
+    const analysis = { history_weeks: 4, booked: 32, attended: 27, departments: [], recommendations: [] }
+    client.get.mockResolvedValueOnce(success(analysis))
+
+    await expect(getScheduleHistoryAnalysis(scope.week_start, 4)).resolves.toEqual(analysis)
+    expect(client.get).toHaveBeenCalledWith('/v1/admin/schedules/analytics', {
+      headers, params: { week_start: scope.week_start, history_weeks: 4 },
+    })
   })
 
   it('keeps generation issues and sends the reviewed revision when saving and publishing', async () => {

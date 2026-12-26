@@ -35,6 +35,8 @@ export function useCombinedScheduleActions(
           min_rest_days_per_week: combined.minRestDaysPerWeek.value,
         },
         preferences: combined.combinedPreferences.value,
+        history_aware: combined.historyAware.value,
+        history_weeks: combined.historyAware.value ? combined.historyWeeks.value : undefined,
         locked_assignments: combined.combinedLockedAssignments.value.map(slot => ({ ...slot })),
       })
       base.issues.value = result.issues

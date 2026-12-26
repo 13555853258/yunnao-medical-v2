@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   getDepartmentSchedule: vi.fn(),
   getScheduleDoctors: vi.fn(),
   getScheduleWeek: vi.fn(),
+  getScheduleHistoryAnalysis: vi.fn(),
   publishCombinedSchedulePlan: vi.fn(),
   saveScheduleDraft: vi.fn(),
   splitCombinedScheduleDraft: vi.fn(),
@@ -61,6 +62,7 @@ describe('combined scheduling workbench', () => {
       ],
     }
     api.getScheduleDoctors.mockResolvedValue({ doctors })
+    api.getScheduleHistoryAnalysis.mockResolvedValue({ departments: [], recommendations: [] })
     api.getScheduleWeek.mockResolvedValue({ schedules: [], issues: [] })
     api.getCombinedSchedule.mockResolvedValueOnce({ plan, issues: [] }).mockResolvedValue({ plan: null, issues: [] })
     api.generateCombinedScheduleDraft.mockResolvedValue({ plan, issues: [] })
@@ -86,6 +88,7 @@ describe('combined scheduling workbench', () => {
       await flushPromises()
 
       expect(api.getCombinedSchedule).toHaveBeenCalledWith(weekStart)
+      expect(api.getScheduleHistoryAnalysis).toHaveBeenCalledWith(weekStart, 4)
       expect(wrapper.get('.global-scope').text()).toContain('本周将覆盖 2 个科室、3 位医生')
       expect(wrapper.get('.department-summary').text()).toContain('全科')
       expect(wrapper.get('.department-summary').text()).toContain('皮肤科')
@@ -120,6 +123,8 @@ describe('combined scheduling workbench', () => {
         rule_text: rule,
         rest_constraints: rest,
         preferences,
+        history_aware: true,
+        history_weeks: 4,
         locked_assignments: [{ ...supportSlot, department: '全科' }],
       })
 

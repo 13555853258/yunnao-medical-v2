@@ -50,6 +50,44 @@
           <h2 id="combined-rule-title">全院统一排班</h2>
           <span class="history-note">输入一条总规则生成全部科室，之后可拆分为各科室草稿分别调整。</span>
         </header>
+        <section class="demand-insight" aria-labelledby="demand-insight-title">
+          <header class="insight-heading">
+            <div>
+              <span class="ai-kicker">AI DEMAND FORECAST</span>
+              <h3 id="demand-insight-title">历史就诊分析与自适应优化</h3>
+              <p v-if="scheduleAnalysis">数据范围 {{ scheduleAnalysis.from }} 至 {{ scheduleAnalysis.to }}，来源为真实号源、预约与到诊记录。</p>
+              <p v-else>自动识别高峰时段和医生历史负载，为下一周排班提供可解释依据。</p>
+            </div>
+            <div class="insight-settings">
+              <label><span>回看</span><select v-model.number="historyWeeks" aria-label="历史分析周数" :disabled="analyticsLoading || busy !== ''"><option v-for="weeks in [2, 4, 6, 8, 12]" :key="weeks" :value="weeks">{{ weeks }} 周</option></select></label>
+              <el-checkbox v-model="historyAware" :disabled="busy !== ''">生成草稿时自动优化</el-checkbox>
+              <el-button text :loading="analyticsLoading" :disabled="busy !== ''" @click="loadAnalytics">刷新分析</el-button>
+            </div>
+          </header>
+          <p v-if="analyticsError" class="insight-error" role="alert">{{ analyticsError }}</p>
+          <div v-if="scheduleAnalysis" class="insight-metrics">
+            <article><span>历史预约</span><strong>{{ scheduleAnalysis.booked }}</strong><small>已发布号源 {{ scheduleAnalysis.scheduled_capacity }}</small></article>
+            <article><span>实际到诊</span><strong>{{ scheduleAnalysis.attended }}</strong><small>到诊率 {{ Math.round(scheduleAnalysis.attendance_rate * 1000) / 10 }}%</small></article>
+            <article><span>预约利用率</span><strong>{{ Math.round(scheduleAnalysis.utilization * 1000) / 10 }}%</strong><small>取消 {{ scheduleAnalysis.cancelled }} 人次</small></article>
+            <article class="metric-accent"><span>待优化时段</span><strong>{{ scheduleAnalysis.recommendations.length }}</strong><small>硬约束仍以管理员要求为准</small></article>
+          </div>
+          <div v-if="topDepartments.length" class="department-demand-grid">
+            <article v-for="item in topDepartments" :key="item.department" class="demand-card">
+              <div><strong>{{ item.department }}</strong><span>{{ Math.round(item.utilization * 100) }}%</span></div>
+              <div class="demand-track"><i :style="{ width: `${Math.min(100, Math.round(item.utilization * 100))}%` }" /></div>
+              <p>{{ item.recommendation }}</p>
+            </article>
+          </div>
+          <div v-if="topRecommendations.length" class="optimization-list">
+            <div class="optimization-title"><span class="ai-orbit">✦</span><strong>智能体将采用的优化依据</strong></div>
+            <article v-for="item in topRecommendations" :key="`${item.department}-${item.weekday}-${item.time_slot}`">
+              <span class="recommendation-level" :class="item.level.toLowerCase()">{{ item.level === 'HIGH' ? '增配' : '调减' }}</span>
+              <div><strong>{{ item.department }} · {{ item.weekday_label }}{{ item.time_slot === 'AM' ? '上午' : '下午' }}</strong><p>{{ item.reason }}</p></div>
+              <b>{{ item.current_doctors }} → {{ item.recommended_doctors }} 人</b>
+            </article>
+          </div>
+          <p v-else-if="scheduleAnalysis && !analyticsLoading" class="insight-empty">当前历史样本未发现明显供需失衡，智能体仍会结合医生实际接诊量进行工作量均衡。</p>
+        </section>
         <div class="rule-form">
           <p class="global-scope">本周将覆盖 {{ combinedDepartments.length }} 个科室、{{ combinedDoctorCount }} 位医生。</p>
           <ul class="department-summary" aria-label="参与排班的科室">
@@ -410,11 +448,13 @@ import { useScheduleDraftActions } from './schedule/useScheduleDraftActions'
 import { useCombinedScheduleActions } from './schedule/useCombinedScheduleActions'
 import { useScheduleRevisions } from './schedule/useScheduleRevisions'
 import { useScheduleNavigation } from './schedule/useScheduleNavigation'
+import { useScheduleAnalytics } from './schedule/useScheduleAnalytics'
 
 const base = useScheduleBase()
 const draft = useScheduleDraft(base)
 const viewState = useScheduleView(base, draft)
 const combined = useCombinedSchedule(base, viewState)
+const analytics = useScheduleAnalytics(base, combined)
 const guard = useScheduleGuard(base, draft, combined)
 const draftActions = useScheduleDraftActions(base, draft, viewState, guard)
 const combinedActions = useCombinedScheduleActions(base, combined, viewState)
@@ -440,9 +480,14 @@ const {
 const {
   combinedDepartments, combinedCandidates, combinedRuleText, maxConsecutiveWorkDays, minRestDaysPerWeek,
   balanceWeight, consecutiveWeight, combinedPlan, combinedLockedAssignments, combinedCanManage,
+  historyAware, historyWeeks,
   combinedDoctorCount, combinedPreferences, combinedLockConflict, combinedCanGenerate, combinedChanged,
   isCombinedSlotLocked, toggleCombinedSlotLock, departmentDoctorsFor, selectAllDepartments, applyCombinedPlan,
 } = combined
+const {
+  analysis: scheduleAnalysis, loading: analyticsLoading, error: analyticsError,
+  topDepartments, topRecommendations, load: loadAnalytics,
+} = analytics
 const { confirmDiscard, beforeUnload } = guard
 const { generateDraft, saveDraft } = draftActions
 const { generateCombinedDraft, publishCombinedDraft } = combinedActions
@@ -458,7 +503,7 @@ const {
 
 onMounted(() => {
   window.addEventListener('beforeunload', beforeUnload)
-  void loadSchedule()
+  void loadSchedule().then(() => { if (combinedMode.value) void loadAnalytics() })
 })
 onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
 </script>

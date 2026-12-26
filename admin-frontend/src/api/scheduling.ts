@@ -86,6 +86,67 @@ export interface CombinedScheduleReply {
   agent_summary?: string | null
 }
 
+export interface ScheduleHistoryPeriod {
+  weekday: number
+  weekday_label: string
+  time_slot: TimeSlot
+  scheduled_capacity: number
+  booked: number
+  attended: number
+  cancelled: number
+  utilization: number
+  average_doctors: number
+  recommended_doctors: number
+}
+
+export interface ScheduleHistoryDoctor {
+  doctor_id: string
+  doctor_name: string
+  scheduled_capacity: number
+  booked: number
+  attended: number
+  utilization: number
+}
+
+export interface ScheduleHistoryDepartment {
+  department: string
+  scheduled_capacity: number
+  booked: number
+  attended: number
+  cancelled: number
+  utilization: number
+  periods: ScheduleHistoryPeriod[]
+  doctors: ScheduleHistoryDoctor[]
+  recommendation: string
+}
+
+export interface ScheduleHistoryRecommendation {
+  level: 'HIGH' | 'LOW'
+  department: string
+  weekday: number
+  weekday_label: string
+  time_slot: TimeSlot
+  current_doctors: number
+  recommended_doctors: number
+  title: string
+  reason: string
+}
+
+export interface ScheduleHistoryAnalysis {
+  from: string
+  to: string
+  history_weeks: number
+  scheduled_capacity: number
+  booked: number
+  attended: number
+  cancelled: number
+  utilization: number
+  attendance_rate: number
+  departments: ScheduleHistoryDepartment[]
+  recommendations: ScheduleHistoryRecommendation[]
+  generated_at_ms: number
+}
+
 interface GatewayReply<T> {
   code: number
   msg: string
@@ -124,6 +185,8 @@ export interface CombinedDraftRequest {
   locked_assignments?: CombinedScheduleSlot[]
   rest_constraints: CombinedRestConstraints
   preferences: SchedulePreference[]
+  history_aware?: boolean
+  history_weeks?: number
 }
 
 interface RevisionRequest extends ScheduleScope {
@@ -174,6 +237,13 @@ export function getScheduleWeek(week_start: string) {
   return gateway(client.get<GatewayReply<ScheduleWeekReply>>(
     '/v1/admin/schedules',
     { headers: authorization(), params: { week_start } },
+  ))
+}
+
+export function getScheduleHistoryAnalysis(week_start: string, history_weeks = 4) {
+  return gateway(client.get<GatewayReply<ScheduleHistoryAnalysis>>(
+    '/v1/admin/schedules/analytics',
+    { headers: authorization(), params: { week_start, history_weeks } },
   ))
 }
 
