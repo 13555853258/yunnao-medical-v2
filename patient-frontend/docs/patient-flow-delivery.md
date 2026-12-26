@@ -6,7 +6,7 @@
 
 - 门诊：首页「就诊报到」→「挂号记录」→选择具体预约→核对报到窗口→确认本人已到院→提交成功或查询确认后显示候诊卡片。已报到记录分组展示，候诊时即可打开诊室导航，起点由患者选择。
 - 检查：沿用检查缴费、报告查询和首页的检查入口进入检查模式。算法当前项目为唯一报到对象；可选择或确认起点查看路线，也可直接扫描现场地点码。扫码后刷新方案，检查计划、版本、任务和地点是否变化，再精确匹配并提交到达。成功后显示本人候检状态，由科室回传受理和完成，随后按最新算法安排前往下一项。
-- 微信小程序使用 `uni.scanCode`。路线演示结束后提示「路线演示不代表实际到达」，询问是否扫码报到；确认后才打开摄像头，取消不扫码、不报到。保留直接扫码入口，不强制先播放路线。患者界面已移除「演示扫码」和自动生成地点内容的入口。H5 仅提示使用微信小程序扫码或联系工作人员。
+- 正式微信小程序报到使用 `uni.scanCode`。路线演示结束后提示「路线演示不代表实际到达」，询问是否扫码报到；确认后才打开摄像头，取消不扫码、不报到。保留直接扫码入口，不强制先播放路线。页面底部「重新开始」明确开启本地演示流程：可逐站提示演示报到成功并切换导航，但不写入后端到达、候检队列或检查状态；离开页面重新进入后重新读取后端状态。非演示的电脑端输入保留既有行为。详细交接见 [检查导航演示说明](exam-navigation-handoff.md)。
 
 ## 时间、二维码与状态依据
 
@@ -27,7 +27,8 @@
 | `src/pages/registrations/list.vue` | 展示已报到、今日待报到与其他预约分组，保持明确选择预约。 |
 | `src/pages/registrations/detail.vue` | 到院确认、提交前重查、超时查询恢复、立即候诊及及时刷新。 |
 | `src/features/exam-journey/arrival.ts` | 扫码解析、最新任务与地点比对、正式检查缴费校验、未知结果查询。 |
-| `src/pages/exam-journey/index.vue` | 微信扫码、播放结束询问扫码、地图独立降级、候检卡片，移除演示扫码、模拟位置报到及患者确认完成入口。 |
+| `src/pages/exam-journey/index.vue` | 保留正式扫码、播放结束询问扫码、地图独立降级和候检卡片；增加页面内临时演示模式入口与提示。 |
+| `src/pages/exam-journey/useExamArrivalFlow.ts` | 正式扫码核对与提交；单独处理只在当前页面生效的演示报到和下一站切换。 |
 | `src/pages/exam-journey/useVoiceNavigation.ts` | 移除已取消的模拟位置签到提醒依赖，继续复用语音起点选择。 |
 | `src/pages/exam-journey/exam-journey.css` | 删除本次移除的签到弹层样式。 |
 | `src/components/AppointmentQueueCard.vue` | 共用门诊和检查的候诊呈现，缺数据提示及刷新失败提示。 |
@@ -36,7 +37,7 @@
 | `src/features/visit-guidance/visit-guidance-actions.ts` | 检查主入口保持检查模式和算法顺序，避免进入任意目的地常规导航。 |
 | `src/tests/checkInHours.test.ts`、`src/tests/examArrival.test.ts`、`src/tests/registrationCheckIn.test.ts` | 新增时间边界、扫码版本围栏与门诊确认/恢复用例。 |
 | 既有挂号、候诊卡片、检查页及首页引导测试 | 将模拟位置签到预期替换为扫码预期，覆盖旧流程兼容。 |
-| `README.md`、`docs/exam-journey.md`、`docs/exam-journey-login.md`、本文 | 同步使用方式、能力边界与验证结果。 |
+| `README.md`、`docs/exam-journey.md`、`docs/exam-journey-login.md`、`docs/exam-navigation-handoff.md`、本文 | 同步使用方式、能力边界与验证结果。 |
 
 ## 验证与待联调项
 

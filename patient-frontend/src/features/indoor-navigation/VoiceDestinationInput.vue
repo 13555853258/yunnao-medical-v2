@@ -86,6 +86,18 @@ function cancelPending() {
   pendingRole.value = undefined
 }
 
+function isUnreliableTranscript(text: string) {
+  const normalized = text.normalize('NFKC').replace(/[\s，。！？、,.!?：:；;]+/g, '')
+  if ([...normalized].length > 100) return true
+  for (let width = 2; width <= Math.min(12, Math.floor(normalized.length / 3)); width++) {
+    for (let start = 0; start + width * 3 <= normalized.length; start++) {
+      const phrase = normalized.slice(start, start + width)
+      if (normalized.slice(start, start + width * 3) === phrase.repeat(3)) return true
+    }
+  }
+  return false
+}
+
 async function begin(event: Touch) {
   if (!available || props.disabled || preparing.value || recording.value || transcribing.value) return
   cancelCapture()
@@ -148,6 +160,13 @@ function finish() {
 }
 function cancelTouch() { capture?.cancel() }
 function receiveText(text: string, catalog: NavigationDirectory) {
+  if (isUnreliableTranscript(text)) {
+    transcript.value = ''
+    pendingRole.value = expectingOrigin.value ? 'origin' : undefined
+    notice.value = '没有听清有效语音，请在安静环境下重新录制，或手动选择。'
+    showFallback.value = true
+    return
+  }
   const intent = parseVoiceNavigation(text, expectingOrigin.value)
   directory.value = catalog
   candidates.value = []

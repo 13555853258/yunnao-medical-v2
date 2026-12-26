@@ -21,21 +21,21 @@
     <text v-else-if="!isCompleted" class="queue-tip">{{ tip }}</text>
 
     <view v-if="showWaitingMetrics" class="queue-metrics">
-      <view>
+      <view v-if="queue.queue_no != null">
         <text class="metric-label">候诊号</text>
-        <text class="metric-value">{{ queue.queue_no || '暂不可用' }}</text>
+        <text class="metric-value">{{ queue.queue_no }}</text>
       </view>
-      <view>
+      <view v-if="queue.current_no != null">
         <text class="metric-label">当前号</text>
-        <text class="metric-value">{{ queue.current_no || (kind === 'exam' ? '暂不可用' : '更新中') }}</text>
+        <text class="metric-value">{{ queue.current_no }}</text>
       </view>
-      <view>
+      <view v-if="queue.ahead_count != null">
         <text class="metric-label">前方人数</text>
-        <text class="metric-value">{{ queue.ahead_count != null ? queue.ahead_count + ' 人' : '暂不可用' }}</text>
+        <text class="metric-value">{{ queue.ahead_count }} 人</text>
       </view>
-      <view>
+      <view v-if="queue.estimated_minutes != null">
         <text class="metric-label">预计等待</text>
-        <text class="metric-value">{{ queue.estimated_minutes != null ? '约 ' + queue.estimated_minutes + ' 分钟' : '暂不可用' }}</text>
+        <text class="metric-value">约 {{ queue.estimated_minutes }} 分钟</text>
       </view>
       <view v-if="queue.my_position != null"><text class="metric-label">我的候检位置</text><text class="metric-value">第 {{ queue.my_position }} 位</text></view>
       <view v-if="queue.waiting_count != null"><text class="metric-label">候检人数</text><text class="metric-value">{{ queue.waiting_count }}</text></view>
@@ -51,8 +51,8 @@
       class="queue-action"
       :url="kind === 'exam' ? examJourneyUrl() : examJourneyUrl(queue.location_id)"
       hover-class="queue-action-hover"
-    >{{ kind === 'exam' ? '前往当前检查' : '前往科室' }}</navigator>
-    <text v-else-if="!isCompleted" class="queue-tip">地点信息暂不可用，请稍后刷新。</text>
+    >前往科室</navigator>
+    <text v-else-if="kind !== 'exam' && !isCompleted" class="queue-tip">地点信息暂不可用，请稍后刷新。</text>
     <text v-if="error" class="queue-tip warning">刷新失败：{{ error }}，以上为上次查询结果。</text>
     <text v-if="showWaitingDetail" class="queue-privacy">仅展示您的候诊信息，请以现场叫号为准。</text>
   </view>
@@ -78,7 +78,7 @@ const isConsulting = computed(() => props.queue?.queue_status === 'IN_PROGRESS')
 const showWaitingDetail = computed(() => !isCompleted.value && !isConsulting.value)
 const showWaitingMetrics = computed(() => showWaitingDetail.value)
 const showQueueNumber = computed(() => showWaitingDetail.value)
-const showLocationNavigation = computed(() => !isCompleted.value && Boolean(props.queue?.location_id))
+const showLocationNavigation = computed(() => props.kind !== 'exam' && !isCompleted.value && Boolean(props.queue?.location_id))
 
 const kicker = computed(() => showWaitingDetail.value ? '实时叫号' : '就诊状态')
 

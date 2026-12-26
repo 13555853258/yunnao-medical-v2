@@ -72,6 +72,15 @@ export function useVoiceNavigation(options: VoiceNavigationOptions) {
   async function applyVoiceOrigin(id: string, directory: NavigationDirectory) {
     if (!directory.locations.some(location => location.id === id)) return
     if (navigationMode.value === 'exam') return applyExamOrigin(id)
+    if (normalTargetId.value) {
+      const location = directory.locations.find(item => item.id === id)!
+      setNavigationMode('normal')
+      options.normalNavigation.selectNormalStart(id)
+      simulator.prepare()
+      simulationStarted.value = simulationEnded.value = false
+      voiceNavigationNotice.value = `已选择${location.name}作为出发地，请点击“规划回诊路线”。`
+      return
+    }
     const targetId = voiceTargetId.value
     const context = await prepareVoiceNavigation()
     if (!context) return

@@ -28,9 +28,9 @@ describe('AppointmentQueueCard 状态展示', () => {
     expect(text).toContain('请以现场叫号为准')
   })
 
-  it('候诊中缺少当前号时仍显示更新中', () => {
+  it('候诊中缺少当前号时不展示空字段', () => {
     const wrapper = mountCard({ ...baseQueue, current_no: null })
-    expect(wrapper.text()).toContain('更新中')
+    expect(wrapper.text()).not.toContain('当前号')
   })
 
   it('叫号中保留立即前往提示', () => {
@@ -73,10 +73,17 @@ describe('AppointmentQueueCard 状态展示', () => {
     const wrapper = mount(AppointmentQueueCard, { props: { kind: 'exam', queue: { queue_status: 'WAITING', location_id: 'blood', location_name: '采血处', my_position: 3 }, error: '离线' } })
     expect(wrapper.text()).toContain('候检中')
     expect(wrapper.text()).toContain('第 3 位')
-    expect(wrapper.text()).toContain('暂不可用')
+    expect(wrapper.text()).not.toContain('暂不可用')
     expect(wrapper.text()).not.toContain('2 人')
     expect(wrapper.text()).not.toContain('NaN')
     expect(wrapper.text()).toContain('以上为上次查询结果')
-    expect(wrapper.get('navigator').attributes('url')).toBe('/pages/exam-journey/index?mode=exam')
+    expect(wrapper.find('navigator').exists()).toBe(false)
+  })
+
+  it('检查候检卡片只展示队列信息，不提供重复前往按钮', () => {
+    const wrapper = mount(AppointmentQueueCard, { props: { kind: 'exam', queue: { queue_status: 'WAITING', location_id: 'blood', location_name: '采血处', my_position: 3 } } })
+    expect(wrapper.text()).toContain('采血处')
+    expect(wrapper.find('navigator').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('前往当前检查')
   })
 })

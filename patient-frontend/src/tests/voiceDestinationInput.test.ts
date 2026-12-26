@@ -123,6 +123,17 @@ describe('press to speak destination input', () => {
     expect(page.emitted('manual')).toHaveLength(1)
     page.unmount()
   })
+  it('rejects repeated hallucinated place names instead of offering a false match', async () => {
+    vi.mocked(transcribeNavigationAudio).mockResolvedValue('急诊室，急诊室，急诊室，急诊室，急诊室，急诊室，急诊室')
+    const page = open(); await say(page)
+    expect(page.text()).toContain('没有听清有效语音')
+    expect(page.text()).not.toContain('您说：')
+    expect(page.find('.voice-candidates').exists()).toBe(false)
+    expect(page.find('.voice-confirm').exists()).toBe(false)
+    expect(page.emitted('origin')).toBeUndefined()
+    expect(page.emitted('route')).toBeUndefined()
+    page.unmount()
+  })
   it('shows an error on permission denial and recovers for another recording', async () => {
     recorder.start.mockImplementationOnce(() => failed())
     const page = open(); await press(page); await flushPromises()

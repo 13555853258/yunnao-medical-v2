@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-12-25T01:00:00Z'))
-  Object.assign(uni, { pageScrollTo: vi.fn(), showModal: vi.fn() })
+  Object.assign(uni, { pageScrollTo: vi.fn(), showModal: vi.fn(), getSystemInfoSync: () => ({ platform: 'ios' }) })
   mapActions.setDestination.mockReturnValue(true)
   mapActions.setOrigin.mockReturnValue(true)
   vi.mocked(uni.getStorageSync).mockReturnValue('patient-session')
@@ -114,9 +114,14 @@ describe('patient journey experience', () => {
     page.unmount()
   })
 
-  it('restarts only after confirmation and only when the backend allows it',async()=>{
-    const state={status:'EMPTY' as const,can_restart:true,current_location:'',current_location_name:'',locations:[],plan:null,current_task:null,tasks:[],queue:null}
-    vi.mocked(api.getJourney).mockResolvedValue(state);vi.mocked(api.restartJourney).mockResolvedValue(state)
+  it('restarts into a page-local demo, simulates each report and reloads backend state after leaving',async()=>{
+    vi.setSystemTime(new Date('2026-12-25T18:00:00+08:00'))
+    const first={task_id:'EXAM_DEMO_CT',source_system:'triage-demo',is_formal:false,is_demo:true,exam_item_id:'CT',room_id:'ct'}
+    const second={task_id:'EXAM_DEMO_US',source_system:'triage-demo',is_formal:false,is_demo:true,exam_item_id:'US',room_id:'us'}
+    const demo={status:'ACTIVE' as const,can_restart:true,current_location:'lobby',current_location_name:'大厅',locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'ct',name:'CT室',floor:1,x:1,z:1},{id:'us',name:'超声室',floor:2,x:2,z:2}],plan:{plan_id:'DEMO',revision:1,exam_sequence:[first,second]},current_task:{...first,exam_name:'CT检查',room_name:'CT室'},tasks:[{...first,exam_name:'CT检查',status:'COMPLETED'},{...second,exam_name:'超声检查',status:'PENDING'}],queue:null}
+    const live={...demo,can_restart:false,current_task:{...first,exam_name:'CT检查',room_name:'CT室',arrived_at_ms:null},tasks:[{...first,exam_name:'CT检查',status:'PENDING'},{...second,exam_name:'超声检查',status:'PENDING'}]}
+    vi.mocked(api.getJourney).mockResolvedValueOnce(demo).mockResolvedValue(live)
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
     const modal=vi.fn();Object.assign(uni,{showModal:modal})
     const page=mount(Page);hooks.show?.();await flushPromises()
     const restart=page.findAll('button').find(button=>button.text()==='重新开始')!
@@ -126,7 +131,23 @@ describe('patient journey experience', () => {
     modal.mock.calls[0][0].success({confirm:false});await flushPromises()
     expect(api.restartJourney).not.toHaveBeenCalled()
     await restart.trigger('tap');modal.mock.calls[1][0].success({confirm:true});await flushPromises()
-    expect(api.restartJourney).toHaveBeenCalledOnce()
+    expect(api.restartJourney).not.toHaveBeenCalled()
+    expect(page.text()).toContain('演示模式')
+    await page.findAll('button').find(button=>button.text()==='演示报到')!.trigger('tap');await flushPromises()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    expect(uni.chooseImage).not.toHaveBeenCalled()
+    expect(uni.showToast).toHaveBeenCalledWith({title:'演示报到成功'})
+    expect(page.text()).toContain('演示报到成功')
+    expect(page.text()).toContain('下一站导航：超声检查')
+    expect(page.text()).not.toContain('已加入')
+    expect(page.findComponent({name:'AppointmentQueueCard'}).exists()).toBe(false)
+    await page.findAll('button').find(button=>button.text()==='模拟到达下一站')!.trigger('tap');await flushPromises()
+    await page.findAll('button').find(button=>button.text()==='演示报到')!.trigger('tap');await flushPromises()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    expect(page.text()).toContain('演示路线已完成')
+    hooks.hide?.();hooks.show?.();await flushPromises()
+    expect(page.text()).not.toContain('演示模式')
+    expect(page.text()).toContain('前往检查室')
     expect(page.find('.persistent-map').exists()).toBe(true)
     page.unmount()
   })
@@ -195,10 +216,15 @@ describe('patient journey experience', () => {
 
   it('keeps return navigation for a completed formal journey without tasks and hides reset',async()=>{
     vi.mocked(api.getJourney).mockResolvedValue({status:'COMPLETED',can_restart:true,current_location:'lobby',current_location_name:'大厅',return_location_id:'DOC_1',return_location_name:'呼吸内科诊室',locations:[],plan:null,current_task:null,tasks:[],queue:null})
+    vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({locations:[{id:'DOC_1',name:'呼吸内科诊室',floor:1,x:1,z:1}],navigation_cost_version:'nav-v1'})
     const page=mount(Page);hooks.show?.();await flushPromises()
     expect(page.text()).toContain('请按医嘱返回诊室复诊')
     expect(page.text()).toContain('回诊导航')
     expect(page.text()).not.toContain('重新开始')
+    await page.findAll('button').find(button => button.text() === '回诊导航')!.trigger('tap')
+    await flushPromises()
+    expect(page.findComponent({ name: 'VoiceDestinationInput' }).props('context')).toBe('normal')
+    expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#normal-target-panel', duration: 300 })
     page.unmount()
   })
 
@@ -266,8 +292,8 @@ describe('patient journey experience', () => {
   })
 
   it('supports a normal-mode return target without loading the examination journey',async()=>{
-    vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'demo-1-10',name:'呼吸内科诊室',floor:1,x:1,z:1}],navigation_cost_version:'nav-v2'})
-    vi.mocked(navigationApi.getNavigationPath).mockResolvedValue({points:[{floor:1,x:0,z:0},{floor:1,x:1,z:1}],steps:[],walking:10})
+    vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'demo-1-10',name:'呼吸内科诊室',floor:1,x:10,z:0}],navigation_cost_version:'nav-v2'})
+    vi.mocked(navigationApi.getNavigationPath).mockResolvedValue({points:[{floor:1,x:0,z:0},{floor:1,x:10,z:0}],steps:[{kind:'walk',from:1,to:1,name:'呼吸内科诊室',distance:10,endIndex:1}],walking:10})
     const page=mount(Page)
     hooks.load?.({mode:'normal',target:'demo-1-10'});hooks.show?.();await flushPromises()
     expect(api.getJourney).not.toHaveBeenCalled()
@@ -275,13 +301,21 @@ describe('patient journey experience', () => {
     expect(page.text()).toContain('呼吸内科诊室')
     await page.find('button.location').trigger('tap')
     await page.find('.location-result').trigger('tap')
-    await page.findAll('button').find(button=>button.text()==='规划回诊路线')!.trigger('tap')
+    await flushPromises()
+    expect(navigationApi.getNavigationPath).not.toHaveBeenCalled()
+    expect(uni.pageScrollTo).not.toHaveBeenCalled()
+    await page.findAll('button').find(button => button.text() === '规划回诊路线')!.trigger('tap')
     await flushPromises()
     expect(navigationApi.getNavigationPath).toHaveBeenCalledWith('lobby','demo-1-10','nav-v2')
+    expect(page.text()).toContain('当前位置：大厅')
+    expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#journey-navigation-map', duration: 300 })
     const map = page.findComponent({ name: 'IndoorNavigation' })
     expect(map.props('simulationDisabled')).toBe(false)
     map.vm.$emit('restart-simulation'); await flushPromises()
     expect(map.props('simulationStarted')).toBe(true)
+    await vi.advanceTimersByTimeAsync(500)
+    await flushPromises()
+    expect(map.props('examProgress')).toBeGreaterThan(0)
     expect(api.startJourney).not.toHaveBeenCalled()
     expect(api.taskAction).not.toHaveBeenCalled()
     page.unmount()
@@ -312,10 +346,12 @@ describe('扫码报到与路线演示分离', () => {
   const path = { points: [{ floor: 1, x: 0, z: 0 }, { floor: 1, x: 10, z: 0 }], steps: [], walking: 10 }
   const button = (page: ReturnType<typeof mount>, text: string) => page.findAll('button').find(button => button.text() === text)!
   const scanner = vi.fn()
+  const imagePicker = vi.fn()
   async function open() { const page = mount(Page); hooks.show?.(); await flushPromises(); return page }
   beforeEach(() => {
-    Object.assign(uni, { scanCode: scanner })
+    Object.assign(uni, { scanCode: scanner, chooseImage: imagePicker })
     scanner.mockReset().mockImplementation(options => options.success({ result: 'ct' }))
+    imagePicker.mockReset().mockImplementation(options => options.success({ tempFilePaths: ['demo.jpg'], tempFiles: [] }))
     vi.mocked(api.getJourney).mockResolvedValue(state())
     vi.mocked(api.getExamPath).mockResolvedValue(path)
     vi.mocked(api.taskAction).mockResolvedValue(state(true))
@@ -326,9 +362,105 @@ describe('扫码报到与路线演示分离', () => {
     expect(scanner).toHaveBeenCalledOnce()
     expect(api.taskAction).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'arrivals', expect.any(String))
     expect(page.text()).toContain('第 4 位')
-    expect(page.text()).toContain('暂不可用')
+    expect(page.text()).not.toContain('暂不可用')
     expect(page.text()).not.toContain('我已完成这项检查')
     expect(page.text()).not.toContain('我已到达，扫码报到')
+    page.unmount()
+  })
+  it('报到成功后保留当前候检队列，并把路线切到下一项', async () => {
+    const before = {
+      ...state(),
+      locations: [...state().locations, { id: 'us', name: '超声检查', floor: 2, x: 20, z: 0 }],
+      plan: { plan_id: 'P1', revision: 1, exam_sequence: [
+        { task_id: 'T1', exam_item_id: 'CT', room_id: 'ct' },
+        { task_id: 'T2', exam_item_id: 'US', room_id: 'us' },
+      ] },
+      tasks: [
+        { task_id: 'T1', exam_item_id: 'CT', exam_name: 'CT检查', status: 'PENDING' },
+        { task_id: 'T2', exam_item_id: 'US', exam_name: '超声检查', status: 'PENDING' },
+      ],
+    }
+    const arrived = { ...before, current_task: { ...before.current_task!, arrived_at_ms: 1234 } }
+    vi.mocked(api.getJourney).mockResolvedValue(before)
+    vi.mocked(api.taskAction).mockResolvedValue(arrived)
+    const page = await open()
+    await button(page, '我已到达，扫码报到').trigger('tap'); await flushPromises()
+    expect(api.taskAction).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'arrivals', expect.any(String))
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '报到成功' })
+    expect(page.text()).toContain('报到成功，已加入CT室候检队列')
+    expect(page.text()).toContain('下一站导航：超声检查')
+    expect(page.text()).toContain('CT室候检中')
+    expect(page.find('.destination').text()).toBe('超声检查')
+    expect(page.text()).toContain('超声检查下一站导航')
+    expect(page.text()).not.toContain('当前号')
+    expect(page.text()).not.toContain('前方人数')
+    expect(page.text()).not.toContain('预计等待')
+    expect(page.findComponent({ name: 'IndoorNavigation' }).props('examTarget')).toBe('us')
+    page.findComponent({ name: 'IndoorNavigation' }).vm.$emit('restart-simulation')
+    await flushPromises()
+    expect(page.findComponent({ name: 'IndoorNavigation' }).props('simulationStarted')).toBe(true)
+    expect(page.findAll('button').some(item => item.text() === '我已到达，扫码报到')).toBe(false)
+    page.unmount()
+  })
+  it.each(['devtools', 'windows'])('电脑端打开图片选择器后按当前地点模拟扫码报到 (%s)', async platform => {
+    Object.assign(uni, { getSystemInfoSync: () => ({ platform }) })
+    const page = await open()
+    const desktopButton = button(page, '我已到达，扫码报到')
+    expect(desktopButton.exists()).toBe(true)
+    await desktopButton.trigger('tap'); await flushPromises()
+    expect(uni.showModal).not.toHaveBeenCalled()
+    expect(imagePicker).toHaveBeenCalledOnce()
+    expect(api.taskAction).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'arrivals', expect.any(String))
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '报到成功' })
+    expect(page.text()).toContain('第 4 位')
+    expect(page.text()).not.toContain('我已到达，扫码报到')
+    page.unmount()
+  })
+  it('电脑端取消图片选择器也按当前地点调用后端报到', async () => {
+    Object.assign(uni, { getSystemInfoSync: () => ({ platform: 'windows' }) })
+    imagePicker.mockImplementation(options => options.fail({ errMsg: 'chooseImage:fail cancel' }))
+    const page = await open()
+    await button(page, '我已到达，扫码报到').trigger('tap'); await flushPromises()
+    expect(imagePicker).toHaveBeenCalledOnce()
+    expect(api.taskAction).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'arrivals', expect.any(String))
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '报到成功' })
+    page.unmount()
+  })
+  it('电脑端关闭图片选择器触发 complete 时也继续报到', async () => {
+    Object.assign(uni, { getSystemInfoSync: () => ({ platform: 'devtools' }) })
+    imagePicker.mockImplementation(options => options.complete?.({ errMsg: 'chooseImage:fail cancel' }))
+    const page = await open()
+    await button(page, '我已到达，扫码报到').trigger('tap')
+    expect(button(page, '正在处理…').exists()).toBe(true)
+    await flushPromises()
+    expect(api.taskAction).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'arrivals', expect.any(String))
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '报到成功' })
+    page.unmount()
+  })
+  it('电脑端图片选择器期间触发页面隐藏，关闭后仍提交报到', async () => {
+    Object.assign(uni, { getSystemInfoSync: () => ({ platform: 'devtools' }) })
+    let picker: any
+    imagePicker.mockImplementation(options => { picker = options })
+    const page = await open()
+    await button(page, '我已到达，扫码报到').trigger('tap'); await flushPromises()
+    hooks.hide?.()
+    picker.fail({ errMsg: 'chooseImage:fail cancel' })
+    await flushPromises()
+    expect(api.taskAction).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'arrivals', expect.any(String))
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '报到成功' })
+    vi.mocked(api.getJourney).mockResolvedValue(state(true))
+    hooks.show?.(); await flushPromises()
+    expect(page.text()).toContain('报到成功')
+    page.unmount()
+  })
+  it('电脑模拟报到窗口关闭时说明原因，不会静默无响应', async () => {
+    vi.setSystemTime(new Date('2026-12-25T17:00:00+08:00'))
+    Object.assign(uni, { getSystemInfoSync: () => ({ platform: 'devtools' }) })
+    const page = await open()
+    await button(page, '我已到达，扫码报到').trigger('tap'); await flushPromises()
+    expect(page.text()).toContain('医院自助报到开放时间为 08:00—17:00')
+    expect(scanner).not.toHaveBeenCalled()
+    expect(api.taskAction).not.toHaveBeenCalled()
     page.unmount()
   })
   async function playToEnd(page: ReturnType<typeof mount>) {
@@ -460,7 +592,7 @@ describe('扫码报到与路线演示分离', () => {
     vi.mocked(api.taskAction).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     const page = await open()
     await button(page, '我已到达，扫码报到').trigger('tap'); await flushPromises()
-    await button(page, '我已到达，扫码报到').trigger('tap'); await flushPromises()
+    expect(button(page, '正在提交报到…').attributes('disabled')).toBeDefined()
     expect(api.taskAction).toHaveBeenCalledOnce()
     finish(state(true)); await flushPromises()
     page.unmount()
@@ -554,6 +686,25 @@ describe('voice origin and confirmed route integration', () => {
   const active = { ...pending, status: 'ACTIVE' as const, current_location: 'ct', current_location_name: 'CT检查',
     plan: { plan_id: 'P1', revision: 1, exam_sequence: [task], navigation_cost_version: 'exam-v1' }, current_task: task }
   const examPath = { points: [{ floor: 1, x: 0, z: 0 }, { floor: 2, x: 2, z: 2 }], steps: [], walking: 10 }
+  it('keeps the appointment clinic target until the patient taps plan, then scrolls to the map', async () => {
+    const returnRoom = { id: 'return-room', name: '皮肤科诊室', floor: 1, x: 8, z: 8 }
+    const locations = [...directory.locations, returnRoom]
+    vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({ locations, navigation_cost_version: 'nav-v1' })
+    vi.mocked(navigationApi.getNavigationPath).mockResolvedValue(examPath)
+    const page = mount(Page)
+    hooks.load?.({ mode: 'normal', target: returnRoom.id }); hooks.show?.(); await flushPromises()
+    page.findComponent({ name: 'VoiceDestinationInput' }).vm.$emit('origin', 'blood', { locations, navigation_cost_version: 'nav-v1' })
+    await flushPromises()
+    expect(page.find('.normal-target-panel').exists()).toBe(true)
+    expect(page.text()).toContain('当前位置：采血处')
+    expect(navigationApi.getNavigationPath).not.toHaveBeenCalled()
+    expect(uni.pageScrollTo).not.toHaveBeenCalled()
+    await page.findAll('button').find(button => button.text() === '规划回诊路线')!.trigger('tap')
+    await flushPromises()
+    expect(navigationApi.getNavigationPath).toHaveBeenCalledWith('blood', 'return-room', 'nav-v1')
+    expect(uni.pageScrollTo).toHaveBeenCalledWith({ selector: '#journey-navigation-map', duration: 300 })
+    page.unmount()
+  })
   it('fills the examination origin while retaining the examination workflow and its destination', async () => {
     vi.mocked(api.getJourney).mockResolvedValue(pending)
     const page = mount(Page); hooks.show?.(); await flushPromises()
