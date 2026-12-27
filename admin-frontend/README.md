@@ -34,3 +34,14 @@ API 契约和环境配置见当前后端分支的 [OpenAPI](../../backend/docs/a
 管理端「问答质量」位于 /qa-quality。科室推荐情况包含患者就诊后反馈数和合适率。
 
 管理端「药品知识库」位于 /medicine-knowledge。管理员可单条录入或导入 UTF-8 CSV，核对资料后直接发布到患者端，不依赖医生端审核。患者端拍照识别可使用后端本地 OCR 或视觉模型。识别服务未配置时，患者可直接搜索药名。
+
+## 住院授权与受控运维
+
+管理端顶栏新增「住院授权」页面（`/inpatient-admin`），用于住院病历模块常见的受控运维操作：
+
+- 管理令牌 `AdminToken` 仅在页面内存中输入和使用，不写入 `localStorage`、`sessionStorage` 或其他前端存储；刷新页面即清除。
+- 「医生-病区授权」调用 `POST /admin/medical-record-assistant/doctor-ward-assignments`，支持 ATTENDING/COVERING/CONSULTANT 角色、启停、生效/失效时间与原因。
+- 「医生-患者授权」调用 `POST /admin/medical-record-assistant/doctor-patient-grants`，支持启停、失效时间与原因。
+- 「重建归档检索索引」调用 `POST /admin/medical-record-assistant/archive-search-index/rebuild`。
+- 写请求强制携带 `X-Request-ID`，网络失败自动用同一编号重试一次；失败保留请求编号，页面再次提交会复用同一编号。
+- 开发/预览 Vite 已增加 `/admin` 代理到 `VITE_GATEWAY_URL`（默认 `http://127.0.0.1:8080`）；生产部署需为管理端配置 `/admin` 与 `/v1` 同源反向代理。管理令牌由部署环境提供，不得进入患者端或医生端构建产物。

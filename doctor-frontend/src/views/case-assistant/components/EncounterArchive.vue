@@ -164,11 +164,13 @@ import {
   prettyJsonText,
   shortHash
 } from '@/utils/caseAssistant'
+import { useCaseAssistantStore } from '@/stores/caseAssistant'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
 })
 const emit = defineEmits(['status-changed'])
+const store = useCaseAssistantStore()
 
 const archive = ref(null)
 const archiveLoading = ref(false)
@@ -187,6 +189,54 @@ const downloadingId = ref('')
 const timers = new Map()
 const attempts = new Map()
 let disposed = false
+
+const EXPORT_PERSIST_FIELDS = [
+  'task_id', 'archive_id', 'export_kind', 'status', 'error_code', 'file_name',
+  'content_type', 'content_size', 'content_hash', 'created_at_ms', 'completed_at_ms'
+]
+
+function exportStorageKey() {
+  return `case_assistant_export_tasks_v1:${store.doctorId || 'anonymous'}:${props.encounter?.encounter_no || ''}`
+}
+
+function persistExportTasks() {
+  try {
+    const items = exportTasks.value
+      .filter((task) => task?.task_id)
+      .map((task) => {
+        const item = {}
+        EXPORT_PERSIST_FIELDS.forEach((field) => {
+          if (task[field] !== undefined && task[field] !== null) item[field] = task[field]
+        })
+        return item
+      })
+    if (items.length) localStorage.setItem(exportStorageKey(), JSON.stringify(items))
+    else localStorage.removeItem(exportStorageKey())
+  } catch {
+    // 本地存储不可用时仅保留当前会话任务
+  }
+}
+
+function restoreExportTasks() {
+  try {
+    const raw = localStorage.getItem(exportStorageKey())
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item) => item && typeof item.task_id === 'string' && item.task_id)
+  } catch {
+    return []
+  }
+}
+
+function resumePersistedPolls() {
+  for (const task of exportTasks.value) {
+    if (['PENDING', 'PROCESSING'].includes(task.status)) {
+      attempts.set(task.task_id, 0)
+      scheduleExportPoll(task.task_id)
+    }
+  }
+}
 
 function formatSize(size) {
   const num = Number(size)
@@ -229,6 +279,7 @@ function updateExportTask(task) {
   } else {
     exportTasks.value = [task, ...exportTasks.value]
   }
+  persistExportTasks()
 }
 
 function stopExportPoll(taskId) {
@@ -382,15 +433,20 @@ watch(
     archiveError.value = ''
     archiveFormError.value = ''
     archiveDialogVisible.value = false
-    exportTasks.value = []
+    exportTasks.value = restoreExportTasks()
     exportError.value = ''
     exportCreating.value = false
     downloadingId.value = ''
+    resumePersistedPolls()
     loadArchive()
   }
 )
 
-onMounted(loadArchive)
+onMounted(() => {
+  exportTasks.value = restoreExportTasks()
+  resumePersistedPolls()
+  loadArchive()
+})
 onBeforeUnmount(() => {
   disposed = true
   timers.forEach((timer) => clearTimeout(timer))

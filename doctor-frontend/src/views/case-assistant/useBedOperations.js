@@ -41,6 +41,10 @@ export function useBedOperations() {
   }
   watch(waitPage, loadWaitlist)
   watch(waitLimit, () => (waitPage.value === 1 ? loadWaitlist() : (waitPage.value = 1)))
+  function searchWaitlist() {
+    if (waitPage.value === 1) loadWaitlist()
+    else waitPage.value = 1
+  }
 
   // 床位清洁任务
   const cleanStatus = ref('')
@@ -80,6 +84,10 @@ export function useBedOperations() {
   }
   watch(cleanPage, loadCleaningTasks)
   watch(cleanLimit, () => (cleanPage.value === 1 ? loadCleaningTasks() : (cleanPage.value = 1)))
+  function searchCleaning() {
+    if (cleanPage.value === 1) loadCleaningTasks()
+    else cleanPage.value = 1
+  }
 
   function openComplete(task) {
     completeTarget.value = task
@@ -179,6 +187,7 @@ export function useBedOperations() {
     waitLoading,
     waitError,
     loadWaitlist,
+    searchWaitlist,
     cleanStatus,
     cleanWard,
     cleanPage,
@@ -187,6 +196,7 @@ export function useBedOperations() {
     cleanLoading,
     cleanError,
     loadCleaningTasks,
+    searchCleaning,
     completeVisible,
     completing,
     completeError,

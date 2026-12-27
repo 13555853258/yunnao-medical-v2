@@ -212,7 +212,6 @@ async function loadPlans() {
 }
 
 function joinJsonList(raw) {
-  const parsed = parseJsonObject({ raw }, {})
   let value = raw
   try {
     value = JSON.parse(raw || '[]')
@@ -220,7 +219,7 @@ function joinJsonList(raw) {
     value = raw
   }
   if (Array.isArray(value)) {
-    return value.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join('；') || (parsed ? '—' : '—')
+    return value.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join('；') || '—'
   }
   return value ? String(value) : '—'
 }

@@ -8,10 +8,10 @@
     <el-tabs v-model="activeInner" @tab-change="onInnerTabChange">
       <el-tab-pane label="床位等待队列" name="waitlist">
         <div class="ca-toolbar">
-          <el-select v-model="waitWard" clearable placeholder="全部病区" style="width: 190px" @change="waitPage = 1; loadWaitlist()">
+          <el-select v-model="waitWard" clearable placeholder="全部病区" style="width: 190px" @change="searchWaitlist">
             <el-option v-for="ward in wards" :key="ward.ward_id" :label="ward.name" :value="ward.ward_id" />
           </el-select>
-          <el-select v-model="waitStatus" clearable placeholder="全部状态" style="width: 150px" @change="waitPage = 1; loadWaitlist()">
+          <el-select v-model="waitStatus" clearable placeholder="全部状态" style="width: 150px" @change="searchWaitlist">
             <el-option v-for="(label, value) in WAITLIST_STATUS_LABELS" :key="value" :label="label" :value="value" />
           </el-select>
           <el-button :loading="waitLoading" @click="loadWaitlist">刷新</el-button>
@@ -55,10 +55,10 @@
 
       <el-tab-pane label="床位清洁任务" name="cleaning">
         <div class="ca-toolbar">
-          <el-select v-model="cleanWard" clearable placeholder="全部病区" style="width: 190px" @change="cleanPage = 1; loadCleaningTasks()">
+          <el-select v-model="cleanWard" clearable placeholder="全部病区" style="width: 190px" @change="searchCleaning">
             <el-option v-for="ward in wards" :key="ward.ward_id" :label="ward.name" :value="ward.ward_id" />
           </el-select>
-          <el-select v-model="cleanStatus" clearable placeholder="全部状态" style="width: 150px" @change="cleanPage = 1; loadCleaningTasks()">
+          <el-select v-model="cleanStatus" clearable placeholder="全部状态" style="width: 150px" @change="searchCleaning">
             <el-option v-for="(label, value) in CLEANING_STATUS_LABELS" :key="value" :label="label" :value="value" />
           </el-select>
           <el-button :loading="cleanLoading" @click="loadCleaningTasks">刷新</el-button>
@@ -188,8 +188,8 @@ const props = defineProps({
 
 const activeInner = ref('waitlist')
 const {
-  waitStatus, waitWard, waitPage, waitLimit, waitEntries, waitLoading, waitError, loadWaitlist,
-  cleanStatus, cleanWard, cleanPage, cleanLimit, cleanTasks, cleanLoading, cleanError, loadCleaningTasks,
+  waitStatus, waitWard, waitPage, waitLimit, waitEntries, waitLoading, waitError, loadWaitlist, searchWaitlist,
+  cleanStatus, cleanWard, cleanPage, cleanLimit, cleanTasks, cleanLoading, cleanError, loadCleaningTasks, searchCleaning,
   completeVisible, completing, completeError, completeTarget, completeForm, openComplete, submitComplete,
   historyBedId, historyEncounterNo, historyLimit, historyPage, occupancies, historyLoading,
   historyError, historySearched, searchHistory, refreshAll

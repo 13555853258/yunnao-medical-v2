@@ -66,7 +66,6 @@ import {
 import {
   IN_RECORD_STATUS_LABELS,
   IN_RECORD_TYPE_LABELS,
-  parseInpatientJson,
   recordDetail,
   recordSummary,
 } from '@/utils/inpatient-display'
