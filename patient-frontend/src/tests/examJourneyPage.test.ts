@@ -136,7 +136,7 @@ describe('patient journey experience', () => {
     await page.findAll('button').find(button=>button.text()==='演示报到')!.trigger('tap');await flushPromises()
     expect(api.taskAction).not.toHaveBeenCalled()
     expect(uni.chooseImage).not.toHaveBeenCalled()
-    expect(uni.showToast).toHaveBeenCalledWith({title:'演示报到成功'})
+    expect(uni.showModal).toHaveBeenCalledWith(expect.objectContaining({ title: '演示报到成功', showCancel: false }))
     expect(page.text()).toContain('演示报到成功')
     expect(page.text()).toContain('下一站导航：超声检查')
     expect(page.text()).not.toContain('已加入')

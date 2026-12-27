@@ -9,6 +9,18 @@ export function arrivalContext(journey: Journey) {
   return { plan_id: plan.plan_id, revision: plan.revision, task_id: task.task_id, room_id: task.room_id }
 }
 
+export function validateDemoArrivalLocation(journey: Journey, content: string) {
+  const current = arrivalContext(journey)
+  if (!content || content !== content.trim() || content.includes('://') || /[\u0000-\u001f]/.test(content)) {
+    throw new Error('无效的地点二维码，请扫描检查区域的地点码。')
+  }
+  if (content !== current.room_id) {
+    const scanned = journey.locations.find(location => location.id === content)?.name || content
+    const expected = journey.current_task?.room_name || journey.locations.find(location => location.id === current.room_id)?.name || current.room_id
+    throw new Error(`您扫描的是 ${scanned}，当前应先前往 ${expected}。`)
+  }
+}
+
 export async function arriveAtLocation(snapshot: Journey, content: string, requestId: string, isCurrent: () => boolean) {
   const initial = arrivalContext(snapshot)
   // QR contents are a location id, never an arbitrary link or a room name.

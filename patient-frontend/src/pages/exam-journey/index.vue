@@ -47,7 +47,6 @@
         <template v-else-if="journey.current_task">
           <text class="destination">{{ destinationTitle }}</text>
           <text v-if="destinationHint" class="hint">{{ destinationHint }}</text>
-          <text v-if="!currentIsFormal" class="hint">当前为历史演示任务，受后端演示业务开关约束，不代表正式检查流程。</text>
           <view v-if="examCalled" class="called-card" role="status"><text class="called-title">检验科已叫号</text><text>请前往 {{ currentDestinationName }}，留意现场工作人员指引。</text></view>
           <text v-if="examInProgress" class="hint">科室已受理，请按现场工作人员指引完成检查。</text>
           <template v-else-if="!journey.current_task.arrived_at_ms">
@@ -56,7 +55,8 @@
             <button v-if="!selectedLocation && locations.some(location => location.id === journey?.current_location)" class="header-action" :disabled="busy" @tap="applyExamOrigin(journey.current_location)">确认从{{ journey.current_location_name || '上次记录地点' }}出发</button>
             <text v-if="!demoMode && !checkWindow.allowed" class="hint">{{ checkWindow.message }}</text>
             <!-- #ifdef MP-WEIXIN -->
-            <button v-if="demoMode || canSimulateArrival" :disabled="busy || scanPromptOpen" @tap="simulateArrival()">{{ busy ? '正在处理…' : demoMode ? '演示报到' : '我已到达，扫码报到' }}</button>
+            <button v-if="demoMode" :disabled="busy || scanPromptOpen" @tap="scanArrival()">{{ busy ? '正在扫码…' : '扫码报到（演示）' }}</button>
+            <button v-else-if="canSimulateArrival" :disabled="busy || scanPromptOpen" @tap="simulateArrival()">{{ busy ? '正在处理…' : '我已到达，扫码报到' }}</button>
             <button v-else :disabled="!canScan" @tap="scanArrival()">{{ busy ? '正在提交报到…' : '我已到达，扫码报到' }}</button>
             <!-- #endif -->
             <!-- #ifndef MP-WEIXIN -->
@@ -195,7 +195,7 @@ const { navigationView, ordinarySelection, voiceStartId, voiceTargetId, voiceNav
 })
 const target = computed(() => locations.value.find(location => location.id === journey.value?.current_task?.room_id) ||
   (mapTarget.value === journey.value?.current_task?.room_id ? route.value?.points[route.value.points.length - 1] : undefined))
-const canScan = computed(() => uni.getStorageSync(PATIENT_TOKEN_KEY) === sessionToken && loggedIn.value && pageVisible.value && navigationMode.value === 'exam' && !busy.value && !scanPromptOpen.value && checkWindow.value.allowed && journey.value?.status === 'ACTIVE' && Boolean(journey.value.plan && journey.value.current_task?.room_id && journey.value.current_task.arrived_at_ms == null) && !examInProgress.value)
+const canScan = computed(() => uni.getStorageSync(PATIENT_TOKEN_KEY) === sessionToken && loggedIn.value && pageVisible.value && navigationMode.value === 'exam' && !busy.value && !scanPromptOpen.value && (demoMode.value || checkWindow.value.allowed) && journey.value?.status === 'ACTIVE' && Boolean(journey.value.plan && journey.value.current_task?.room_id && journey.value.current_task.arrived_at_ms == null) && !examInProgress.value)
 const canSimulateArrival = computed(() => ['devtools', 'windows', 'mac'].includes(String(uni.getSystemInfoSync?.().platform || '').toLowerCase()))
 const { confirmScanAfterSimulation, scanArrival, simulateArrival, nextPlannedLocation, startDemo, advanceDemo } = useExamArrivalFlow({ journey, pageVisible, pageEpoch: () => pageEpoch, sessionToken: () => sessionToken, navigationMode, demoMode, desktopPickerOpen, busy, scanPromptOpen, simulationEnded, error, clock, canScan, canSimulateArrival, checkWindow, currentDestinationName, examInProgress, mapTarget, nextNavigationTask, supportsArrivalScan: () => supportsArrivalScan, run, apply })
 const progress = computed(() => {

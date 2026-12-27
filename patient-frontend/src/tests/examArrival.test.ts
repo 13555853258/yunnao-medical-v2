@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { arriveAtLocation } from '@/features/exam-journey/arrival'
+import { arriveAtLocation, validateDemoArrivalLocation } from '@/features/exam-journey/arrival'
 import { getExamOrder, getJourney, taskAction, type Journey } from '@/features/exam-journey/api'
 vi.mock('@/features/exam-journey/api', async original => ({ ...await original<typeof import('@/features/exam-journey/api')>(), getJourney: vi.fn(), getExamOrder: vi.fn(), taskAction: vi.fn() }))
 
@@ -15,6 +15,15 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 describe('检查扫码提交防线', () => {
+  it('演示扫码仅校验当前地点，不依赖后端报到接口', () => {
+    const demo = { ...state(), current_task: { ...state().current_task!, task_id: 'EXAM_DEMO_1', is_demo: true } }
+    expect(() => validateDemoArrivalLocation(demo, 'blood')).not.toThrow()
+    expect(() => validateDemoArrivalLocation(demo, 'ct')).toThrow('您扫描的是 CT室，当前应先前往 采血处')
+    expect(() => validateDemoArrivalLocation(demo, 'https://example.com')).toThrow('无效的地点二维码')
+    expect(taskAction).not.toHaveBeenCalled()
+    expect(getJourney).not.toHaveBeenCalled()
+  })
+
   it('准确匹配后使用刷新后的方案和同一请求编号提交', async () => {
     const result = await arriveAtLocation(state(), 'blood', 'REQ_1', () => true)
     expect(taskAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ plan: expect.objectContaining({ revision: 1 }) }), 'arrivals', 'REQ_1')

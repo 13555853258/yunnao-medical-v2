@@ -1,6 +1,6 @@
 import type { ComputedRef, Ref } from 'vue'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
-import { arriveAtLocation, arrivalContext } from '@/features/exam-journey/arrival'
+import { arriveAtLocation, arrivalContext, validateDemoArrivalLocation } from '@/features/exam-journey/arrival'
 import { getJourney, type Journey } from '@/features/exam-journey/api'
 import { examTaskDisplayName } from '@/features/exam-journey/task-display'
 
@@ -93,7 +93,12 @@ export function useExamArrivalFlow(options: ArrivalFlowOptions) {
       options.nextNavigationTask.value = undefined
     }
     await options.apply(local)
-    uni.showToast({ title: '演示报到成功' })
+    uni.showModal({
+      title: '演示报到成功',
+      content: `已模拟${current.room_name || options.currentDestinationName.value}报到，状态仅保存在当前页面。`,
+      showCancel: false,
+      confirmText: '知道了',
+    })
   }
 
   async function advanceDemo() {
@@ -165,11 +170,27 @@ export function useExamArrivalFlow(options: ArrivalFlowOptions) {
     return options.run(async () => {
       arrivalContext(snapshot)
       const content = await new Promise<string>((resolve, reject) => uni.scanCode({
-        onlyFromCamera: true, scanType: ['qrCode'],
+        onlyFromCamera: !options.demoMode.value, scanType: ['qrCode'],
         success: result => resolve(result.result),
         fail: result => reject(new Error(result.errMsg?.includes('cancel') ? '已取消扫码，尚未报到。' : '扫码未完成，请检查相机权限。')),
       }))
-      if (current()) await submitArrival(snapshot, content, current)
+      if (!current()) return
+      if (options.demoMode.value) {
+        try {
+          validateDemoArrivalLocation(snapshot, content)
+        } catch (error) {
+          uni.showModal({
+            title: '扫码地点不匹配',
+            content: error instanceof Error ? error.message : '请扫描当前检查室的地点码。',
+            showCancel: false,
+            confirmText: '知道了',
+          })
+          return
+        }
+        await arriveInDemo()
+        return
+      }
+      await submitArrival(snapshot, content, current)
     })
   }
 
