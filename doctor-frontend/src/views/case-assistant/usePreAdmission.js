@@ -186,6 +186,10 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       return item
     } catch (failure) {
       createError.value = failure?.message || '创建预入院失败'
+      if (failure?.code === 40901 || failure?.code === 40902) {
+        await loadPreAdmissions()
+        createError.value = `${createError.value}；已刷新预入院列表，请核对是否已存在该患者的有效预入院`
+      }
       return null
     } finally {
       creating.value = false

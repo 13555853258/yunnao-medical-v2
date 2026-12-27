@@ -200,8 +200,6 @@ describe('中文性别病案办理入院/转床', () => {
     api.listQualityDefects.mockResolvedValue({ defects: [] })
     api.getHomepage.mockResolvedValue({ homepage: { encounter_no: 'ENC_1', version: 1, status: 'DRAFT', fields: {}, field_states: {}, diagnoses: [] } })
     api.listDocumentDeadlines.mockResolvedValue({ deadlines: [] })
-    api.listCareSources.mockResolvedValue({ sources: [] })
-    api.listCareTasks.mockResolvedValue({ tasks: [] })
     api.getArchive.mockResolvedValue({})
     api.listEncounterEvents.mockResolvedValue({ events: [] })
     api.listStandardPackages.mockResolvedValue({ packages: [] })

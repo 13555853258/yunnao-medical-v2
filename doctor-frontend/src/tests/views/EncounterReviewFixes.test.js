@@ -109,16 +109,6 @@ const defectAi = {
   message: 'AI 缺陷描述'
 }
 
-const careSource = {
-  source_id: 'SRC_1',
-  name: '病区模拟护士站',
-  source_type: 'SIM_NURSE',
-  task_categories: ['生命体征测量'],
-  enabled: true,
-  demo: true,
-  ward_id: 'WARD_001'
-}
-
 const careTask = {
   task_id: 'TASK_1',
   encounter_no: 'ENC_001',
@@ -256,8 +246,6 @@ beforeEach(() => {
   Object.values(inpatientApi).forEach((fn) => {
     if (typeof fn?.mockReset === 'function') fn.mockReset()
   })
-  api.listCareSources.mockResolvedValue({ sources: [] })
-  api.listCareTasks.mockResolvedValue({ tasks: [] })
   inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [] })
   api.getArchive.mockResolvedValue({ archive: null })
   api.listDocumentDeadlines.mockResolvedValue({ deadlines: [] })

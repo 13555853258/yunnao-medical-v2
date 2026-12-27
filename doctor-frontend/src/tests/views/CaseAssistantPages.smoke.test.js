@@ -160,8 +160,6 @@ describe('病历助手页面冒烟渲染', () => {
     api.getHomepage.mockResolvedValue({ homepage: { encounter_no: 'ENC_001', version: 1, status: 'DRAFT', fields: {}, field_states: {}, diagnoses: [] } })
     api.listDocumentDeadlines.mockResolvedValue({ deadlines: [] })
     api.listStandardPackages.mockResolvedValue({ packages: [] })
-    api.listCareSources.mockResolvedValue({ sources: [] })
-    api.listCareTasks.mockResolvedValue({ tasks: [] })
     api.getArchive.mockResolvedValue({})
     api.listEncounterEvents.mockResolvedValue({ events: [] })
     api.searchArchives.mockResolvedValue({ results: [] })

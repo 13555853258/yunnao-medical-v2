@@ -146,14 +146,6 @@ export const EXPORT_STATUS_TONES = {
   FAILED: 'danger'
 }
 
-export const CARE_PRIORITY_TONES = {
-  LOW: 'info',
-  NORMAL: 'warning',
-  HIGH: 'danger',
-  URGENT: 'warning',
-  EMERGENT: 'danger',
-  RESCUE: 'danger'
-}
 
 export const PRIORITY_LABELS = {
   NORMAL: '普通',
@@ -259,38 +251,6 @@ export const ENCOUNTER_EVENT_TYPE_LABELS = {
   DOCUMENT_AI_GENERATED: 'AI 生成文书',
   QUALITY_CHECKED: '质控完成',
   ENCOUNTER_UPDATE: '更新住院信息'
-}
-
-export const CARE_TASK_STATUS_LABELS = {
-  DISPATCHED: '已派遣',
-  COMPLETED: '已完成'
-}
-
-export const CARE_PRIORITY_LABELS = {
-  LOW: '低',
-  NORMAL: '普通',
-  HIGH: '高'
-}
-
-export const CARE_SOURCE_TYPE_LABELS = {
-  SIM_NURSE: '模拟护士',
-  ROBOT: '机器人',
-  DEVICE: '设备',
-  WARD_DOCTOR: '病区医生'
-}
-
-// 任务类别由护理执行来源的 task_categories 自由定义；这里为演示/种子中的英文代码提供中文展示，值仍保持原样。
-export const CARE_TASK_KIND_LABELS = {
-  VITAL_SIGNS: '生命体征测量',
-  NURSING_OBSERVATION: '护理观察',
-  HANDOVER: '交接班',
-  WARD_ROUND: '病区查房',
-  DELIVERY: '物品配送',
-  RISK_REASSESS: '风险评估',
-  ABNORMAL_OBSERVATION: '异常观察',
-  MEDICATION: '用药护理',
-  SPECIMEN: '标本采集',
-  BASIC_NURSING: '基础护理'
 }
 
 export const AGENT_TASK_KIND_LABELS = {

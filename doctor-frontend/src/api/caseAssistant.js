@@ -292,61 +292,6 @@ export function listEncounterEvents(encounterNo, { event_type, limit, offset } =
 }
 
 // ---------------------------------------------------------------------------
-// 模拟护理执行来源与护理任务
-// ---------------------------------------------------------------------------
-
-export function listCareSources({ ward_id, include_disabled, limit, offset } = {}) {
-  return gatewayRequest(
-    withQuery(`${ROOT}/care-sources`, { ward_id, include_disabled, limit, offset })
-  )
-}
-
-export function createCareSource({
-  name,
-  source_type,
-  ward_id,
-  task_categories,
-  enabled,
-  demo
-}) {
-  return post(`${ROOT}/care-sources`, { name, source_type, ward_id, task_categories, enabled, demo })
-}
-
-export function updateCareSource(sourceId, { name, task_categories, enabled, reason }) {
-  return patch(`${ROOT}/care-sources/${enc(sourceId)}`, { name, task_categories, enabled, reason })
-}
-
-export function listCareTasks({ encounter_no, status, source_id, limit, offset } = {}) {
-  return gatewayRequest(
-    withQuery(`${ROOT}/care-tasks`, { encounter_no, status, source_id, limit, offset })
-  )
-}
-
-export function createCareTask({
-  encounter_no,
-  task_name,
-  requirements,
-  task_kind,
-  priority,
-  due_at_ms,
-  source_id
-}) {
-  return post(`${ROOT}/care-tasks`, {
-    encounter_no,
-    task_name,
-    requirements,
-    task_kind,
-    priority,
-    due_at_ms,
-    source_id
-  })
-}
-
-export function confirmCareTask(taskId) {
-  return post(`${ROOT}/care-tasks/${enc(taskId)}/confirm`)
-}
-
-// ---------------------------------------------------------------------------
 // 文书模板、草稿、版本、签署、修订与时限
 // ---------------------------------------------------------------------------
 
