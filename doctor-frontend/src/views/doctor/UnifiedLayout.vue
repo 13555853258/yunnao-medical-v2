@@ -13,6 +13,7 @@ const outpatientActive = computed(() => route.path.startsWith('/outpatient'))
 const caseCasesActive = computed(() =>
   route.path.startsWith('/case-assistant/cases') || route.path.startsWith('/case-assistant/encounters')
 )
+const caseAdmissionsActive = computed(() => route.path.startsWith('/case-assistant/admissions'))
 const caseArchivesActive = computed(() => route.path.startsWith('/case-assistant/archives'))
 const caseStatisticsActive = computed(() => route.path.startsWith('/case-assistant/statistics'))
 const doctor = ref()
@@ -110,6 +111,12 @@ async function logout() {
             :class="{ active: caseCasesActive }"
             :aria-current="caseCasesActive ? 'page' : undefined"
             >住院病案</router-link
+          >
+          <router-link
+            to="/case-assistant/admissions"
+            :class="{ active: caseAdmissionsActive }"
+            :aria-current="caseAdmissionsActive ? 'page' : undefined"
+            >预入院与床位</router-link
           >
           <router-link
             to="/case-assistant/archives"

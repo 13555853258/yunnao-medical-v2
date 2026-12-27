@@ -56,7 +56,7 @@
           <el-button
             type="primary"
             :title="activeEncounter ? '当前存在在院/有效住院周期，不能重复办理入院' : ''"
-            @click="openAdmit"
+            @click="goAdmission"
           >办理入院</el-button>
         </div>
 
@@ -138,109 +138,18 @@
 
     <WardBedDialog v-model="wardDialogVisible" />
 
-    <el-dialog v-model="admitVisible" title="办理入院" width="680px" :close-on-click-modal="false">
-      <div v-if="admitActiveEncounter" class="ca-dialog-warn" role="alert">
-        该病案已存在在院/有效住院周期 {{ admitActiveEncounter.encounter_no }}（{{ labelOf(ENCOUNTER_STATUS_LABELS, admitActiveEncounter.status) }}），不能重复办理入院。请先办理出院，或进入该住院周期工作台处理。
-      </div>
-      <div v-if="admitError" class="ca-dialog-error">{{ admitError }}</div>
-      <div class="ca-dialog-tip">
-        办理入院会原子占用所选床位，并生成住院周期及入院记录、首次病程记录的服务器权威时限。
-      </div>
-      <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitAdmit">
-        <div class="admit-grid">
-          <el-form-item label="病区（必填）" required>
-            <el-select
-              v-model="admitForm.ward_id"
-              placeholder="请选择病区"
-              style="width: 100%"
-              :loading="admitWardsLoading"
-              @change="loadAdmitBeds"
-            >
-              <el-option
-                v-for="ward in admitWards"
-                :key="ward.ward_id"
-                :label="`${ward.name}（${ward.department}）${ward.demo ? ' · 演示' : ''}`"
-                :value="ward.ward_id"
-              />
-            </el-select>
-            <div v-if="!admitWardsLoading && admitWards.length === 0" class="ca-meta" style="margin-top: 4px">
-              暂无可选病区，请先关闭本窗口，在页面右上角打开「病区与床位管理」创建病区与床位。
-            </div>
-          </el-form-item>
-          <el-form-item label="空闲床位（必填）" required>
-            <el-select
-              v-model="admitForm.bed_id"
-              placeholder="请选择空闲床位"
-              style="width: 100%"
-              :loading="admitBedsLoading"
-              :disabled="!admitForm.ward_id"
-            >
-              <el-option
-                v-for="bed in admitBeds"
-                :key="bed.bed_id"
-                :label="`${bed.room_no} 房 ${bed.bed_no} 床 · ${labelOf(GENDER_LABELS_MAP, bed.allowed_gender)}${bed.isolation_kind ? ' · ' + bed.isolation_kind : ''}${bed.demo ? ' · 演示' : ''}`"
-                :value="bed.bed_id"
-              />
-            </el-select>
-            <div v-if="admitForm.ward_id && !admitBedsLoading && admitBeds.length === 0" class="ca-meta" style="margin-top: 4px">
-              该病区当前没有符合患者性别的空闲床位；床位可能刚被占用，请刷新或更换病区。
-            </div>
-          </el-form-item>
-          <el-form-item label="主治医生 ID（必填）" required>
-            <el-input v-model="admitForm.attending_doctor_id" placeholder="例如 DOC_001" maxlength="64" />
-          </el-form-item>
-          <el-form-item label="责任护理资源（可选）">
-            <el-input v-model="admitForm.responsible_nursing_resource" placeholder="例如 病区责任护士组" maxlength="128" />
-          </el-form-item>
-          <el-form-item label="护理级别（必填）" required>
-            <el-select v-model="admitForm.nursing_level" filterable allow-create default-first-option style="width: 100%">
-              <el-option v-for="item in NURSING_LEVEL_OPTIONS" :key="item" :label="item" :value="item" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="病情等级（必填）" required>
-            <el-select v-model="admitForm.condition_level" filterable allow-create default-first-option style="width: 100%">
-              <el-option v-for="item in CONDITION_LEVEL_OPTIONS" :key="item" :label="item" :value="item" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="主诉（必填）" required class="admit-grid-full">
-            <el-input v-model="admitForm.chief_complaint" placeholder="例如 发热 2 天" maxlength="500" />
-          </el-form-item>
-          <el-form-item label="入院诊断（必填）" required class="admit-grid-full">
-            <el-input v-model="admitForm.admission_diagnosis" placeholder="例如 发热待查" maxlength="500" />
-          </el-form-item>
-          <el-form-item label="入院生效时间（可选，默认以服务器时间为准）">
-            <el-date-picker
-              v-model="admitForm.effective_admitted_at"
-              type="datetime"
-              placeholder="选择时间（可留空）"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="入院原因（必填）" required>
-            <el-input v-model="admitForm.reason" placeholder="例如 首次入院" maxlength="500" />
-          </el-form-item>
-        </div>
-      </el-form>
-      <template #footer>
-        <el-button :disabled="admitting" @click="admitVisible = false">取消</el-button>
-        <el-button plain :disabled="admitting" @click="refreshAdmitFacility">刷新病区与床位</el-button>
-        <el-button type="primary" :loading="admitting" @click="submitAdmit">确认入院</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getCase, listBeds, listEncounters, listWards } from '@/api/caseAssistant'
 import {
-  CONDITION_LEVEL_OPTIONS,
+  ACTIVE_ENCOUNTER_STATUSES,
   ENCOUNTER_STATUS_LABELS,
   ENCOUNTER_STATUS_TONES,
-  GENDER_LABELS_MAP,
-  NURSING_LEVEL_OPTIONS,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
@@ -249,7 +158,6 @@ import CaseProfilePanel from './components/CaseProfilePanel.vue'
 import CaseProfileDialog from './components/CaseProfileDialog.vue'
 import CaseImportPanel from './components/CaseImportPanel.vue'
 import WardBedDialog from './components/WardBedDialog.vue'
-import { useCaseAdmission } from './useCaseAdmission'
 
 const props = defineProps({
   caseNo: { type: String, required: true }
@@ -268,6 +176,10 @@ const encountersLoading = ref(false)
 const encounterError = ref('')
 const encounterPage = ref(1)
 const encounterLimit = ref(20)
+
+const activeEncounter = computed(() => {
+  return encounters.value.find((item) => ACTIVE_ENCOUNTER_STATUSES.includes(item?.status)) || null
+})
 
 const wardsCache = ref([])
 const bedsCache = ref([])
@@ -344,31 +256,22 @@ async function reloadAll() {
   await Promise.all([loadCase(), loadEncounters(), loadFacilityLookup()])
 }
 
-const {
-  activeEncounter,
-  admitVisible,
-  admitting,
-  admitError,
-  admitWardsLoading,
-  admitBedsLoading,
-  admitWards,
-  admitBeds,
-  admitActiveEncounter,
-  admitForm,
-  openAdmit,
-  loadAdmitBeds,
-  refreshAdmitFacility,
-  submitAdmit,
-  refreshCaseForConflict
-} = useCaseAdmission({
-  props,
-  router,
-  caseData,
-  encounters,
-  loadCase,
-  loadEncounters,
-  loadFacilityLookup
-})
+function goAdmission() {
+  if (activeEncounter.value) {
+    const active = activeEncounter.value
+    ElMessage.warning(
+      `该病案已存在在院/有效住院周期（${active.encounter_no}，${labelOf(ENCOUNTER_STATUS_LABELS, active.status)}），不能重复办理入院；请进入该住院周期工作台处理`
+    )
+    return
+  }
+  router.push({
+    name: 'CaseAssistantAdmissions',
+    query: {
+      case_no: caseData.value?.case_no || props.caseNo,
+      patient_id: caseData.value?.patient_id || ''
+    }
+  })
+}
 
 function handleCaseUpdated(updated) {
   if (updated) caseData.value = updated
@@ -380,8 +283,6 @@ watch(
   () => {
     caseData.value = null
     encounters.value = []
-    admitActiveEncounter.value = null
-    admitVisible.value = false
     if (encounterPage.value !== 1) {
       resettingEncounterPage = true
       encounterPage.value = 1
@@ -408,9 +309,4 @@ onMounted(reloadAll)
 <style scoped>
 .ca-link { color: #167346; font-weight: 600; text-decoration: none; }
 .ca-link:hover { text-decoration: underline; }
-.admit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.admit-grid-full { grid-column: 1 / -1; }
-@media (max-width: 640px) {
-  .admit-grid { grid-template-columns: minmax(0, 1fr); }
-}
 </style>

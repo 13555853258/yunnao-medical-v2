@@ -59,10 +59,11 @@ describe('统一医生工作站导航', () => {
     const wrapper = mountLayout('/case-assistant/cases')
     await flushPromises()
     const links = wrapper.findAll('.portal-sub-nav a')
-    expect(links.map((link) => link.text())).toEqual(['住院病案', '归档检索', '住院统计'])
+    expect(links.map((link) => link.text())).toEqual(['住院病案', '预入院与床位', '归档检索', '住院统计'])
     expect(links[0].attributes('href')).toBe('/case-assistant/cases')
-    expect(links[1].attributes('href')).toBe('/case-assistant/archives')
-    expect(links[2].attributes('href')).toBe('/case-assistant/statistics')
+    expect(links[1].attributes('href')).toBe('/case-assistant/admissions')
+    expect(links[2].attributes('href')).toBe('/case-assistant/archives')
+    expect(links[3].attributes('href')).toBe('/case-assistant/statistics')
     expect(links[0].classes()).toContain('active')
     expect(wrapper.find('.portal-top-nav a.active').text()).toBe('病历助手')
   })
@@ -71,11 +72,15 @@ describe('统一医生工作站导航', () => {
     const wrapper = mountLayout('/case-assistant/archives')
     await flushPromises()
     expect(wrapper.findAll('.portal-sub-nav a')[0].classes()).not.toContain('active')
-    expect(wrapper.findAll('.portal-sub-nav a')[1].classes()).toContain('active')
+    expect(wrapper.findAll('.portal-sub-nav a')[2].classes()).toContain('active')
+
+    const admissions = mountLayout('/case-assistant/admissions')
+    await flushPromises()
+    expect(admissions.findAll('.portal-sub-nav a')[1].classes()).toContain('active')
 
     const stats = mountLayout('/case-assistant/statistics')
     await flushPromises()
-    expect(stats.findAll('.portal-sub-nav a')[2].classes()).toContain('active')
+    expect(stats.findAll('.portal-sub-nav a')[3].classes()).toContain('active')
   })
 
   it('退出统一工作台时同步清理病历助手的会话缓存与内存医生身份', async () => {

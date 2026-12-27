@@ -21,7 +21,17 @@ vi.mock('@/api/caseAssistant', async (importOriginal) => {
   return mocked
 })
 
+vi.mock('@/api/inpatient', async (importOriginal) => {
+  const actual = await importOriginal()
+  const mocked = {}
+  Object.keys(actual).forEach((key) => {
+    mocked[key] = vi.fn()
+  })
+  return mocked
+})
+
 import * as api from '@/api/caseAssistant'
+import * as inpatientApi from '@/api/inpatient'
 import { doctorProfileKey, doctorProfileTokenKey, doctorTokenKey } from '@/api/caseAssistantGateway'
 import CaseList from '@/views/case-assistant/CaseList.vue'
 import CaseDetail from '@/views/case-assistant/CaseDetail.vue'
@@ -127,6 +137,9 @@ describe('病历助手页面冒烟渲染', () => {
     Object.values(api).forEach((fn) => {
       if (typeof fn?.mockReset === 'function') fn.mockReset()
     })
+    Object.values(inpatientApi).forEach((fn) => {
+      if (typeof fn?.mockReset === 'function') fn.mockReset()
+    })
     mockRouter.push.mockReset()
     mockRouter.replace.mockReset()
     api.listCases.mockResolvedValue({ cases: [caseData] })
@@ -135,6 +148,8 @@ describe('病历助手页面冒烟渲染', () => {
     api.listBeds.mockResolvedValue({ beds: [] })
     api.getCase.mockResolvedValue({ inpatient_case: caseData })
     api.getEncounter.mockResolvedValue({ encounter: encounterData })
+    inpatientApi.listDoctorRecords.mockResolvedValue({ records: [] })
+    inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [] })
     api.getDocument.mockResolvedValue({ document: documentData })
     api.listDocumentVersions.mockResolvedValue({
       versions: [{ version_id: 'VER_001', version_no: 1, source_type: 'MANUAL', sections: {}, created_at_ms: 1700000000000 }]
@@ -330,13 +345,16 @@ describe('病历助手页面冒烟渲染', () => {
       await flushPromises()
     }
 
+    api.listEncounters.mockResolvedValue({ encounters: [] })
     const detail = mountPage(CaseDetail, { props: { caseNo: 'CASE_001' } })
     await flushPromises()
     await clickExact(detail, '编辑病案资料')
     expect(detail.text()).toContain('保存病案资料')
     await clickExact(detail, '办理入院')
-    expect(detail.text()).toContain('确认入院')
-    expect(detail.text()).toContain('暂无可选病区')
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'CaseAssistantAdmissions',
+      query: { case_no: 'CASE_001', patient_id: 'P10001' }
+    })
     await clickExact(detail, '病区与床位管理')
     expect(detail.text()).toContain('新建病区')
     expect(detail.text()).toContain('新建床位')
@@ -349,7 +367,8 @@ describe('病历助手页面冒烟渲染', () => {
     await clickExact(workspace, '转床')
     expect(workspace.text()).toContain('确认转床')
     await clickExact(workspace, '办理出院')
-    expect(workspace.text()).toContain('确认出院')
+    expect(workspace.text()).toContain('新建出院申请')
+    expect(workspace.text()).toContain('创建出院申请')
     workspace.unmount()
 
     const docPage = mountPage(DocumentWorkspace, { props: { encounterNo: 'ENC_001', documentId: 'DOC_001' } })

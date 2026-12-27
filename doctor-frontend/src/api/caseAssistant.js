@@ -2,7 +2,7 @@ import { gatewayRequest, buildQuery, cleanPayload } from './caseAssistantGateway
 import { needsPatientGenderNormalization, normalizePatientGender } from '@/utils/caseAssistant'
 
 const enc = encodeURIComponent
-const ROOT = '/case-assistant'
+const ROOT = '/medical-record-assistant'
 
 function withQuery(path, params) {
   return path + buildQuery(params)
@@ -143,23 +143,66 @@ export function listEncounters({ case_no, ward_id, status, limit, offset } = {})
   return gatewayRequest(withQuery(`${ROOT}/encounters`, { case_no, ward_id, status, limit, offset }))
 }
 
-export function admitEncounter({
+export function listPreAdmissions({ patient_id, ward_id, status, limit, offset } = {}) {
+  return gatewayRequest(
+    withQuery(`${ROOT}/pre-admissions`, { patient_id, ward_id, status, limit, offset })
+  )
+}
+
+export function createPreAdmission({
   case_no,
+  source,
+  department,
   ward_id,
   bed_id,
-  attending_doctor_id,
-  responsible_nursing_resource,
-  nursing_level,
-  condition_level,
-  chief_complaint,
-  admission_diagnosis,
-  effective_admitted_at_ms,
-  reason
+  admission_reason,
+  preliminary_diagnosis,
+  expected_admitted_at_ms,
+  priority,
+  attention,
+  reservation_expires_at_ms
 }) {
-  return post(`${ROOT}/encounters`, {
+  return post(`${ROOT}/pre-admissions`, {
     case_no,
+    source,
+    department,
     ward_id,
     bed_id,
+    admission_reason,
+    preliminary_diagnosis,
+    expected_admitted_at_ms,
+    priority,
+    attention,
+    reservation_expires_at_ms
+  })
+}
+
+export function getPreAdmission(preAdmissionNo) {
+  return gatewayRequest(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}`)
+}
+
+export function reservePreAdmissionBed(
+  preAdmissionNo,
+  { bed_id, expires_at_ms, expected_version, reason }
+) {
+  return post(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}/reserve-bed`, {
+    bed_id,
+    expires_at_ms,
+    expected_version,
+    reason
+  })
+}
+
+export function cancelPreAdmission(preAdmissionNo, { expected_version, reason }) {
+  return post(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}/cancel`, {
+    expected_version,
+    reason
+  })
+}
+
+export function admitPreAdmission(
+  preAdmissionNo,
+  {
     attending_doctor_id,
     responsible_nursing_resource,
     nursing_level,
@@ -167,8 +210,44 @@ export function admitEncounter({
     chief_complaint,
     admission_diagnosis,
     effective_admitted_at_ms,
+    reason,
+    expected_version
+  }
+) {
+  return post(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}/admit`, {
+    attending_doctor_id,
+    responsible_nursing_resource,
+    nursing_level,
+    condition_level,
+    chief_complaint,
+    admission_diagnosis,
+    effective_admitted_at_ms,
+    reason,
+    expected_version
+  })
+}
+
+export function listBedWaitlist({ ward_id, status, limit, offset } = {}) {
+  return gatewayRequest(withQuery(`${ROOT}/bed-waitlist`, { ward_id, status, limit, offset }))
+}
+
+export function listBedCleaningTasks({ ward_id, status, limit, offset } = {}) {
+  return gatewayRequest(
+    withQuery(`${ROOT}/bed-cleaning-tasks`, { ward_id, status, limit, offset })
+  )
+}
+
+export function completeBedCleaningTask(taskId, { expected_version, reason }) {
+  return post(`${ROOT}/bed-cleaning-tasks/${enc(taskId)}/complete`, {
+    expected_version,
     reason
   })
+}
+
+export function listBedOccupancyHistory({ bed_id, encounter_no, limit, offset } = {}) {
+  return gatewayRequest(
+    withQuery(`${ROOT}/bed-occupancy-history`, { bed_id, encounter_no, limit, offset })
+  )
 }
 
 export function getEncounter(encounterNo) {
@@ -202,14 +281,6 @@ export function transferEncounterBed(encounterNo, { bed_id, reason, expected_ver
   return post(`${ROOT}/encounters/${enc(encounterNo)}/transfer-bed`, {
     bed_id,
     reason,
-    expected_version
-  })
-}
-
-export function dischargeEncounter(encounterNo, { reason, effective_discharged_at_ms, expected_version }) {
-  return post(`${ROOT}/encounters/${enc(encounterNo)}/discharge`, {
-    reason,
-    effective_discharged_at_ms,
     expected_version
   })
 }

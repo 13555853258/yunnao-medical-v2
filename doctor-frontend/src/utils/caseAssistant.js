@@ -60,7 +60,10 @@ export const ENCOUNTER_STATUS_LABELS = {
   IN_HOSPITAL: '在院',
   DISCHARGE_PENDING: '出院流程中',
   DISCHARGED: '已出院（待归档）',
-  ARCHIVED: '已归档'
+  ARCHIVED: '已归档',
+  DECEASED: '已死亡',
+  TRANSFERRED: '已转院',
+  LEFT_AGAINST_ADVICE: '自动离院 / 违背医嘱离院'
 }
 
 export const ENCOUNTER_STATUS_TONES = {
@@ -69,11 +72,17 @@ export const ENCOUNTER_STATUS_TONES = {
   IN_HOSPITAL: 'success',
   DISCHARGE_PENDING: 'warning',
   DISCHARGED: 'info',
-  ARCHIVED: 'success'
+  ARCHIVED: 'success',
+  DECEASED: 'danger',
+  TRANSFERRED: 'info',
+  LEFT_AGAINST_ADVICE: 'warning'
 }
+
+export const TERMINAL_ENCOUNTER_STATUSES = ['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']
 
 export const BED_STATUS_LABELS = {
   AVAILABLE: '空闲',
+  RESERVED: '已预留',
   OCCUPIED: '已占用',
   CLEANING: '清洁中',
   DISABLED: '停用',
@@ -82,6 +91,7 @@ export const BED_STATUS_LABELS = {
 
 export const BED_STATUS_TONES = {
   AVAILABLE: 'success',
+  RESERVED: 'warning',
   OCCUPIED: 'warning',
   CLEANING: 'info',
   DISABLED: 'info',
@@ -113,7 +123,7 @@ export const PATIENT_GENDER_LABELS = PATIENT_GENDER_OPTIONS.reduce((map, item) =
 }, {})
 
 export const ACTIVE_ENCOUNTER_STATUSES = ['ADMITTED', 'IN_HOSPITAL', 'DISCHARGE_PENDING']
-export const CLOSED_ENCOUNTER_STATUSES = ['DISCHARGED', 'ARCHIVED']
+export const CLOSED_ENCOUNTER_STATUSES = ['DISCHARGED', 'ARCHIVED', 'DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']
 
 export const GENERATION_STATUS_LABELS = {
   PENDING: '排队中',
@@ -139,7 +149,87 @@ export const EXPORT_STATUS_TONES = {
 export const CARE_PRIORITY_TONES = {
   LOW: 'info',
   NORMAL: 'warning',
+  HIGH: 'danger',
+  URGENT: 'warning',
+  EMERGENT: 'danger',
+  RESCUE: 'danger'
+}
+
+export const PRIORITY_LABELS = {
+  NORMAL: '普通',
+  URGENT: '紧急',
+  EMERGENT: '急危',
+  RESCUE: '抢救',
+  LOW: '低',
+  HIGH: '高'
+}
+
+export const PRIORITY_TONES = {
+  NORMAL: 'info',
+  URGENT: 'warning',
+  EMERGENT: 'danger',
+  RESCUE: 'danger',
+  LOW: 'info',
   HIGH: 'danger'
+}
+
+export const PRE_ADMISSION_SOURCE_LABELS = {
+  OUTPATIENT: '门诊',
+  EMERGENCY: '急诊',
+  INTERNAL_TRANSFER: '院内转科',
+  EXTERNAL_TRANSFER: '外院转入',
+  DIRECT: '直接入院'
+}
+
+export const PRE_ADMISSION_STATUS_LABELS = {
+  PENDING: '待处理',
+  WAITING: '等待床位',
+  RESERVED: '已预留床位',
+  ADMITTED: '已入院',
+  CANCELLED: '已取消',
+  EXPIRED: '已过期'
+}
+
+export const PRE_ADMISSION_STATUS_TONES = {
+  PENDING: 'info',
+  WAITING: 'warning',
+  RESERVED: 'success',
+  ADMITTED: 'success',
+  CANCELLED: 'info',
+  EXPIRED: 'danger'
+}
+
+export const WAITLIST_STATUS_LABELS = {
+  WAITING: '等待中',
+  ALLOCATED: '已分配',
+  CANCELLED: '已取消',
+  EXPIRED: '已过期'
+}
+
+export const CLEANING_STATUS_LABELS = {
+  PENDING: '待清洁',
+  IN_PROGRESS: '清洁中',
+  COMPLETED: '已完成',
+  CANCELLED: '已取消'
+}
+
+export const CLEANING_STATUS_TONES = {
+  PENDING: 'warning',
+  IN_PROGRESS: 'warning',
+  COMPLETED: 'success',
+  CANCELLED: 'info'
+}
+
+export const DISCHARGE_APPLICATION_STATUS_LABELS = {
+  REQUESTED: '待确认',
+  CONFIRMED: '已确认出院',
+  CANCELLED: '已取消'
+}
+
+export const DISCHARGE_APPLICATION_STATUS_TONES = {
+  REQUESTED: 'warning',
+  CONFIRMED: 'success',
+  CANCELLED: 'info'
 }
 
 export const ICD_PACKAGE_STATUS_LABELS = {
@@ -201,6 +291,368 @@ export const CARE_TASK_KIND_LABELS = {
   MEDICATION: '用药护理',
   SPECIMEN: '标本采集',
   BASIC_NURSING: '基础护理'
+}
+
+export const NURSING_LEVEL_CODES = ['SPECIAL', 'LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'SELF_CARE']
+
+export const NURSING_LEVEL_LABELS = {
+  SPECIAL: '特级护理',
+  LEVEL_1: '一级护理',
+  LEVEL_2: '二级护理',
+  LEVEL_3: '三级护理',
+  SELF_CARE: '自理'
+}
+
+export const DOCTOR_NURSING_TASK_TYPE_SUGGESTIONS = [
+  'VITAL_SIGNS',
+  'OBSERVATION',
+  'MEDICATION',
+  'SPECIMEN',
+  'CARE',
+  'RISK_ASSESSMENT',
+  'EDUCATION',
+  'OTHER'
+]
+
+export const DOCTOR_TASK_TYPE_LABELS = {
+  VITAL_SIGNS: '生命体征监测',
+  OBSERVATION: '病情观察',
+  MEDICATION: '用药护理',
+  SPECIMEN: '标本采集',
+  CARE: '基础/专科护理',
+  RISK_ASSESSMENT: '风险评估',
+  EDUCATION: '健康教育',
+  OTHER: '其他'
+}
+
+export const NURSING_TASK_STATUS_LABELS = {
+  PENDING: '待执行',
+  IN_PROGRESS: '执行中',
+  COMPLETED: '已完成',
+  SKIPPED: '已跳过',
+  REFUSED: '患者拒绝',
+  CANCELLED: '已取消'
+}
+
+export const NURSING_TASK_STATUS_TONES = {
+  PENDING: 'warning',
+  IN_PROGRESS: 'warning',
+  COMPLETED: 'success',
+  SKIPPED: 'info',
+  REFUSED: 'danger',
+  CANCELLED: 'info'
+}
+
+export const INPATIENT_RECORD_TYPE_LABELS = {
+  ORDER: '医嘱',
+  ORDER_GROUP: '医嘱组',
+  ORDER_SET: '医嘱套餐',
+  MEDICATION_ORDER: '药品医嘱',
+  MEDICATION_ADMINISTRATION: '给药执行',
+  MEDICATION_DISPENSE: '药品配发',
+  SURGERY_SAFETY_CHECK: '手术安全核查',
+  BLOOD_PRODUCT_CHECK: '输血核对',
+  CLINICAL_REQUEST: '临床申请',
+  SPECIMEN: '标本',
+  CRITICAL_VALUE: '危急值',
+  SAFETY_EVENT: '安全事件',
+  ISOLATION: '隔离',
+  OCCUPATIONAL_EXPOSURE: '职业暴露',
+  ADVERSE_EVENT: '不良事件',
+  CONSUMABLE_USAGE: '耗材使用',
+  IMPLANT_USAGE: '植入物使用',
+  PRICE_ITEM: '价格项目',
+  CHARGE: '费用',
+  SETTLEMENT: '结算',
+  PAYMENT: '支付',
+  REFUND: '退款',
+  DISCHARGE_APPLICATION: '出院申请',
+  PATIENT_SERVICE: '患者服务',
+  PATIENT_CONFIRMATION: '患者确认项',
+  FOLLOW_UP: '随访计划',
+  COMPLAINT: '投诉建议',
+  RESCUE: '抢救',
+  TRANSFER: '转科/转院',
+  MDT: '多学科讨论',
+  MEDICATION_RECONCILIATION: '用药重整',
+  PHARMACIST_REVIEW: '药师审核',
+  MEDICATION_RETURN: '退药',
+  INFORMED_CONSENT: '知情同意'
+}
+
+export const INPATIENT_RECORD_STATUS_LABELS = {
+  DRAFT: '草稿',
+  SUBMITTED: '已提交',
+  PENDING_CONFIRMATION: '待确认',
+  RETURNED: '已退回',
+  PENDING: '待处理',
+  REQUESTED: '已申请',
+  ACCEPTED: '已接受',
+  REJECTED: '已拒绝',
+  ASSIGNED: '已指派',
+  SCHEDULED: '已排期',
+  PREPARED: '已准备',
+  POSTPONED: '已延期',
+  IN_PROGRESS: '进行中',
+  REPORTED: '已报告',
+  REVIEWED: '已复核',
+  COMPLETED: '已完成',
+  CLOSED: '已关闭',
+  CANCELLED: '已取消',
+  STOPPED: '已停止',
+  EXECUTING: '执行中',
+  CONFIRMED: '已确认',
+  REFUSED: '已拒绝',
+  SKIPPED: '已跳过',
+  PRESENTED: '已出示待患者确认',
+  PUBLISHED: '已发布',
+  OPEN: '待处理',
+  ACKNOWLEDGED: '已确认',
+  ESCALATED: '已升级',
+  RESOLVED: '已解决',
+  PLANNED: '已计划',
+  EXPIRED: '已过期',
+  ISSUED: '已发血',
+  CROSSMATCHED: '已配血',
+  TRANSFUSING: '输注中',
+  REACTION_REPORTED: '已上报反应',
+  RECORDED: '已记录',
+  COLLECTED: '已采集',
+  IN_TRANSIT: '运送中',
+  RECEIVED: '已接收',
+  APPROVED: '已通过',
+  EVALUATED: '已评估',
+  PAID: '已支付',
+  SETTLED: '已结算'
+}
+
+export const INPATIENT_RECORD_STATUS_TONES = {
+  DRAFT: 'info',
+  SUBMITTED: 'warning',
+  PENDING_CONFIRMATION: 'warning',
+  RETURNED: 'warning',
+  PENDING: 'warning',
+  REQUESTED: 'warning',
+  ACCEPTED: 'info',
+  REJECTED: 'danger',
+  IN_PROGRESS: 'warning',
+  REPORTED: 'success',
+  COMPLETED: 'success',
+  CLOSED: 'success',
+  CONFIRMED: 'success',
+  PUBLISHED: 'success',
+  CANCELLED: 'info',
+  STOPPED: 'info',
+  REFUSED: 'danger',
+  PRESENTED: 'warning',
+  OPEN: 'warning',
+  RESOLVED: 'success',
+  PLANNED: 'info',
+  EXPIRED: 'danger'
+}
+
+export const INPATIENT_RECORD_TRANSITION_LABELS = {
+  SUBMIT: '提交',
+  CONFIRM: '确认',
+  CANCEL: '取消',
+  STOP: '停止',
+  START: '开始执行',
+  COMPLETE: '完成',
+  RETURN: '退回',
+  RESUBMIT: '重新提交',
+  ACCEPT: '接受',
+  REJECT: '拒绝',
+  SCHEDULE: '排期',
+  ADD_ON: '加台',
+  EMERGENCY_INSERT: '紧急加台',
+  PREPARE: '准备',
+  POSTPONE: '延期',
+  REPORT: '报告结果',
+  CLOSE: '关闭',
+  SECOND_REVIEW: '二次复核',
+  TO_RECOVERY: '转入恢复室',
+  RETURN_WARD: '返回病房',
+  CROSSMATCH: '配血',
+  ISSUE: '发血',
+  DISCARD: '废弃',
+  REACTION: '上报输血反应',
+  PRESENT: '出示给患者',
+  REFUSE: '拒绝',
+  PUBLISH: '发布',
+  COLLECT: '采集',
+  TRANSPORT: '运送',
+  RECEIVE: '接收',
+  ACKNOWLEDGE: '确认接收',
+  RESOLVE: '解决',
+  ESCALATE: '升级',
+  APPROVE: '通过',
+  VOID: '作废',
+  RECALL: '召回',
+  RETIRE: '停用',
+  PRE_SETTLE: '预结算',
+  SETTLE: '结算',
+  REOPEN: '重新打开',
+  ASSIGN: '指派',
+  CONFIRM_ADJUSTMENT: '确认调整',
+  SUCCEED: '成功',
+  FAIL: '失败',
+  MARK_UNKNOWN: '标记未知',
+  CANCEL_DISCHARGE: '取消出院申请'
+}
+
+// 医生端可选动作：与后端状态机保持一致，避免前端提交必然失败的转换。
+export const INPATIENT_RECORD_ACTIONS = {
+  ORDER: {
+    SUBMITTED: ['START', 'STOP', 'CANCEL'],
+    EXECUTING: ['COMPLETE', 'STOP'],
+    RETURNED: ['RESUBMIT']
+  },
+  MEDICATION_ORDER: {
+    SUBMITTED: ['START', 'STOP', 'CANCEL'],
+    EXECUTING: ['COMPLETE', 'STOP'],
+    RETURNED: ['RESUBMIT']
+  },
+  ORDER_GROUP: {
+    SUBMITTED: ['START', 'STOP', 'CANCEL'],
+    EXECUTING: ['COMPLETE', 'STOP'],
+    RETURNED: ['RESUBMIT']
+  },
+  ORDER_SET: {
+    SUBMITTED: ['START', 'STOP', 'CANCEL'],
+    EXECUTING: ['COMPLETE', 'STOP'],
+    RETURNED: ['RESUBMIT']
+  },
+  CLINICAL_REQUEST: {
+    REQUESTED: ['ASSIGN', 'ACCEPT', 'REJECT', 'CANCEL', 'SCHEDULE', 'CROSSMATCH'],
+    ACCEPTED: ['START', 'CANCEL'],
+    IN_PROGRESS: ['REPORT', 'CANCEL'],
+    REPORTED: ['CLOSE', 'SECOND_REVIEW'],
+    REVIEWED: ['CLOSE'],
+    SCHEDULED: ['PREPARE', 'POSTPONE', 'CANCEL'],
+    PREPARED: ['START', 'POSTPONE', 'CANCEL'],
+    POSTPONED: ['SCHEDULE', 'CANCEL'],
+    COMPLETED: ['CLOSE', 'TO_RECOVERY'],
+    IN_RECOVERY: ['RETURN_WARD'],
+    POSTOP_WARD: ['CLOSE'],
+    CROSSMATCHED: ['ISSUE', 'CANCEL'],
+    ISSUED: ['START', 'CANCEL'],
+    TRANSFUSING: ['COMPLETE', 'DISCARD', 'REACTION'],
+    REACTION_REPORTED: ['COMPLETE']
+  },
+  PATIENT_SERVICE: {
+    DRAFT: ['PUBLISH'],
+    PUBLISHED: ['CLOSE']
+  },
+  PATIENT_CONFIRMATION: {
+    DRAFT: ['PUBLISH'],
+    PUBLISHED: ['CLOSE']
+  },
+  FOLLOW_UP: {
+    PLANNED: ['COMPLETE', 'CANCEL']
+  },
+  INFORMED_CONSENT: {
+    DRAFT: ['PRESENT']
+  },
+  TRANSFER: {
+    REQUESTED: ['ACCEPT', 'CANCEL'],
+    ACCEPTED: ['COMPLETE']
+  },
+  DISCHARGE_APPLICATION: {
+    REQUESTED: ['CANCEL', 'CONFIRM']
+  }
+}
+
+export const OBSERVATION_CATEGORY_LABELS = {
+  ASSESSMENT: '护理评估',
+  VITAL_SIGNS: '生命体征',
+  INTAKE: '入量',
+  OUTPUT: '出量',
+  SCREEN: '筛查评分',
+  OBSERVATION: '病情观察'
+}
+
+export const RISK_LEVEL_LABELS = {
+  NONE: '无风险',
+  LOW: '低风险',
+  MODERATE: '中风险',
+  HIGH: '高风险',
+  CRITICAL: '极高风险'
+}
+
+export const RISK_LEVEL_TONES = {
+  NONE: 'info',
+  LOW: 'info',
+  MODERATE: 'warning',
+  HIGH: 'danger',
+  CRITICAL: 'danger'
+}
+
+export const OBSERVATION_CODE_SUGGESTIONS = [
+  { value: 'TEMPERATURE_C', label: '体温（℃）', unit: '℃', category: 'VITAL_SIGNS' },
+  { value: 'HEART_RATE', label: '心率（次/分）', unit: '次/分', category: 'VITAL_SIGNS' },
+  { value: 'RESPIRATORY_RATE', label: '呼吸频率（次/分）', unit: '次/分', category: 'VITAL_SIGNS' },
+  { value: 'SBP', label: '收缩压（mmHg）', unit: 'mmHg', category: 'VITAL_SIGNS' },
+  { value: 'DBP', label: '舒张压（mmHg）', unit: 'mmHg', category: 'VITAL_SIGNS' },
+  { value: 'SPO2', label: '血氧饱和度（%）', unit: '%', category: 'VITAL_SIGNS' },
+  { value: 'PAIN_SCORE', label: '疼痛评分', unit: '分', category: 'VITAL_SIGNS' },
+  { value: 'GLUCOSE_MMOL_L', label: '血糖（mmol/L）', unit: 'mmol/L', category: 'VITAL_SIGNS' },
+  { value: 'INTAKE_VOLUME', label: '入量（ml）', unit: 'ml', category: 'INTAKE' },
+  { value: 'ORAL_INTAKE', label: '口服入量（ml）', unit: 'ml', category: 'INTAKE' },
+  { value: 'IV_INTAKE', label: '静脉入量（ml）', unit: 'ml', category: 'INTAKE' },
+  { value: 'URINE_OUTPUT', label: '尿量（ml）', unit: 'ml', category: 'OUTPUT' },
+  { value: 'DRAIN_OUTPUT', label: '引流量（ml）', unit: 'ml', category: 'OUTPUT' },
+  { value: 'STOOL_OUTPUT', label: '排便量（ml）', unit: 'ml', category: 'OUTPUT' }
+]
+
+export const CARE_DEVICE_TYPE_LABELS = {
+  CONSTRAINT: '约束具',
+  URINARY_CATHETER: '导尿管',
+  CVC: '中心静脉导管',
+  DRAIN: '引流管',
+  NC_TUBE: '鼻导管',
+  GASTRIC_TUBE: '胃管',
+  OTHER_TUBE: '其他管路'
+}
+
+export const CARE_DEVICE_STATUS_LABELS = {
+  ACTIVE: '使用中',
+  REMOVED: '已移除'
+}
+
+export const UNDERSTANDING_LEVEL_LABELS = {
+  NOT_ASSESSED: '未评估',
+  NOT_UNDERSTOOD: '未理解',
+  PARTIAL: '部分理解',
+  UNDERSTOOD: '已理解'
+}
+
+export const CARE_PLAN_STATUS_LABELS = {
+  ACTIVE: '执行中',
+  COMPLETED: '已完成',
+  CANCELLED: '已取消'
+}
+
+export const CLINICAL_REQUEST_KINDS = [
+  { value: 'LAB', label: '检验' },
+  { value: 'IMAGING', label: '影像检查' },
+  { value: 'SURGERY', label: '手术' },
+  { value: 'TRANSFUSION', label: '输血' }
+]
+
+export const INFORMED_CONSENT_TYPES = [
+  { value: 'EXAM', label: '检查知情同意' },
+  { value: 'SURGERY', label: '手术知情同意' },
+  { value: 'ANESTHESIA', label: '麻醉知情同意' },
+  { value: 'TRANSFUSION', label: '输血知情同意' },
+  { value: 'SPECIAL_MEDICATION', label: '特殊用药知情同意' },
+  { value: 'HIGH_RISK_PROCEDURE', label: '高风险操作知情同意' },
+  { value: 'TREATMENT_REFUSAL', label: '拒绝治疗知情同意' }
+]
+
+export const TERMINATION_TYPE_LABELS = {
+  DEATH: '死亡',
+  TRANSFER: '转院',
+  AUTO_DISCHARGE: '自动离院'
 }
 
 export const CASE_FIELD_LABELS = {
@@ -683,6 +1135,40 @@ function isZeroTimestamp(ms) {
   return Number.isFinite(numeric) && numeric <= 0
 }
 
+
+export function parseJsonObject(text, fallback = {}) {
+  if (text && typeof text === 'object' && !Array.isArray(text)) return text
+  if (!text || typeof text !== 'string') return fallback
+  try {
+    const parsed = JSON.parse(text)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export function jsonText(value, fallback = '{}') {
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value ?? JSON.parse(fallback))
+  } catch {
+    return fallback
+  }
+}
+
+export function formatInpatientRecordData(record) {
+  if (!record) return ''
+  const data = parseJsonObject(record.data_json, {})
+  const summary = data.summary || data.reason || data.title || data.description || data.drug_name || data.request_kind || data.topic
+  return summary ? String(summary) : ''
+}
+
+export function recordActionOptions(record) {
+  const map = INPATIENT_RECORD_ACTIONS[record?.resource_type] || {}
+  return map[record?.status] || []
+}
+
+
 export function formatDateTime(ms) {
   if (isZeroTimestamp(ms)) return '—'
   const date = toDate(ms)
@@ -972,7 +1458,137 @@ const BACKEND_MESSAGE_MAP = {
   'request id already belongs to another export task': '请求标识已被其他导出任务使用',
   'invalid doctor patient grant': '医生-患者授权参数有误',
   'invalid doctor ward assignment': '医生-病区授权参数有误',
-  'archive gate failed': '归档门禁未通过，请检查文书、质控、首页确认等条件'
+  'archive gate failed': '归档门禁未通过，请检查文书、质控、首页确认等条件',
+
+  // 预入院、床位与正式入院/出院（2026-12 新流程）
+  'formal admission requires pre-admission registration, active reservation and admission confirmation': '正式入院必须先登记预入院、预留有效床位并确认入院，不能直接办理入院',
+  'formal discharge requires a discharge application and all safety, document and settlement gates': '正式出院必须先创建出院申请，并通过临床、文书、质控、首页及费用结算门禁后双人确认',
+  'invalid pre-admission request': '预入院登记参数有误',
+  'invalid pre-admission confirmation': '确认入院参数有误',
+  'invalid pre-admission cancellation': '取消预入院参数有误',
+  'invalid bed reservation request': '预留床位参数有误',
+  'expected admission time is invalid': '预计入院时间不合法',
+  'reservation expiry requires a bed': '只有指定床位时才能设置预留过期时间',
+  'reservation expiry must be within seven days': '床位预留有效期必须在七天以内',
+  'patient already has an active pre-admission': '该患者已存在有效的预入院记录，请先在预入院列表处理',
+  'patient already has an active admission': '该患者已存在在院/有效住院周期，不能重复入院',
+  'pre-admission cannot reserve a bed': '当前预入院状态不能预留床位',
+  'pre-admission has no active bed reservation': '预入院尚未预留有效床位，请先预留床位',
+  'pre-admission version conflict': '预入院信息已变化，请刷新后重新确认',
+  'pre-admission is not waiting': '当前预入院状态不在等待队列中',
+  'bed reservation has expired': '床位预留已过期，请重新选择床位并预留',
+  'admission must use the reserved bed': '确认入院必须使用该预入院已预留的床位',
+  'reserved bed is no longer available': '预留床位已不可用，请释放后重新选择床位',
+  'bed does not belong to the preferred ward': '所选床位不属于预入院的目标病区',
+  'cleaning task is not executable': '该床位清洁任务当前不可执行',
+  'cleaning task version conflict': '床位清洁任务已被更新，请刷新后重试',
+  'bed is not in cleaning status': '床位当前不在待清洁状态',
+  'invalid bed cleaning completion': '完成床位清洁参数有误',
+  'bed_id or encounter_no is required': '请提供床位编号或住院号以查询占用历史',
+  'invalid terminal stay request': '终末离院请求参数有误',
+  'death and automatic discharge require an independent second reviewer': '死亡与自动离院必须填写独立的第二复核人',
+  'automatic discharge requires risk explanation and patient/family confirmation': '自动离院必须同时确认已告知风险并取得患者/家属确认',
+  'transfer requires receiving facility confirmation': '转院必须填写接收机构确认信息',
+  'notification/risk evidence is required': '必须填写通知/风险告知证据',
+  'closed encounter cannot change nursing level': '住院周期已关闭，不能切换护理等级',
+  'nursing level effective time must advance': '护理等级生效时间必须晚于上一等级',
+  'nursing level must use the versioned nursing-level workflow': '护理等级必须使用护理等级切换流程',
+  'ward standard does not support this nursing level': '当前病区标准不支持该护理等级',
+  'invalid nursing level request': '护理等级请求参数有误',
+  'unsupported care level': '不支持的护理等级',
+  'invalid attending doctor change': '主管医生交接参数有误',
+  'invalid doctor patient grant': '医生-患者授权参数有误',
+  'invalid doctor ward assignment': '医生-病区授权参数有误',
+
+  // 住院临床工作流
+  'invalid inpatient record': '住院临床记录参数有误',
+  'invalid inpatient record transition': '住院临床状态转换参数有误',
+  'unsupported inpatient record type': '不支持的住院临床记录类型',
+  'encounter_no is required for this record type': '该记录类型必须关联住院周期',
+  'invalid workflow transition': '当前状态不能执行该操作，请刷新后重试',
+  'record version conflict': '临床记录版本已变化，请刷新后重新确认',
+  'record is not a medication order': '该记录不是药品医嘱',
+  'record is not a medication reconciliation': '该记录不是用药重整',
+  'record is not a surgery request': '该记录不是手术申请',
+  'record is not a transfusion request': '该记录不是输血申请',
+  'independent secondary actor is required': '该操作必须填写独立的第二执行者',
+  'independent checker is required': '该操作必须填写独立的核对人',
+  'medication order requires drug_name, dose, route and frequency': '药品医嘱必须填写药品名称、剂量、给药途径和频次',
+  'medication dose must contain a positive amount': '药品剂量必须包含大于 0 的数值',
+  'unsupported medication route': '不支持的给药途径',
+  'medication boxes must be a positive integer': '药品盒数必须为正整数',
+  'medication boxes must be between 1 and 1000': '药品盒数应在 1 到 1000 之间',
+  'pharmacy drug catalog is unavailable': '药品目录暂不可用，无法开具药品医嘱',
+  'drug is not configured in pharmacy catalog': '药品目录中未找到该药品',
+  'drug is disabled for prescribing': '该药品已停用，不能开具',
+  'pharmacy stock is insufficient': '药房库存不足，无法开具该药品医嘱',
+  'medication order requires an active encounter': '只有在院住院周期才能开具药品医嘱',
+  'clinical request has no encounter': '临床申请必须关联住院周期',
+  'consent data must be a JSON object': '知情同意数据必须是 JSON 对象',
+  'informed consent requires type, title, statement, risks, alternatives and procedure': '知情同意必须填写类型、标题、告知内容、风险、替代方案及操作编码',
+  'at least one participating doctor must review': '至少需要一名参与医生复核',
+  'invalid early warning score request': '早期预警评分请求参数有误',
+  'early warning score time is in the future': '早期预警评分时间不能晚于当前时间',
+  'invalid fluid balance request': '出入量查询参数有误',
+  'invalid inpatient observation': '观察记录参数有误',
+  'invalid observation batch': '批量观察记录参数有误',
+  'observation batch is empty': '批量观察记录不能为空',
+  'observation batch storage is not configured': '批量观察记录存储未配置',
+  'invalid nursing task': '护理任务参数有误',
+  'invalid nursing task completion': '护理任务完成参数有误',
+  'nursing task version conflict': '护理任务版本已变化，请刷新后重试',
+  'nursing task is already closed': '护理任务已关闭，不能重复操作',
+  'completed nursing task cannot be reassigned': '已完成的护理任务不能改派',
+  'closed nursing task cannot change priority': '已关闭的护理任务不能调整优先级',
+  'invalid nursing care plan': '护理计划参数有误',
+  'invalid care plan completion': '护理计划完成参数有误',
+  'invalid patient education': '健康教育记录参数有误',
+  'invalid risk scale request': '风险量表请求参数有误',
+  'risk answers must be a non-empty JSON object': '风险量表答案必须是非空 JSON 对象',
+  'risk answers must contain integer scores': '风险量表答案必须包含整数分值',
+  'invalid care device': '护理设备参数有误',
+  'invalid device review': '护理设备复核参数有误',
+  'invalid device removal': '护理设备移除参数有误',
+  'device review due time is invalid': '设备下次复核时间不合法',
+  'removed device cannot be reviewed': '已移除的设备不能复核',
+  'device version conflict': '护理设备版本已变化，请刷新后重试',
+  'invalid clinical result': '临床结果参数有误',
+  'result must bind to a clinical request or specimen': '临床结果必须绑定到临床申请或标本',
+  'archived encounter cannot accept new results': '住院周期已归档，不能发布新的临床结果',
+  'invalid patient response': '患者确认响应参数有误',
+  'invalid patient request': '患者请求参数有误',
+  'patient request data must be a JSON object': '患者请求数据必须是 JSON 对象',
+  'invalid inpatient record type': '不支持的住院记录类型',
+  'inpatient price and financial records are owned by billing': '费用与结算记录由住院计费流程维护，不能通过临床记录接口创建或转换',
+  'charge requires a positive amount and traceable source': '费用记录必须关联可追溯来源及正数金额',
+  'active inpatient charges are not fully settled': '仍有住院费用未结清，不能确认出院',
+  'encounter has unfinished clinical workflows': '仍有未完成的医嘱/临床申请/标本流程，不能确认出院',
+  'encounter has unresolved safety events': '仍有未关闭的危急值/安全事件/不良事件，不能确认出院',
+  'encounter has blocking quality defects': '仍有未关闭的阻断级质控缺陷，不能确认出院',
+  'signed discharge summary is required': '缺少已签署的出院小结，不能确认出院',
+  'confirmed case homepage is required': '病案首页尚未确认，不能确认出院',
+  'active care devices require an explicit discharge disposition': '存在使用中的约束或管路设备，必须勾选“已确认护理设备离院处置”',
+  'invalid surgery request': '手术申请参数有误',
+  'invalid surgery transition': '手术状态转换参数有误',
+  'invalid transfusion request': '输血申请参数有误',
+  'invalid transfusion transition': '输血状态转换参数有误',
+  'crossmatch_result is required': '配血结果必填',
+  'infusion_result is required': '输注结果必填',
+  'transfusion is not in progress': '当前输血状态不在输注中',
+  'transfusion version conflict': '输血申请版本已变化，请刷新后重试',
+  'incomplete surgery safety checklist: identity_confirmed': '手术安全核查未完成：患者身份未确认',
+  'incomplete surgery safety checklist: site_confirmed': '手术安全核查未完成：手术部位未确认',
+  'incomplete surgery safety checklist: procedure_confirmed': '手术安全核查未完成：手术方式未确认',
+  'incomplete surgery safety checklist: anesthesia_confirmed': '手术安全核查未完成：麻醉方式未确认',
+  'incomplete blood product check: patient_confirmed': '输血核对未完成：患者身份未确认',
+  'incomplete blood product check: crossmatch_confirmed': '输血核对未完成：交叉配血未确认',
+  'incomplete blood product check: blood_bag_confirmed': '输血核对未完成：血袋信息未确认',
+  'incomplete blood product check: expiry_confirmed': '输血核对未完成：有效期未确认',
+  'blood bag number is required': '必须填写血袋编号',
+  'surgery safety checklist requires a confirmed informed consent record': '手术安全核查需要已确认的手术知情同意',
+  'surgery requires a completed independent safety checklist': '手术开始前必须完成独立双人手术安全核查',
+  'transfusion requires a completed independent blood product check': '输血开始前必须完成独立双人输血核对',
+  'inpatient price and financial records are owned by billing; use the inpatient billing commands': '住院费用与结算由计费流程维护'
 }
 
 const BACKEND_MESSAGE_PREFIXES = [

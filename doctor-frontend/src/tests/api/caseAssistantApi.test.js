@@ -11,7 +11,11 @@ vi.mock('@/api/caseAssistantGateway', async (importOriginal) => {
 import { gatewayRequest, buildQuery as realBuildQuery } from '@/api/caseAssistantGateway'
 import {
   acceptCaseImport,
-  admitEncounter,
+  admitPreAdmission,
+  cancelPreAdmission,
+  createPreAdmission,
+  listPreAdmissions,
+  reservePreAdmissionBed,
   confirmIcdMapping,
   createCaseImport,
   createDocumentDraft,
@@ -56,12 +60,12 @@ describe('caseAssistant API 层路径与参数', () => {
 
   it('查询病案列表把筛选条件放入查询串', async () => {
     await listCases({ patient_id: 'P10001', limit: 20, offset: 40 })
-    expect(gatewayRequest).toHaveBeenCalledWith('/case-assistant/cases?patient_id=P10001&limit=20&offset=40')
+    expect(gatewayRequest).toHaveBeenCalledWith('/medical-record-assistant/cases?patient_id=P10001&limit=20&offset=40')
   })
 
   it('创建导入候选只需要 patient_id', async () => {
     await createCaseImport('P10001')
-    expect(gatewayRequest).toHaveBeenCalledWith('/case-assistant/case-imports', {
+    expect(gatewayRequest).toHaveBeenCalledWith('/medical-record-assistant/case-imports', {
       method: 'POST',
       data: { patient_id: 'P10001' }
     })
@@ -73,7 +77,7 @@ describe('caseAssistant API 层路径与参数', () => {
       selected_fields: ['allergies', 'chronic_diseases'],
       reason: '患者确认'
     })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/case-imports/IMP_1/accept', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/case-imports/IMP_1/accept', {
       method: 'POST',
       data: {
         case_no: 'CASE_1',
@@ -82,38 +86,92 @@ describe('caseAssistant API 层路径与参数', () => {
       }
     })
     await discardCaseImport('IMP_2', { reason: '来源有误' })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/case-imports/IMP_2/discard', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/case-imports/IMP_2/discard', {
       method: 'POST',
       data: { reason: '来源有误' }
     })
   })
 
-  it('办理入院提交完整业务字段', async () => {
-    await admitEncounter({
+  it('预入院登记、预留床位与确认入院使用新契约路径', async () => {
+    await listPreAdmissions({ patient_id: 'P10001', status: 'WAITING', limit: 20, offset: 0 })
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      '/medical-record-assistant/pre-admissions?patient_id=P10001&status=WAITING&limit=20&offset=0'
+    )
+
+    await createPreAdmission({
       case_no: 'CASE_1',
+      source: 'OUTPATIENT',
+      department: '呼吸内科',
       ward_id: 'WARD_1',
       bed_id: 'BED_1',
+      admission_reason: '胸闷待查',
+      preliminary_diagnosis: '冠心病？',
+      expected_admitted_at_ms: 1700000000000,
+      priority: 'NORMAL',
+      attention: '备血',
+      reservation_expires_at_ms: 1700003600000
+    })
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/pre-admissions', {
+      method: 'POST',
+      data: {
+        case_no: 'CASE_1',
+        source: 'OUTPATIENT',
+        department: '呼吸内科',
+        ward_id: 'WARD_1',
+        bed_id: 'BED_1',
+        admission_reason: '胸闷待查',
+        preliminary_diagnosis: '冠心病？',
+        expected_admitted_at_ms: 1700000000000,
+        priority: 'NORMAL',
+        attention: '备血',
+        reservation_expires_at_ms: 1700003600000
+      }
+    })
+
+    await reservePreAdmissionBed('PRE_1', {
+      bed_id: 'BED_2',
+      expires_at_ms: 1700003600000,
+      expected_version: 2,
+      reason: '有空床'
+    })
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      '/medical-record-assistant/pre-admissions/PRE_1/reserve-bed',
+      {
+        method: 'POST',
+        data: { bed_id: 'BED_2', expires_at_ms: 1700003600000, expected_version: 2, reason: '有空床' }
+      }
+    )
+
+    await admitPreAdmission('PRE_1', {
       attending_doctor_id: 'DOC_001',
       nursing_level: '二级护理',
       condition_level: '稳定',
       chief_complaint: '发热 2 天',
       admission_diagnosis: '发热待查',
-      reason: '首次入院'
+      reason: '正式入院',
+      expected_version: 3
     })
-    expect(gatewayRequest).toHaveBeenCalledWith('/case-assistant/encounters', {
-      method: 'POST',
-      data: {
-        case_no: 'CASE_1',
-        ward_id: 'WARD_1',
-        bed_id: 'BED_1',
-        attending_doctor_id: 'DOC_001',
-        nursing_level: '二级护理',
-        condition_level: '稳定',
-        chief_complaint: '发热 2 天',
-        admission_diagnosis: '发热待查',
-        reason: '首次入院'
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      '/medical-record-assistant/pre-admissions/PRE_1/admit',
+      {
+        method: 'POST',
+        data: {
+          attending_doctor_id: 'DOC_001',
+          nursing_level: '二级护理',
+          condition_level: '稳定',
+          chief_complaint: '发热 2 天',
+          admission_diagnosis: '发热待查',
+          reason: '正式入院',
+          expected_version: 3
+        }
       }
-    })
+    )
+
+    await cancelPreAdmission('PRE_2', { expected_version: 1, reason: '患者暂缓' })
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      '/medical-record-assistant/pre-admissions/PRE_2/cancel',
+      { method: 'POST', data: { expected_version: 1, reason: '患者暂缓' } }
+    )
   })
 
   it('历史中文性别在入院/转床前规范化为英文枚举并写回病案', async () => {
@@ -132,7 +190,7 @@ describe('caseAssistant API 层路径与参数', () => {
       profile: { patient_id: 'P10001', gender: '男', display_name: '张明' }
     })
     expect(result.changed).toBe(true)
-    expect(gatewayRequest).toHaveBeenCalledWith('/case-assistant/cases/CASE_1', {
+    expect(gatewayRequest).toHaveBeenCalledWith('/medical-record-assistant/cases/CASE_1', {
       method: 'PUT',
       data: {
         expected_version: 2,
@@ -164,7 +222,7 @@ describe('caseAssistant API 层路径与参数', () => {
       title: '今日病程',
       reason: '完成今日查房记录'
     })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/documents', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents', {
       method: 'POST',
       data: {
         encounter_no: 'ENC_1',
@@ -180,7 +238,7 @@ describe('caseAssistant API 层路径与参数', () => {
       narrative: '',
       reason: '补充内容'
     })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/documents/DOC_1/versions', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents/DOC_1/versions', {
       method: 'PUT',
       data: {
         expected_version: 2,
@@ -190,13 +248,13 @@ describe('caseAssistant API 层路径与参数', () => {
     })
 
     await submitDocument('DOC_1', { expected_version: 3, reason: '提交审签' })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/documents/DOC_1/submit', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents/DOC_1/submit', {
       method: 'POST',
       data: { expected_version: 3, reason: '提交审签' }
     })
 
     await signDocument('DOC_1', { expected_version: 3, statement: '本人已核对' })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/documents/DOC_1/sign', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents/DOC_1/sign', {
       method: 'POST',
       data: { expected_version: 3, statement: '本人已核对' }
     })
@@ -209,7 +267,7 @@ describe('caseAssistant API 层路径与参数', () => {
       doc_type: 'DAILY_PROGRESS_NOTE',
       clinician_notes: '体温正常'
     })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/document-generation-tasks', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/document-generation-tasks', {
       method: 'POST',
       data: {
         encounter_no: 'ENC_1',
@@ -219,13 +277,13 @@ describe('caseAssistant API 层路径与参数', () => {
       }
     })
     await createQualityRun({ encounter_no: 'ENC_1', document_id: 'DOC_1' })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/quality-runs', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/quality-runs', {
       method: 'POST',
       data: { encounter_no: 'ENC_1', document_id: 'DOC_1' }
     })
     await listQualityDefects({ encounter_no: 'ENC_1', status: 'OPEN', limit: 100, offset: 0 })
     expect(gatewayRequest).toHaveBeenLastCalledWith(
-      '/case-assistant/quality-defects?encounter_no=ENC_1&status=OPEN&limit=100&offset=0'
+      '/medical-record-assistant/quality-defects?encounter_no=ENC_1&status=OPEN&limit=100&offset=0'
     )
   })
 
@@ -237,7 +295,7 @@ describe('caseAssistant API 层路径与参数', () => {
       changed_fields: ['outcome'],
       reason: '修订转归'
     })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/encounters/ENC_1/homepage', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/encounters/ENC_1/homepage', {
       method: 'PUT',
       data: {
         expected_version: 1,
@@ -248,7 +306,7 @@ describe('caseAssistant API 层路径与参数', () => {
       }
     })
     await confirmIcdMapping('MAP_1', { code: 'J18.9', catalog_version: 'V1', reason: '编码一致' })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/icd-mappings/MAP_1/confirm', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/icd-mappings/MAP_1/confirm', {
       method: 'POST',
       data: { code: 'J18.9', catalog_version: 'V1', reason: '编码一致' }
     })
@@ -257,16 +315,16 @@ describe('caseAssistant API 层路径与参数', () => {
   it('归档检索、导出与统计导出', async () => {
     await searchArchives({ q: '肺炎', doc_type: 'ADMISSION_RECORD', from_ms: 1000, to_ms: 2000, limit: 20, offset: 0 })
     expect(gatewayRequest).toHaveBeenLastCalledWith(
-      '/case-assistant/archives/search?q=%E8%82%BA%E7%82%8E&doc_type=ADMISSION_RECORD&from_ms=1000&to_ms=2000&limit=20&offset=0'
+      '/medical-record-assistant/archives/search?q=%E8%82%BA%E7%82%8E&doc_type=ADMISSION_RECORD&from_ms=1000&to_ms=2000&limit=20&offset=0'
     )
     await createExportTask({ archive_id: 'ARC_1', export_kind: 'PDF' })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/export-tasks', {
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/export-tasks', {
       method: 'POST',
       data: { archive_id: 'ARC_1', export_kind: 'PDF' }
     })
     await getExportContent('EXP_1')
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/export-tasks/EXP_1/content')
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/export-tasks/EXP_1/content')
     await getStatisticsCsv({ from_ms: 1000, to_ms: 2000 })
-    expect(gatewayRequest).toHaveBeenLastCalledWith('/case-assistant/statistics.csv?from_ms=1000&to_ms=2000')
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/statistics.csv?from_ms=1000&to_ms=2000')
   })
 })

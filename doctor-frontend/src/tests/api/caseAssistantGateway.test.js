@@ -37,12 +37,12 @@ describe('caseAssistantGateway', () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ code: 0, msg: 'ok', request_id: 'req-1', data: { cases: [{ case_no: 'C1' }] } })
     )
-    const data = await gatewayRequest('/case-assistant/cases' + buildQuery({ patient_id: 'P10001', limit: 20 }))
+    const data = await gatewayRequest('/medical-record-assistant/cases' + buildQuery({ patient_id: 'P10001', limit: 20 }))
 
     expect(data).toEqual({ cases: [{ case_no: 'C1' }] })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('/v1/case-assistant/cases?patient_id=P10001&limit=20')
+    expect(url).toBe('/v1/medical-record-assistant/cases?patient_id=P10001&limit=20')
     expect(init.method).toBe('GET')
     expect(init.headers.Authorization).toBe('Bearer doctor-token')
     expect(init.headers['X-Request-ID']).toBeUndefined()
@@ -54,7 +54,7 @@ describe('caseAssistantGateway', () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ code: 0, msg: 'ok', request_id: 'req-2', data: { inpatient_case: { case_no: 'C1' } } })
     )
-    await gatewayRequest('/case-assistant/cases', {
+    await gatewayRequest('/medical-record-assistant/cases', {
       method: 'POST',
       data: { patient_id: 'P10001' }
     })
@@ -74,7 +74,7 @@ describe('caseAssistantGateway', () => {
         jsonResponse({ code: 0, msg: 'ok', request_id: 'req-3', data: { inpatient_case: { case_no: 'C1' } } })
       )
 
-    const data = await gatewayRequest('/case-assistant/cases', {
+    const data = await gatewayRequest('/medical-record-assistant/cases', {
       method: 'POST',
       data: { patient_id: 'P10001' }
     })
@@ -92,7 +92,7 @@ describe('caseAssistantGateway', () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     await expect(
-      gatewayRequest('/case-assistant/cases', { method: 'POST', data: { patient_id: 'P1' } })
+      gatewayRequest('/medical-record-assistant/cases', { method: 'POST', data: { patient_id: 'P1' } })
     ).rejects.toMatchObject({
       code: 50301,
       message: '网络连接失败，请确认网关服务已启动后重试'
@@ -101,7 +101,7 @@ describe('caseAssistantGateway', () => {
 
   it('拒绝格式非法的显式 X-Request-ID', async () => {
     await expect(
-      gatewayRequest('/case-assistant/cases', {
+      gatewayRequest('/medical-record-assistant/cases', {
         method: 'POST',
         requestId: 'bad id!',
         data: { patient_id: 'P1' }
@@ -122,7 +122,7 @@ describe('caseAssistantGateway', () => {
 
     let caught = null
     try {
-      await gatewayRequest('/case-assistant/documents/D1/versions', {
+      await gatewayRequest('/medical-record-assistant/documents/D1/versions', {
         method: 'PUT',
         data: { expected_version: 1, sections: {}, reason: 'x' }
       })
@@ -146,7 +146,7 @@ describe('caseAssistantGateway', () => {
     const listener = vi.fn()
     window.addEventListener(CASE_ASSISTANT_UNAUTHORIZED_EVENT, listener)
 
-    await expect(gatewayRequest('/case-assistant/cases')).rejects.toMatchObject({
+    await expect(gatewayRequest('/medical-record-assistant/cases')).rejects.toMatchObject({
       code: 40101,
       message: '登录已过期或当前账号无权访问病历助手，请重新登录'
     })
@@ -166,9 +166,9 @@ describe('caseAssistantGateway', () => {
     window.addEventListener(CASE_ASSISTANT_UNAUTHORIZED_EVENT, listener)
 
     const results = await Promise.allSettled([
-      gatewayRequest('/case-assistant/cases'),
-      gatewayRequest('/case-assistant/cases'),
-      gatewayRequest('/case-assistant/encounters')
+      gatewayRequest('/medical-record-assistant/cases'),
+      gatewayRequest('/medical-record-assistant/cases'),
+      gatewayRequest('/medical-record-assistant/encounters')
     ])
 
     expect(results.every((item) => item.status === 'rejected')).toBe(true)

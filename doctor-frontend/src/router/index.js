@@ -11,6 +11,12 @@ const caseAssistantChildren = [
     meta: { title: '住院病案' }
   },
   {
+    path: 'admissions',
+    name: 'CaseAssistantAdmissions',
+    component: () => import('../views/case-assistant/PreAdmissionView.vue'),
+    meta: { title: '预入院与床位' }
+  },
+  {
     path: 'cases/:caseNo',
     name: 'CaseAssistantCaseDetail',
     component: () => import('../views/case-assistant/CaseDetail.vue'),
