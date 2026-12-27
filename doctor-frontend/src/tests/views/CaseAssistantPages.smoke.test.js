@@ -195,6 +195,7 @@ describe('病历助手页面冒烟渲染', () => {
     expect(wrapper.text()).toContain('住院 ENC_001')
     expect(wrapper.text()).toContain('发热 2 天')
     expect(wrapper.text()).toContain('医疗文书')
+    expect(wrapper.text()).toContain('住院临床')
     expect(wrapper.text()).toContain('出院归档与导出')
   })
 
@@ -312,8 +313,8 @@ describe('病历助手页面冒烟渲染', () => {
 
     const nursing = mountPage(EncounterNursing, { props: { encounter: encounterData } })
     await flushPromises()
-    expect(nursing.text()).toContain('护理执行来源（0）')
-    expect(nursing.text()).toContain('暂无护理任务')
+    expect(nursing.text()).toContain('真实护士站执行队列')
+    expect(nursing.text()).toContain('暂无真实护理任务')
 
     const archive = mountPage(EncounterArchive, { props: { encounter: encounterData } })
     await flushPromises()
@@ -393,8 +394,7 @@ describe('病历助手页面冒烟渲染', () => {
     await flushPromises()
     await clickExact(nursing, '新建护理任务')
     expect(nursing.text()).toContain('派发任务')
-    await clickExact(nursing, '新建护理执行来源')
-    expect(nursing.text()).toContain('创建来源')
+    expect(nursing.text()).toContain('护士站 ID（必填）')
     nursing.unmount()
 
     const archive = mountPage(EncounterArchive, { props: { encounter: encounterData } })

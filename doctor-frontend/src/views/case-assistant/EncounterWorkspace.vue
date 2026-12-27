@@ -98,6 +98,9 @@
           <el-tab-pane label="医疗文书" name="documents" lazy>
             <EncounterDocuments :key="encounter.encounter_no" :encounter="encounter" />
           </el-tab-pane>
+          <el-tab-pane label="住院临床" name="clinical" lazy>
+            <EncounterClinical :key="`clinical-${encounter.encounter_no}`" :encounter="encounter" @refresh-encounter="loadEncounter" />
+          </el-tab-pane>
           <el-tab-pane label="文书时限" name="deadlines" lazy>
             <EncounterDeadlines :key="encounter.encounter_no" :encounter="encounter" />
           </el-tab-pane>
@@ -224,6 +227,7 @@ import {
   labelOf
 } from '@/utils/caseAssistant'
 import EncounterDocuments from './components/EncounterDocuments.vue'
+import EncounterClinical from './components/EncounterClinical.vue'
 import EncounterDeadlines from './components/EncounterDeadlines.vue'
 import EncounterQuality from './components/EncounterQuality.vue'
 import EncounterHomepage from './components/EncounterHomepage.vue'
@@ -240,7 +244,7 @@ const props = defineProps({
 const route = useRoute()
 const router = useRouter()
 
-const TABS = ['documents', 'deadlines', 'quality', 'homepage', 'nursing', 'archive', 'timeline']
+const TABS = ['documents', 'clinical', 'deadlines', 'quality', 'homepage', 'nursing', 'archive', 'timeline']
 const activeTab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'documents')
 
 watch(

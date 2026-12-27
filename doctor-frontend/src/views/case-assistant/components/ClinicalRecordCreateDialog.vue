@@ -1,0 +1,174 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    title="新建住院临床记录"
+    width="720px"
+    :close-on-click-modal="false"
+    @update:model-value="$emit('update:modelValue', $event)"
+  >
+    <div class="ca-dialog-tip">
+      临床记录由医生录入，后续状态转换严格按服务端状态机执行。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口。
+    </div>
+    <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
+    <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit')">
+      <div class="rec-grid">
+        <el-form-item label="记录类型（必填）" required>
+          <el-select
+            :model-value="type"
+            style="width: 100%"
+            :disabled="creating"
+            @update:model-value="$emit('update:type', $event)"
+          >
+            <el-option
+              v-for="item in createTypes"
+              :key="item"
+              :label="INPATIENT_RECORD_TYPE_LABELS[item]"
+              :value="item"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="优先级（必填）" required>
+          <el-select v-model="form.priority" style="width: 100%" :disabled="creating">
+            <el-option v-for="(label, value) in PRIORITY_LABELS" :key="value" :label="label" :value="value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="生效时间（可选，默认服务器时间）">
+          <el-date-picker v-model="form.effective_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
+        </el-form-item>
+
+        <template v-if="type === 'ORDER'">
+          <el-form-item label="医嘱类型（必填）" required>
+            <el-select v-model="form.order_kind" style="width: 100%" :disabled="creating">
+              <el-option label="长期医嘱" value="LONG_TERM" />
+              <el-option label="临时医嘱" value="TEMPORARY" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="医嘱内容（必填）" required class="rec-grid-full">
+            <el-input v-model="form.content" type="textarea" :rows="3" maxlength="2000" placeholder="例如 低盐低脂饮食；监测血压 q4h" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'MEDICATION_ORDER'">
+          <el-form-item label="药品名称（必填，需在药房目录中）" required class="rec-grid-full">
+            <el-input v-model="form.drug_name" maxlength="128" placeholder="例如 阿莫西林胶囊" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="单次剂量（必填，含正数）" required>
+            <el-input v-model="form.dose" maxlength="64" placeholder="例如 0.5 g" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="给药途径（必填）" required>
+            <el-select v-model="form.route" filterable allow-create default-first-option style="width: 100%" :disabled="creating">
+              <el-option v-for="item in ROUTE_OPTIONS" :key="item" :label="item" :value="item" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="频次（必填）" required>
+            <el-input v-model="form.frequency" maxlength="64" placeholder="例如 bid / q8h / qd" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="盒数（1–1000）" required>
+            <el-input-number v-model="form.boxes" :min="1" :max="1000" :disabled="creating" style="width: 100%" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'CLINICAL_REQUEST'">
+          <el-form-item label="申请类别（必填）" required>
+            <el-select v-model="form.request_kind" style="width: 100%" :disabled="creating">
+              <el-option v-for="item in CLINICAL_REQUEST_KINDS" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="申请项目（可选，每行或逗号分隔）">
+            <el-input v-model="form.items" type="textarea" :rows="2" placeholder="例如 血常规、C反应蛋白" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="申请内容摘要（必填）" required class="rec-grid-full">
+            <el-input v-model="form.summary" maxlength="2000" placeholder="例如 发热待查，申请胸部 CT 平扫" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="临床指征（可选）" class="rec-grid-full">
+            <el-input v-model="form.indication" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'INFORMED_CONSENT'">
+          <el-form-item label="知情同意类型（必填）" required>
+            <el-select v-model="form.consent_type" style="width: 100%" :disabled="creating">
+              <el-option v-for="item in INFORMED_CONSENT_TYPES" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="form.consent_type === 'TREATMENT_REFUSAL' ? '操作编码（拒绝治疗可留空）' : '操作/手术编码（必填）'" :required="form.consent_type !== 'TREATMENT_REFUSAL'">
+            <el-input v-model="form.procedure_code" maxlength="64" placeholder="例如 PROC_APPENDECTOMY" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="标题（必填）" required class="rec-grid-full">
+            <el-input v-model="form.title" maxlength="128" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="告知内容（必填）" required class="rec-grid-full">
+            <el-input v-model="form.statement" type="textarea" :rows="2" maxlength="20000" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="风险说明（必填）" required class="rec-grid-full">
+            <el-input v-model="form.risks" type="textarea" :rows="2" maxlength="10000" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="替代方案（必填）" required class="rec-grid-full">
+            <el-input v-model="form.alternatives" type="textarea" :rows="2" maxlength="10000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'PATIENT_CONFIRMATION'">
+          <el-form-item label="确认项标题（必填）" required class="rec-grid-full">
+            <el-input v-model="form.title" maxlength="128" placeholder="例如 入院须知确认" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="需患者确认的内容（必填）" required class="rec-grid-full">
+            <el-input v-model="form.statement" type="textarea" :rows="4" maxlength="4000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'FOLLOW_UP'">
+          <el-form-item label="随访标题（必填）" required>
+            <el-input v-model="form.title" maxlength="128" placeholder="例如 出院后 7 天复诊" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="计划随访时间（可选）">
+            <el-date-picker v-model="form.follow_up_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="随访计划（必填）" required class="rec-grid-full">
+            <el-input v-model="form.plan" type="textarea" :rows="3" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <el-form-item label="补充说明（可选）" class="rec-grid-full">
+          <el-input v-model="form.notes" type="textarea" :rows="2" maxlength="1000" :disabled="creating" />
+        </el-form-item>
+      </div>
+    </el-form>
+    <template #footer>
+      <el-button :disabled="creating" @click="$emit('update:modelValue', false)">取消</el-button>
+      <el-button type="primary" :loading="creating" @click="$emit('submit')">
+        创建{{ INPATIENT_RECORD_TYPE_LABELS[type] || '记录' }}
+      </el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup>
+import { CLINICAL_CREATE_TYPES } from '../useClinicalRecords'
+import {
+  CLINICAL_REQUEST_KINDS,
+  INFORMED_CONSENT_TYPES,
+  INPATIENT_RECORD_TYPE_LABELS,
+  PRIORITY_LABELS
+} from '@/utils/caseAssistant'
+
+defineProps({
+  modelValue: { type: Boolean, default: false },
+  type: { type: String, default: 'ORDER' },
+  form: { type: Object, required: true },
+  creating: { type: Boolean, default: false },
+  error: { type: String, default: '' }
+})
+defineEmits(['update:modelValue', 'update:type', 'submit'])
+
+const createTypes = CLINICAL_CREATE_TYPES
+const ROUTE_OPTIONS = ['PO', 'IV', 'IM', 'SC', 'IH', 'INHALED', 'TOPICAL', 'RECTAL', 'SL', 'OTHER', '口服', '静脉', '肌内', '皮下', '雾化', '外用']
+</script>
+
+<style scoped>
+.rec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.rec-grid-full { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+  .rec-grid { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

@@ -1,45 +1,63 @@
 <template>
-  <el-dialog v-model="visible" title="新建护理任务" width="600px" :close-on-click-modal="false">
-    <div v-if="enabledSources.length === 0" class="ca-dialog-warn">
-      当前病区没有启用中的护理执行来源，请先创建来源后再派发任务。
+  <el-dialog v-model="visible" title="新建真实护理任务" width="640px" :close-on-click-modal="false">
+    <div class="ca-dialog-tip">
+      任务会进入真实护士站执行队列（PENDING）。负责人可选，非空时必须是该病区具备护理执行资格的 STAFF；
+      勾选双人核对后，执行端完成时必须由第二位工作人员核对。
     </div>
-    <el-form class="ca-dialog-form" label-position="top">
-      <el-form-item label="执行来源（必填）" required>
-        <el-select v-model="taskForm.source_id" placeholder="请选择护理执行来源" style="width: 100%" :disabled="taskCreating" @change="onTaskSourceChange">
-          <el-option
-            v-for="source in enabledSources"
-            :key="source.source_id"
-            :label="`${source.name} · ${labelOf(CARE_SOURCE_TYPE_LABELS, source.source_type)}${source.demo ? ' · 演示数据' : ''}`"
-            :value="source.source_id"
-          />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="护理任务名称（必填）" required>
-        <el-input v-model="taskForm.task_name" maxlength="128" placeholder="例如 测量体温、脉搏、呼吸、血压" :disabled="taskCreating" />
-      </el-form-item>
-      <el-form-item label="任务类型（必填，来自所选来源允许的类别）" required>
-        <el-select v-model="taskForm.task_kind" filterable placeholder="请先选择执行来源" style="width: 100%" :disabled="taskCreating || !taskForm.source_id || taskKindOptions.length === 0">
-          <el-option v-for="item in taskKindOptions" :key="item" :label="`${labelOf(CARE_TASK_KIND_LABELS, item)}（${item}）`" :value="item" />
-        </el-select>
-        <div v-if="taskForm.source_id && taskKindOptions.length === 0" class="ca-meta" style="margin-top: 4px">
-          所选来源没有配置任务类别，请先编辑来源补充类别。
-        </div>
-      </el-form-item>
-      <el-form-item label="优先级（必填）" required>
-        <el-select v-model="taskForm.priority" style="width: 100%" :disabled="taskCreating">
-          <el-option v-for="(label, value) in CARE_PRIORITY_LABELS" :key="value" :label="label" :value="value" />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="完成期限（必填）" required>
-        <el-date-picker v-model="taskForm.due_at" type="datetime" placeholder="选择期限" style="width: 100%" :disabled="taskCreating" />
-      </el-form-item>
-      <el-form-item label="护理要求（可选，最多 2000 字）">
-        <el-input v-model="taskForm.requirements" type="textarea" :rows="3" maxlength="2000" :disabled="taskCreating" />
-      </el-form-item>
+    <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
+    <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitTask">
+      <div class="task-grid">
+        <el-form-item label="护士站 ID（必填）" required>
+          <el-input v-model="taskForm.nurse_station_id" maxlength="64" placeholder="例如 NS_DEMO_01" :disabled="taskCreating" />
+          <div class="ca-meta" style="margin-top: 4px">医生端不能枚举护士站；请填写管理员配置的护士站编号，本机会记住上次输入。</div>
+        </el-form-item>
+        <el-form-item label="任务类型（必填）" required>
+          <el-select
+            v-model="taskForm.task_type"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="选择或输入任务类型"
+            style="width: 100%"
+            :disabled="taskCreating"
+          >
+            <el-option
+              v-for="item in DOCTOR_NURSING_TASK_TYPE_SUGGESTIONS"
+              :key="item"
+              :label="`${labelOf(DOCTOR_TASK_TYPE_LABELS, item)}（${item}）`"
+              :value="item"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="任务标题（必填）" required class="task-grid-full">
+          <el-input v-model="taskForm.title" maxlength="200" placeholder="例如 每 4 小时测量生命体征" :disabled="taskCreating" />
+        </el-form-item>
+        <el-form-item label="护理要求（可选）" class="task-grid-full">
+          <el-input v-model="taskForm.requirements" type="textarea" :rows="3" maxlength="2000" placeholder="记录具体执行要求与观察重点" :disabled="taskCreating" />
+        </el-form-item>
+        <el-form-item label="优先级（必填）" required>
+          <el-select v-model="taskForm.priority" style="width: 100%" :disabled="taskCreating">
+            <el-option v-for="(label, value) in PRIORITY_LABELS" :key="value" :label="label" :value="value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="负责人 STAFF ID（可选）">
+          <el-input v-model="taskForm.assigned_staff_id" maxlength="64" placeholder="留空表示待护士站分派" :disabled="taskCreating" />
+        </el-form-item>
+        <el-form-item label="计划执行时间（必填）" required>
+          <el-date-picker v-model="taskForm.planned_at" type="datetime" placeholder="选择计划时间" style="width: 100%" :disabled="taskCreating" />
+        </el-form-item>
+        <el-form-item label="完成期限（必填，必须晚于计划时间）" required>
+          <el-date-picker v-model="taskForm.due_at" type="datetime" placeholder="选择期限" style="width: 100%" :disabled="taskCreating" />
+        </el-form-item>
+        <el-form-item label="标记" class="task-grid-full">
+          <el-checkbox v-model="taskForm.double_check_required" :disabled="taskCreating">需要独立双人核对</el-checkbox>
+          <el-checkbox v-model="taskForm.demo" :disabled="taskCreating" style="margin-left: 16px">演示数据（demo）</el-checkbox>
+        </el-form-item>
+      </div>
     </el-form>
     <template #footer>
       <el-button :disabled="taskCreating" @click="visible = false">取消</el-button>
-      <el-button type="primary" :loading="taskCreating" :disabled="enabledSources.length === 0 || taskKindOptions.length === 0" @click="submitTask">派发任务</el-button>
+      <el-button type="primary" :loading="taskCreating" @click="submitTask">派发任务</el-button>
     </template>
   </el-dialog>
 </template>
@@ -47,106 +65,122 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { createCareTask } from '@/api/caseAssistant'
+import { createDoctorNursingTask } from '@/api/inpatient'
 import {
-  ACTIVE_ENCOUNTER_STATUSES,
-  CARE_PRIORITY_LABELS,
-  CARE_SOURCE_TYPE_LABELS,
-  CARE_TASK_KIND_LABELS,
+  DOCTOR_NURSING_TASK_TYPE_SUGGESTIONS,
+  DOCTOR_TASK_TYPE_LABELS,
+  PRIORITY_LABELS,
   labelOf,
   toEpochMs
 } from '@/utils/caseAssistant'
 
+const STATION_STORAGE_KEY = 'case_assistant_nurse_station_id'
+
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   encounter: { type: Object, required: true },
-  sources: { type: Array, default: () => [] }
+  disabled: { type: Boolean, default: false }
 })
-
-const emit = defineEmits(['update:modelValue', 'created', 'error'])
+const emit = defineEmits(['update:modelValue', 'created'])
 
 const taskCreating = ref(false)
-const taskForm = reactive({ source_id: '', task_name: '', task_kind: '生命体征测量', priority: 'NORMAL', due_at: null, requirements: '' })
+const formError = ref('')
+const taskForm = reactive({
+  nurse_station_id: '',
+  task_type: 'VITAL_SIGNS',
+  title: '',
+  requirements: '',
+  priority: 'NORMAL',
+  planned_at: null,
+  due_at: null,
+  assigned_staff_id: '',
+  double_check_required: false,
+  demo: false
+})
 
 const visible = computed({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value)
 })
-const enabledSources = computed(() => props.sources.filter((source) => source.enabled !== false))
-const isArchived = computed(() => props.encounter?.status === 'ARCHIVED')
-const canCreateTask = computed(() => ACTIVE_ENCOUNTER_STATUSES.includes(props.encounter?.status))
-const selectedTaskSource = computed(() =>
-  enabledSources.value.find((source) => source.source_id === taskForm.source_id) || null
-)
-const taskKindOptions = computed(() => {
-  const categories = selectedTaskSource.value?.task_categories
-  return Array.isArray(categories) ? categories.filter(Boolean) : []
-})
 
-function onTaskSourceChange() {
-  taskForm.task_kind = taskKindOptions.value[0] || ''
+function readRememberedStation() {
+  try {
+    return localStorage.getItem(STATION_STORAGE_KEY) || ''
+  } catch {
+    return ''
+  }
 }
 
-function resetTaskForm() {
-  taskForm.source_id = enabledSources.value[0]?.source_id || ''
-  taskForm.task_name = ''
-  taskForm.task_kind = ''
-  taskForm.priority = 'NORMAL'
-  taskForm.due_at = new Date(Date.now() + 60 * 60 * 1000)
+function resetForm() {
+  const now = Date.now()
+  taskForm.nurse_station_id = readRememberedStation()
+  taskForm.task_type = 'VITAL_SIGNS'
+  taskForm.title = ''
   taskForm.requirements = ''
-  onTaskSourceChange()
+  taskForm.priority = 'NORMAL'
+  taskForm.planned_at = new Date(now + 60000)
+  taskForm.due_at = new Date(now + 60 * 60 * 1000)
+  taskForm.assigned_staff_id = ''
+  taskForm.double_check_required = false
+  taskForm.demo = false
+  formError.value = ''
 }
 
 async function submitTask() {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能派发新的护理任务')
-    return
-  }
   if (taskCreating.value) return
-  if (!canCreateTask.value) {
-    ElMessage.warning('当前住院状态不能派发新的护理任务')
+  formError.value = ''
+  if (props.disabled) {
+    formError.value = '当前住院周期已关闭或不在院，不能派发护理任务'
     return
   }
-  if (!taskForm.source_id) {
-    ElMessage.warning('请选择护理执行来源')
+  const station = taskForm.nurse_station_id.trim()
+  if (!station) {
+    formError.value = '请填写护士站 ID'
     return
   }
-  if (!taskForm.task_name.trim()) {
-    ElMessage.warning('请填写护理任务名称')
+  if (!taskForm.task_type.trim()) {
+    formError.value = '请选择或填写任务类型'
     return
   }
-  if (!taskForm.task_kind.trim()) {
-    ElMessage.warning('请选择任务类型')
+  if (!taskForm.title.trim()) {
+    formError.value = '请填写任务标题'
     return
   }
-  if (!taskKindOptions.value.includes(taskForm.task_kind)) {
-    ElMessage.warning('所选护理来源不支持该任务类型，请从来源允许的任务类别中选择')
+  const planned = toEpochMs(taskForm.planned_at)
+  const due = toEpochMs(taskForm.due_at)
+  if (!planned || !due) {
+    formError.value = '请选择计划执行时间和完成期限'
     return
   }
-  const dueMs = toEpochMs(taskForm.due_at)
-  if (!dueMs) {
-    ElMessage.warning('请选择完成期限')
+  if (due <= planned) {
+    formError.value = '完成期限必须晚于计划执行时间'
     return
   }
   taskCreating.value = true
-  emit('error', '')
   try {
-    await createCareTask({
+    await createDoctorNursingTask({
       encounter_no: props.encounter.encounter_no,
-      task_name: taskForm.task_name.trim(),
+      nurse_station_id: station,
+      task_type: taskForm.task_type.trim(),
+      title: taskForm.title.trim(),
       requirements: taskForm.requirements.trim() || undefined,
-      task_kind: taskForm.task_kind.trim(),
       priority: taskForm.priority,
-      due_at_ms: dueMs,
-      source_id: taskForm.source_id
+      planned_at_ms: planned,
+      due_at_ms: due,
+      assigned_staff_id: taskForm.assigned_staff_id.trim() || undefined,
+      double_check_required: taskForm.double_check_required,
+      demo: taskForm.demo
     })
-    ElMessage.success('护理任务已派发')
+    try {
+      localStorage.setItem(STATION_STORAGE_KEY, station)
+    } catch {
+      // 忽略本地存储不可用
+    }
+    ElMessage.success('真实护理任务已派发到护士站')
     visible.value = false
     emit('created')
   } catch (failure) {
-    const message = failure?.message || '创建护理任务失败'
-    emit('error', message)
-    ElMessage.error(message)
+    formError.value = failure?.message || '创建护理任务失败'
   } finally {
     taskCreating.value = false
   }
@@ -154,8 +188,16 @@ async function submitTask() {
 
 watch(
   () => props.modelValue,
-  (visibleValue) => {
-    if (visibleValue) resetTaskForm()
+  (isVisible) => {
+    if (isVisible) resetForm()
   }
 )
 </script>
+
+<style scoped>
+.task-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.task-grid-full { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+  .task-grid { grid-template-columns: minmax(0, 1fr); }
+}
+</style>

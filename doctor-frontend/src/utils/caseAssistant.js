@@ -1159,7 +1159,7 @@ export function jsonText(value, fallback = '{}') {
 export function formatInpatientRecordData(record) {
   if (!record) return ''
   const data = parseJsonObject(record.data_json, {})
-  const summary = data.summary || data.reason || data.title || data.description || data.drug_name || data.request_kind || data.topic
+  const summary = data.summary || data.reason || data.title || data.description || data.content || data.drug_name || data.request_kind || data.topic
   return summary ? String(summary) : ''
 }
 

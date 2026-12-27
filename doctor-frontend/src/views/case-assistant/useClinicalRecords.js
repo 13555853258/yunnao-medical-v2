@@ -1,0 +1,448 @@
+import { reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import {
+  createDoctorRecord,
+  listDoctorRecords,
+  transitionDoctorRecord
+} from '@/api/inpatient'
+import { useCaseAssistantStore } from '@/stores/caseAssistant'
+import {
+  INPATIENT_RECORD_TRANSITION_LABELS,
+  INPATIENT_RECORD_TYPE_LABELS,
+  formatInpatientRecordData,
+  labelOf,
+  recordActionOptions,
+  splitListInput,
+  toEpochMs
+} from '@/utils/caseAssistant'
+
+export const CLINICAL_CREATE_TYPES = [
+  'ORDER',
+  'MEDICATION_ORDER',
+  'CLINICAL_REQUEST',
+  'INFORMED_CONSENT',
+  'PATIENT_CONFIRMATION',
+  'FOLLOW_UP'
+]
+
+export const CLINICAL_RESOURCE_FILTERS = [
+  'ORDER',
+  'MEDICATION_ORDER',
+  'CLINICAL_REQUEST',
+  'INFORMED_CONSENT',
+  'PATIENT_CONFIRMATION',
+  'FOLLOW_UP',
+  'DISCHARGE_APPLICATION',
+  'TRANSFER',
+  'CRITICAL_VALUE',
+  'SAFETY_EVENT'
+]
+
+export function useClinicalRecords({ encounter }) {
+  const store = useCaseAssistantStore()
+
+  const records = ref([])
+  const loading = ref(false)
+  const error = ref('')
+  const resourceFilter = ref('')
+  const statusFilter = ref('')
+  const page = ref(1)
+  const limit = ref(20)
+
+  let listSeq = 0
+  async function loadRecords() {
+    const seq = ++listSeq
+    loading.value = true
+    error.value = ''
+    try {
+      const data = await listDoctorRecords({
+        encounter_no: encounter.encounter_no,
+        resource_type: resourceFilter.value || undefined,
+        status: statusFilter.value.trim() || undefined,
+        limit: limit.value,
+        offset: (page.value - 1) * limit.value
+      })
+      if (seq !== listSeq) return
+      records.value = Array.isArray(data?.records) ? data.records : []
+    } catch (failure) {
+      if (seq !== listSeq) return
+      records.value = []
+      error.value = failure?.message || '加载住院临床记录失败'
+    } finally {
+      if (seq === listSeq) loading.value = false
+    }
+  }
+
+  function search() {
+    if (page.value === 1) loadRecords()
+    else page.value = 1
+  }
+
+  function resetFilters() {
+    resourceFilter.value = ''
+    statusFilter.value = ''
+    search()
+  }
+
+  watch(page, () => loadRecords())
+  watch(limit, () => (page.value === 1 ? loadRecords() : (page.value = 1)))
+
+  // -------------------------------------------------------------------------
+  // 新建临床记录
+  // -------------------------------------------------------------------------
+  const createVisible = ref(false)
+  const creating = ref(false)
+  const createError = ref('')
+  const createType = ref('ORDER')
+  const createForm = reactive({
+    priority: 'NORMAL',
+    effective_at: null,
+    // 医嘱
+    order_kind: 'LONG_TERM',
+    content: '',
+    // 药品医嘱
+    drug_name: '',
+    dose: '',
+    route: 'PO',
+    frequency: '',
+    boxes: 1,
+    // 临床申请
+    request_kind: 'LAB',
+    items: '',
+    summary: '',
+    indication: '',
+    // 知情同意
+    consent_type: 'SURGERY',
+    title: '',
+    statement: '',
+    risks: '',
+    alternatives: '',
+    procedure_code: '',
+    // 患者确认 / 随访
+    plan: '',
+    follow_up_at: null,
+    notes: ''
+  })
+
+  function openCreate(type = 'ORDER') {
+    createType.value = type
+    createError.value = ''
+    Object.assign(createForm, {
+      priority: 'NORMAL',
+      effective_at: null,
+      order_kind: 'LONG_TERM',
+      content: '',
+      drug_name: '',
+      dose: '',
+      route: 'PO',
+      frequency: '',
+      boxes: 1,
+      request_kind: 'LAB',
+      items: '',
+      summary: '',
+      indication: '',
+      consent_type: 'SURGERY',
+      title: '',
+      statement: '',
+      risks: '',
+      alternatives: '',
+      procedure_code: '',
+      plan: '',
+      follow_up_at: null,
+      notes: ''
+    })
+    createVisible.value = true
+  }
+
+  function businessNo(prefix) {
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.toUpperCase()
+  }
+
+  function buildCreatePayload() {
+    const type = createType.value
+    const notes = createForm.notes.trim()
+    if (type === 'ORDER') {
+      if (!createForm.content.trim()) return { error: '请填写医嘱内容' }
+      return {
+        prefix: 'ORD',
+        data: {
+          order_kind: createForm.order_kind,
+          content: createForm.content.trim(),
+          summary: createForm.content.trim(),
+          notes
+        }
+      }
+    }
+    if (type === 'MEDICATION_ORDER') {
+      if (!createForm.drug_name.trim()) return { error: '请填写药品名称' }
+      if (!createForm.dose.trim()) return { error: '请填写剂量，例如 0.5 g' }
+      if (!createForm.route.trim()) return { error: '请选择给药途径' }
+      if (!createForm.frequency.trim()) return { error: '请填写频次，例如 bid' }
+      const boxes = Number(createForm.boxes)
+      if (!Number.isInteger(boxes) || boxes < 1 || boxes > 1000) {
+        return { error: '盒数必须为 1–1000 的整数' }
+      }
+      return {
+        prefix: 'MED',
+        priority: createForm.priority,
+        data: {
+          drug_name: createForm.drug_name.trim(),
+          dose: createForm.dose.trim(),
+          route: createForm.route.trim(),
+          frequency: createForm.frequency.trim(),
+          boxes,
+          notes
+        }
+      }
+    }
+    if (type === 'CLINICAL_REQUEST') {
+      if (!createForm.summary.trim()) return { error: '请填写申请内容摘要' }
+      return {
+        prefix: 'REQ',
+        priority: createForm.priority,
+        data: {
+          request_kind: createForm.request_kind,
+          items: splitListInput(createForm.items),
+          summary: createForm.summary.trim(),
+          indication: createForm.indication.trim(),
+          notes
+        }
+      }
+    }
+    if (type === 'INFORMED_CONSENT') {
+      if (!createForm.title.trim()) return { error: '请填写知情同意标题' }
+      if (!createForm.statement.trim()) return { error: '请填写告知内容' }
+      if (!createForm.risks.trim()) return { error: '请填写风险说明' }
+      if (!createForm.alternatives.trim()) return { error: '请填写替代方案' }
+      if (createForm.consent_type !== 'TREATMENT_REFUSAL' && !createForm.procedure_code.trim()) {
+        return { error: '非拒绝治疗类知情同意必须填写操作/手术编码' }
+      }
+      return {
+        prefix: 'CONSENT',
+        data: {
+          consent_type: createForm.consent_type,
+          title: createForm.title.trim(),
+          statement: createForm.statement.trim(),
+          risks: createForm.risks.trim(),
+          alternatives: createForm.alternatives.trim(),
+          procedure_code: createForm.procedure_code.trim(),
+          notes
+        }
+      }
+    }
+    if (type === 'PATIENT_CONFIRMATION') {
+      if (!createForm.title.trim()) return { error: '请填写确认项标题' }
+      if (!createForm.statement.trim()) return { error: '请填写需患者确认的内容' }
+      return {
+        prefix: 'PCONF',
+        priority: createForm.priority,
+        data: {
+          title: createForm.title.trim(),
+          statement: createForm.statement.trim(),
+          content: createForm.statement.trim(),
+          notes
+        }
+      }
+    }
+    if (type === 'FOLLOW_UP') {
+      if (!createForm.title.trim()) return { error: '请填写随访标题' }
+      if (!createForm.plan.trim()) return { error: '请填写随访计划' }
+      return {
+        prefix: 'FU',
+        priority: createForm.priority,
+        data: {
+          title: createForm.title.trim(),
+          plan: createForm.plan.trim(),
+          follow_up_at_ms: toEpochMs(createForm.follow_up_at) || 0,
+          notes
+        }
+      }
+    }
+    return { error: '不支持的记录类型' }
+  }
+
+  async function submitCreate() {
+    if (creating.value) return null
+    createError.value = ''
+    const built = buildCreatePayload()
+    if (built.error) {
+      createError.value = built.error
+      return null
+    }
+    creating.value = true
+    try {
+      const data = await createDoctorRecord({
+        resource_type: createType.value,
+        business_no: businessNo(built.prefix),
+        encounter_no: encounter.encounter_no,
+        priority: built.priority || 'NORMAL',
+        effective_at_ms: toEpochMs(createForm.effective_at) || 0,
+        data_json: JSON.stringify(built.data)
+      })
+      createVisible.value = false
+      ElMessage.success(`已创建${labelOf(INPATIENT_RECORD_TYPE_LABELS, createType.value)}`)
+      await loadRecords()
+      return data?.record || null
+    } catch (failure) {
+      createError.value = failure?.message || '创建临床记录失败'
+      return null
+    } finally {
+      creating.value = false
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 状态转换
+  // -------------------------------------------------------------------------
+  const transitionVisible = ref(false)
+  const transitioning = ref(false)
+  const transitionError = ref('')
+  const transitionTarget = ref(null)
+  const transitionForm = reactive({
+    action: '',
+    reason: '',
+    data_json: '',
+    secondary_actor_id: '',
+    effective_at: null
+  })
+
+  function actionNeedsSecondary(record, action) {
+    if (!record || !action) return false
+    const data = (() => {
+      try {
+        return JSON.parse(record.data_json || '{}')
+      } catch {
+        return {}
+      }
+    })()
+    const kind = String(data.request_kind || '').toUpperCase()
+    if (action === 'DISCARD') return true
+    if (action === 'START' && ['SURGERY', 'TRANSFUSION'].includes(kind)) return true
+    return false
+  }
+
+  function actionDataTemplate(record, action) {
+    if (action === 'SECOND_REVIEW') {
+      return JSON.stringify({
+        reviewer_id: store.doctorId || '',
+        reviewed_at_ms: Date.now(),
+        review_result: ''
+      }, null, 2)
+    }
+    if (action === 'DISCARD') {
+      return JSON.stringify({ disposition: '', returned_or_wasted_volume_ml: 0 }, null, 2)
+    }
+    return ''
+  }
+
+  function onTransitionActionChange() {
+    if (!transitionTarget.value) return
+    transitionForm.data_json = actionDataTemplate(transitionTarget.value, transitionForm.action)
+  }
+
+  function openTransition(record) {
+    const actions = recordActionOptions(record)
+    if (actions.length === 0) {
+      ElMessage.info('该记录当前状态没有可用的医生端转换操作')
+      return
+    }
+    transitionTarget.value = record
+    transitionForm.action = actions[0]
+    transitionForm.reason = ''
+    transitionForm.secondary_actor_id = ''
+    transitionForm.effective_at = null
+    transitionForm.data_json = actionDataTemplate(record, actions[0])
+    transitionError.value = ''
+    transitionVisible.value = true
+  }
+
+  async function submitTransition() {
+    if (transitioning.value || !transitionTarget.value) return null
+    transitionError.value = ''
+    if (!transitionForm.action) {
+      transitionError.value = '请选择状态转换操作'
+      return null
+    }
+    if (!transitionForm.reason.trim()) {
+      transitionError.value = '请填写操作原因'
+      return null
+    }
+    const secondary = transitionForm.secondary_actor_id.trim()
+    if (actionNeedsSecondary(transitionTarget.value, transitionForm.action) && !secondary) {
+      transitionError.value = `${labelOf(INPATIENT_RECORD_TRANSITION_LABELS, transitionForm.action)}必须填写独立的第二执行者`
+      return null
+    }
+    let dataJson = transitionForm.data_json.trim()
+    if (dataJson) {
+      try {
+        const parsed = JSON.parse(dataJson)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('not object')
+        }
+        dataJson = JSON.stringify(parsed)
+      } catch {
+        transitionError.value = '补充数据必须是合法的 JSON 对象'
+        return null
+      }
+    }
+    transitioning.value = true
+    try {
+      const data = await transitionDoctorRecord(transitionTarget.value.record_id, {
+        action: transitionForm.action,
+        expected_version: transitionTarget.value.version,
+        reason: transitionForm.reason.trim(),
+        data_json: dataJson || undefined,
+        secondary_actor_id: secondary || undefined,
+        effective_at_ms: toEpochMs(transitionForm.effective_at) || 0
+      })
+      transitionVisible.value = false
+      ElMessage.success(`已执行：${labelOf(INPATIENT_RECORD_TRANSITION_LABELS, transitionForm.action)}`)
+      await loadRecords()
+      return data?.record || null
+    } catch (failure) {
+      if (failure?.code === 40901) {
+        transitionError.value = '记录版本已变化，已刷新最新列表；你的输入已保留，请关闭后重新打开该记录再确认。'
+        await loadRecords()
+      } else {
+        transitionError.value = failure?.message || '执行状态转换失败'
+      }
+      return null
+    } finally {
+      transitioning.value = false
+    }
+  }
+
+  function summary(record) {
+    return formatInpatientRecordData(record) || '—'
+  }
+
+  return {
+    records,
+    loading,
+    error,
+    resourceFilter,
+    statusFilter,
+    page,
+    limit,
+    loadRecords,
+    search,
+    resetFilters,
+    createVisible,
+    creating,
+    createError,
+    createType,
+    createForm,
+    openCreate,
+    submitCreate,
+    transitionVisible,
+    transitioning,
+    transitionError,
+    transitionTarget,
+    transitionForm,
+    openTransition,
+    onTransitionActionChange,
+    actionNeedsSecondary,
+    submitTransition,
+    summary
+  }
+}
