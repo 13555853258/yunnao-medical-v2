@@ -69,6 +69,7 @@ import type { AppointmentQueue } from '@/api/patient-visit-guidance'
 import { cancelRegistration, getRegistrationDetail } from '@/api/patient'
 import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
+import { subscribeToQueueCalls } from '@/utils/queue-events'
 
 const item = ref<BookingRecord>()
 const id = ref<string | number>()
@@ -94,6 +95,7 @@ const showQueuePanel = computed(() => USE_UNIFIED_GATEWAY
   && item.value?.status === '待就诊'
   && item.value.checkedInAtMs != null)
 let timer: ReturnType<typeof setInterval> | undefined
+let stopQueueEvents: (() => void) | undefined
 let queueRequest = false
 let lastQueueAttemptAt = 0
 let sessionToken = String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
@@ -149,9 +151,26 @@ async function load(forceQueue = false) {
     errorText.value = ''
     const checkedInAtMs = 'checkedInAtMs' in booking ? booking.checkedInAtMs : null
     if (!USE_UNIFIED_GATEWAY || typeof key !== 'string' || booking.status !== '待就诊' || checkedInAtMs == null) {
+      stopQueueEvents?.()
+      stopQueueEvents = undefined
       queue.value = undefined
       queueError.value = ''
       return
+    }
+    if (!stopQueueEvents) {
+      stopQueueEvents = subscribeToQueueCalls(key, () => {
+        if (visible && token === uni.getStorageSync(PATIENT_TOKEN_KEY)) {
+          if (queueRequest) {
+            setTimeout(() => {
+              if (visible && token === uni.getStorageSync(PATIENT_TOKEN_KEY)) {
+                void loadQueue(booking as BookingRecord, token)
+              }
+            }, 300)
+          } else {
+            void loadQueue(booking as BookingRecord, token)
+          }
+        }
+      })
     }
     const queueDue = forceQueue || accountChanged || queue.value == null || Date.now() - lastQueueAttemptAt >= 5000
     if (queueDue) await loadQueue(booking as BookingRecord, token)
@@ -175,6 +194,8 @@ function stopTracking() {
   visible = false
   pageEpoch++
   clearInterval(timer)
+  stopQueueEvents?.()
+  stopQueueEvents = undefined
   timer = undefined
   queue.value = undefined
   queueError.value = ''
