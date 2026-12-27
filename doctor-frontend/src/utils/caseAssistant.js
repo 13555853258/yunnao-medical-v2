@@ -484,6 +484,7 @@ export const INPATIENT_RECORD_TRANSITION_LABELS = {
   TRANSPORT: '运送',
   RECEIVE: '接收',
   ACKNOWLEDGE: '确认接收',
+  NOTIFY: '通知相关方',
   RESOLVE: '解决',
   ESCALATE: '升级',
   APPROVE: '通过',
@@ -562,6 +563,26 @@ export const INPATIENT_RECORD_ACTIONS = {
     REQUESTED: ['CANCEL', 'CONFIRM']
   }
 }
+
+// 危急值、安全事件、隔离、职业暴露、不良事件与投诉建议：医生端可执行的安全处置状态机。
+const SAFETY_RECORD_ACTIONS = {
+  OPEN: ['ACKNOWLEDGE', 'NOTIFY', 'RESOLVE', 'CLOSE', 'CANCEL'],
+  ACKNOWLEDGED: ['RESOLVE', 'CLOSE', 'ESCALATE'],
+  ESCALATED: ['RESOLVE', 'CLOSE'],
+  RESOLVED: ['CLOSE']
+}
+
+for (const type of ['CRITICAL_VALUE', 'SAFETY_EVENT', 'ISOLATION', 'OCCUPATIONAL_EXPOSURE', 'ADVERSE_EVENT', 'COMPLAINT']) {
+  INPATIENT_RECORD_ACTIONS[type] = SAFETY_RECORD_ACTIONS
+}
+
+// 关闭这些安全记录时服务端要求独立第二执行者与 disposition。
+export const SAFETY_DOUBLE_CHECK_TYPES = [
+  'CRITICAL_VALUE',
+  'ISOLATION',
+  'ADVERSE_EVENT',
+  'OCCUPATIONAL_EXPOSURE'
+]
 
 // 专科流程动作：与 /v1/inpatient/doctor 专用接口允许的动作及通用状态机保持一致。
 export const CONSULTATION_ACTIONS = {
@@ -1609,7 +1630,6 @@ const BACKEND_MESSAGE_MAP = {
   'death and automatic discharge require an independent second reviewer': '死亡与自动离院必须填写独立的第二复核人',
   'automatic discharge requires risk explanation and patient/family confirmation': '自动离院必须同时确认已告知风险并取得患者/家属确认',
   'transfer requires receiving facility confirmation': '转院必须填写接收机构确认信息',
-  'notification/risk evidence is required': '必须填写通知/风险告知证据',
   'closed encounter cannot change nursing level': '住院周期已关闭，不能切换护理等级',
   'nursing level effective time must advance': '护理等级生效时间必须晚于上一等级',
   'nursing level must use the versioned nursing-level workflow': '护理等级必须使用护理等级切换流程',
@@ -1727,6 +1747,8 @@ const BACKEND_MESSAGE_MAP = {
   'transfusion vital signs must be a non-empty JSON object': '输血过程必须填写非空的生命体征 JSON 对象',
   'vital signs must be valid JSON': '生命体征必须是合法 JSON 对象',
   'transfusion process storage is not configured': '输血过程存储未配置',
+  'close disposition is required': '关闭记录必须填写处置结果（disposition）',
+  'notification/risk evidence is required': '必须填写通知/风险告知证据',
   'invalid rescue request': '抢救启动参数有误',
   'invalid rescue entry': '抢救经过补录参数有误',
   'invalid rescue completion': '抢救结束复核参数有误',

@@ -9,8 +9,10 @@ import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import {
   INPATIENT_RECORD_TRANSITION_LABELS,
   INPATIENT_RECORD_TYPE_LABELS,
+  SAFETY_DOUBLE_CHECK_TYPES,
   formatInpatientRecordData,
   labelOf,
+  parseJsonObject,
   recordActionOptions,
   splitListInput,
   toEpochMs
@@ -22,7 +24,21 @@ export const CLINICAL_CREATE_TYPES = [
   'CLINICAL_REQUEST',
   'INFORMED_CONSENT',
   'PATIENT_CONFIRMATION',
-  'FOLLOW_UP'
+  'FOLLOW_UP',
+  'CRITICAL_VALUE',
+  'SAFETY_EVENT',
+  'ISOLATION',
+  'ADVERSE_EVENT',
+  'OCCUPATIONAL_EXPOSURE'
+]
+
+export const SAFETY_RECORD_TYPES = [
+  'CRITICAL_VALUE',
+  'SAFETY_EVENT',
+  'ISOLATION',
+  'ADVERSE_EVENT',
+  'OCCUPATIONAL_EXPOSURE',
+  'COMPLAINT'
 ]
 
 export const CLINICAL_RESOURCE_FILTERS = [
@@ -35,7 +51,12 @@ export const CLINICAL_RESOURCE_FILTERS = [
   'DISCHARGE_APPLICATION',
   'TRANSFER',
   'CRITICAL_VALUE',
-  'SAFETY_EVENT'
+  'SAFETY_EVENT',
+  'ISOLATION',
+  'ADVERSE_EVENT',
+  'OCCUPATIONAL_EXPOSURE',
+  'COMPLAINT',
+  'SPECIMEN'
 ]
 
 export function useClinicalRecords({ encounter }) {
@@ -121,6 +142,13 @@ export function useClinicalRecords({ encounter }) {
     // 患者确认 / 随访
     plan: '',
     follow_up_at: null,
+    // 安全事件 / 危急值 / 隔离 / 不良事件
+    incident_category: '',
+    incident_severity: 'MODERATE',
+    description: '',
+    immediate_action: '',
+    occurred_at: null,
+    discovered_at: null,
     notes: ''
   })
 
@@ -149,6 +177,12 @@ export function useClinicalRecords({ encounter }) {
       procedure_code: '',
       plan: '',
       follow_up_at: null,
+      incident_category: '',
+      incident_severity: 'MODERATE',
+      description: '',
+      immediate_action: '',
+      occurred_at: new Date(),
+      discovered_at: new Date(),
       notes: ''
     })
     createVisible.value = true
@@ -258,6 +292,45 @@ export function useClinicalRecords({ encounter }) {
         }
       }
     }
+    if (type === 'CRITICAL_VALUE' || type === 'SAFETY_EVENT' || type === 'ISOLATION') {
+      if (!createForm.title.trim()) return { error: '请填写标题' }
+      if (!createForm.summary.trim()) return { error: '请填写内容说明' }
+      const prefixMap = { CRITICAL_VALUE: 'CRIT', SAFETY_EVENT: 'SAFE', ISOLATION: 'ISO' }
+      return {
+        prefix: prefixMap[type],
+        priority: createForm.priority,
+        data: {
+          title: createForm.title.trim(),
+          summary: createForm.summary.trim(),
+          description: createForm.summary.trim(),
+          notes
+        }
+      }
+    }
+    if (type === 'ADVERSE_EVENT' || type === 'OCCUPATIONAL_EXPOSURE') {
+      if (!createForm.incident_category.trim()) return { error: '请填写事件类别' }
+      if (!createForm.incident_severity) return { error: '请选择严重程度' }
+      if (!createForm.description.trim()) return { error: '请填写事件描述' }
+      if (!createForm.immediate_action.trim()) return { error: '请填写立即处理措施' }
+      const occurredAt = toEpochMs(createForm.occurred_at)
+      const discoveredAt = toEpochMs(createForm.discovered_at)
+      if (!occurredAt || occurredAt <= 0) return { error: '请填写事件发生时间' }
+      if (!discoveredAt || discoveredAt <= 0) return { error: '请填写发现时间' }
+      if (discoveredAt < occurredAt) return { error: '发现时间不能早于发生时间' }
+      return {
+        prefix: type === 'ADVERSE_EVENT' ? 'AE' : 'OCC',
+        priority: createForm.priority,
+        data: {
+          category: createForm.incident_category.trim(),
+          severity: createForm.incident_severity,
+          description: createForm.description.trim(),
+          immediate_action: createForm.immediate_action.trim(),
+          occurred_at_ms: occurredAt,
+          discovered_at_ms: discoveredAt,
+          notes
+        }
+      }
+    }
     return { error: '不支持的记录类型' }
   }
 
@@ -308,13 +381,8 @@ export function useClinicalRecords({ encounter }) {
 
   function actionNeedsSecondary(record, action) {
     if (!record || !action) return false
-    const data = (() => {
-      try {
-        return JSON.parse(record.data_json || '{}')
-      } catch {
-        return {}
-      }
-    })()
+    if (action === 'CLOSE' && SAFETY_DOUBLE_CHECK_TYPES.includes(record.resource_type)) return true
+    const data = parseJsonObject(record.data_json, {})
     const kind = String(data.request_kind || '').toUpperCase()
     if (action === 'DISCARD') return true
     if (action === 'START' && ['SURGERY', 'TRANSFUSION'].includes(kind)) return true
@@ -331,6 +399,9 @@ export function useClinicalRecords({ encounter }) {
     }
     if (action === 'DISCARD') {
       return JSON.stringify({ disposition: '', returned_or_wasted_volume_ml: 0 }, null, 2)
+    }
+    if (action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(record?.resource_type)) {
+      return JSON.stringify({ disposition: '' }, null, 2)
     }
     return ''
   }
@@ -373,15 +444,24 @@ export function useClinicalRecords({ encounter }) {
       return null
     }
     let dataJson = transitionForm.data_json.trim()
+    let parsedData = null
     if (dataJson) {
       try {
         const parsed = JSON.parse(dataJson)
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           throw new Error('not object')
         }
+        parsedData = parsed
         dataJson = JSON.stringify(parsed)
       } catch {
         transitionError.value = '补充数据必须是合法的 JSON 对象'
+        return null
+      }
+    }
+    if (transitionForm.action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(transitionTarget.value.resource_type)) {
+      const disposition = String(parsedData?.disposition || '').trim()
+      if (!disposition) {
+        transitionError.value = '关闭该记录必须在补充数据 disposition 中填写处置结果'
         return null
       }
     }

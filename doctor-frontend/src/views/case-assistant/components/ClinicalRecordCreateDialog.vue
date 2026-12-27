@@ -7,7 +7,8 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      临床记录由医生录入，后续状态转换严格按服务端状态机执行。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口。
+      临床记录由医生录入，后续状态转换严格按服务端状态机执行。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口；
+      危急值、安全事件、隔离、不良事件与职业暴露可在此登记并按安全处置状态机确认/升级/解决/关闭。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit')">
@@ -126,6 +127,59 @@
           </el-form-item>
           <el-form-item label="随访计划（必填）" required class="rec-grid-full">
             <el-input v-model="form.plan" type="textarea" :rows="3" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'CRITICAL_VALUE'">
+          <el-form-item label="危急值标题（必填）" required class="rec-grid-full">
+            <el-input v-model="form.title" maxlength="128" placeholder="例如 血钾 6.8 mmol/L 危急值" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="危急值结果/说明（必填）" required class="rec-grid-full">
+            <el-input v-model="form.summary" type="textarea" :rows="3" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'SAFETY_EVENT'">
+          <el-form-item label="安全事件标题（必填）" required class="rec-grid-full">
+            <el-input v-model="form.title" maxlength="128" placeholder="例如 病区跌倒事件" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="事件说明（必填）" required class="rec-grid-full">
+            <el-input v-model="form.summary" type="textarea" :rows="3" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'ISOLATION'">
+          <el-form-item label="隔离类型标题（必填）" required class="rec-grid-full">
+            <el-input v-model="form.title" maxlength="128" placeholder="例如 接触隔离" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="隔离要求/措施（必填）" required class="rec-grid-full">
+            <el-input v-model="form.summary" type="textarea" :rows="3" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="type === 'ADVERSE_EVENT' || type === 'OCCUPATIONAL_EXPOSURE'">
+          <el-form-item label="事件类别（必填）" required>
+            <el-input v-model="form.incident_category" maxlength="128" :placeholder="type === 'OCCUPATIONAL_EXPOSURE' ? '例如 针刺伤' : '例如 给药错误'" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="严重程度（必填）" required>
+            <el-select v-model="form.incident_severity" style="width: 100%" :disabled="creating">
+              <el-option label="轻度" value="MILD" />
+              <el-option label="中度" value="MODERATE" />
+              <el-option label="重度" value="SEVERE" />
+              <el-option label="极危" value="CRITICAL" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="事件描述（必填）" required class="rec-grid-full">
+            <el-input v-model="form.description" type="textarea" :rows="3" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="立即处理措施（必填）" required class="rec-grid-full">
+            <el-input v-model="form.immediate_action" type="textarea" :rows="2" maxlength="2000" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="发生时间（必填）" required>
+            <el-date-picker v-model="form.occurred_at" type="datetime" placeholder="选择时间" style="width: 100%" :disabled="creating" />
+          </el-form-item>
+          <el-form-item label="发现时间（必填）" required>
+            <el-date-picker v-model="form.discovered_at" type="datetime" placeholder="选择时间" style="width: 100%" :disabled="creating" />
           </el-form-item>
         </template>
 
