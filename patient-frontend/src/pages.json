@@ -11,6 +11,7 @@
     { "path": "pages/booking/confirm", "style": { "navigationBarTitleText": "确认预约" } },
     { "path": "pages/registrations/list", "style": { "navigationBarTitleText": "挂号记录" } },
     { "path": "pages/registrations/detail", "style": { "navigationBarTitleText": "挂号详情" } },
+    { "path": "pages/inpatient/index", "style": { "navigationBarTitleText": "住院服务" } },
     { "path": "pages/medical-records/list", "style": { "navigationBarTitleText": "电子病历" } },
     { "path": "pages/medical-records/detail", "style": { "navigationBarTitleText": "病历详情" } },
     { "path": "pages/reports/list", "style": { "navigationBarTitleText": "检查报告" } },
