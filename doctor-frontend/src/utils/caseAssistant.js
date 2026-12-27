@@ -1750,6 +1750,8 @@ const BACKEND_MESSAGE_MAP = {
   'crossmatch_result is required': '配血结果必填',
   'infusion_result is required': '输注结果必填',
   'transfusion is not in progress': '当前输血状态不在输注中',
+  'transfusion observations must be in chronological order': '输血过程观察时间必须晚于上一次记录',
+  'remaining blood volume cannot increase': '剩余血量不能大于上一次记录',
   'transfusion version conflict': '输血申请版本已变化，请刷新后重试',
   'incomplete surgery safety checklist: identity_confirmed': '手术安全核查未完成：患者身份未确认',
   'incomplete surgery safety checklist: site_confirmed': '手术安全核查未完成：手术部位未确认',

@@ -11,6 +11,15 @@
       <el-tab-pane label="多学科讨论（MDT）" name="mdt" lazy>
         <ClinicalMdtPanel :encounter="encounter" />
       </el-tab-pane>
+      <el-tab-pane label="手术与安全核查" name="surgery" lazy>
+        <ClinicalSurgeryPanel :encounter="encounter" />
+      </el-tab-pane>
+      <el-tab-pane label="输血与核对" name="transfusion" lazy>
+        <ClinicalTransfusionPanel :encounter="encounter" />
+      </el-tab-pane>
+      <el-tab-pane label="抢救" name="rescue" lazy>
+        <ClinicalRescuePanel :encounter="encounter" />
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -19,6 +28,9 @@
 import { ref } from 'vue'
 import ClinicalConsultationPanel from './ClinicalConsultationPanel.vue'
 import ClinicalMdtPanel from './ClinicalMdtPanel.vue'
+import ClinicalSurgeryPanel from './ClinicalSurgeryPanel.vue'
+import ClinicalTransfusionPanel from './ClinicalTransfusionPanel.vue'
+import ClinicalRescuePanel from './ClinicalRescuePanel.vue'
 
 defineProps({
   encounter: { type: Object, required: true }
