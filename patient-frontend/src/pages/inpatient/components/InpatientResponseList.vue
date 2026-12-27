@@ -69,16 +69,21 @@ import {
   recordDetail,
   recordSummary,
 } from '@/utils/inpatient-display'
+import { isUnauthorizedError, readPatientToken } from '@/utils/inpatient-session'
+import { createRetryableRequestId } from '@/utils/retry-request-id'
 
 const props = defineProps<{ records: InpatientRecord[] }>()
-const emit = defineEmits<{ (event: 'updated'): void }>()
+const emit = defineEmits<{
+  (event: 'updated'): void
+  (event: 'unauthorized'): void
+}>()
 
 const target = ref<InpatientRecord | null>(null)
 const action = ref<'CONFIRM' | 'REFUSE'>('CONFIRM')
 const reason = ref('')
 const error = ref('')
 const busy = ref(false)
-let requestId = ''
+const retryRequestId = createRetryableRequestId()
 
 const actionable = computed(() => props.records.filter(record =>
   (record.resource_type === 'PATIENT_CONFIRMATION' && record.status === 'PUBLISHED')
@@ -103,7 +108,7 @@ function begin(record: InpatientRecord, next: 'CONFIRM' | 'REFUSE') {
   action.value = next
   reason.value = next === 'CONFIRM' ? '本人已阅读并确认' : ''
   error.value = ''
-  requestId = ''
+  retryRequestId.reset()
 }
 
 function chooseAction(next: 'CONFIRM' | 'REFUSE') {
@@ -122,7 +127,7 @@ function cancel() {
   if (busy.value) return
   target.value = null
   error.value = ''
-  requestId = ''
+  retryRequestId.reset()
 }
 
 async function submit() {
@@ -133,10 +138,10 @@ async function submit() {
     error.value = '请填写确认或拒绝的原因'
     return
   }
+  const fingerprint = JSON.stringify([target.value.record_id, action.value, text])
+  const requestId = retryRequestId.idFor(fingerprint)
+  const tokenAtRequest = readPatientToken()
   busy.value = true
-  if (!requestId) {
-    requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-  }
   try {
     await respondPatientInpatientRecord(target.value.record_id, {
       action: action.value,
@@ -145,9 +150,18 @@ async function submit() {
     })
     uni.showToast({ title: action.value === 'CONFIRM' ? '已确认' : '已拒绝', icon: 'none' })
     target.value = null
-    requestId = ''
+    retryRequestId.reset()
     emit('updated')
   } catch (failure) {
+    const currentToken = readPatientToken()
+    if ((isUnauthorizedError(failure) || !currentToken) &&
+      (!currentToken || currentToken === tokenAtRequest)) {
+      target.value = null
+      reason.value = ''
+      retryRequestId.reset()
+      emit('unauthorized')
+      return
+    }
     error.value = patientInpatientErrorMessage(failure)
   } finally {
     busy.value = false

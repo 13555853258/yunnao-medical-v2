@@ -28,6 +28,7 @@ vi.mock('@/api/gateway-inpatient', async (importOriginal) => {
 
 import * as api from '@/api/gateway-inpatient'
 import Page from '@/pages/inpatient/index.vue'
+import InpatientArchivePanel from '@/pages/inpatient/components/InpatientArchivePanel.vue'
 
 const now = 1766800000000
 
@@ -180,12 +181,35 @@ function findButton(wrapper: ReturnType<typeof mount>, text: string) {
   return button
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function archiveItem(archiveId: string, encounterNo = 'ENC_OLD') {
+  return {
+    archive_id: archiveId,
+    encounter_no: encounterNo,
+    case_no: 'CASE_1',
+    snapshot_version: 1,
+    snapshot_hash: 'b'.repeat(64),
+    status: 'READY',
+    created_at_ms: now - 1000,
+  }
+}
+
 describe('患者住院服务页面', () => {
   it('展示在院摘要、护理等级、体征、临床结果、费用与待确认事项', async () => {
     const wrapper = await mountPage()
 
     expect(api.getInpatientPortal).toHaveBeenCalledTimes(1)
     expect(api.getPatientInpatientBilling).toHaveBeenCalledTimes(1)
+    expect(api.getPatientInpatientBilling).toHaveBeenCalledWith({ encounter_no: 'ENC_1', limit: 100, offset: 0 })
     const text = wrapper.text()
     expect(text).toContain('当前住院')
     expect(text).toContain('ENC_1')
@@ -303,5 +327,480 @@ describe('患者住院服务页面', () => {
     expect(wrapper.find('a.login-link').exists() || wrapper.text().includes('前往登录')).toBe(true)
     expect(api.getInpatientPortal).not.toHaveBeenCalled()
     expect(api.getPatientInpatientBilling).not.toHaveBeenCalled()
+  })
+
+  it('当前周期费用超过一页时分页拉取全部记录并汇总', async () => {
+    const billingCalls: Array<{ encounter_no?: string; limit?: number; offset?: number } | undefined> = []
+    vi.mocked(api.getPatientInpatientBilling).mockImplementation(async (params) => {
+      billingCalls.push(params)
+      const offset = params?.offset || 0
+      if (offset === 0) {
+        return {
+          charges: Array.from({ length: 100 }, (_, index) => ({
+            charge_id: `CHG_${index}`,
+            encounter_no: 'ENC_1',
+            item_code: '床位费',
+            quantity: 1,
+            amount_cents: 100,
+            status: 'ACTIVE',
+          })),
+          settlements: [],
+          adjustments: [],
+          orders: [],
+        } as never
+      }
+      if (offset === 100) {
+        return {
+          charges: Array.from({ length: 25 }, (_, index) => ({
+            charge_id: `CHG_${100 + index}`,
+            encounter_no: 'ENC_1',
+            item_code: '护理费',
+            quantity: 1,
+            amount_cents: 100,
+            status: 'ACTIVE',
+          })),
+          settlements: [],
+          adjustments: [],
+          orders: [],
+        } as never
+      }
+      throw new Error(`非法 offset ${offset}`)
+    })
+    const wrapper = await mountPage()
+    expect(billingCalls).toEqual([
+      { encounter_no: 'ENC_1', limit: 100, offset: 0 },
+      { encounter_no: 'ENC_1', limit: 100, offset: 100 },
+    ])
+    expect(wrapper.text()).toContain('¥125.00')
+  })
+
+  it('费用分页中途失败时展示错误且不渲染截断汇总', async () => {
+    let call = 0
+    vi.mocked(api.getPatientInpatientBilling).mockImplementation(async () => {
+      call++
+      if (call === 1) {
+        return {
+          charges: Array.from({ length: 100 }, (_, index) => ({
+            charge_id: `CHG_${index}`,
+            encounter_no: 'ENC_1',
+            item_code: '床位费',
+            quantity: 1,
+            amount_cents: 100,
+            status: 'ACTIVE',
+          })),
+          settlements: [],
+          adjustments: [],
+          orders: [],
+        } as never
+      }
+      throw new Error('服务暂时不可用')
+    })
+    const wrapper = await mountPage()
+    expect(api.getPatientInpatientBilling).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('服务暂时不可用')
+    expect(wrapper.text()).not.toContain('¥100.00')
+    expect(wrapper.text()).not.toContain('有效费用合计')
+  })
+
+  it('同一结算单多个历史版本按最新快照汇总，不重复累计已支付', async () => {
+    vi.mocked(api.getPatientInpatientBilling).mockResolvedValue({
+      charges: [
+        { charge_id: 'CHG_1', encounter_no: 'ENC_1', item_code: '床位费', quantity: 1, amount_cents: 12345, status: 'ACTIVE' },
+      ],
+      settlements: [
+        { settlement_id: 'STL_1', encounter_no: 'ENC_1', version: 1, status: 'SETTLED', total_charge_cents: 12345, paid_cents: 5000, refunded_cents: 0, net_due_cents: 0 },
+        { settlement_id: 'STL_1', encounter_no: 'ENC_1', version: 2, status: 'SETTLED', total_charge_cents: 12345, paid_cents: 12345, refunded_cents: 0, net_due_cents: 0 },
+      ],
+      adjustments: [],
+      orders: [],
+    } as never)
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('¥123.45')
+    expect(text).not.toContain('¥173.45')
+    expect(text).toContain('已结算')
+  })
+
+  it('跨周期费用与结算不混入当前住院周期汇总', async () => {
+    vi.mocked(api.getPatientInpatientBilling).mockResolvedValue({
+      charges: [
+        { charge_id: 'CHG_1', encounter_no: 'ENC_1', item_code: '床位费', quantity: 1, amount_cents: 10000, status: 'ACTIVE' },
+        { charge_id: 'CHG_OLD', encounter_no: 'ENC_OLD', item_code: '旧周期费用', quantity: 1, amount_cents: 50000, status: 'ACTIVE' },
+      ],
+      settlements: [
+        { settlement_id: 'STL_1', encounter_no: 'ENC_1', version: 1, status: 'PRE_SETTLED', total_charge_cents: 10000, paid_cents: 2000, refunded_cents: 0, net_due_cents: 8000 },
+        { settlement_id: 'STL_OLD', encounter_no: 'ENC_OLD', version: 1, status: 'PRE_SETTLED', total_charge_cents: 50000, paid_cents: 0, refunded_cents: 0, net_due_cents: 50000 },
+      ],
+      adjustments: [],
+      orders: [],
+    } as never)
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('¥100.00')
+    expect(text).toContain('¥20.00')
+    expect(text).toContain('¥80.00')
+    expect(text).not.toContain('¥500.00')
+    expect(text).not.toContain('¥600.00')
+  })
+
+  it('有效费用合计纳入 ACTIVE 费用的 APPLIED 调整，忽略未生效与作废费用调整', async () => {
+    vi.mocked(api.getPatientInpatientBilling).mockResolvedValue({
+      charges: [
+        { charge_id: 'CHG_1', encounter_no: 'ENC_1', item_code: '床位费', quantity: 1, amount_cents: 10000, status: 'ACTIVE' },
+        { charge_id: 'CHG_VOID', encounter_no: 'ENC_1', item_code: '检查费', quantity: 1, amount_cents: 5000, status: 'VOIDED' },
+      ],
+      settlements: [],
+      adjustments: [
+        { adjustment_id: 'ADJ_1', encounter_no: 'ENC_1', charge_id: 'CHG_1', adjustment_cents: -2000, status: 'APPLIED' },
+        { adjustment_id: 'ADJ_2', encounter_no: 'ENC_1', charge_id: 'CHG_1', adjustment_cents: 3000, status: 'PENDING' },
+        { adjustment_id: 'ADJ_3', encounter_no: 'ENC_1', charge_id: 'CHG_VOID', adjustment_cents: -1000, status: 'APPLIED' },
+      ],
+      orders: [],
+    } as never)
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('¥80.00')
+    expect(wrapper.text()).not.toContain('¥110.00')
+    expect(wrapper.text()).not.toContain('¥130.00')
+  })
+
+  it('确认/拒绝失败后修改原因或动作重试使用新的 requestId', async () => {
+    vi.mocked(api.respondPatientInpatientRecord)
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockResolvedValueOnce({ record: { record_id: 'IREC_CONFIRM', resource_type: 'PATIENT_CONFIRMATION', status: 'REFUSED' } } as never)
+    const wrapper = await mountPage()
+    const buttons = wrapper.findAll('button').filter(item => item.text().trim() === '查看并确认 / 拒绝')
+    await buttons[0].trigger('tap')
+    await flushPromises()
+    const reason = wrapper.find('textarea.reason-input')
+    await reason.setValue('原因一')
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    const first = vi.mocked(api.respondPatientInpatientRecord).mock.calls[0][1]
+    expect(first.requestId).toBeTruthy()
+
+    await reason.setValue('原因二')
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    const second = vi.mocked(api.respondPatientInpatientRecord).mock.calls[1][1]
+    expect(second.requestId).toBeTruthy()
+    expect(second.requestId).not.toBe(first.requestId)
+
+    await findButton(wrapper, '拒绝').trigger('tap')
+    await findButton(wrapper, '确认拒绝').trigger('tap')
+    await flushPromises()
+    const third = vi.mocked(api.respondPatientInpatientRecord).mock.calls[2][1]
+    expect(third.action).toBe('REFUSE')
+    expect(third.requestId).toBeTruthy()
+    expect(third.requestId).not.toBe(second.requestId)
+    expect(third.requestId).not.toBe(first.requestId)
+  })
+
+  it('提交请求失败后相同载荷重试复用 requestId，任一字段变化后生成新 requestId，成功后重置', async () => {
+    vi.mocked(api.submitPatientInpatientRequest)
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(new Error('网络异常'))
+    const wrapper = await mountPage()
+    const titleInput = wrapper.find('input.field')
+    const detailInput = wrapper.find('textarea.detail-input')
+    await titleInput.setValue('标题A')
+    await detailInput.setValue('说明A')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    const calls = vi.mocked(api.submitPatientInpatientRequest).mock.calls
+    expect(calls).toHaveLength(1)
+    const firstId = calls[0][0].requestId
+    expect(firstId).toBeTruthy()
+
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(calls).toHaveLength(2)
+    expect(calls[1][0].requestId).toBe(firstId)
+
+    await detailInput.setValue('说明B')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(calls).toHaveLength(3)
+    const detailChangedId = calls[2][0].requestId
+    expect(detailChangedId).not.toBe(firstId)
+
+    await titleInput.setValue('标题B')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(calls).toHaveLength(4)
+    const titleChangedId = calls[3][0].requestId
+    expect(titleChangedId).not.toBe(detailChangedId)
+
+    await findButton(wrapper, '满意度反馈').trigger('tap')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(calls).toHaveLength(5)
+    expect(calls[4][0].request_type).toBe('SATISFACTION')
+    const typeChangedId = calls[4][0].requestId
+    expect(typeChangedId).not.toBe(titleChangedId)
+
+    await findButton(wrapper, 'ENC_1').trigger('tap')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(calls).toHaveLength(6)
+    expect(calls[5][0].encounter_no).toBe('ENC_1')
+    const encounterChangedId = calls[5][0].requestId
+    expect(encounterChangedId).not.toBe(typeChangedId)
+
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(calls).toHaveLength(7)
+    expect(calls[6][0].requestId).toBe(encounterChangedId)
+    expect(uni.showToast).toHaveBeenCalledWith({ title: '请求已提交', icon: 'none' })
+
+    await wrapper.find('input.field').setValue('新请求')
+    await wrapper.find('textarea.detail-input').setValue('新说明')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(calls).toHaveLength(8)
+    expect(calls[7][0].requestId).not.toBe(encounterChangedId)
+  })
+
+  it('无预入院登记时不提供 ADMISSION_INFO 选项并提示需先登记预入院', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('button').some(item => item.text().trim() === '入院资料补充')).toBe(false)
+    expect(wrapper.text()).toContain('需先由医院登记预入院')
+  })
+
+  it('有预入院登记时可选择并提交 ADMISSION_INFO，预入院被清空后自动切回默认类型', async () => {
+    const base = portalData().portal
+    const preAdmission = {
+      pre_admission_no: 'PRE_1',
+      case_no: 'CASE_1',
+      patient_id: 'P10001',
+      status: 'WAITING',
+    }
+    vi.mocked(api.getInpatientPortal).mockResolvedValue({
+      portal: { ...base, pre_admissions: [preAdmission] },
+    } as never)
+    const wrapper = await mountPage()
+    const admissionButton = wrapper.findAll('button').find(item => item.text().trim() === '入院资料补充')
+    expect(admissionButton).toBeTruthy()
+    await admissionButton!.trigger('tap')
+    await flushPromises()
+    expect(wrapper.find('input.field').attributes('placeholder')).toBe('例如 补充既往用药与过敏信息')
+
+    vi.mocked(api.getInpatientPortal).mockResolvedValue({
+      portal: { ...base, pre_admissions: [] },
+    } as never)
+    await findButton(wrapper, '刷新').trigger('tap')
+    await flushPromises()
+    expect(wrapper.findAll('button').some(item => item.text().trim() === '入院资料补充')).toBe(false)
+    expect(wrapper.find('input.field').attributes('placeholder')).toBe('例如 对病区服务的建议')
+
+    vi.mocked(api.getInpatientPortal).mockResolvedValue({
+      portal: { ...base, pre_admissions: [preAdmission] },
+    } as never)
+    await findButton(wrapper, '刷新').trigger('tap')
+    await flushPromises()
+    const restoredButton = wrapper.findAll('button').find(item => item.text().trim() === '入院资料补充')
+    expect(restoredButton).toBeTruthy()
+    await restoredButton!.trigger('tap')
+    await wrapper.find('input.field').setValue('补充过敏史')
+    await wrapper.find('textarea.detail-input').setValue('对青霉素过敏')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    expect(api.submitPatientInpatientRequest).toHaveBeenCalledWith(expect.objectContaining({
+      request_type: 'ADMISSION_INFO',
+      title: '补充过敏史',
+      data_json: JSON.stringify({ detail: '对青霉素过敏' }),
+    }))
+  })
+
+  it('住院门户超时将挂号超时文案映射为住院专用超时提示', async () => {
+    vi.mocked(api.getInpatientPortal).mockRejectedValue(
+      new Error('确认挂号请求超时，请点击“重试确认”查询预约结果。'),
+    )
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('查询住院信息超时，请稍后重试')
+    expect(text).not.toContain('确认挂号请求超时')
+    expect(text).not.toContain('重试确认')
+    expect(findButton(wrapper, '重新加载')).toBeTruthy()
+  })
+
+  it('费用加载超时展示住院超时文案而非挂号重试确认', async () => {
+    vi.mocked(api.getPatientInpatientBilling).mockRejectedValue(
+      new Error('确认挂号请求超时，请点击“重试确认”查询预约结果。'),
+    )
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('查询住院信息超时，请稍后重试')
+    expect(text).not.toContain('确认挂号请求超时')
+    expect(text).not.toContain('重试确认')
+  })
+
+  it('确认/拒绝提交遇到 401 时清空旧数据并回到登录引导', async () => {
+    vi.mocked(api.respondPatientInpatientRecord).mockRejectedValue(
+      Object.assign(new Error('登录已过期，请重新登录'), { code: 401 }),
+    )
+    const wrapper = await mountPage()
+    const buttons = wrapper.findAll('button').filter(item => item.text().trim() === '查看并确认 / 拒绝')
+    await buttons[0].trigger('tap')
+    await flushPromises()
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('请先登录患者账号')
+    expect(text).toContain('登录已过期，请重新登录后查看住院信息')
+    expect(text).toContain('前往登录')
+    expect(text).not.toContain('当前住院')
+    expect(text).not.toContain('ENC_1')
+    expect(text).not.toContain('查看并确认 / 拒绝')
+    expect(text).not.toContain('共 2 项')
+    expect(uni.removeStorageSync).toHaveBeenCalled()
+  })
+
+  it('提交请求遇到 401 时清空旧数据并回到登录引导', async () => {
+    vi.mocked(api.submitPatientInpatientRequest).mockRejectedValue(
+      Object.assign(new Error('登录已过期，请重新登录'), { code: 401 }),
+    )
+    const wrapper = await mountPage()
+    await wrapper.find('input.field').setValue('标题')
+    await wrapper.find('textarea.detail-input').setValue('说明')
+    await findButton(wrapper, '提交请求').trigger('tap')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('请先登录患者账号')
+    expect(text).toContain('前往登录')
+    expect(text).not.toContain('当前住院')
+    expect(text).not.toContain('ENC_1')
+    expect(text).not.toContain('提交服务请求')
+  })
+
+  it('费用加载遇到 401 时清空住院门户与费用并回到登录引导', async () => {
+    vi.mocked(api.getPatientInpatientBilling).mockRejectedValue(
+      Object.assign(new Error('登录已过期，请重新登录'), { code: 401 }),
+    )
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('请先登录患者账号')
+    expect(text).toContain('前往登录')
+    expect(text).not.toContain('当前住院')
+    expect(text).not.toContain('ENC_1')
+    expect(text).not.toContain('住院费用')
+  })
+
+  it('归档加载遇到 401 时清空归档并回到登录引导', async () => {
+    vi.mocked(api.listPatientMedicalRecordArchives).mockRejectedValue(
+      Object.assign(new Error('登录已过期，请重新登录'), { code: 401 }),
+    )
+    const wrapper = await mountPage({ tab: 'archives' })
+    const text = wrapper.text()
+    expect(text).toContain('请先登录患者账号')
+    expect(text).toContain('前往登录')
+    expect(text).not.toContain('ARC_1')
+    expect(text).not.toContain('归档清单')
+  })
+
+  it('加载更多失败时保留已有归档与重试入口，不显示已全部加载', async () => {
+    vi.mocked(api.listPatientMedicalRecordArchives)
+      .mockResolvedValueOnce({
+        archives: Array.from({ length: 20 }, (_, index) => archiveItem(`ARC_${index}`)),
+      } as never)
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockResolvedValueOnce({ archives: [archiveItem('ARC_20')] } as never)
+    const wrapper = await mountPage({ tab: 'archives' })
+    expect(wrapper.text()).toContain('ARC_0')
+    expect(wrapper.text()).not.toContain('已显示全部归档病案')
+    await findButton(wrapper, '加载更多').trigger('tap')
+    await flushPromises()
+    expect(vi.mocked(api.listPatientMedicalRecordArchives)).toHaveBeenLastCalledWith({ limit: 20, offset: 20 })
+    expect(wrapper.text()).toContain('网络异常')
+    expect(wrapper.text()).toContain('ARC_0')
+    expect(findButton(wrapper, '加载更多')).toBeTruthy()
+    expect(wrapper.text()).not.toContain('已显示全部归档病案')
+
+    await findButton(wrapper, '加载更多').trigger('tap')
+    await flushPromises()
+    expect(vi.mocked(api.listPatientMedicalRecordArchives)).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).toContain('ARC_20')
+    expect(wrapper.text()).toContain('已显示全部归档病案')
+  })
+
+  it('归档加载中调用 reload 会发起新请求并丢弃旧响应', async () => {
+    const first = deferred<{ archives: ReturnType<typeof archiveItem>[] }>()
+    const second = deferred<{ archives: ReturnType<typeof archiveItem>[] }>()
+    vi.mocked(api.listPatientMedicalRecordArchives)
+      .mockImplementationOnce(() => first.promise as never)
+      .mockImplementationOnce(() => second.promise as never)
+    const wrapper = mount(InpatientArchivePanel, { props: { active: true, token: 'token-A' } })
+    await flushPromises()
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(1)
+
+    void (wrapper.vm as unknown as { reload: () => Promise<void> }).reload()
+    await flushPromises()
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(2)
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenLastCalledWith({ limit: 20, offset: 0 })
+
+    second.resolve({ archives: [archiveItem('ARC_NEW')] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('ARC_NEW')
+
+    first.resolve({ archives: [archiveItem('ARC_STALE')] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('ARC_NEW')
+    expect(wrapper.text()).not.toContain('ARC_STALE')
+  })
+
+  it('归档面板 token 从 A 切换到 B 后丢弃 A 的延迟响应', async () => {
+    const first = deferred<{ archives: ReturnType<typeof archiveItem>[] }>()
+    const second = deferred<{ archives: ReturnType<typeof archiveItem>[] }>()
+    vi.mocked(api.listPatientMedicalRecordArchives)
+      .mockImplementationOnce(() => first.promise as never)
+      .mockImplementationOnce(() => second.promise as never)
+    const wrapper = mount(InpatientArchivePanel, { props: { active: true, token: 'token-A' } })
+    await flushPromises()
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ token: 'token-B' })
+    await flushPromises()
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(2)
+
+    second.resolve({ archives: [archiveItem('ARC_B', 'ENC_B')] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('ARC_B')
+    expect(wrapper.text()).toContain('ENC_B')
+
+    first.resolve({ archives: [archiveItem('ARC_A', 'ENC_A')] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('ARC_B')
+    expect(wrapper.text()).toContain('ENC_B')
+    expect(wrapper.text()).not.toContain('ARC_A')
+    expect(wrapper.text()).not.toContain('ENC_A')
+  })
+
+  it('页面切号后归档仅展示新账号数据，旧账号延迟响应不写入', async () => {
+    const oldAccount = deferred<{ archives: ReturnType<typeof archiveItem>[] }>()
+    vi.mocked(api.listPatientMedicalRecordArchives)
+      .mockImplementationOnce(() => oldAccount.promise as never)
+      .mockResolvedValueOnce({ archives: [archiveItem('ARC_B', 'ENC_B')] } as never)
+    const wrapper = mount(Page)
+    hooks.load?.({ tab: 'archives' })
+    hooks.show?.()
+    await flushPromises()
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(1)
+
+    vi.mocked(uni.getStorageSync).mockReturnValue('patient-token-B')
+    hooks.show?.()
+    await flushPromises()
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('ARC_B')
+    expect(wrapper.text()).toContain('ENC_B')
+
+    oldAccount.resolve({ archives: [archiveItem('ARC_A', 'ENC_A')] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('ARC_B')
+    expect(wrapper.text()).not.toContain('ARC_A')
+    expect(wrapper.text()).not.toContain('ENC_A')
   })
 })

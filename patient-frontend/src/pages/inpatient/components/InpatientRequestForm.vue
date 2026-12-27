@@ -10,9 +10,10 @@
         class="type-chip"
         :class="{ selected: requestType === item.value }"
         :disabled="busy"
-        @tap="requestType = item.value"
+        @tap="selectRequestType(item.value)"
       >{{ item.label }}</button>
     </view>
+    <text v-if="!hasPreAdmission" class="muted pre-admission-hint">入院资料补充需先由医院登记预入院。</text>
 
     <view v-if="encounters.length" class="encounter-row">
       <text class="field-label">关联住院周期（可选）</text>
@@ -60,34 +61,58 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   patientInpatientErrorMessage,
   submitPatientInpatientRequest,
   type InpatientEncounter,
+  type InpatientPreAdmission,
 } from '@/api/gateway-inpatient'
+import { IN_REQUEST_TYPE_LABELS } from '@/utils/inpatient-display'
+import { isUnauthorizedError, readPatientToken } from '@/utils/inpatient-session'
+import { createRetryableRequestId } from '@/utils/retry-request-id'
 
-const props = defineProps<{ encounters: InpatientEncounter[] }>()
-const emit = defineEmits<{ (event: 'submitted'): void }>()
+type InpatientRequestType = 'ADMISSION_INFO' | 'CARE_COMPLAINT' | 'SATISFACTION'
 
-const requestTypes = [
-  { value: 'CARE_COMPLAINT' as const, label: '投诉 / 建议' },
-  { value: 'SATISFACTION' as const, label: '满意度反馈' },
-  { value: 'ADMISSION_INFO' as const, label: '入院资料补充' },
-]
-const requestType = ref<'ADMISSION_INFO' | 'CARE_COMPLAINT' | 'SATISFACTION'>('CARE_COMPLAINT')
+const props = defineProps<{
+  encounters: InpatientEncounter[]
+  preAdmissions?: InpatientPreAdmission[]
+}>()
+const emit = defineEmits<{
+  (event: 'submitted'): void
+  (event: 'unauthorized'): void
+}>()
+
+const ALL_REQUEST_TYPES: InpatientRequestType[] = ['CARE_COMPLAINT', 'SATISFACTION', 'ADMISSION_INFO']
+const hasPreAdmission = computed(() => (props.preAdmissions || []).length > 0)
+const requestTypes = computed(() => ALL_REQUEST_TYPES
+  .filter(value => value !== 'ADMISSION_INFO' || hasPreAdmission.value)
+  .map(value => ({ value, label: IN_REQUEST_TYPE_LABELS[value] || value })))
+const requestType = ref<InpatientRequestType>('CARE_COMPLAINT')
 const encounterNo = ref('')
 const title = ref('')
 const detail = ref('')
 const error = ref('')
 const busy = ref(false)
-let requestId = ''
+const retryRequestId = createRetryableRequestId()
 
 const titlePlaceholder = computed(() => {
   if (requestType.value === 'ADMISSION_INFO') return '例如 补充既往用药与过敏信息'
   if (requestType.value === 'SATISFACTION') return '例如 对本次住院服务的反馈'
   return '例如 对病区服务的建议'
 })
+
+watch(hasPreAdmission, available => {
+  if (!available && requestType.value === 'ADMISSION_INFO') {
+    requestType.value = 'CARE_COMPLAINT'
+  }
+})
+
+function selectRequestType(next: InpatientRequestType) {
+  if (busy.value) return
+  requestType.value = next
+  error.value = ''
+}
 
 async function submit() {
   if (busy.value) return
@@ -102,23 +127,44 @@ async function submit() {
     error.value = '请填写详细说明'
     return
   }
+  if (requestType.value === 'ADMISSION_INFO' && !hasPreAdmission.value) {
+    error.value = '入院资料补充需先由医院登记预入院'
+    return
+  }
+  const dataJson = JSON.stringify({ detail: detailText })
+  const payload = {
+    request_type: requestType.value,
+    title: titleText,
+    data_json: dataJson,
+    encounter_no: encounterNo.value || undefined,
+  }
+  const fingerprint = JSON.stringify([
+    payload.request_type,
+    payload.title,
+    payload.data_json,
+    payload.encounter_no || '',
+  ])
+  const tokenAtRequest = readPatientToken()
   busy.value = true
-  if (!requestId) requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
   try {
     await submitPatientInpatientRequest({
-      request_type: requestType.value,
-      title: titleText,
-      data_json: JSON.stringify({ detail: detailText }),
-      encounter_no: encounterNo.value || undefined,
-      requestId,
+      ...payload,
+      requestId: retryRequestId.idFor(fingerprint),
     })
     uni.showToast({ title: '请求已提交', icon: 'none' })
     title.value = ''
     detail.value = ''
     encounterNo.value = ''
-    requestId = ''
+    retryRequestId.reset()
     emit('submitted')
   } catch (failure) {
+    const currentToken = readPatientToken()
+    if ((isUnauthorizedError(failure) || !currentToken) &&
+      (!currentToken || currentToken === tokenAtRequest)) {
+      retryRequestId.reset()
+      emit('unauthorized')
+      return
+    }
     error.value = patientInpatientErrorMessage(failure)
   } finally {
     busy.value = false
@@ -133,6 +179,7 @@ async function submit() {
 .type-row, .encounter-chips { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 14rpx; }
 .type-chip { margin: 0; padding: 0 20rpx; height: 60rpx; line-height: 60rpx; border: 1rpx solid var(--yn-line); border-radius: 30rpx; background: #fff; color: var(--yn-ink); font-size: 24rpx; }
 .type-chip.selected { border-color: var(--yn-accent); background: var(--yn-teal-light); color: var(--yn-teal-mark); font-weight: 700; }
+.pre-admission-hint { margin-top: 10rpx; }
 .encounter-row { margin-top: 12rpx; }
 .field-label { display: block; margin-top: 16rpx; color: var(--yn-muted); font-size: 24rpx; }
 .field { box-sizing: border-box; width: 100%; height: 76rpx; margin-top: 8rpx; padding: 0 16rpx; border: 1rpx solid var(--yn-line); border-radius: 6rpx; background: #fff; font-size: 26rpx; }

@@ -18,6 +18,7 @@ interface RequestOptions {
   auth?: boolean
   requestId?: string
   timeout?: number
+  timeoutMessage?: string
 }
 
 export function request<T>(options: RequestOptions): Promise<T> {
@@ -92,7 +93,7 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
       },
       fail: (error) => {
         if (options.timeout && error.errMsg?.toLowerCase().includes('timeout')) {
-          reject(new Error('确认挂号请求超时，请点击“重试确认”查询预约结果。'))
+          reject(new Error(options.timeoutMessage || '确认挂号请求超时，请点击“重试确认”查询预约结果。'))
           return
         }
         reject(new Error('无法连接联合网关，请检查服务地址和网络'))

@@ -30,20 +30,22 @@
     <button v-if="hasMore && archives.length" class="load-more" :disabled="loading" @tap="loadMore">
       {{ loading ? '正在加载…' : '加载更多' }}
     </button>
-    <text v-if="archives.length && !hasMore" class="muted end-note">已显示全部归档病案。</text>
+    <text v-if="archives.length && !hasMore && !error" class="muted end-note">已显示全部归档病案。</text>
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import {
   listPatientMedicalRecordArchives,
   patientInpatientErrorMessage,
   type PatientArchive,
 } from '@/api/gateway-inpatient'
 import { IN_ARCHIVE_STATUS_LABELS, inpatientDateTime } from '@/utils/inpatient-display'
+import { isUnauthorizedError, readPatientToken } from '@/utils/inpatient-session'
 
-const props = defineProps<{ active: boolean }>()
+const props = defineProps<{ active: boolean; token?: string }>()
+const emit = defineEmits<{ (event: 'unauthorized'): void }>()
 
 const archives = ref<PatientArchive[]>([])
 const loading = ref(false)
@@ -72,28 +74,55 @@ function toggle(id: string) {
   expanded.value = expanded.value === id ? '' : id
 }
 
+function activeToken() {
+  return props.token || readPatientToken()
+}
+
 async function load(reset: boolean) {
-  if (loading.value) return
+  if (!reset && loading.value) return
+  const requestToken = activeToken()
+  if (!requestToken) {
+    generation++
+    loading.value = false
+    archives.value = []
+    hasMore.value = false
+    loaded = false
+    emit('unauthorized')
+    return
+  }
   const current = ++generation
   loading.value = true
   error.value = ''
+  const requestOffset = reset ? 0 : offset
   if (reset) {
     offset = 0
     expanded.value = ''
+    loaded = false
   }
   try {
-    const data = await listPatientMedicalRecordArchives({ limit, offset: reset ? 0 : offset })
-    if (current !== generation) return
+    const data = await listPatientMedicalRecordArchives({ limit, offset: requestOffset })
+    if (current !== generation || activeToken() !== requestToken) return
     const items = Array.isArray(data?.archives) ? data.archives : []
     archives.value = reset ? items : archives.value.concat(items)
-    offset = (reset ? 0 : offset) + items.length
+    offset = requestOffset + items.length
     hasMore.value = items.length >= limit
     loaded = true
   } catch (failure) {
-    if (current !== generation) return
+    if (current !== generation || activeToken() !== requestToken) return
+    if (isUnauthorizedError(failure) || !readPatientToken()) {
+      archives.value = []
+      hasMore.value = false
+      loaded = false
+      emit('unauthorized')
+      return
+    }
     error.value = patientInpatientErrorMessage(failure)
-    if (reset) archives.value = []
-    hasMore.value = false
+    if (reset) {
+      archives.value = []
+      hasMore.value = false
+    } else {
+      hasMore.value = true
+    }
   } finally {
     if (current === generation) loading.value = false
   }
@@ -114,6 +143,26 @@ watch(
   },
   { immediate: true },
 )
+
+watch(
+  () => props.token,
+  (next, previous) => {
+    if (next === previous) return
+    generation++
+    loading.value = false
+    archives.value = []
+    error.value = ''
+    hasMore.value = false
+    expanded.value = ''
+    offset = 0
+    loaded = false
+    if (props.active) void load(true)
+  },
+)
+
+onBeforeUnmount(() => {
+  generation++
+})
 
 defineExpose({ reload })
 </script>

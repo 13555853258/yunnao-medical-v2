@@ -11,6 +11,7 @@
 
     <view v-if="!signedIn" class="state-card">
       <text class="state-title">请先登录患者账号</text>
+      <text v-if="sessionNotice" class="error" role="alert">{{ sessionNotice }}</text>
       <text class="muted">登录后可查看本人住院门户、待确认事项与归档病案。</text>
       <navigator class="login-link" url="/pages/auth/index">前往登录</navigator>
     </view>
@@ -43,8 +44,17 @@
             :billing-loading="billingLoading"
             :billing-error="billingError"
           />
-          <InpatientResponseList :records="portal.records || []" @updated="handleActivityUpdated" />
-          <InpatientRequestForm :encounters="portal.encounters || []" @submitted="handleActivityUpdated" />
+          <InpatientResponseList
+            :records="portal.records || []"
+            @updated="handleActivityUpdated"
+            @unauthorized="handleUnauthorized"
+          />
+          <InpatientRequestForm
+            :encounters="portal.encounters || []"
+            :pre-admissions="portal.pre_admissions || []"
+            @submitted="handleActivityUpdated"
+            @unauthorized="handleUnauthorized"
+          />
           <text class="generated">数据生成时间：{{ inpatientDateTime(portal.generated_at_ms) }}（以医院服务端记录为准）</text>
         </template>
       </view>
@@ -52,7 +62,10 @@
       <InpatientArchivePanel
         v-else
         ref="archiveRef"
+        :key="archiveKey"
+        :token="authToken"
         :active="signedIn && activeTab === 'archives'"
+        @unauthorized="handleUnauthorized"
       />
     </template>
   </scroll-view>
@@ -69,7 +82,8 @@ import {
   type PatientInpatientBilling,
 } from '@/api/gateway-inpatient'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
-import { inpatientDateTime } from '@/utils/inpatient-display'
+import { currentInpatientEncounterNo, inpatientDateTime } from '@/utils/inpatient-display'
+import { isUnauthorizedError, readPatientToken } from '@/utils/inpatient-session'
 import InpatientPortalPanel from './components/InpatientPortalPanel.vue'
 import InpatientResponseList from './components/InpatientResponseList.vue'
 import InpatientRequestForm from './components/InpatientRequestForm.vue'
@@ -83,7 +97,13 @@ const loading = ref(false)
 const billingLoading = ref(false)
 const error = ref('')
 const billingError = ref('')
+const sessionNotice = ref('')
+const authToken = ref('')
+const archiveKey = ref(0)
 const archiveRef = ref<InstanceType<typeof InpatientArchivePanel> | null>(null)
+
+const BILLING_PAGE_LIMIT = 100
+const BILLING_MAX_PAGES = 50
 
 let owner = ''
 let portalSeq = 0
@@ -92,7 +112,7 @@ let billingSeq = 0
 const busy = computed(() => loading.value || billingLoading.value)
 
 function readToken() {
-  return String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
+  return readPatientToken()
 }
 
 function resetData() {
@@ -104,12 +124,27 @@ function resetData() {
   billingLoading.value = false
   portalSeq++
   billingSeq++
+  archiveKey.value++
+}
+
+function handleUnauthorized() {
+  const current = readToken()
+  if (current && owner && current !== owner) return
+  if (current && (!owner || current === owner)) {
+    uni.removeStorageSync(PATIENT_TOKEN_KEY)
+  }
+  owner = ''
+  authToken.value = ''
+  signedIn.value = false
+  sessionNotice.value = '登录已过期，请重新登录后查看住院信息'
+  resetData()
 }
 
 async function loadPortal() {
   const token = readToken()
   if (!token) {
     signedIn.value = false
+    authToken.value = ''
     resetData()
     return
   }
@@ -123,11 +158,12 @@ async function loadPortal() {
     if (!portal.value) error.value = '服务端未返回住院门户数据'
   } catch (failure) {
     if (seq !== portalSeq) return
-    error.value = patientInpatientErrorMessage(failure)
-    if (!readToken()) {
-      signedIn.value = false
-      resetData()
+    if (isUnauthorizedError(failure) || !readToken()) {
+      handleUnauthorized()
+      return
     }
+    if (readToken() !== token) return
+    error.value = patientInpatientErrorMessage(failure)
   } finally {
     if (seq === portalSeq) loading.value = false
   }
@@ -137,22 +173,64 @@ async function loadBilling() {
   const token = readToken()
   if (!token) return
   const seq = ++billingSeq
-  billingLoading.value = true
   billingError.value = ''
+  const encounterNo = currentInpatientEncounterNo(portal.value)
+  if (!encounterNo) {
+    billing.value = null
+    billingLoading.value = false
+    return
+  }
+  billingLoading.value = true
+  const charges: NonNullable<PatientInpatientBilling['charges']> = []
+  const settlements: NonNullable<PatientInpatientBilling['settlements']> = []
+  const adjustments: NonNullable<PatientInpatientBilling['adjustments']> = []
+  const orders: NonNullable<PatientInpatientBilling['orders']> = []
   try {
-    const data = await getPatientInpatientBilling()
+    let offset = 0
+    for (let pageNo = 0; pageNo < BILLING_MAX_PAGES; pageNo++) {
+      const page = await getPatientInpatientBilling({
+        encounter_no: encounterNo,
+        limit: BILLING_PAGE_LIMIT,
+        offset,
+      })
+      if (seq !== billingSeq || readToken() !== token) return
+      const pageCharges = Array.isArray(page?.charges) ? page.charges : []
+      const pageSettlements = Array.isArray(page?.settlements) ? page.settlements : []
+      const pageAdjustments = Array.isArray(page?.adjustments) ? page.adjustments : []
+      const pageOrders = Array.isArray(page?.orders) ? page.orders : []
+      charges.push(...pageCharges)
+      settlements.push(...pageSettlements)
+      adjustments.push(...pageAdjustments)
+      orders.push(...pageOrders)
+      if (pageCharges.length < BILLING_PAGE_LIMIT &&
+        pageSettlements.length < BILLING_PAGE_LIMIT &&
+        pageAdjustments.length < BILLING_PAGE_LIMIT &&
+        pageOrders.length < BILLING_PAGE_LIMIT) {
+        break
+      }
+      offset += BILLING_PAGE_LIMIT
+    }
     if (seq !== billingSeq || readToken() !== token) return
-    billing.value = data || null
+    billing.value = { charges, settlements, adjustments, orders }
   } catch (failure) {
     if (seq !== billingSeq) return
+    if (isUnauthorizedError(failure) || !readToken()) {
+      billing.value = null
+      handleUnauthorized()
+      return
+    }
+    if (readToken() !== token) return
+    billing.value = null
     billingError.value = patientInpatientErrorMessage(failure)
   } finally {
     if (seq === billingSeq) billingLoading.value = false
   }
 }
 
-function loadPortalData() {
-  return Promise.all([loadPortal(), loadBilling()])
+async function loadPortalData() {
+  await loadPortal()
+  if (!signedIn.value || !portal.value || !readToken()) return
+  await loadBilling()
 }
 
 function switchTab(tab: 'portal' | 'archives') {
@@ -178,18 +256,24 @@ onLoad((options?: Record<string, string | undefined>) => {
 
 onShow(() => {
   const token = readToken()
-  signedIn.value = Boolean(token)
+  const signedInNow = Boolean(token)
+  signedIn.value = signedInNow
   if (!token) {
-    resetData()
+    sessionNotice.value = ''
     owner = ''
+    authToken.value = ''
+    resetData()
     return
   }
-  if (owner !== token) {
+  sessionNotice.value = ''
+  const switched = owner !== token
+  if (switched) {
     resetData()
     owner = token
+    authToken.value = token
   }
   if (activeTab.value === 'portal') void loadPortalData()
-  else archiveRef.value?.reload()
+  else if (!switched) archiveRef.value?.reload()
 })
 </script>
 

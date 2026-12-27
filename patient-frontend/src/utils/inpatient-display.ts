@@ -1,5 +1,18 @@
 const CHINA_OFFSET_MS = 8 * 60 * 60 * 1000
 
+export function currentInpatientEncounterNo(portal?: {
+  active_encounter?: { encounter_no?: string } | null
+  encounters?: Array<{ encounter_no?: string; admitted_at_ms?: number }>
+} | null) {
+  if (!portal) return ''
+  const active = portal.active_encounter?.encounter_no
+  if (active) return active
+  const encounters = [...(portal.encounters || [])]
+    .filter(item => item.encounter_no)
+    .sort((left, right) => Number(right.admitted_at_ms || 0) - Number(left.admitted_at_ms || 0))
+  return encounters[0]?.encounter_no || ''
+}
+
 export function inpatientDateTime(ms?: number | null) {
   if (!ms || !Number.isFinite(Number(ms))) return '时间未记录'
   const date = new Date(Number(ms) + CHINA_OFFSET_MS)

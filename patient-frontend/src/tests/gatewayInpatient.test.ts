@@ -28,6 +28,7 @@ describe('患者住院门户 API', () => {
     expect(requestGateway).toHaveBeenLastCalledWith({
       url: '/v1/patient/inpatient/portal',
       timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     })
 
     await listPatientInpatientRecords({ encounter_no: 'ENC_1', resource_type: 'CHARGE', limit: 20, offset: 0 })
@@ -40,12 +41,31 @@ describe('患者住院门户 API', () => {
     expect(requestGateway).toHaveBeenLastCalledWith({
       url: '/v1/patient/inpatient/billing',
       timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     })
 
     await listPatientMedicalRecordArchives({ limit: 10, offset: 20 })
     expect(requestGateway).toHaveBeenLastCalledWith({
       url: '/v1/patient/medical-record-assistant/archives',
       data: { limit: 10, offset: 20 },
+    })
+  })
+
+  it('费用查询支持按住院周期与分页参数请求', async () => {
+    await getPatientInpatientBilling({ encounter_no: 'ENC_1', limit: 100, offset: 100 })
+    expect(requestGateway).toHaveBeenLastCalledWith({
+      url: '/v1/patient/inpatient/billing',
+      data: { encounter_no: 'ENC_1', limit: 100, offset: 100 },
+      timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
+    })
+
+    await getPatientInpatientBilling({ encounter_no: 'ENC_1' })
+    expect(requestGateway).toHaveBeenLastCalledWith({
+      url: '/v1/patient/inpatient/billing',
+      data: { encounter_no: 'ENC_1' },
+      timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     })
   })
 
@@ -114,5 +134,9 @@ describe('患者住院门户 API', () => {
       .toContain('记录已发生变化')
     expect(patientInpatientErrorMessage(new Error('登录已过期')))
       .toBe('登录已过期')
+    expect(patientInpatientErrorMessage(new Error('确认挂号请求超时，请点击“重试确认”查询预约结果。')))
+      .toBe('查询住院信息超时，请稍后重试')
+    expect(patientInpatientErrorMessage(Object.assign(new Error('登录已过期，请重新登录'), { code: 401 })))
+      .toContain('登录已过期')
   })
 })

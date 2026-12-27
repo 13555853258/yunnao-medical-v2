@@ -1,6 +1,8 @@
 import { requestGateway } from '@/utils/request'
 import { newBookingRequestId } from './gateway-triage'
 
+export { newBookingRequestId }
+
 export interface InpatientEncounter {
   encounter_no: string
   case_no: string
@@ -125,13 +127,30 @@ export interface InpatientCharge {
 export interface InpatientSettlement {
   settlement_id: string
   encounter_no: string
+  version?: number
   total_charge_cents?: number
   paid_cents?: number
   refunded_cents?: number
   net_due_cents?: number
   status?: string
   billing_order_no?: string
+  snapshot_json?: string
+  created_at_ms?: number
   updated_at_ms?: number
+}
+
+export interface InpatientChargeAdjustment {
+  adjustment_id: string
+  encounter_no: string
+  charge_id?: string
+  adjustment_type?: string
+  adjustment_value?: number
+  original_amount_cents?: number
+  adjustment_cents?: number
+  final_amount_cents?: number
+  status?: string
+  reason?: string
+  created_at_ms?: number
 }
 
 export interface InpatientBillingOrder {
@@ -148,7 +167,7 @@ export interface InpatientBillingOrder {
 export interface PatientInpatientBilling {
   charges?: InpatientCharge[]
   settlements?: InpatientSettlement[]
-  adjustments?: Array<Record<string, unknown>>
+  adjustments?: InpatientChargeAdjustment[]
   orders?: InpatientBillingOrder[]
 }
 
@@ -166,11 +185,13 @@ export interface PatientArchive {
 
 const PATIENT_ROOT = '/v1/patient/inpatient'
 const ARCHIVE_ROOT = '/v1/patient/medical-record-assistant'
+const INPATIENT_TIMEOUT_MESSAGE = '查询住院信息超时，请稍后重试'
 
 export function getInpatientPortal() {
   return requestGateway<{ portal: InpatientPortal }>({
     url: `${PATIENT_ROOT}/portal`,
     timeout: 15000,
+    timeoutMessage: INPATIENT_TIMEOUT_MESSAGE,
   })
 }
 
@@ -218,10 +239,20 @@ export function submitPatientInpatientRequest(payload: {
   })
 }
 
-export function getPatientInpatientBilling() {
+export function getPatientInpatientBilling(params: {
+  encounter_no?: string
+  limit?: number
+  offset?: number
+} = {}) {
+  const data: Record<string, unknown> = {}
+  if (params.encounter_no) data.encounter_no = params.encounter_no
+  if (params.limit !== undefined) data.limit = params.limit
+  if (params.offset !== undefined) data.offset = params.offset
   return requestGateway<PatientInpatientBilling>({
     url: `${PATIENT_ROOT}/billing`,
+    ...(Object.keys(data).length ? { data } : {}),
     timeout: 15000,
+    timeoutMessage: INPATIENT_TIMEOUT_MESSAGE,
   })
 }
 
@@ -256,6 +287,9 @@ const PATIENT_CODE_MESSAGES: Record<number, string> = {
 export function patientInpatientErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : String(error || '')
   const code = (error as { code?: number } | null)?.code
+  if (message.includes('确认挂号请求超时') || message.includes('重试确认')) {
+    return INPATIENT_TIMEOUT_MESSAGE
+  }
   const mapped = PATIENT_INPATIENT_MESSAGES[message.trim().toLowerCase()]
   if (mapped) return mapped
   if (/[\u4e00-\u9fa5]/.test(message)) return message

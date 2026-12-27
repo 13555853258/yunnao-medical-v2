@@ -107,21 +107,21 @@
           <view class="billing-cell"><text class="k">已支付</text><text class="amount">{{ inpatientMoney(settledPaid) }}</text></view>
           <view class="billing-cell"><text class="k">待支付</text><text class="amount">{{ inpatientMoney(netDueTotal) }}</text></view>
         </view>
-        <view v-for="item in (billing.charges || []).filter(charge => charge.status === 'ACTIVE').slice(0, 8)" :key="item.charge_id" class="row-line">
+        <view v-for="item in activeCharges.slice(0, 8)" :key="item.charge_id" class="row-line">
           <view class="row-main">
             <text>{{ item.item_code || '费用项目' }} × {{ item.quantity || 1 }}</text>
             <text class="muted">{{ item.category || '住院费用' }} · {{ chargeStatus(item.status) }}</text>
           </view>
           <text>{{ inpatientMoney(item.amount_cents) }}</text>
         </view>
-        <view v-for="item in (billing.settlements || []).slice(0, 6)" :key="item.settlement_id" class="row-line">
+        <view v-if="latestSettlement" class="row-line">
           <view class="row-main">
-            <text>结算单 · {{ settlementStatus(item.status) }}</text>
-            <text class="muted">总额 {{ inpatientMoney(item.total_charge_cents) }} · 已付 {{ inpatientMoney(item.paid_cents) }}</text>
+            <text>结算单 · {{ settlementStatus(latestSettlement.status) }}</text>
+            <text class="muted">总额 {{ inpatientMoney(latestSettlement.total_charge_cents) }} · 已付 {{ inpatientMoney(latestSettlement.paid_cents) }}</text>
           </view>
-          <text>待付 {{ inpatientMoney(item.net_due_cents) }}</text>
+          <text>待付 {{ inpatientMoney(latestSettlement.net_due_cents) }}</text>
         </view>
-        <text class="muted">住院费用与结算由医院工作人员处理；本页仅展示当前结算快照，具体支付与退款进度以医院结算结果为准。</text>
+        <text class="muted">住院费用与结算由医院工作人员处理；本页仅展示当前住院周期费用与最新结算快照，具体支付与退款进度以医院结算结果为准。</text>
       </template>
       <text v-else-if="!billingLoading" class="muted">暂无住院费用信息。</text>
     </view>
@@ -130,8 +130,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { InpatientObservation, InpatientPortal, PatientInpatientBilling } from '@/api/gateway-inpatient'
+import type { InpatientPortal, InpatientSettlement, PatientInpatientBilling } from '@/api/gateway-inpatient'
 import {
+  currentInpatientEncounterNo,
   IN_CHARGE_STATUS_LABELS,
   IN_ENCOUNTER_STATUS_LABELS,
   IN_NURSING_LEVEL_LABELS,
@@ -169,15 +170,60 @@ const visibleRecords = computed(() => [...(props.portal.records || [])]
   .sort((left, right) => Number(right.updated_at_ms || right.created_at_ms || 0) - Number(left.updated_at_ms || left.created_at_ms || 0))
   .slice(0, 12))
 
-const activeChargeTotal = computed(() => (props.billing?.charges || [])
-  .filter(item => item.status === 'ACTIVE')
-  .reduce((sum, item) => sum + Number(item.amount_cents || 0), 0))
-const settledPaid = computed(() => (props.billing?.settlements || [])
-  .filter(item => item.status === 'SETTLED')
-  .reduce((sum, item) => sum + Number(item.paid_cents || 0) - Number(item.refunded_cents || 0), 0))
-const netDueTotal = computed(() => (props.billing?.settlements || [])
-  .filter(item => item.status === 'PRE_SETTLED' || item.status === 'ADJUSTMENT_PENDING')
-  .reduce((sum, item) => sum + Number(item.net_due_cents || 0), 0))
+const currentEncounterNo = computed(() => currentInpatientEncounterNo(props.portal))
+
+function belongsToCurrentEncounter(item: { encounter_no?: string }) {
+  const encounterNo = currentEncounterNo.value
+  return !encounterNo || !item.encounter_no || item.encounter_no === encounterNo
+}
+
+const currentCharges = computed(() => (props.billing?.charges || [])
+  .filter(item => belongsToCurrentEncounter(item)))
+const activeCharges = computed(() => currentCharges.value
+  .filter(item => item.status === 'ACTIVE'))
+
+const activeChargeTotal = computed(() => {
+  const base = activeCharges.value
+    .reduce((sum, item) => sum + Number(item.amount_cents || 0), 0)
+  const activeChargeIds = new Set(activeCharges.value.map(item => item.charge_id))
+  const adjustmentTotal = (props.billing?.adjustments || [])
+    .filter(item => belongsToCurrentEncounter(item))
+    .filter(item => item.status === 'APPLIED')
+    .filter(item => !item.charge_id || activeChargeIds.has(item.charge_id))
+    .reduce((sum, item) => sum + Number(item.adjustment_cents || 0), 0)
+  return base + adjustmentTotal
+})
+
+function settlementOrder(left: InpatientSettlement, right: InpatientSettlement) {
+  return Number(right.version || 0) - Number(left.version || 0)
+    || Number(right.updated_at_ms || 0) - Number(left.updated_at_ms || 0)
+    || Number(right.created_at_ms || 0) - Number(left.created_at_ms || 0)
+    || String(right.settlement_id || '').localeCompare(String(left.settlement_id || ''))
+}
+
+const latestSettlement = computed(() => {
+  const candidates = (props.billing?.settlements || [])
+    .filter(item => belongsToCurrentEncounter(item))
+    .filter(item => item.status !== 'INVALIDATED')
+  if (!candidates.length) return null
+  return [...candidates].sort(settlementOrder)[0] || null
+})
+const settledPaid = computed(() => {
+  const settlement = latestSettlement.value
+  if (!settlement) return 0
+  if (settlement.status === 'SETTLED' || settlement.status === 'PRE_SETTLED' || settlement.status === 'ADJUSTMENT_PENDING') {
+    return Math.max(Number(settlement.paid_cents || 0) - Number(settlement.refunded_cents || 0), 0)
+  }
+  return 0
+})
+const netDueTotal = computed(() => {
+  const settlement = latestSettlement.value
+  if (!settlement) return 0
+  if (settlement.status === 'PRE_SETTLED' || settlement.status === 'ADJUSTMENT_PENDING') {
+    return Math.max(Number(settlement.net_due_cents || 0), 0)
+  }
+  return 0
+})
 
 function encounterStatus(value?: string) { return IN_ENCOUNTER_STATUS_LABELS[value || ''] || value || '状态未知' }
 function preStatus(value?: string) { return IN_PRE_ADMISSION_STATUS_LABELS[value || ''] || value || '状态未知' }
