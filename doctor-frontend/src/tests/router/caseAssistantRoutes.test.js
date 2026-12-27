@@ -23,6 +23,7 @@ describe('病历助手路由', () => {
       'CaseAssistantCaseDetail',
       'CaseAssistantEncounter',
       'CaseAssistantDocument',
+      'CaseAssistantAgentTasks',
       'CaseAssistantArchives',
       'CaseAssistantStatistics'
     ]))

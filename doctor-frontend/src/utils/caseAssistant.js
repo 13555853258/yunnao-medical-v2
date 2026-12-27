@@ -293,6 +293,39 @@ export const CARE_TASK_KIND_LABELS = {
   BASIC_NURSING: '基础护理'
 }
 
+export const AGENT_TASK_KIND_LABELS = {
+  DOCTOR_INPATIENT_SUMMARY: '住院临床资料汇总',
+  DOCTOR_DOCUMENT_DRAFT: '生成未确认文书草稿',
+  DOCTOR_DOCUMENT_DRAFT_SAVE: '保存带来源的未确认草稿',
+  DOCTOR_TREATMENT_RECORD_WORKFLOW: '医生诊疗记录工作流',
+  PATIENT_INPATIENT_SUMMARY: '患者住院资料汇总'
+}
+
+export const AGENT_TASK_STATE_LABELS = {
+  CREATED: '已受理（待执行）',
+  RUNNING: '执行中',
+  WAITING_REVIEW: '等待独立审核',
+  WAITING_HUMAN: '等待真人确认',
+  COMPLETED: '已完成',
+  FAILED: '失败关闭',
+  CANCELLED: '已取消',
+  HUMAN_TAKEOVER: '已人工接管'
+}
+
+export const AGENT_TASK_STATE_TONES = {
+  CREATED: 'warning',
+  RUNNING: 'warning',
+  WAITING_REVIEW: 'warning',
+  WAITING_HUMAN: 'warning',
+  COMPLETED: 'success',
+  FAILED: 'danger',
+  CANCELLED: 'info',
+  HUMAN_TAKEOVER: 'info'
+}
+
+export const AGENT_ACTIVE_STATES = ['CREATED', 'RUNNING']
+export const AGENT_TERMINAL_STATES = ['COMPLETED', 'FAILED', 'CANCELLED', 'HUMAN_TAKEOVER']
+
 export const NURSING_LEVEL_CODES = ['SPECIAL', 'LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'SELF_CARE']
 
 export const NURSING_LEVEL_LABELS = {

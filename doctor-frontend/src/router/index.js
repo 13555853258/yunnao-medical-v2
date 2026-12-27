@@ -38,6 +38,12 @@ const caseAssistantChildren = [
     meta: { title: '医疗文书' }
   },
   {
+    path: 'agent-tasks',
+    name: 'CaseAssistantAgentTasks',
+    component: () => import('../views/case-assistant/AssistantTasksView.vue'),
+    meta: { title: '病历助手智能体' }
+  },
+  {
     path: 'archives',
     name: 'CaseAssistantArchives',
     component: () => import('../views/case-assistant/ArchiveSearch.vue'),
