@@ -1,0 +1,32 @@
+<template>
+  <div>
+    <div class="ca-hint">
+      便捷医嘱入口覆盖口头/代录药品医嘱（需下达医生本人确认）、用药重整（逐项核对院外与在院用药并确认）以及医嘱套餐（发布模板并单事务展开）。
+      所有动作均由服务端校验版本、药品目录与状态机。
+    </div>
+    <el-tabs v-model="activeTab" type="border-card">
+      <el-tab-pane label="口头医嘱 / 代录" name="verbal" lazy>
+        <ClinicalVerbalOrderPanel :encounter="encounter" />
+      </el-tab-pane>
+      <el-tab-pane label="用药重整" name="recon" lazy>
+        <ClinicalMedReconPanel :encounter="encounter" />
+      </el-tab-pane>
+      <el-tab-pane label="医嘱套餐" name="order-set" lazy>
+        <ClinicalOrderSetPanel :encounter="encounter" />
+      </el-tab-pane>
+    </el-tabs>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import ClinicalVerbalOrderPanel from './ClinicalVerbalOrderPanel.vue'
+import ClinicalMedReconPanel from './ClinicalMedReconPanel.vue'
+import ClinicalOrderSetPanel from './ClinicalOrderSetPanel.vue'
+
+defineProps({
+  encounter: { type: Object, required: true }
+})
+
+const activeTab = ref('verbal')
+</script>

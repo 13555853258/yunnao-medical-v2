@@ -20,6 +20,9 @@
       <el-tab-pane label="抢救" name="rescue" lazy>
         <ClinicalRescuePanel :encounter="encounter" />
       </el-tab-pane>
+      <el-tab-pane label="便捷医嘱（口头/重整/套餐）" name="cpoe" lazy>
+        <ClinicalCpoePanel :encounter="encounter" />
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
@@ -31,6 +34,7 @@ import ClinicalMdtPanel from './ClinicalMdtPanel.vue'
 import ClinicalSurgeryPanel from './ClinicalSurgeryPanel.vue'
 import ClinicalTransfusionPanel from './ClinicalTransfusionPanel.vue'
 import ClinicalRescuePanel from './ClinicalRescuePanel.vue'
+import ClinicalCpoePanel from './ClinicalCpoePanel.vue'
 
 defineProps({
   encounter: { type: Object, required: true }
