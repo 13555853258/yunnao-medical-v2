@@ -14,6 +14,9 @@
       <el-tab-pane label="观察与生命体征" name="observations" lazy>
         <ClinicalObservationsPanel :encounter="encounter" />
       </el-tab-pane>
+      <el-tab-pane label="风险量表评估" name="risk-scale" lazy>
+        <ClinicalRiskScalePanel :encounter="encounter" />
+      </el-tab-pane>
       <el-tab-pane label="出入量与早期预警" name="fluid" lazy>
         <ClinicalFluidEwsPanel :encounter="encounter" />
       </el-tab-pane>
@@ -38,6 +41,7 @@ import { ref } from 'vue'
 import ClinicalRecordsPanel from './ClinicalRecordsPanel.vue'
 import ClinicalSpecialtyPanel from './ClinicalSpecialtyPanel.vue'
 import ClinicalObservationsPanel from './ClinicalObservationsPanel.vue'
+import ClinicalRiskScalePanel from './ClinicalRiskScalePanel.vue'
 import ClinicalFluidEwsPanel from './ClinicalFluidEwsPanel.vue'
 import ClinicalResultsPanel from './ClinicalResultsPanel.vue'
 import ClinicalCareDevicesPanel from './ClinicalCareDevicesPanel.vue'
