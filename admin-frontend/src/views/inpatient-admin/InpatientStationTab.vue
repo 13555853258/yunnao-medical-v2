@@ -31,7 +31,14 @@
           <template #default="{ row }">{{ formatTime(row.updated_at_ms) }}</template>
         </el-table-column>
       </el-table>
-      <AdminListPager :page="stationPage" :limit="limit" :count="stations.length" :loading="stationLoading" @update:page="changeStationPage" />
+      <AdminListPager
+        :page="stationPage"
+        :limit="limit"
+        :count="stations.length"
+        :loading="stationLoading"
+        :has-next="stationHasNext"
+        @update:page="changeStationPage"
+      />
     </section>
 
     <section class="ipa-card">
@@ -66,9 +73,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { newAdminRequestId } from '@/api/medicalRecordAdmin'
 import {
   assignBedNurseStation,
   createNurseStation,
@@ -76,14 +82,12 @@ import {
   type NurseStationDTO
 } from '@/api/inpatientAdmin'
 import AdminListPager from './AdminListPager.vue'
+import { formatTime, hasTokenValue, slicePage } from './shared'
+import { useIdempotentRequest } from './useIdempotentRequest'
 
 const props = defineProps<{ token: string }>()
 const limit = 20
-
-function formatTime(ms: number) {
-  if (!ms) return '—'
-  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
-}
+const PAGE_SIZE = limit + 1
 
 // 护士站
 const stations = ref<NurseStationDTO[]>([])
@@ -91,37 +95,49 @@ const stationLoading = ref(false)
 const stationBusy = ref(false)
 const stationError = ref('')
 const stationPage = ref(1)
+const stationHasNext = ref(false)
 const stationWardFilter = ref('')
+const stationAppliedWardId = ref('')
 const stationIncludeDisabled = ref(true)
 const stationForm = reactive({ ward_id: '', name: '' })
-let stationRequestId = ''
+const stationRequest = useIdempotentRequest(() => props.token)
+let stationLoadSeq = 0
 
 async function loadStations() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
+  const token = props.token
+  const seq = ++stationLoadSeq
   stationLoading.value = true
   stationError.value = ''
   try {
-    const data = await listNurseStations(props.token, {
-      ward_id: stationWardFilter.value.trim() || undefined,
+    const data = await listNurseStations(token, {
+      ward_id: stationAppliedWardId.value || undefined,
       include_disabled: stationIncludeDisabled.value,
-      limit,
+      limit: PAGE_SIZE,
       offset: (stationPage.value - 1) * limit
     })
-    stations.value = Array.isArray(data?.nurse_stations) ? data.nurse_stations : []
+    if (seq !== stationLoadSeq || token !== props.token) return
+    const pageData = slicePage(data?.nurse_stations, limit)
+    stations.value = pageData.items
+    stationHasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== stationLoadSeq || token !== props.token) return
     stations.value = []
+    stationHasNext.value = false
     stationError.value = failure instanceof Error ? failure.message : '加载护士站失败'
   } finally {
-    stationLoading.value = false
+    if (seq === stationLoadSeq) stationLoading.value = false
   }
 }
 
 function reloadStations() {
+  stationAppliedWardId.value = stationWardFilter.value.trim()
   stationPage.value = 1
   loadStations()
 }
 
 function changeStationPage(page: number) {
+  if (page < 1 || page === stationPage.value) return
   stationPage.value = page
   loadStations()
 }
@@ -129,7 +145,7 @@ function changeStationPage(page: number) {
 async function submitStation() {
   if (stationBusy.value) return
   stationError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     stationError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -139,18 +155,22 @@ async function submitStation() {
     stationError.value = '请填写所属病区 ID 和护士站名称'
     return
   }
+  const token = props.token
+  const payload = { ward_id: wardId, name }
+  const requestId = stationRequest.take(payload)
   stationBusy.value = true
-  stationRequestId = stationRequestId || newAdminRequestId()
   try {
-    await createNurseStation(props.token, { ward_id: wardId, name }, stationRequestId)
+    await createNurseStation(token, payload, requestId)
+    if (token !== props.token) return
     stationForm.name = ''
-    stationRequestId = ''
+    stationRequest.reset()
     ElMessage.success('护士站已创建')
     await loadStations()
   } catch (failure) {
+    if (token !== props.token) return
     stationError.value = failure instanceof Error ? failure.message : '创建护士站失败'
   } finally {
-    stationBusy.value = false
+    if (token === props.token) stationBusy.value = false
   }
 }
 
@@ -164,13 +184,13 @@ const bedForm = reactive({
   expected_version: 1,
   reason: ''
 })
-let bedRequestId = ''
+const bedRequest = useIdempotentRequest(() => props.token)
 
 async function submitBed() {
   if (bedBusy.value) return
   bedError.value = ''
   bedResult.value = null
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     bedError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -188,18 +208,22 @@ async function submitBed() {
     bedError.value = '请填写床位最新版本号'
     return
   }
+  const token = props.token
+  const payload = {
+    nurse_station_id: stationId,
+    expected_version: bedForm.expected_version,
+    reason: bedForm.reason.trim()
+  }
+  const requestId = bedRequest.take({ bed_id: bedId, ...payload })
   bedBusy.value = true
-  bedRequestId = bedRequestId || newAdminRequestId()
   try {
-    const data = await assignBedNurseStation(props.token, bedId, {
-      nurse_station_id: stationId,
-      expected_version: bedForm.expected_version,
-      reason: bedForm.reason.trim()
-    }, bedRequestId)
+    const data = await assignBedNurseStation(token, bedId, payload, requestId)
+    if (token !== props.token) return
     bedResult.value = (data?.bed as Record<string, unknown>) || {}
-    bedRequestId = ''
+    bedRequest.reset()
     ElMessage.success('床位护士站归属已保存')
   } catch (failure: unknown) {
+    if (token !== props.token) return
     const err = failure as { code?: number; message?: string }
     if (err?.code === 40901) {
       bedError.value = '床位版本已变化，请重新查询床位最新版本后再提交。'
@@ -207,11 +231,49 @@ async function submitBed() {
       bedError.value = err?.message || '保存床位归属失败'
     }
   } finally {
-    bedBusy.value = false
+    if (token === props.token) bedBusy.value = false
   }
 }
 
+function resetStationState() {
+  stationLoadSeq += 1
+  stations.value = []
+  stationHasNext.value = false
+  stationLoading.value = false
+  stationBusy.value = false
+  stationError.value = ''
+  stationPage.value = 1
+  stationWardFilter.value = ''
+  stationAppliedWardId.value = ''
+  stationIncludeDisabled.value = true
+  stationForm.ward_id = ''
+  stationForm.name = ''
+  stationRequest.reset()
+}
+
+function resetBedState() {
+  bedBusy.value = false
+  bedError.value = ''
+  bedResult.value = null
+  Object.assign(bedForm, { bed_id: '', nurse_station_id: '', expected_version: 1, reason: '' })
+  bedRequest.reset()
+}
+
+function resetAll() {
+  resetStationState()
+  resetBedState()
+}
+
+watch(
+  () => props.token,
+  (next, previous) => {
+    if (next === previous) return
+    resetAll()
+    if (hasTokenValue(next)) loadStations()
+  }
+)
+
 onMounted(() => {
-  if (props.token) loadStations()
+  if (hasTokenValue(props.token)) loadStations()
 })
 </script>

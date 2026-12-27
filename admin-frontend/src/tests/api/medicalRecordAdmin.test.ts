@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AdminRequestError,
+  DEFAULT_ADMIN_REQUEST_TIMEOUT_MS,
   adminRequest,
   rebuildArchiveSearchIndex,
   translateAdminMessage,
@@ -100,5 +101,62 @@ describe('住院受控管理接口', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/admin/medical-record-assistant/archive-search-index/rebuild')
     expect(fetchMock.mock.calls[0][1].method).toBe('POST')
     expect(fetchMock.mock.calls[0][1].headers['X-Request-ID']).toBe('idx-1')
+  })
+
+  it('请求挂起超时后抛出 50401 中文错误、携带请求编号且不自动重试', async () => {
+    expect(DEFAULT_ADMIN_REQUEST_TIMEOUT_MS).toBe(15000)
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses', {
+      method: 'POST',
+      data: { name: '东院区' },
+      requestId: 'timeout-id',
+      timeoutMs: 20,
+    })).rejects.toMatchObject({
+      name: 'AdminRequestError',
+      code: 50401,
+      status: 504,
+      requestId: 'timeout-id',
+      message: '请求超时，请稍后重试',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const init = fetchMock.mock.calls[0][1]
+    expect(init.headers['X-Request-ID']).toBe('timeout-id')
+    expect(init.signal).toBeInstanceOf(AbortSignal)
+    expect(init.signal.aborted).toBe(true)
+  })
+
+  it('fetch 监听 AbortSignal 中止时按超时处理且只调用一次', async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        const error = new Error('aborted')
+        error.name = 'AbortError'
+        reject(error)
+      })
+    }))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses', {
+      timeoutMs: 20,
+    })).rejects.toMatchObject({
+      name: 'AdminRequestError',
+      code: 50401,
+      message: '请求超时，请稍后重试',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('网络失败后重试一次仍超时则抛超时错误而不是连接错误', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise(() => {}))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses', {
+      method: 'POST',
+      data: { name: '东院区' },
+      requestId: 'timeout-retry-id',
+      timeoutMs: 20,
+    })).rejects.toMatchObject({
+      code: 50401,
+      requestId: 'timeout-retry-id',
+      message: '请求超时，请稍后重试',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

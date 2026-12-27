@@ -14,6 +14,7 @@ export class AdminRequestError extends Error {
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/
+export const DEFAULT_ADMIN_REQUEST_TIMEOUT_MS = 15000
 
 const MESSAGE_MAP: Record<string, string> = {
   'invalid doctor ward assignment': '医生-病区授权参数不完整或授权角色不合法',
@@ -76,12 +77,14 @@ interface AdminRequestOptions {
   data?: unknown
   requestId?: string
   retryOnNetworkFailure?: boolean
+  /** 单次请求超时（毫秒），默认 15000ms。 */
+  timeoutMs?: number
 }
 
 export async function adminRequest<T>(
   token: string,
   path: string,
-  { method = 'GET', data, requestId, retryOnNetworkFailure = true }: AdminRequestOptions = {}
+  { method = 'GET', data, requestId, retryOnNetworkFailure = true, timeoutMs }: AdminRequestOptions = {}
 ): Promise<T> {
   const cleanToken = String(token || '').trim()
   if (!cleanToken) throw new AdminRequestError('请先填写管理令牌 AdminToken')
@@ -91,14 +94,17 @@ export async function adminRequest<T>(
   if (isWrite && operationId && !REQUEST_ID_PATTERN.test(operationId)) {
     throw new AdminRequestError('请求标识格式不正确', { code: 40001 })
   }
+  const effectiveTimeout = typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : DEFAULT_ADMIN_REQUEST_TIMEOUT_MS
 
-  const buildInit = (): RequestInit => {
+  const buildInit = (signal: AbortSignal): RequestInit => {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       Authorization: `Bearer ${cleanToken}`,
     }
     if (isWrite && operationId) headers['X-Request-ID'] = operationId
-    const init: RequestInit = { method: upper, headers }
+    const init: RequestInit = { method: upper, headers, signal }
     if (data !== undefined) {
       headers['Content-Type'] = 'application/json'
       init.body = JSON.stringify(data)
@@ -106,14 +112,53 @@ export async function adminRequest<T>(
     return init
   }
 
+  const timeoutError = () => new AdminRequestError('请求超时，请稍后重试', {
+    code: 50401,
+    status: 504,
+    requestId: operationId,
+  })
+  const isTimeoutError = (error: unknown) => error instanceof AdminRequestError && error.code === 50401
+
+  const fetchOnce = async (): Promise<Response> => {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let timedOut = false
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+        reject(timeoutError())
+      }, effectiveTimeout)
+    })
+    let request: Promise<Response>
+    try {
+      request = Promise.resolve(fetch(path, buildInit(controller.signal)))
+      request.catch(() => undefined)
+    } catch (error) {
+      if (timer !== undefined) clearTimeout(timer)
+      throw error
+    }
+    try {
+      return await Promise.race([request, timeout])
+    } catch (error) {
+      if (timedOut || controller.signal.aborted) throw timeoutError()
+      throw error
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }
+
   let response: Response
   try {
-    response = await fetch(path, buildInit())
+    response = await fetchOnce()
   } catch (firstError) {
+    // 超时不做无意义的网络重试，直接按超时错误返回。
+    if (isTimeoutError(firstError)) throw firstError
     if (isWrite && retryOnNetworkFailure) {
       try {
-        response = await fetch(path, buildInit())
-      } catch {
+        response = await fetchOnce()
+      } catch (retryError) {
+        if (isTimeoutError(retryError)) throw retryError
         throw new AdminRequestError('无法连接管理网关，请确认网关服务已启动后重试', { requestId: operationId })
       }
     } else {

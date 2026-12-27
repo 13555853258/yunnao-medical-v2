@@ -34,7 +34,14 @@
           </template>
         </el-table-column>
       </el-table>
-      <AdminListPager :page="auditPage" :limit="limit" :count="events.length" :loading="auditLoading" @update:page="changeAuditPage" />
+      <AdminListPager
+        :page="auditPage"
+        :limit="limit"
+        :count="events.length"
+        :loading="auditLoading"
+        :has-next="auditHasNext"
+        @update:page="changeAuditPage"
+      />
     </section>
 
     <section class="ipa-card">
@@ -79,13 +86,20 @@
           </template>
         </el-table-column>
       </el-table>
-      <AdminListPager :page="revisionPage" :limit="limit" :count="revisions.length" :loading="revisionLoading" @update:page="changeRevisionPage" />
+      <AdminListPager
+        :page="revisionPage"
+        :limit="limit"
+        :count="revisions.length"
+        :loading="revisionLoading"
+        :has-next="revisionHasNext"
+        @update:page="changeRevisionPage"
+      />
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import {
   listCaseRevisions,
   listInpatientAudit,
@@ -93,37 +107,18 @@ import {
   type InpatientAuditEventDTO
 } from '@/api/inpatientAdmin'
 import AdminListPager from './AdminListPager.vue'
+import { formatTime, hasTokenValue, prettyJson, slicePage, toMs } from './shared'
 
 const props = defineProps<{ token: string }>()
 const limit = 20
-
-function formatTime(ms: number) {
-  if (!ms) return '—'
-  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
-}
-
-function toMs(value: Date | string | number | null | undefined) {
-  if (!value) return 0
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? 0 : value.getTime()
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime()
-}
-
-function prettyJson(raw: string) {
-  if (!raw) return '{}'
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2)
-  } catch {
-    return raw
-  }
-}
+const PAGE_SIZE = limit + 1
 
 // 审计
 const events = ref<InpatientAuditEventDTO[]>([])
 const auditLoading = ref(false)
 const auditError = ref('')
 const auditPage = ref(1)
+const auditHasNext = ref(false)
 const auditFilters = reactive({
   from: null as Date | null,
   to: null as Date | null,
@@ -131,43 +126,73 @@ const auditFilters = reactive({
   resource_type: '',
   resource_id: ''
 })
+const appliedAudit = reactive({
+  from_ms: 0,
+  to_ms: 0,
+  action: '',
+  resource_type: '',
+  resource_id: ''
+})
+let auditLoadSeq = 0
+
+function captureAuditFilters() {
+  return {
+    from_ms: toMs(auditFilters.from),
+    to_ms: toMs(auditFilters.to),
+    action: auditFilters.action.trim(),
+    resource_type: auditFilters.resource_type.trim(),
+    resource_id: auditFilters.resource_id.trim()
+  }
+}
 
 async function loadAudit() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
   auditError.value = ''
-  const fromMs = toMs(auditFilters.from)
-  const toMsValue = toMs(auditFilters.to)
-  if (fromMs > 0 && toMsValue > 0 && toMsValue <= fromMs) {
+  const snapshot = { ...appliedAudit }
+  if (snapshot.from_ms > 0 && snapshot.to_ms > 0 && snapshot.to_ms <= snapshot.from_ms) {
+    auditLoadSeq += 1
+    auditLoading.value = false
+    events.value = []
+    auditHasNext.value = false
     auditError.value = '结束时间必须晚于开始时间'
     return
   }
+  const token = props.token
+  const seq = ++auditLoadSeq
   auditLoading.value = true
   try {
     const params: Record<string, string | number | undefined> = {
-      action: auditFilters.action.trim() || undefined,
-      resource_type: auditFilters.resource_type.trim() || undefined,
-      resource_id: auditFilters.resource_id.trim() || undefined,
-      limit,
+      action: snapshot.action || undefined,
+      resource_type: snapshot.resource_type || undefined,
+      resource_id: snapshot.resource_id || undefined,
+      limit: PAGE_SIZE,
       offset: (auditPage.value - 1) * limit
     }
-    if (fromMs > 0) params.from_ms = fromMs
-    if (toMsValue > 0) params.to_ms = toMsValue
-    const data = await listInpatientAudit(props.token, params)
-    events.value = Array.isArray(data?.events) ? data.events : []
+    if (snapshot.from_ms > 0) params.from_ms = snapshot.from_ms
+    if (snapshot.to_ms > 0) params.to_ms = snapshot.to_ms
+    const data = await listInpatientAudit(token, params)
+    if (seq !== auditLoadSeq || token !== props.token) return
+    const pageData = slicePage(data?.events, limit)
+    events.value = pageData.items
+    auditHasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== auditLoadSeq || token !== props.token) return
     events.value = []
+    auditHasNext.value = false
     auditError.value = failure instanceof Error ? failure.message : '查询住院审计失败'
   } finally {
-    auditLoading.value = false
+    if (seq === auditLoadSeq) auditLoading.value = false
   }
 }
 
 function reloadAudit() {
+  Object.assign(appliedAudit, captureAuditFilters())
   auditPage.value = 1
   loadAudit()
 }
 
 function changeAuditPage(next: number) {
+  if (next < 1 || next === auditPage.value) return
   auditPage.value = next
   loadAudit()
 }
@@ -177,46 +202,105 @@ const revisions = ref<CaseRevisionDTO[]>([])
 const revisionLoading = ref(false)
 const revisionError = ref('')
 const revisionPage = ref(1)
+const revisionHasNext = ref(false)
 const revisionCaseNo = ref('')
+const appliedRevisionCaseNo = ref('')
+let revisionLoadSeq = 0
 
 async function loadRevisions() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
   revisionError.value = ''
-  const caseNo = revisionCaseNo.value.trim()
+  const caseNo = appliedRevisionCaseNo.value.trim()
   if (!caseNo) {
+    revisionLoadSeq += 1
+    revisionLoading.value = false
+    revisions.value = []
+    revisionHasNext.value = false
     revisionError.value = '请填写病案号'
     return
   }
+  const token = props.token
+  const seq = ++revisionLoadSeq
   revisionLoading.value = true
   try {
-    const data = await listCaseRevisions(props.token, caseNo, {
-      limit,
+    const data = await listCaseRevisions(token, caseNo, {
+      limit: PAGE_SIZE,
       offset: (revisionPage.value - 1) * limit
     })
-    revisions.value = Array.isArray(data?.revisions) ? data.revisions : []
+    if (seq !== revisionLoadSeq || token !== props.token) return
+    const pageData = slicePage(data?.revisions, limit)
+    revisions.value = pageData.items
+    revisionHasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== revisionLoadSeq || token !== props.token) return
     revisions.value = []
+    revisionHasNext.value = false
     revisionError.value = failure instanceof Error ? failure.message : '查询病案修订历史失败'
   } finally {
-    revisionLoading.value = false
+    if (seq === revisionLoadSeq) revisionLoading.value = false
   }
 }
 
 function reloadRevisions() {
-  if (!revisionCaseNo.value.trim()) {
+  const caseNo = revisionCaseNo.value.trim()
+  if (!caseNo) {
+    revisionLoadSeq += 1
+    appliedRevisionCaseNo.value = ''
+    revisionLoading.value = false
+    revisionPage.value = 1
     revisionError.value = '请填写病案号'
+    revisions.value = []
+    revisionHasNext.value = false
     return
   }
+  appliedRevisionCaseNo.value = caseNo
   revisionPage.value = 1
   loadRevisions()
 }
 
 function changeRevisionPage(next: number) {
+  if (next < 1 || next === revisionPage.value) return
   revisionPage.value = next
   loadRevisions()
 }
 
+function resetAuditState() {
+  auditLoadSeq += 1
+  events.value = []
+  auditHasNext.value = false
+  auditLoading.value = false
+  auditError.value = ''
+  auditPage.value = 1
+  Object.assign(auditFilters, { from: null, to: null, action: '', resource_type: '', resource_id: '' })
+  Object.assign(appliedAudit, { from_ms: 0, to_ms: 0, action: '', resource_type: '', resource_id: '' })
+}
+
+function resetRevisionState() {
+  revisionLoadSeq += 1
+  revisions.value = []
+  revisionHasNext.value = false
+  revisionLoading.value = false
+  revisionError.value = ''
+  revisionPage.value = 1
+  revisionCaseNo.value = ''
+  appliedRevisionCaseNo.value = ''
+}
+
+function resetAll() {
+  resetAuditState()
+  resetRevisionState()
+}
+
+watch(
+  () => props.token,
+  (next, previous) => {
+    if (next === previous) return
+    resetAll()
+    if (hasTokenValue(next)) loadAudit()
+  }
+)
+
 onMounted(() => {
-  if (props.token) loadAudit()
+  if (hasTokenValue(props.token)) loadAudit()
 })
 </script>

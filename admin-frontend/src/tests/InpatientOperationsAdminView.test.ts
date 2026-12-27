@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
-import ElementPlus, { ElDatePicker } from 'element-plus'
+import ElementPlus, { ElDatePicker, ElSelect } from 'element-plus'
 
 vi.mock('@/api/inpatientAdmin', () => ({
   listCampuses: vi.fn(),
@@ -122,7 +122,7 @@ describe('住院运营与合规审计', () => {
       global: { plugins: [ElementPlus] }
     })
     await flushPromises()
-    expect(api.listWardStandards).toHaveBeenCalledWith('ops-secret', { limit: 20, offset: 0 })
+    expect(api.listWardStandards).toHaveBeenCalledWith('ops-secret', { limit: 21, offset: 0 })
     expect(wrapper.text()).toContain('普通病区')
     expect(wrapper.text()).toContain('特级护理、一级护理、二级护理')
 
@@ -293,7 +293,7 @@ describe('住院运营与合规审计', () => {
       global: { plugins: [ElementPlus] }
     })
     await flushPromises()
-    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', { limit: 20, offset: 0 })
+    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', { limit: 21, offset: 0 })
     expect(wrapper.text()).toContain('INPATIENT_RECORD_CREATE')
     expect(wrapper.text()).toContain('DOC_001')
 
@@ -305,7 +305,7 @@ describe('住院运营与合规审计', () => {
     await findControlByPlaceholder(wrapper, '病案号（必填），例如 CASE_0001').setValue('CASE_1')
     await findButton(wrapper, '查询修订历史').trigger('click')
     await flushPromises()
-    expect(api.listCaseRevisions).toHaveBeenCalledWith('ops-secret', 'CASE_1', { limit: 20, offset: 0 })
+    expect(api.listCaseRevisions).toHaveBeenCalledWith('ops-secret', 'CASE_1', { limit: 21, offset: 0 })
     expect(wrapper.text()).toContain('修正过敏史')
     expect(wrapper.text()).toContain('allergies')
     wrapper.unmount()
@@ -326,7 +326,264 @@ describe('住院运营与合规审计', () => {
     const auditTab = wrapper.findAll('.el-tabs__item').find((item) => item.text().trim() === '审计与病案修订')
     await auditTab!.trigger('click')
     await flushPromises()
-    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', { limit: 20, offset: 0 })
+    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', { limit: 21, offset: 0 })
+    wrapper.unmount()
+  })
+
+  it('病区标准筛选使用已应用快照：未点查询翻页沿用旧条件，查询后使用新条件并回到第 1 页', async () => {
+    const standards = Array.from({ length: 21 }, (_, index) => ({
+      standard_id: `STD_${index + 1}`, ward_id: 'WARD_1', standard_version: 1, ward_type: 'GENERAL',
+      status: 'DRAFT', supported_care_levels: ['SPECIAL'], config_json: '{}',
+      effective_from_ms: 1700000000000, effective_until_ms: 0, published_by: '', published_at_ms: 0,
+      version: 1, reason: '标准', updated_at_ms: 1
+    }))
+    vi.mocked(api.listWardStandards).mockResolvedValue({ standards })
+    const wrapper = mount(InpatientStandardTab, {
+      props: { token: 'ops-secret' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(api.listWardStandards).toHaveBeenNthCalledWith(
+      1, 'ops-secret', expect.objectContaining({ limit: 21, offset: 0 })
+    )
+    expect(api.listWardStandards.mock.calls[0][1].ward_id).toBeUndefined()
+    expect(wrapper.text()).toContain('本页 20 条')
+    expect(wrapper.text()).not.toContain('STD_21')
+
+    await findControlByPlaceholder(wrapper, '按病区 ID 筛选').setValue('WARD_UNQUERIED')
+    await findButton(wrapper, '下一页').trigger('click')
+    await flushPromises()
+    expect(api.listWardStandards.mock.calls[1][1]).toMatchObject({ limit: 21, offset: 20 })
+    expect(api.listWardStandards.mock.calls[1][1].ward_id).toBeUndefined()
+
+    await findButton(wrapper, '查询').trigger('click')
+    await flushPromises()
+    expect(api.listWardStandards.mock.calls[2][1]).toMatchObject({
+      limit: 21, offset: 0, ward_id: 'WARD_UNQUERIED'
+    })
+    wrapper.unmount()
+  })
+
+  it('病房排班筛选使用已应用快照：修改病区输入未查询时翻页沿用旧条件', async () => {
+    const shifts = Array.from({ length: 21 }, (_, index) => ({
+      shift_id: `SHIFT_${index + 1}`, ward_id: 'WARD_1', shift_type: 'NIGHT', coverage_scope: '夜间值守',
+      primary_staff_id: 'DOC_001', backup_staff_id: '', escalation_staff_id: '',
+      starts_at_ms: 1700000000000 + index, ends_at_ms: 1700003600000 + index, status: 'DRAFT', version: 1,
+      reason: '排班', created_at_ms: 1
+    }))
+    vi.mocked(api.listWardShifts).mockResolvedValue({ shifts })
+    const wrapper = mount(InpatientShiftTab, {
+      props: { token: 'ops-secret' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(api.listWardShifts).toHaveBeenNthCalledWith(
+      1, 'ops-secret', expect.objectContaining({ limit: 21, offset: 0 })
+    )
+    await findControlByPlaceholder(wrapper, '按病区 ID 筛选').setValue('WARD_UNQUERIED')
+    await findButton(wrapper, '下一页').trigger('click')
+    await flushPromises()
+    expect(api.listWardShifts.mock.calls[1][1]).toMatchObject({ limit: 21, offset: 20 })
+    expect(api.listWardShifts.mock.calls[1][1].ward_id).toBeUndefined()
+
+    await findButton(wrapper, '查询').trigger('click')
+    await flushPromises()
+    expect(api.listWardShifts.mock.calls[2][1]).toMatchObject({
+      limit: 21, offset: 0, ward_id: 'WARD_UNQUERIED'
+    })
+    wrapper.unmount()
+  })
+
+  it('患者合并：审批决定从 APPROVE 改为 REJECT 生成新请求编号，同载荷重试复用旧编号，状态筛选使用已应用快照', async () => {
+    const pending = {
+      candidate_id: 'PMERGE_1', source_patient_id: 'P10002', target_patient_id: 'P10001',
+      reason: '重复建档', evidence_json: '{"idCardMatch":true}', status: 'PENDING', version: 2,
+      decision_reason: '', secondary_actor_id: '', decided_by: '', decided_at_ms: 0,
+      created_by: 'TECH_ADMIN', created_at_ms: 1
+    }
+    const candidates = Array.from({ length: 21 }, (_, index) => ({
+      ...pending,
+      candidate_id: index === 0 ? 'PMERGE_1' : `PMERGE_${index + 1}`,
+      source_patient_id: `P${20002 + index}`,
+      target_patient_id: `P${10001 + index}`
+    }))
+    vi.mocked(api.listPatientMergeCandidates).mockResolvedValue({ candidates })
+    vi.mocked(api.decidePatientMergeCandidate)
+      .mockRejectedValueOnce(new Error('审批网络错误1'))
+      .mockRejectedValueOnce(new Error('审批网络错误2'))
+      .mockResolvedValueOnce({ candidate: { ...pending, status: 'REJECTED', version: 3 } })
+    const wrapper = mount(InpatientMergeTab, {
+      props: { token: 'ops-secret' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+
+    // 状态筛选：未点查询翻页仍使用旧筛选，查询后使用新筛选并回到第 1 页
+    const statusFilterSelect = wrapper.findAllComponents(ElSelect).find((item) => item.props('modelValue') === '')
+    if (!statusFilterSelect) throw new Error('找不到状态下拉框')
+    statusFilterSelect.vm.$emit('update:modelValue', 'PENDING')
+    await flushPromises()
+    await findButton(wrapper, '下一页').trigger('click')
+    await flushPromises()
+    expect(api.listPatientMergeCandidates.mock.calls[1][1]).toMatchObject({ limit: 21, offset: 20 })
+    expect(api.listPatientMergeCandidates.mock.calls[1][1].status).toBeUndefined()
+    await findButton(wrapper, '查询').trigger('click')
+    await flushPromises()
+    expect(api.listPatientMergeCandidates.mock.calls[2][1]).toMatchObject({
+      limit: 21, offset: 0, status: 'PENDING'
+    })
+
+    await findButton(wrapper, '审批').trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, '患者合并双人审批')
+    await findFormInput(dialog, '第二审批人 ID（必填，须具备 PATIENT_MERGE_APPROVE 权限且不能为 TECH_ADMIN）').setValue('QUALITY_001')
+    await findFormInput(dialog, '审批原因（必填）').setValue('核对身份')
+    await findButton(dialog, '提交审批决定').trigger('click')
+    await flushPromises()
+    expect(api.decidePatientMergeCandidate).toHaveBeenCalledTimes(1)
+    const firstCall = vi.mocked(api.decidePatientMergeCandidate).mock.calls[0]
+    expect(firstCall[2].action).toBe('APPROVE')
+    const approveId = firstCall[3]
+
+    const actionSelect = wrapper.findAllComponents(ElSelect).find((item) => item.props('modelValue') === 'APPROVE')
+    if (!actionSelect) throw new Error('找不到审批决定下拉框')
+    actionSelect.vm.$emit('update:modelValue', 'REJECT')
+    await flushPromises()
+    await findButton(dialog, '提交审批决定').trigger('click')
+    await flushPromises()
+    const secondCall = vi.mocked(api.decidePatientMergeCandidate).mock.calls[1]
+    expect(secondCall[2].action).toBe('REJECT')
+    const rejectId = secondCall[3]
+    expect(rejectId).toBeTruthy()
+    expect(rejectId).not.toBe(approveId)
+
+    // 相同 REJECT 载荷失败后重试复用同一编号
+    await findButton(dialog, '提交审批决定').trigger('click')
+    await flushPromises()
+    const thirdCall = vi.mocked(api.decidePatientMergeCandidate).mock.calls[2]
+    expect(thirdCall[3]).toBe(rejectId)
+    wrapper.unmount()
+  })
+
+  it('合规查询：审计时间校验失败清空旧结果并提示；审计与修订翻页沿用已应用筛选', async () => {
+    const events = Array.from({ length: 21 }, (_, index) => ({
+      audit_id: `AUD_${index + 1}`, actor_id: 'DOC_001', action: 'EVENT_OLD', resource_type: 'inpatient_record',
+      resource_id: `IREC_${index + 1}`, request_id: 'req-1', details_json: '{}', created_at_ms: 1700000000000 + index
+    }))
+    const revisions = Array.from({ length: 21 }, (_, index) => ({
+      revision_id: `REV_${index + 1}`, case_no: 'CASE_1', version: index + 1, source_type: 'IMPORT_ACCEPT',
+      actor_id: 'DOC_001', reason: '修正过敏史', changed_fields: ['allergies'], before_json: '{}',
+      after_json: '{"allergies":["青霉素"]}', request_id: 'req-2', created_at_ms: 1700001000000 + index
+    }))
+    vi.mocked(api.listInpatientAudit).mockResolvedValue({ events })
+    vi.mocked(api.listCaseRevisions).mockResolvedValue({ revisions })
+    const wrapper = mount(InpatientComplianceTab, {
+      props: { token: 'ops-secret' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', expect.objectContaining({ limit: 21, offset: 0 }))
+    expect(wrapper.text()).toContain('EVENT_OLD')
+
+    // 审计：修改动作输入未查询，翻页仍用旧筛选（action undefined）
+    const actionInput = findControlByPlaceholder(wrapper, '动作，例如 INPATIENT_RECORD_CREATE')
+    await actionInput.setValue('ACTION_UNQUERIED')
+    const nextButtons = () => wrapper.findAll('button').filter((item) => item.text().trim() === '下一页')
+    await nextButtons()[0].trigger('click')
+    await flushPromises()
+    expect(api.listInpatientAudit.mock.calls[1][1]).toMatchObject({ limit: 21, offset: 20 })
+    expect(api.listInpatientAudit.mock.calls[1][1].action).toBeUndefined()
+
+    // 审计：结束时间早于开始时间 -> 清空旧 events 并提示，不再请求接口
+    const pickers = wrapper.findAllComponents(ElDatePicker)
+    pickers[0].vm.$emit('update:modelValue', new Date(2000000000000))
+    pickers[1].vm.$emit('update:modelValue', new Date(1900000000000))
+    await flushPromises()
+    await findButton(wrapper, '查询审计').trigger('click')
+    await flushPromises()
+    expect(api.listInpatientAudit).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('结束时间必须晚于开始时间')
+    expect(wrapper.text()).not.toContain('EVENT_OLD')
+
+    // 清除时间后按新动作查询：使用新快照并回到第 1 页
+    pickers[0].vm.$emit('update:modelValue', null)
+    pickers[1].vm.$emit('update:modelValue', null)
+    await flushPromises()
+    await findButton(wrapper, '查询审计').trigger('click')
+    await flushPromises()
+    expect(api.listInpatientAudit.mock.calls[2][1]).toMatchObject({
+      limit: 21, offset: 0, action: 'ACTION_UNQUERIED'
+    })
+
+    // 修订历史：查询 CASE_1 后修改输入但未查询，翻页仍用 CASE_1；查询后使用 CASE_2 并回到第 1 页
+    const caseInput = findControlByPlaceholder(wrapper, '病案号（必填），例如 CASE_0001')
+    await caseInput.setValue('CASE_1')
+    await findButton(wrapper, '查询修订历史').trigger('click')
+    await flushPromises()
+    expect(api.listCaseRevisions).toHaveBeenLastCalledWith('ops-secret', 'CASE_1', { limit: 21, offset: 0 })
+    await caseInput.setValue('CASE_2')
+    await nextButtons()[1].trigger('click')
+    await flushPromises()
+    expect(api.listCaseRevisions).toHaveBeenLastCalledWith('ops-secret', 'CASE_1', { limit: 21, offset: 20 })
+    await findButton(wrapper, '查询修订历史').trigger('click')
+    await flushPromises()
+    expect(api.listCaseRevisions).toHaveBeenLastCalledWith('ops-secret', 'CASE_2', { limit: 21, offset: 0 })
+    wrapper.unmount()
+  })
+
+  it('运营父页面：初始空令牌输入后默认页签自动加载；清空令牌清除数据/结果；切换令牌不复用旧编号', async () => {
+    const standardA = {
+      standard_id: 'STD_A', ward_id: 'WARD_A', standard_version: 1, ward_type: 'GENERAL', status: 'DRAFT',
+      supported_care_levels: ['SPECIAL'], config_json: '{}', effective_from_ms: 1700000000000,
+      effective_until_ms: 0, published_by: '', published_at_ms: 0, version: 1, reason: '标准A', updated_at_ms: 1
+    }
+    const standardB = { ...standardA, standard_id: 'STD_B', ward_id: 'WARD_B', reason: '标准B' }
+    vi.mocked(api.listWardStandards).mockImplementation(async (token: string) => ({
+      standards: token === 'token-a' ? [standardA] : token === 'token-b' ? [standardB] : []
+    }))
+    const wrapper = mount(InpatientOperationsAdminView, { global: { plugins: [ElementPlus] } })
+    await flushPromises()
+    expect(api.listWardStandards).not.toHaveBeenCalled()
+
+    const tokenInput = wrapper.find('.ipa-token-row input')
+    await tokenInput.setValue('token-a')
+    await flushPromises()
+    expect(api.listWardStandards).toHaveBeenCalledWith('token-a', expect.objectContaining({ limit: 21, offset: 0 }))
+    expect(wrapper.text()).toContain('STD_A')
+
+    await findFormInput(wrapper, '病区 ID（必填）').setValue('WARD_1')
+    await findFormInput(wrapper, '创建原因（必填）').setValue('标准升级')
+    const pickers = wrapper.findAllComponents(ElDatePicker)
+    pickers[0].vm.$emit('update:modelValue', new Date(1800000000000))
+    await flushPromises()
+    vi.mocked(api.createWardStandard).mockRejectedValueOnce(new Error('创建标准失败'))
+    await findButton(wrapper, '保存标准草稿').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('创建标准失败')
+    const firstId = vi.mocked(api.createWardStandard).mock.calls[0][2]
+
+    await tokenInput.setValue('')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('STD_A')
+    expect(wrapper.text()).not.toContain('创建标准失败')
+
+    await tokenInput.setValue('token-b')
+    await flushPromises()
+    expect(api.listWardStandards).toHaveBeenLastCalledWith('token-b', expect.objectContaining({ limit: 21, offset: 0 }))
+    expect(wrapper.text()).toContain('STD_B')
+    expect(wrapper.text()).not.toContain('STD_A')
+
+    await findFormInput(wrapper, '病区 ID（必填）').setValue('WARD_1')
+    await findFormInput(wrapper, '创建原因（必填）').setValue('标准升级')
+    const pickersAfter = wrapper.findAllComponents(ElDatePicker)
+    pickersAfter[0].vm.$emit('update:modelValue', new Date(1800000000000))
+    await flushPromises()
+    vi.mocked(api.createWardStandard).mockResolvedValueOnce({ standard: { ...standardB, standard_id: 'STD_C' } })
+    await findButton(wrapper, '保存标准草稿').trigger('click')
+    await flushPromises()
+    const secondId = vi.mocked(api.createWardStandard).mock.calls[1][2]
+    expect(secondId).toBeTruthy()
+    expect(secondId).not.toBe(firstId)
     wrapper.unmount()
   })
 })

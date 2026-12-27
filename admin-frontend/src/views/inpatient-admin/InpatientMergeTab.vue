@@ -4,7 +4,7 @@
       <div class="ipa-card-title">提交患者合并申请</div>
       <div class="ipa-hint">
         患者合并为受控双人审批流程：先登记源患者与目标患者、原因及证据 JSON；审批时需填写独立的第二审批人 ID，
-        且第二审批人须已具备 PATIENT_MERGE_APPROVE 权限（可先在本页面的「住院主数据 → 人员资质」中配置）。
+        且第二审批人须已具备 PATIENT_MERGE_APPROVE 权限（可先到「住院主数据」页面的「人员资质与授权校验」页签中配置）。
       </div>
       <div v-if="createError" class="ipa-error" role="alert">{{ createError }}</div>
       <el-form label-position="top" @submit.prevent="submitCreate">
@@ -84,7 +84,14 @@
           </template>
         </el-table-column>
       </el-table>
-      <AdminListPager :page="page" :limit="limit" :count="candidates.length" :loading="loading" @update:page="changePage" />
+      <AdminListPager
+        :page="page"
+        :limit="limit"
+        :count="candidates.length"
+        :loading="loading"
+        :has-next="hasNext"
+        @update:page="changePage"
+      />
     </section>
 
     <el-dialog v-model="decideVisible" title="患者合并双人审批" width="580px" :close-on-click-modal="false">
@@ -116,9 +123,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { newAdminRequestId } from '@/api/medicalRecordAdmin'
 import {
   createPatientMergeCandidate,
   decidePatientMergeCandidate,
@@ -126,40 +132,14 @@ import {
   type PatientMergeCandidateDTO
 } from '@/api/inpatientAdmin'
 import AdminListPager from './AdminListPager.vue'
+import { formatTime, hasTokenValue, labelOf, normalizeJsonObject, prettyJson, slicePage } from './shared'
+import { useIdempotentRequest } from './useIdempotentRequest'
 
 const props = defineProps<{ token: string }>()
 const limit = 20
+const PAGE_SIZE = limit + 1
 const MERGE_STATUS_LABELS: Record<string, string> = {
   PENDING: '待审批', APPROVED: '已通过', REJECTED: '已拒绝'
-}
-
-function labelOf(map: Record<string, string>, value: string) {
-  return map[value] || value || '—'
-}
-
-function formatTime(ms: number) {
-  if (!ms) return '—'
-  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
-}
-
-function prettyJson(raw: string) {
-  if (!raw) return '{}'
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2)
-  } catch {
-    return raw
-  }
-}
-
-function normalizeJsonObject(text: string): string | null {
-  const raw = String(text || '').trim() || '{}'
-  try {
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    return JSON.stringify(parsed)
-  } catch {
-    return null
-  }
 }
 
 // 创建
@@ -171,12 +151,19 @@ const createForm = reactive({
   reason: '',
   evidence_json: ''
 })
-let createRequestId = ''
+const createRequest = useIdempotentRequest(() => props.token)
+
+function resetCreateState() {
+  createBusy.value = false
+  createError.value = ''
+  Object.assign(createForm, { source_patient_id: '', target_patient_id: '', reason: '', evidence_json: '' })
+  createRequest.reset()
+}
 
 async function submitCreate() {
   if (createBusy.value) return
   createError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     createError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -194,28 +181,32 @@ async function submitCreate() {
     createError.value = '请填写合并原因'
     return
   }
-  const evidence = normalizeJsonObject(createForm.evidence_json)
+  const evidence = normalizeJsonObject(createForm.evidence_json, '{}')
   if (evidence === null) {
     createError.value = '证据必须是合法的 JSON 对象'
     return
   }
+  const token = props.token
+  const payload = {
+    source_patient_id: source,
+    target_patient_id: target,
+    reason: createForm.reason.trim(),
+    evidence_json: evidence
+  }
+  const requestId = createRequest.take(payload)
   createBusy.value = true
-  createRequestId = createRequestId || newAdminRequestId()
   try {
-    await createPatientMergeCandidate(props.token, {
-      source_patient_id: source,
-      target_patient_id: target,
-      reason: createForm.reason.trim(),
-      evidence_json: evidence
-    }, createRequestId)
-    createRequestId = ''
+    await createPatientMergeCandidate(token, payload, requestId)
+    if (token !== props.token) return
+    createRequest.reset()
     Object.assign(createForm, { source_patient_id: '', target_patient_id: '', reason: '', evidence_json: '' })
     ElMessage.success('患者合并申请已提交')
     await loadCandidates()
   } catch (failure) {
+    if (token !== props.token) return
     createError.value = failure instanceof Error ? failure.message : '提交患者合并申请失败'
   } finally {
-    createBusy.value = false
+    if (token === props.token) createBusy.value = false
   }
 }
 
@@ -224,33 +215,45 @@ const candidates = ref<PatientMergeCandidateDTO[]>([])
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)
+const hasNext = ref(false)
 const statusFilter = ref('')
+const appliedStatus = ref('')
+let loadSeq = 0
 
 async function loadCandidates() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
+  const token = props.token
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    const data = await listPatientMergeCandidates(props.token, {
-      status: statusFilter.value || undefined,
-      limit,
+    const data = await listPatientMergeCandidates(token, {
+      status: appliedStatus.value || undefined,
+      limit: PAGE_SIZE,
       offset: (page.value - 1) * limit
     })
-    candidates.value = Array.isArray(data?.candidates) ? data.candidates : []
+    if (seq !== loadSeq || token !== props.token) return
+    const pageData = slicePage(data?.candidates, limit)
+    candidates.value = pageData.items
+    hasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== loadSeq || token !== props.token) return
     candidates.value = []
+    hasNext.value = false
     error.value = failure instanceof Error ? failure.message : '加载患者合并队列失败'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 function reload() {
+  appliedStatus.value = statusFilter.value || ''
   page.value = 1
   loadCandidates()
 }
 
 function changePage(next: number) {
+  if (next < 1 || next === page.value) return
   page.value = next
   loadCandidates()
 }
@@ -261,20 +264,20 @@ const decideBusy = ref(false)
 const decideError = ref('')
 const decideTarget = ref<PatientMergeCandidateDTO | null>(null)
 const decideForm = reactive({ action: 'APPROVE' as 'APPROVE' | 'REJECT', secondary_actor_id: '', reason: '' })
-let decideRequestId = ''
+const decideRequest = useIdempotentRequest(() => props.token)
 
 function openDecide(row: PatientMergeCandidateDTO) {
   decideTarget.value = row
   Object.assign(decideForm, { action: 'APPROVE', secondary_actor_id: '', reason: '' })
   decideError.value = ''
-  decideRequestId = ''
+  decideRequest.reset()
   decideVisible.value = true
 }
 
 async function submitDecide() {
   if (decideBusy.value || !decideTarget.value) return
   decideError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     decideError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -291,20 +294,25 @@ async function submitDecide() {
     decideError.value = '请填写审批原因'
     return
   }
+  const token = props.token
+  const target = decideTarget.value
+  const payload = {
+    action: decideForm.action,
+    expected_version: target.version,
+    reason: decideForm.reason.trim(),
+    secondary_actor_id: secondary
+  }
+  const requestId = decideRequest.take({ candidate_id: target.candidate_id, ...payload })
   decideBusy.value = true
-  decideRequestId = decideRequestId || newAdminRequestId()
   try {
-    await decidePatientMergeCandidate(props.token, decideTarget.value.candidate_id, {
-      action: decideForm.action,
-      expected_version: decideTarget.value.version,
-      reason: decideForm.reason.trim(),
-      secondary_actor_id: secondary
-    }, decideRequestId)
+    await decidePatientMergeCandidate(token, target.candidate_id, payload, requestId)
+    if (token !== props.token) return
     decideVisible.value = false
-    decideRequestId = ''
-    ElMessage.success(decideForm.action === 'APPROVE' ? '已通过患者合并' : '已拒绝患者合并')
+    decideRequest.reset()
+    ElMessage.success(payload.action === 'APPROVE' ? '已通过患者合并' : '已拒绝患者合并')
     await loadCandidates()
   } catch (failure: unknown) {
+    if (token !== props.token) return
     const err = failure as { code?: number; message?: string }
     if (err?.code === 40901) {
       decideError.value = '合并申请版本已变化，已刷新列表；请关闭后核对最新状态。'
@@ -313,11 +321,46 @@ async function submitDecide() {
       decideError.value = err?.message || '提交审批决定失败'
     }
   } finally {
-    decideBusy.value = false
+    if (token === props.token) decideBusy.value = false
   }
 }
 
+function resetListState() {
+  loadSeq += 1
+  candidates.value = []
+  hasNext.value = false
+  loading.value = false
+  error.value = ''
+  page.value = 1
+  statusFilter.value = ''
+  appliedStatus.value = ''
+}
+
+function resetDecideState() {
+  decideVisible.value = false
+  decideBusy.value = false
+  decideError.value = ''
+  decideTarget.value = null
+  Object.assign(decideForm, { action: 'APPROVE', secondary_actor_id: '', reason: '' })
+  decideRequest.reset()
+}
+
+function resetAll() {
+  resetCreateState()
+  resetListState()
+  resetDecideState()
+}
+
+watch(
+  () => props.token,
+  (next, previous) => {
+    if (next === previous) return
+    resetAll()
+    if (hasTokenValue(next)) loadCandidates()
+  }
+)
+
 onMounted(() => {
-  if (props.token) loadCandidates()
+  if (hasTokenValue(props.token)) loadCandidates()
 })
 </script>

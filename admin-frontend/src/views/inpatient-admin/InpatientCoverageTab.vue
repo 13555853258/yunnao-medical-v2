@@ -92,7 +92,14 @@
           </template>
         </el-table-column>
       </el-table>
-      <AdminListPager :page="page" :limit="limit" :count="assignments.length" :loading="loading" @update:page="changePage" />
+      <AdminListPager
+        :page="page"
+        :limit="limit"
+        :count="assignments.length"
+        :loading="loading"
+        :has-next="hasNext"
+        @update:page="changePage"
+      />
     </section>
 
     <el-dialog v-model="cancelVisible" title="取消临时覆盖授权" width="520px" :close-on-click-modal="false">
@@ -114,9 +121,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { newAdminRequestId } from '@/api/medicalRecordAdmin'
 import {
   cancelCoverageAssignment,
   createCoverageAssignment,
@@ -124,31 +130,12 @@ import {
   type CoverageAssignmentDTO
 } from '@/api/inpatientAdmin'
 import AdminListPager from './AdminListPager.vue'
+import { formatTime, hasTokenValue, slicePage, splitList, toMs } from './shared'
+import { useIdempotentRequest } from './useIdempotentRequest'
 
 const props = defineProps<{ token: string }>()
 const limit = 20
-
-function formatTime(ms: number) {
-  if (!ms) return '—'
-  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
-}
-
-function toMs(value: Date | string | number | null | undefined) {
-  if (!value) return 0
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? 0 : value.getTime()
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime()
-}
-
-function splitList(text: string) {
-  return Array.from(new Set(
-    String(text || '')
-      .split(/[\n,，、;；]+/)
-      .map((item) => item.trim())
-      .filter(Boolean)
-  ))
-}
+const PAGE_SIZE = limit + 1
 
 const createBusy = ref(false)
 const createError = ref('')
@@ -163,41 +150,55 @@ const createForm = reactive({
   valid_until: null as Date | null,
   reason: ''
 })
-let createRequestId = ''
+const createRequest = useIdempotentRequest(() => props.token)
 
 const assignments = ref<CoverageAssignmentDTO[]>([])
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)
+const hasNext = ref(false)
 const filterForm = reactive({ staff_id: '', ward_id: '', status: '' })
+const appliedFilters = reactive({ staff_id: '', ward_id: '', status: '' })
+let loadSeq = 0
 
 async function loadAssignments() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
+  const token = props.token
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    const data = await listCoverageAssignments(props.token, {
-      staff_id: filterForm.staff_id.trim() || undefined,
-      ward_id: filterForm.ward_id.trim() || undefined,
-      status: filterForm.status || undefined,
-      limit,
+    const data = await listCoverageAssignments(token, {
+      staff_id: appliedFilters.staff_id || undefined,
+      ward_id: appliedFilters.ward_id || undefined,
+      status: appliedFilters.status || undefined,
+      limit: PAGE_SIZE,
       offset: (page.value - 1) * limit
     })
-    assignments.value = Array.isArray(data?.assignments) ? data.assignments : []
+    if (seq !== loadSeq || token !== props.token) return
+    const pageData = slicePage(data?.assignments, limit)
+    assignments.value = pageData.items
+    hasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== loadSeq || token !== props.token) return
     assignments.value = []
+    hasNext.value = false
     error.value = failure instanceof Error ? failure.message : '加载覆盖授权失败'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 function reload() {
+  appliedFilters.staff_id = filterForm.staff_id.trim()
+  appliedFilters.ward_id = filterForm.ward_id.trim()
+  appliedFilters.status = filterForm.status || ''
   page.value = 1
   loadAssignments()
 }
 
 function changePage(next: number) {
+  if (next < 1 || next === page.value) return
   page.value = next
   loadAssignments()
 }
@@ -205,7 +206,7 @@ function changePage(next: number) {
 async function submitCreate() {
   if (createBusy.value) return
   createError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     createError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -239,28 +240,32 @@ async function submitCreate() {
     createError.value = '请填写授权原因'
     return
   }
+  const token = props.token
+  const payload = {
+    staff_id: staffId,
+    staff_kind: createForm.staff_kind,
+    ward_id: wardId,
+    nurse_station_id: createForm.nurse_station_id.trim() || undefined,
+    coverage_role: role,
+    scopes,
+    valid_from_ms: fromMs,
+    valid_until_ms: untilMs,
+    reason: createForm.reason.trim()
+  }
+  const requestId = createRequest.take(payload)
   createBusy.value = true
-  createRequestId = createRequestId || newAdminRequestId()
   try {
-    await createCoverageAssignment(props.token, {
-      staff_id: staffId,
-      staff_kind: createForm.staff_kind,
-      ward_id: wardId,
-      nurse_station_id: createForm.nurse_station_id.trim() || undefined,
-      coverage_role: role,
-      scopes,
-      valid_from_ms: fromMs,
-      valid_until_ms: untilMs,
-      reason: createForm.reason.trim()
-    }, createRequestId)
-    createRequestId = ''
+    await createCoverageAssignment(token, payload, requestId)
+    if (token !== props.token) return
+    createRequest.reset()
     createForm.reason = ''
     ElMessage.success('临时覆盖授权已创建')
     reload()
   } catch (failure) {
+    if (token !== props.token) return
     createError.value = failure instanceof Error ? failure.message : '创建覆盖授权失败'
   } finally {
-    createBusy.value = false
+    if (token === props.token) createBusy.value = false
   }
 }
 
@@ -269,20 +274,20 @@ const cancelBusy = ref(false)
 const cancelError = ref('')
 const cancelTarget = ref<CoverageAssignmentDTO | null>(null)
 const cancelReason = ref('')
-let cancelRequestId = ''
+const cancelRequest = useIdempotentRequest(() => props.token)
 
 function openCancel(row: CoverageAssignmentDTO) {
   cancelTarget.value = row
   cancelReason.value = ''
   cancelError.value = ''
-  cancelRequestId = ''
+  cancelRequest.reset()
   cancelVisible.value = true
 }
 
 async function submitCancel() {
   if (cancelBusy.value || !cancelTarget.value) return
   cancelError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     cancelError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -290,18 +295,23 @@ async function submitCancel() {
     cancelError.value = '请填写取消原因'
     return
   }
+  const token = props.token
+  const target = cancelTarget.value
+  const payload = {
+    expected_version: target.version,
+    reason: cancelReason.value.trim()
+  }
+  const requestId = cancelRequest.take({ coverage_id: target.coverage_id, ...payload })
   cancelBusy.value = true
-  cancelRequestId = cancelRequestId || newAdminRequestId()
   try {
-    await cancelCoverageAssignment(props.token, cancelTarget.value.coverage_id, {
-      expected_version: cancelTarget.value.version,
-      reason: cancelReason.value.trim()
-    }, cancelRequestId)
+    await cancelCoverageAssignment(token, target.coverage_id, payload, requestId)
+    if (token !== props.token) return
     cancelVisible.value = false
-    cancelRequestId = ''
+    cancelRequest.reset()
     ElMessage.success('覆盖授权已取消')
     await loadAssignments()
   } catch (failure: unknown) {
+    if (token !== props.token) return
     const err = failure as { code?: number; message?: string }
     if (err?.code === 40901) {
       cancelError.value = '覆盖授权版本已变化，已刷新列表；请关闭后重新核对。'
@@ -310,11 +320,63 @@ async function submitCancel() {
       cancelError.value = err?.message || '取消覆盖授权失败'
     }
   } finally {
-    cancelBusy.value = false
+    if (token === props.token) cancelBusy.value = false
   }
 }
 
+function resetCreateState() {
+  createBusy.value = false
+  createError.value = ''
+  Object.assign(createForm, {
+    staff_id: '',
+    staff_kind: 'DOCTOR',
+    ward_id: '',
+    nurse_station_id: '',
+    coverage_role: '',
+    scopes: '',
+    valid_from: new Date(),
+    valid_until: null,
+    reason: ''
+  })
+  createRequest.reset()
+}
+
+function resetListState() {
+  loadSeq += 1
+  assignments.value = []
+  hasNext.value = false
+  loading.value = false
+  error.value = ''
+  page.value = 1
+  Object.assign(filterForm, { staff_id: '', ward_id: '', status: '' })
+  Object.assign(appliedFilters, { staff_id: '', ward_id: '', status: '' })
+}
+
+function resetCancelState() {
+  cancelVisible.value = false
+  cancelBusy.value = false
+  cancelError.value = ''
+  cancelTarget.value = null
+  cancelReason.value = ''
+  cancelRequest.reset()
+}
+
+function resetAll() {
+  resetCreateState()
+  resetListState()
+  resetCancelState()
+}
+
+watch(
+  () => props.token,
+  (next, previous) => {
+    if (next === previous) return
+    resetAll()
+    if (hasTokenValue(next)) loadAssignments()
+  }
+)
+
 onMounted(() => {
-  if (props.token) loadAssignments()
+  if (hasTokenValue(props.token)) loadAssignments()
 })
 </script>

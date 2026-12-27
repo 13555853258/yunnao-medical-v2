@@ -25,7 +25,14 @@
             </template>
           </el-table-column>
         </el-table>
-        <AdminListPager :page="campusPage" :limit="limit" :count="campuses.length" :loading="campusLoading" @update:page="changeCampusPage" />
+        <AdminListPager
+          :page="campusPage"
+          :limit="limit"
+          :count="campuses.length"
+          :loading="campusLoading"
+          :has-next="campusHasNext"
+          @update:page="changeCampusPage"
+        />
       </section>
 
       <section class="ipa-card">
@@ -65,7 +72,14 @@
             </template>
           </el-table-column>
         </el-table>
-        <AdminListPager :page="deptPage" :limit="limit" :count="departments.length" :loading="deptLoading" @update:page="changeDeptPage" />
+        <AdminListPager
+          :page="deptPage"
+          :limit="limit"
+          :count="departments.length"
+          :loading="deptLoading"
+          :has-next="deptHasNext"
+          @update:page="changeDeptPage"
+        />
       </section>
     </div>
 
@@ -88,9 +102,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { newAdminRequestId } from '@/api/medicalRecordAdmin'
 import {
   createCampus,
   createDepartment,
@@ -101,9 +114,12 @@ import {
   type DepartmentDTO
 } from '@/api/inpatientAdmin'
 import AdminListPager from './AdminListPager.vue'
+import { hasTokenValue, slicePage } from './shared'
+import { useIdempotentRequest } from './useIdempotentRequest'
 
 const props = defineProps<{ token: string }>()
 const limit = 20
+const PAGE_SIZE = limit + 1
 
 // 院区
 const campuses = ref<CampusDTO[]>([])
@@ -111,26 +127,35 @@ const campusLoading = ref(false)
 const campusBusy = ref(false)
 const campusError = ref('')
 const campusPage = ref(1)
+const campusHasNext = ref(false)
 const campusIncludeDisabled = ref(true)
 const campusForm = reactive({ name: '' })
-let campusRequestId = ''
+const campusRequest = useIdempotentRequest(() => props.token)
+let campusLoadSeq = 0
 
 async function loadCampuses() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
+  const token = props.token
+  const seq = ++campusLoadSeq
   campusLoading.value = true
   campusError.value = ''
   try {
-    const data = await listCampuses(props.token, {
+    const data = await listCampuses(token, {
       include_disabled: campusIncludeDisabled.value,
-      limit,
+      limit: PAGE_SIZE,
       offset: (campusPage.value - 1) * limit
     })
-    campuses.value = Array.isArray(data?.campuses) ? data.campuses : []
+    if (seq !== campusLoadSeq || token !== props.token) return
+    const pageData = slicePage(data?.campuses, limit)
+    campuses.value = pageData.items
+    campusHasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== campusLoadSeq || token !== props.token) return
     campuses.value = []
+    campusHasNext.value = false
     campusError.value = failure instanceof Error ? failure.message : '加载院区失败'
   } finally {
-    campusLoading.value = false
+    if (seq === campusLoadSeq) campusLoading.value = false
   }
 }
 
@@ -140,6 +165,7 @@ function reloadCampuses() {
 }
 
 function changeCampusPage(page: number) {
+  if (page < 1 || page === campusPage.value) return
   campusPage.value = page
   loadCampuses()
 }
@@ -147,7 +173,7 @@ function changeCampusPage(page: number) {
 async function submitCampus() {
   if (campusBusy.value) return
   campusError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     campusError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -156,18 +182,22 @@ async function submitCampus() {
     campusError.value = '请填写院区名称'
     return
   }
+  const token = props.token
+  const payload = { name }
+  const requestId = campusRequest.take(payload)
   campusBusy.value = true
-  campusRequestId = campusRequestId || newAdminRequestId()
   try {
-    await createCampus(props.token, { name }, campusRequestId)
+    await createCampus(token, payload, requestId)
+    if (token !== props.token) return
     campusForm.name = ''
-    campusRequestId = ''
+    campusRequest.reset()
     ElMessage.success('院区已创建')
     await loadCampuses()
   } catch (failure) {
+    if (token !== props.token) return
     campusError.value = failure instanceof Error ? failure.message : '创建院区失败'
   } finally {
-    campusBusy.value = false
+    if (token === props.token) campusBusy.value = false
   }
 }
 
@@ -177,37 +207,49 @@ const deptLoading = ref(false)
 const deptBusy = ref(false)
 const deptError = ref('')
 const deptPage = ref(1)
+const deptHasNext = ref(false)
 const deptCampusFilter = ref('')
+const deptAppliedCampusId = ref('')
 const deptIncludeDisabled = ref(true)
 const deptForm = reactive({ campus_id: '', name: '' })
-let deptRequestId = ''
+const deptRequest = useIdempotentRequest(() => props.token)
+let deptLoadSeq = 0
 
 async function loadDepartments() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
+  const token = props.token
+  const seq = ++deptLoadSeq
   deptLoading.value = true
   deptError.value = ''
   try {
-    const data = await listDepartments(props.token, {
-      campus_id: deptCampusFilter.value.trim() || undefined,
+    const data = await listDepartments(token, {
+      campus_id: deptAppliedCampusId.value || undefined,
       include_disabled: deptIncludeDisabled.value,
-      limit,
+      limit: PAGE_SIZE,
       offset: (deptPage.value - 1) * limit
     })
-    departments.value = Array.isArray(data?.departments) ? data.departments : []
+    if (seq !== deptLoadSeq || token !== props.token) return
+    const pageData = slicePage(data?.departments, limit)
+    departments.value = pageData.items
+    deptHasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== deptLoadSeq || token !== props.token) return
     departments.value = []
+    deptHasNext.value = false
     deptError.value = failure instanceof Error ? failure.message : '加载科室失败'
   } finally {
-    deptLoading.value = false
+    if (seq === deptLoadSeq) deptLoading.value = false
   }
 }
 
 function reloadDepartments() {
+  deptAppliedCampusId.value = deptCampusFilter.value.trim()
   deptPage.value = 1
   loadDepartments()
 }
 
 function changeDeptPage(page: number) {
+  if (page < 1 || page === deptPage.value) return
   deptPage.value = page
   loadDepartments()
 }
@@ -215,7 +257,7 @@ function changeDeptPage(page: number) {
 async function submitDepartment() {
   if (deptBusy.value) return
   deptError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     deptError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -225,18 +267,22 @@ async function submitDepartment() {
     deptError.value = '请填写所属院区 ID 和科室名称'
     return
   }
+  const token = props.token
+  const payload = { campus_id: campusId, name }
+  const requestId = deptRequest.take(payload)
   deptBusy.value = true
-  deptRequestId = deptRequestId || newAdminRequestId()
   try {
-    await createDepartment(props.token, { campus_id: campusId, name }, deptRequestId)
+    await createDepartment(token, payload, requestId)
+    if (token !== props.token) return
     deptForm.name = ''
-    deptRequestId = ''
+    deptRequest.reset()
     ElMessage.success('科室已创建')
     await loadDepartments()
   } catch (failure) {
+    if (token !== props.token) return
     deptError.value = failure instanceof Error ? failure.message : '创建科室失败'
   } finally {
-    deptBusy.value = false
+    if (token === props.token) deptBusy.value = false
   }
 }
 
@@ -246,20 +292,20 @@ const statusBusy = ref(false)
 const statusError = ref('')
 const statusTarget = ref<DepartmentDTO | null>(null)
 const statusReason = ref('')
-let statusRequestId = ''
+const statusRequest = useIdempotentRequest(() => props.token)
 
 function openStatus(row: DepartmentDTO) {
   statusTarget.value = row
   statusReason.value = ''
   statusError.value = ''
-  statusRequestId = ''
+  statusRequest.reset()
   statusVisible.value = true
 }
 
 async function submitStatus() {
   if (statusBusy.value || !statusTarget.value) return
   statusError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     statusError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -267,24 +313,24 @@ async function submitStatus() {
     statusError.value = '请填写变更原因'
     return
   }
+  const token = props.token
+  const target = statusTarget.value
+  const payload = {
+    disabled: target.status === 'ACTIVE',
+    expected_version: target.version,
+    reason: statusReason.value.trim()
+  }
+  const requestId = statusRequest.take({ department_id: target.department_id, ...payload })
   statusBusy.value = true
-  statusRequestId = statusRequestId || newAdminRequestId()
   try {
-    await setDepartmentDisabled(
-      props.token,
-      statusTarget.value.department_id,
-      {
-        disabled: statusTarget.value.status === 'ACTIVE',
-        expected_version: statusTarget.value.version,
-        reason: statusReason.value.trim()
-      },
-      statusRequestId
-    )
+    await setDepartmentDisabled(token, target.department_id, payload, requestId)
+    if (token !== props.token) return
     statusVisible.value = false
-    statusRequestId = ''
-    ElMessage.success(statusTarget.value.status === 'ACTIVE' ? '科室已停用' : '科室已启用')
+    statusRequest.reset()
+    ElMessage.success(target.status === 'ACTIVE' ? '科室已停用' : '科室已启用')
     await loadDepartments()
   } catch (failure: unknown) {
+    if (token !== props.token) return
     const err = failure as { code?: number; message?: string }
     if (err?.code === 40901) {
       statusError.value = '科室版本已变化，已刷新最新列表；请关闭后重新打开核对。'
@@ -293,12 +339,68 @@ async function submitStatus() {
       statusError.value = err?.message || '更新科室状态失败'
     }
   } finally {
-    statusBusy.value = false
+    if (token === props.token) statusBusy.value = false
   }
 }
 
+function resetCampusState() {
+  campusLoadSeq += 1
+  campuses.value = []
+  campusHasNext.value = false
+  campusLoading.value = false
+  campusBusy.value = false
+  campusError.value = ''
+  campusPage.value = 1
+  campusIncludeDisabled.value = true
+  campusForm.name = ''
+  campusRequest.reset()
+}
+
+function resetDeptState() {
+  deptLoadSeq += 1
+  departments.value = []
+  deptHasNext.value = false
+  deptLoading.value = false
+  deptBusy.value = false
+  deptError.value = ''
+  deptPage.value = 1
+  deptCampusFilter.value = ''
+  deptAppliedCampusId.value = ''
+  deptIncludeDisabled.value = true
+  deptForm.campus_id = ''
+  deptForm.name = ''
+  deptRequest.reset()
+}
+
+function resetStatusState() {
+  statusVisible.value = false
+  statusBusy.value = false
+  statusError.value = ''
+  statusTarget.value = null
+  statusReason.value = ''
+  statusRequest.reset()
+}
+
+function resetAll() {
+  resetCampusState()
+  resetDeptState()
+  resetStatusState()
+}
+
+watch(
+  () => props.token,
+  (next, previous) => {
+    if (next === previous) return
+    resetAll()
+    if (hasTokenValue(next)) {
+      loadCampuses()
+      loadDepartments()
+    }
+  }
+)
+
 onMounted(() => {
-  if (props.token) {
+  if (hasTokenValue(props.token)) {
     loadCampuses()
     loadDepartments()
   }

@@ -25,8 +25,9 @@
         <el-button :disabled="!hasToken" @click="clearToken">清除令牌</el-button>
       </div>
       <div class="hint">
-        需要管理网关可访问 <code>/admin/medical-record-assistant/*</code>。医生端使用前还须确保目标医生具备有效登录凭据；授权角色
-        ATTENDING/COVERING/CONSULTANT 分别代表主管、值班覆盖与会诊角色。
+        医生-病区/患者授权与归档索引重建由业务网关（默认 8080）的 <code>/admin/medical-record-assistant/*</code> 提供；
+        住院主数据与运营页面由管理网关（默认 8090）的 <code>/v1/inpatient/admin/*</code> 提供。
+        医生端使用前还须确保目标医生具备有效登录凭据；授权角色 ATTENDING/COVERING/CONSULTANT 分别代表主管、值班覆盖与会诊角色。
       </div>
     </section>
 
@@ -118,7 +119,8 @@
       <div class="card-title">后续管理入口说明</div>
       <ul>
         <li>文书模板版本发布/回滚由服务端管理接口维护，需要管理员凭据及模板版本号；当前页面仅覆盖最常用的医生可见范围授权与检索索引重建。</li>
-        <li>住院组织、护士站、人员资质、病区标准、价格与双人审批属于更大的管理域，应由医院受控运维通道执行。</li>
+        <li>住院组织（院区/科室）、护士站与床位归属、人员资质与临时覆盖授权请使用「住院主数据」页面（/inpatient-master-admin）的对应页签。</li>
+        <li>病区标准与迁移、病房排班、患者合并、审计与病案修订请使用「住院运营」页面（/inpatient-operations-admin）的对应页签；住院价格发布依赖业务网关工作人员通道生成的双人审批，暂未提供表单。</li>
         <li>患者端与医生端构建产物不包含 AdminToken；请勿将通过此页面使用的令牌写入患者端或医生端。</li>
       </ul>
     </section>
@@ -126,7 +128,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   rebuildArchiveSearchIndex,
@@ -135,6 +137,8 @@ import {
   type DoctorPatientGrantPayload,
   type DoctorWardAssignmentPayload,
 } from '@/api/medicalRecordAdmin'
+import { toMs } from '@/views/inpatient-admin/shared'
+import { useIdempotentRequest } from '@/views/inpatient-admin/useIdempotentRequest'
 
 const roles: Array<{ value: DoctorWardAssignmentPayload['assignment_role']; label: string }> = [
   { value: 'ATTENDING', label: '主管医生（ATTENDING）' },
@@ -144,14 +148,6 @@ const roles: Array<{ value: DoctorWardAssignmentPayload['assignment_role']; labe
 
 const adminToken = ref('')
 const hasToken = computed(() => adminToken.value.trim().length > 0)
-
-function toMs(value: Date | string | number | null | undefined) {
-  if (!value) return 0
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? 0 : value.getTime()
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime()
-}
 
 async function clearToken() {
   try {
@@ -171,7 +167,7 @@ async function clearToken() {
 const wardBusy = ref(false)
 const wardError = ref('')
 const wardResult = ref('')
-let wardRequestId = ''
+const wardRequest = useIdempotentRequest(() => adminToken.value)
 const wardForm = reactive({
   target_doctor_id: '',
   ward_id: '',
@@ -220,19 +216,20 @@ async function submitWard() {
   }
   if (fromMs > 0) payload.valid_from_ms = fromMs
   if (untilMs > 0) payload.valid_until_ms = untilMs
+  const token = adminToken.value
+  const requestId = wardRequest.take(payload)
   wardBusy.value = true
-  if (!wardRequestId) {
-    wardRequestId = `${Date.now()}-ward-${Math.random().toString(36).slice(2, 10)}`
-  }
   try {
-    const data = await upsertDoctorWardAssignment(adminToken.value, payload, wardRequestId)
-    wardRequestId = ''
+    const data = await upsertDoctorWardAssignment(token, payload, requestId)
+    if (token !== adminToken.value) return
+    wardRequest.reset()
     wardResult.value = JSON.stringify(data?.assignment || data, null, 2)
     ElMessage.success('医生-病区授权已保存')
   } catch (failure) {
+    if (token !== adminToken.value) return
     wardError.value = failure instanceof Error ? failure.message : '保存医生-病区授权失败'
   } finally {
-    wardBusy.value = false
+    if (token === adminToken.value) wardBusy.value = false
   }
 }
 
@@ -240,7 +237,7 @@ async function submitWard() {
 const patientBusy = ref(false)
 const patientError = ref('')
 const patientResult = ref('')
-let patientRequestId = ''
+const patientRequest = useIdempotentRequest(() => adminToken.value)
 const patientForm = reactive({
   target_doctor_id: '',
   patient_id: '',
@@ -280,19 +277,20 @@ async function submitPatient() {
     reason,
   }
   if (untilMs > 0) payload.valid_until_ms = untilMs
+  const token = adminToken.value
+  const requestId = patientRequest.take(payload)
   patientBusy.value = true
-  if (!patientRequestId) {
-    patientRequestId = `${Date.now()}-patient-${Math.random().toString(36).slice(2, 10)}`
-  }
   try {
-    const data = await upsertDoctorPatientGrant(adminToken.value, payload, patientRequestId)
-    patientRequestId = ''
+    const data = await upsertDoctorPatientGrant(token, payload, requestId)
+    if (token !== adminToken.value) return
+    patientRequest.reset()
     patientResult.value = JSON.stringify(data, null, 2)
     ElMessage.success('医生-患者授权已保存')
   } catch (failure) {
+    if (token !== adminToken.value) return
     patientError.value = failure instanceof Error ? failure.message : '保存医生-患者授权失败'
   } finally {
-    patientBusy.value = false
+    if (token === adminToken.value) patientBusy.value = false
   }
 }
 
@@ -300,7 +298,7 @@ async function submitPatient() {
 const indexBusy = ref(false)
 const indexError = ref('')
 const indexResult = ref<{ rebuilt_count?: number } | null>(null)
-let indexRequestId = ''
+const indexRequest = useIdempotentRequest(() => adminToken.value)
 
 async function submitIndex() {
   if (indexBusy.value) return
@@ -319,21 +317,43 @@ async function submitIndex() {
   } catch {
     return
   }
+  const token = adminToken.value
+  const payload = {}
+  const requestId = indexRequest.take(payload)
   indexBusy.value = true
-  if (!indexRequestId) {
-    indexRequestId = `${Date.now()}-index-${Math.random().toString(36).slice(2, 10)}`
-  }
   try {
-    const data = await rebuildArchiveSearchIndex(adminToken.value, indexRequestId)
-    indexRequestId = ''
+    const data = await rebuildArchiveSearchIndex(token, requestId)
+    if (token !== adminToken.value) return
+    indexRequest.reset()
     indexResult.value = data || { rebuilt_count: 0 }
     ElMessage.success('归档检索索引重建完成')
   } catch (failure) {
+    if (token !== adminToken.value) return
     indexError.value = failure instanceof Error ? failure.message : '重建归档检索索引失败'
   } finally {
-    indexBusy.value = false
+    if (token === adminToken.value) indexBusy.value = false
   }
 }
+
+function resetWriteState() {
+  wardBusy.value = false
+  wardError.value = ''
+  wardResult.value = ''
+  wardRequest.reset()
+  patientBusy.value = false
+  patientError.value = ''
+  patientResult.value = ''
+  patientRequest.reset()
+  indexBusy.value = false
+  indexError.value = ''
+  indexResult.value = null
+  indexRequest.reset()
+}
+
+watch(adminToken, (next, previous) => {
+  if (next === previous) return
+  resetWriteState()
+})
 </script>
 
 <style scoped>

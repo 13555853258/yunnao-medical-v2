@@ -82,7 +82,14 @@
           </template>
         </el-table-column>
       </el-table>
-      <AdminListPager :page="page" :limit="limit" :count="standards.length" :loading="loading" @update:page="changePage" />
+      <AdminListPager
+        :page="page"
+        :limit="limit"
+        :count="standards.length"
+        :loading="loading"
+        :has-next="hasNext"
+        @update:page="changePage"
+      />
     </section>
 
     <el-dialog v-model="publishVisible" title="发布病区标准" width="520px" :close-on-click-modal="false">
@@ -128,9 +135,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { newAdminRequestId } from '@/api/medicalRecordAdmin'
 import {
   createWardStandard,
   listWardStandards,
@@ -141,9 +147,12 @@ import {
   type WardStandardImpactDTO
 } from '@/api/inpatientAdmin'
 import AdminListPager from './AdminListPager.vue'
+import { formatTime, hasTokenValue, labelOf, normalizeJsonObject, slicePage, toMs } from './shared'
+import { useIdempotentRequest } from './useIdempotentRequest'
 
 const props = defineProps<{ token: string }>()
 const limit = 20
+const PAGE_SIZE = limit + 1
 
 const WARD_TYPE_OPTIONS = [
   { value: 'GENERAL', label: '普通病区（GENERAL）' },
@@ -171,26 +180,9 @@ const STANDARD_STATUS_LABELS: Record<string, string> = {
   DRAFT: '草稿', PUBLISHED: '已发布', RETIRED: '已停用'
 }
 
-function labelOf(map: Record<string, string>, value: string) {
-  return map[value] || value || '—'
-}
-
 function careLevelsText(levels: string[] | undefined) {
   if (!Array.isArray(levels) || levels.length === 0) return '—'
   return levels.map((item) => labelOf(CARE_LEVEL_LABELS, item)).join('、')
-}
-
-function formatTime(ms: number) {
-  if (!ms) return '—'
-  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
-}
-
-function toMs(value: Date | string | number | null | undefined) {
-  if (!value) return 0
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? 0 : value.getTime()
-  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime()
 }
 
 // 创建草稿
@@ -204,24 +196,26 @@ const createForm = reactive({
   effective_from: new Date() as Date | null,
   reason: ''
 })
-let createRequestId = ''
+const createRequest = useIdempotentRequest(() => props.token)
 
-function normalizeJsonObject(text: string): string | null {
-  const raw = String(text || '').trim()
-  if (!raw) return null
-  try {
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    return JSON.stringify(parsed)
-  } catch {
-    return null
-  }
+function resetCreateState() {
+  createBusy.value = false
+  createError.value = ''
+  Object.assign(createForm, {
+    ward_id: '',
+    ward_type: 'GENERAL',
+    supported_care_levels: ['SPECIAL', 'LEVEL_1', 'LEVEL_2', 'LEVEL_3', 'SELF_CARE'],
+    config_json: '{}',
+    effective_from: new Date(),
+    reason: ''
+  })
+  createRequest.reset()
 }
 
 async function submitCreate() {
   if (createBusy.value) return
   createError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     createError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -248,25 +242,29 @@ async function submitCreate() {
     createError.value = '请填写创建原因'
     return
   }
+  const token = props.token
+  const payload = {
+    ward_id: wardId,
+    ward_type: createForm.ward_type,
+    supported_care_levels: [...createForm.supported_care_levels],
+    config_json: configJson,
+    effective_from_ms: effectiveFrom,
+    reason: createForm.reason.trim()
+  }
+  const requestId = createRequest.take(payload)
   createBusy.value = true
-  createRequestId = createRequestId || newAdminRequestId()
   try {
-    await createWardStandard(props.token, {
-      ward_id: wardId,
-      ward_type: createForm.ward_type,
-      supported_care_levels: [...createForm.supported_care_levels],
-      config_json: configJson,
-      effective_from_ms: effectiveFrom,
-      reason: createForm.reason.trim()
-    }, createRequestId)
-    createRequestId = ''
+    await createWardStandard(token, payload, requestId)
+    if (token !== props.token) return
+    createRequest.reset()
     createForm.reason = ''
     ElMessage.success('病区标准草稿已保存')
     await loadStandards()
   } catch (failure) {
+    if (token !== props.token) return
     createError.value = failure instanceof Error ? failure.message : '创建病区标准失败'
   } finally {
-    createBusy.value = false
+    if (token === props.token) createBusy.value = false
   }
 }
 
@@ -275,35 +273,48 @@ const standards = ref<WardStandardDTO[]>([])
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)
+const hasNext = ref(false)
 const filters = reactive({ ward_id: '', status: '' })
+const appliedFilters = reactive({ ward_id: '', status: '' })
 const impact = ref<WardStandardImpactDTO | null>(null)
+let loadSeq = 0
 
 async function loadStandards() {
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
+  const token = props.token
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    const data = await listWardStandards(props.token, {
-      ward_id: filters.ward_id.trim() || undefined,
-      status: filters.status || undefined,
-      limit,
+    const data = await listWardStandards(token, {
+      ward_id: appliedFilters.ward_id || undefined,
+      status: appliedFilters.status || undefined,
+      limit: PAGE_SIZE,
       offset: (page.value - 1) * limit
     })
-    standards.value = Array.isArray(data?.standards) ? data.standards : []
+    if (seq !== loadSeq || token !== props.token) return
+    const pageData = slicePage(data?.standards, limit)
+    standards.value = pageData.items
+    hasNext.value = pageData.hasMore
   } catch (failure) {
+    if (seq !== loadSeq || token !== props.token) return
     standards.value = []
+    hasNext.value = false
     error.value = failure instanceof Error ? failure.message : '加载病区标准失败'
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 function reload() {
+  appliedFilters.ward_id = filters.ward_id.trim()
+  appliedFilters.status = filters.status || ''
   page.value = 1
   loadStandards()
 }
 
 function changePage(next: number) {
+  if (next < 1 || next === page.value) return
   page.value = next
   loadStandards()
 }
@@ -311,11 +322,14 @@ function changePage(next: number) {
 async function loadImpact(row: WardStandardDTO) {
   error.value = ''
   impact.value = null
-  if (!props.token) return
+  if (!hasTokenValue(props.token)) return
+  const token = props.token
   try {
-    const data = await previewWardStandardImpact(props.token, row.standard_id)
+    const data = await previewWardStandardImpact(token, row.standard_id)
+    if (token !== props.token) return
     impact.value = data?.impact || null
   } catch (failure) {
+    if (token !== props.token) return
     error.value = failure instanceof Error ? failure.message : '加载标准影响预览失败'
   }
 }
@@ -326,20 +340,20 @@ const publishBusy = ref(false)
 const publishError = ref('')
 const publishTarget = ref<WardStandardDTO | null>(null)
 const publishReason = ref('')
-let publishRequestId = ''
+const publishRequest = useIdempotentRequest(() => props.token)
 
 function openPublish(row: WardStandardDTO) {
   publishTarget.value = row
   publishReason.value = ''
   publishError.value = ''
-  publishRequestId = ''
+  publishRequest.reset()
   publishVisible.value = true
 }
 
 async function submitPublish() {
   if (publishBusy.value || !publishTarget.value) return
   publishError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     publishError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -347,18 +361,20 @@ async function submitPublish() {
     publishError.value = '请填写发布原因'
     return
   }
+  const token = props.token
+  const target = publishTarget.value
+  const payload = { expected_version: target.version, reason: publishReason.value.trim() }
+  const requestId = publishRequest.take({ standard_id: target.standard_id, ...payload })
   publishBusy.value = true
-  publishRequestId = publishRequestId || newAdminRequestId()
   try {
-    await publishWardStandard(props.token, publishTarget.value.standard_id, {
-      expected_version: publishTarget.value.version,
-      reason: publishReason.value.trim()
-    }, publishRequestId)
+    await publishWardStandard(token, target.standard_id, payload, requestId)
+    if (token !== props.token) return
     publishVisible.value = false
-    publishRequestId = ''
+    publishRequest.reset()
     ElMessage.success('病区标准已发布')
     await loadStandards()
   } catch (failure: unknown) {
+    if (token !== props.token) return
     const err = failure as { code?: number; message?: string }
     if (err?.code === 40901) {
       publishError.value = '病区标准版本已变化，已刷新列表；请关闭后核对最新版本。'
@@ -367,7 +383,7 @@ async function submitPublish() {
       publishError.value = err?.message || '发布病区标准失败'
     }
   } finally {
-    publishBusy.value = false
+    if (token === props.token) publishBusy.value = false
   }
 }
 
@@ -377,20 +393,20 @@ const migrateBusy = ref(false)
 const migrateError = ref('')
 const migrateTarget = ref<WardStandardDTO | null>(null)
 const migrateForm = reactive({ encounter_no: '', expected_version: 1, reason: '' })
-let migrateRequestId = ''
+const migrateRequest = useIdempotentRequest(() => props.token)
 
 function openMigrate(row: WardStandardDTO) {
   migrateTarget.value = row
   Object.assign(migrateForm, { encounter_no: '', expected_version: 1, reason: '' })
   migrateError.value = ''
-  migrateRequestId = ''
+  migrateRequest.reset()
   migrateVisible.value = true
 }
 
 async function submitMigrate() {
   if (migrateBusy.value || !migrateTarget.value) return
   migrateError.value = ''
-  if (!props.token) {
+  if (!hasTokenValue(props.token)) {
     migrateError.value = '请先填写管理令牌 AdminToken'
     return
   }
@@ -407,19 +423,24 @@ async function submitMigrate() {
     migrateError.value = '请填写迁移原因'
     return
   }
+  const token = props.token
+  const target = migrateTarget.value
+  const payload = {
+    standard_id: target.standard_id,
+    expected_version: migrateForm.expected_version,
+    reason: migrateForm.reason.trim()
+  }
+  const requestId = migrateRequest.take({ encounter_no: encounterNo, ...payload })
   migrateBusy.value = true
-  migrateRequestId = migrateRequestId || newAdminRequestId()
   try {
-    await migrateInpatientWardStandard(props.token, encounterNo, {
-      standard_id: migrateTarget.value.standard_id,
-      expected_version: migrateForm.expected_version,
-      reason: migrateForm.reason.trim()
-    }, migrateRequestId)
+    await migrateInpatientWardStandard(token, encounterNo, payload, requestId)
+    if (token !== props.token) return
     migrateVisible.value = false
-    migrateRequestId = ''
+    migrateRequest.reset()
     ElMessage.success('住院周期已迁移到目标病区标准')
     await loadStandards()
   } catch (failure: unknown) {
+    if (token !== props.token) return
     const err = failure as { code?: number; message?: string }
     if (err?.code === 40901) {
       migrateError.value = '住院周期版本已变化，请重新查询住院周期最新版本后再提交。'
@@ -427,11 +448,48 @@ async function submitMigrate() {
       migrateError.value = err?.message || '迁移住院周期失败'
     }
   } finally {
-    migrateBusy.value = false
+    if (token === props.token) migrateBusy.value = false
   }
 }
-
+function resetPublishState() {
+  publishVisible.value = false
+  publishBusy.value = false
+  publishError.value = ''
+  publishTarget.value = null
+  publishReason.value = ''
+  publishRequest.reset()
+}
+function resetMigrateState() {
+  migrateVisible.value = false
+  migrateBusy.value = false
+  migrateError.value = ''
+  migrateTarget.value = null
+  Object.assign(migrateForm, { encounter_no: '', expected_version: 1, reason: '' })
+  migrateRequest.reset()
+}
+function resetListState() {
+  loadSeq += 1
+  standards.value = []
+  hasNext.value = false
+  loading.value = false
+  error.value = ''
+  page.value = 1
+  Object.assign(filters, { ward_id: '', status: '' })
+  Object.assign(appliedFilters, { ward_id: '', status: '' })
+  impact.value = null
+}
+function resetAll() {
+  resetCreateState()
+  resetListState()
+  resetPublishState()
+  resetMigrateState()
+}
+watch(() => props.token, (next, previous) => {
+  if (next === previous) return
+  resetAll()
+  if (hasTokenValue(next)) loadStandards()
+})
 onMounted(() => {
-  if (props.token) loadStandards()
+  if (hasTokenValue(props.token)) loadStandards()
 })
 </script>
