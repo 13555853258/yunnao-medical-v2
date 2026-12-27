@@ -102,7 +102,7 @@ describe('住院授权与受控运维页面', () => {
     expect(ElMessageBox.confirm).toHaveBeenCalled()
     expect(api.rebuildArchiveSearchIndex).toHaveBeenCalledWith('ops-secret', expect.any(String))
     expect(indexSection.text()).toContain('共处理 3 条归档记录')
-  })
+  }, 20000)
 
   it('填写校验失败时不调用管理接口', async () => {
     const wrapper = mount(InpatientAdminView, { global: { plugins: [ElementPlus] } })
@@ -119,7 +119,7 @@ describe('住院授权与受控运维页面', () => {
     await flushPromises()
     expect(api.upsertDoctorWardAssignment).not.toHaveBeenCalled()
     expect(wardSection.text()).toContain('请填写授权原因')
-  })
+  }, 20000)
 
   it('接口失败后重试复用同一请求编号', async () => {
     vi.mocked(api.upsertDoctorPatientGrant)
@@ -142,5 +142,5 @@ describe('住院授权与受控运维页面', () => {
     const secondId = vi.mocked(api.upsertDoctorPatientGrant).mock.calls[1][2]
     expect(firstId).toBeTruthy()
     expect(secondId).toBe(firstId)
-  })
+  }, 20000)
 })

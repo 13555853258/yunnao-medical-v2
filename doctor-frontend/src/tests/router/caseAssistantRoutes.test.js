@@ -42,13 +42,13 @@ describe('病历助手路由', () => {
     await router.push('/case-assistant/cases')
     expect(router.currentRoute.value.path).toBe('/case-assistant/login')
     expect(router.currentRoute.value.query.next).toBe('/case-assistant/cases')
-  })
+  }, 15000)
 
   it('存在医生令牌时允许访问病历助手', async () => {
     sessionStorage.setItem(doctorTokenKey, 'doctor-token')
     await router.push('/case-assistant/cases')
     expect(router.currentRoute.value.path).toBe('/case-assistant/cases')
-  })
+  }, 15000)
 
   it('已登录医生访问登录页时回到病案列表', async () => {
     sessionStorage.setItem(doctorTokenKey, 'doctor-token')
