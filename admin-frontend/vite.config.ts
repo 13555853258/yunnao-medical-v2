@@ -18,9 +18,10 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': { target: 'http://localhost:8080', changeOrigin: true },
         '/upload': { target: 'http://localhost:8080', changeOrigin: true },
-        '/v1': gatewayProxy
+        '/v1': gatewayProxy,
+        '/admin': gatewayProxy
       }
     },
-    preview: { proxy: { '/v1': gatewayProxy } }
+    preview: { proxy: { '/v1': gatewayProxy, '/admin': gatewayProxy } }
   }
 })
