@@ -15,10 +15,7 @@ import {
 } from '@/utils/caseAssistant'
 
 export function useEncounterActions({
-  route,
-  router,
   encounter,
-  activeTab,
   isArchived,
   isClosed,
   loadEncounter,
@@ -30,7 +27,6 @@ export function useEncounterActions({
   const editConflict = ref(false)
   const editForm = reactive({
     responsible_nursing_resource: '',
-    nursing_level: '',
     condition_level: '',
     chief_complaint: '',
     admission_diagnosis: '',
@@ -55,7 +51,6 @@ export function useEncounterActions({
       return
     }
     editForm.responsible_nursing_resource = encounter.value.responsible_nursing_resource || ''
-    editForm.nursing_level = encounter.value.nursing_level || ''
     editForm.condition_level = encounter.value.condition_level || ''
     editForm.chief_complaint = encounter.value.chief_complaint || ''
     editForm.admission_diagnosis = encounter.value.admission_diagnosis || ''
@@ -73,10 +68,6 @@ export function useEncounterActions({
     }
     if (editConflict.value) {
       ElMessage.warning('住院信息已被其他操作更新，请关闭本窗口后重新打开并核对最新信息')
-      return
-    }
-    if (!editForm.nursing_level.trim()) {
-      editError.value = '请填写护理级别'
       return
     }
     if (!editForm.condition_level.trim()) {
@@ -101,7 +92,6 @@ export function useEncounterActions({
       const data = await updateEncounter(encounter.value.encounter_no, {
         expected_version: encounter.value.version,
         responsible_nursing_resource: editForm.responsible_nursing_resource.trim() || undefined,
-        nursing_level: editForm.nursing_level.trim(),
         condition_level: editForm.condition_level.trim(),
         chief_complaint: editForm.chief_complaint.trim(),
         admission_diagnosis: editForm.admission_diagnosis.trim(),

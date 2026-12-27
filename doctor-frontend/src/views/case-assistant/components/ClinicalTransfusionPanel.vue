@@ -8,7 +8,7 @@
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建输血申请</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示本住院周期 TRANSFUSION 类临床申请（最多最近 500 条）。</span>
+      <span class="ca-meta">仅展示本住院周期 TRANSFUSION 类临床申请（服务端分页完整加载）。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无输血申请">

@@ -205,7 +205,7 @@ describe('中文性别病案办理入院/转床', () => {
     api.listStandardPackages.mockResolvedValue({ packages: [] })
   })
 
-  it('预入院预留床位前把病案中文性别规范化为英文枚举，并只允许选择空闲床位', async () => {
+  it('预入院预留床位前把病案中文性别规范化为英文枚举，并只允许选择符合性别的空闲床位', async () => {
     mockRoute.query = { case_no: 'CASE_1', patient_id: 'P10001' }
     const wrapper = mountWithStubs(PreAdmissionView, {})
     await flushPromises()
@@ -220,8 +220,7 @@ describe('中文性别病案办理入院/转床', () => {
     await flushPromises()
     const refreshedSelects = wrapper.find('.test-dialog').findAll('select')
     const bedOptions = refreshedSelects[3].findAll('option').map((option) => option.attributes('value'))
-    expect(bedOptions).toContain('BED_M')
-    expect(bedOptions).toContain('BED_F')
+    expect(bedOptions).toEqual(['BED_M'])
     await refreshedSelects[3].setValue('BED_M')
     await flushPromises()
     expect(wrapper.text()).toContain('登记并预留床位')
@@ -306,5 +305,38 @@ describe('中文性别病案办理入院/转床', () => {
     expect(api.updateCase.mock.invocationCallOrder[0]).toBeLessThan(
       api.transferEncounterBed.mock.invocationCallOrder[0]
     )
+  }, 30000)
+
+  it('预入院预留床位按目标预入院的病案性别过滤可选床位', async () => {
+    mockRoute.query = {}
+    api.listPreAdmissions.mockResolvedValue({
+      pre_admissions: [
+        {
+          pre_admission_no: 'PRE_WAIT',
+          case_no: 'CASE_1',
+          patient_id: 'P10001',
+          status: 'WAITING',
+          version: 1,
+          preferred_ward_id: 'WARD_1',
+          admission_reason: '待入院'
+        }
+      ]
+    })
+    const wrapper = mountWithStubs(PreAdmissionView, {})
+    await flushPromises()
+
+    await findButton(wrapper, '预留床位').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('预留床位')
+    const dialog = wrapper.find('.test-dialog')
+    const bedSelect = dialog.findAll('select').find((select) =>
+      select.findAll('option').some((option) => option.attributes('value') === 'BED_M')
+    )
+    expect(bedSelect).toBeTruthy()
+    const bedOptions = bedSelect.findAll('option').map((option) => option.attributes('value'))
+    expect(bedOptions).toEqual(['BED_M'])
+    expect(bedOptions).not.toContain('BED_F')
+    expect(api.getCase).toHaveBeenCalledWith('CASE_1')
+    wrapper.unmount()
   }, 30000)
 })

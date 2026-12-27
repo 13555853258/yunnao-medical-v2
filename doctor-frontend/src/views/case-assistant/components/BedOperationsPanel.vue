@@ -185,6 +185,7 @@ const props = defineProps({
   wards: { type: Array, default: () => [] },
   beds: { type: Array, default: () => [] }
 })
+const emit = defineEmits(['refresh-facility'])
 
 const activeInner = ref('waitlist')
 const {
@@ -193,7 +194,7 @@ const {
   completeVisible, completing, completeError, completeTarget, completeForm, openComplete, submitComplete,
   historyBedId, historyEncounterNo, historyLimit, historyPage, occupancies, historyLoading,
   historyError, historySearched, searchHistory, refreshAll
-} = useBedOperations()
+} = useBedOperations({ onCleaningCompleted: () => emit('refresh-facility') })
 
 function wardName(wardId) {
   const ward = props.wards.find((item) => item.ward_id === wardId)

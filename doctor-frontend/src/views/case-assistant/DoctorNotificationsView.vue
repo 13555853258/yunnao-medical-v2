@@ -1,5 +1,5 @@
 <template>
-  <div class="ca-page notif-page">
+  <div class="ca-page">
     <div class="ca-page-head">
       <div>
         <h1>医生通知</h1>
@@ -91,7 +91,7 @@
         </template>
       </el-table-column>
     </el-table>
-    <CaPager v-model:page="page" v-model:limit="limit" :count="notifications.length" :loading="loading" />
+    <CaPager v-model:page="page" v-model:limit="limit" :count="notifications.length" :loading="loading" may-have-more />
 
     <el-dialog v-model="ackVisible" title="确认医生通知" width="560px" :close-on-click-modal="false">
       <div v-if="ackTarget" class="ca-dialog-tip">
@@ -227,7 +227,6 @@ onMounted(loadNotifications)
 </script>
 
 <style scoped>
-.notif-page { width: min(1180px, calc(100% - 48px)); margin: 0 auto; }
 .notif-detail { padding: 8px 16px 10px; }
 .notif-title { font-weight: 600; color: #242724; line-height: 1.5; }
 .notif-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

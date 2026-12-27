@@ -37,7 +37,12 @@
         </el-form-item>
         <el-form-item label="优先级（必填）" required>
           <el-select v-model="taskForm.priority" style="width: 100%" :disabled="taskCreating">
-            <el-option v-for="(label, value) in PRIORITY_LABELS" :key="value" :label="label" :value="value" />
+            <el-option
+              v-for="value in INPATIENT_PRIORITY_OPTIONS"
+              :key="value"
+              :label="PRIORITY_LABELS[value] || value"
+              :value="value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="负责人 STAFF ID（可选）">
@@ -69,6 +74,7 @@ import { createDoctorNursingTask } from '@/api/inpatient'
 import {
   DOCTOR_NURSING_TASK_TYPE_SUGGESTIONS,
   DOCTOR_TASK_TYPE_LABELS,
+  INPATIENT_PRIORITY_OPTIONS,
   PRIORITY_LABELS,
   labelOf,
   toEpochMs

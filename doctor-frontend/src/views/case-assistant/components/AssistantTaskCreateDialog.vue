@@ -55,7 +55,17 @@
           />
         </el-form-item>
         <el-form-item label="任务过期时间（可选，留空默认 15 分钟）">
-          <el-date-picker v-model="form.expires_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
+          <el-date-picker
+            v-model="form.expires_at"
+            type="datetime"
+            placeholder="可留空；填写时须晚于当前时间"
+            style="width: 100%"
+            :disabled="creating"
+            :disabled-date="disabledExpiresDate"
+          />
+          <div class="ca-meta" style="margin-top: 4px">
+            不能选择过去的日期；若选择当天，具体时间必须晚于当前时间，否则不会提交任务。
+          </div>
         </el-form-item>
       </div>
     </el-form>
@@ -148,6 +158,12 @@ function templateFor(kind) {
   return doctorKinds.find((item) => item.value === kind)?.template || ''
 }
 
+function disabledExpiresDate(date) {
+  const todayStart = new Date()
+  todayStart.setHours(0, 0, 0, 0)
+  return date.getTime() < todayStart.getTime()
+}
+
 watch(
   () => form.task_kind,
   (kind) => {
@@ -210,6 +226,14 @@ async function submit() {
       return
     }
   }
+  let expiresAtMs
+  if (form.expires_at !== null && form.expires_at !== undefined && form.expires_at !== '') {
+    expiresAtMs = toEpochMs(form.expires_at)
+    if (!expiresAtMs || expiresAtMs <= Date.now()) {
+      error.value = '任务过期时间必须晚于当前时间，请重新选择'
+      return
+    }
+  }
   creating.value = true
   if (!requestId) requestId = newRequestId()
   try {
@@ -218,7 +242,7 @@ async function submit() {
       patient_id: form.patient_id.trim() || undefined,
       encounter_no: form.encounter_no.trim(),
       goal: form.goal.trim(),
-      expires_at_ms: toEpochMs(form.expires_at) || undefined,
+      expires_at_ms: expiresAtMs,
       input_json: inputJson,
       requestId
     })

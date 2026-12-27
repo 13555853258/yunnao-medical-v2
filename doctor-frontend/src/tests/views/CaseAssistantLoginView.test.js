@@ -74,6 +74,31 @@ describe('病历助手登录页', () => {
     expect(mockReplace).toHaveBeenCalledWith('/case-assistant/cases/CASE_2026')
   })
 
+  it('登录后保留病历助手已注册子路由的 next（含查询参数与子路径）', async () => {
+    const nextPaths = [
+      '/case-assistant/cases?patient_id=P10001',
+      '/case-assistant/admissions?case_no=CASE_1',
+      '/case-assistant/agent-tasks?state=CREATED',
+      '/case-assistant/notifications',
+      '/case-assistant/encounters/ENC_1?tab=clinical',
+      '/case-assistant/encounters/ENC_1/documents/DOC_1',
+      '/case-assistant/archives?case_no=CASE_1',
+      '/case-assistant/statistics?from_ms=1&to_ms=2'
+    ]
+    mockDoctorLogin.mockResolvedValue({
+      doctor_token: 'doctor-jwt',
+      doctor: { doctor_id: 'DOC_001', name: '张文远' }
+    })
+    for (const next of nextPaths) {
+      mockReplace.mockReset()
+      mockRoute.query = { next }
+      const wrapper = await mountLogin()
+      await fillAndSubmit(wrapper)
+      expect(mockReplace).toHaveBeenCalledWith(next)
+      wrapper.unmount()
+    }
+  })
+
   it('不会跳到病历助手以外的 next 地址', async () => {
     mockRoute.query = { next: 'https://example.com/steal' }
     mockDoctorLogin.mockResolvedValue({
@@ -85,6 +110,28 @@ describe('病历助手登录页', () => {
     await fillAndSubmit(wrapper)
 
     expect(mockReplace).toHaveBeenCalledWith('/case-assistant/cases')
+  })
+
+  it('拒绝非白名单路径与带目录穿越的 next 地址', async () => {
+    const illegalPaths = [
+      '/case-assistant/login',
+      '/case-assistant/admissions-evil',
+      '/case-assistant/cases/../login',
+      '//example.com/case-assistant/admissions',
+      'https://example.com/case-assistant/agent-tasks'
+    ]
+    mockDoctorLogin.mockResolvedValue({
+      doctor_token: 'doctor-jwt',
+      doctor: { doctor_id: 'DOC_001', name: '张文远' }
+    })
+    for (const next of illegalPaths) {
+      mockReplace.mockReset()
+      mockRoute.query = { next }
+      const wrapper = await mountLogin()
+      await fillAndSubmit(wrapper)
+      expect(mockReplace).toHaveBeenCalledWith('/case-assistant/cases')
+      wrapper.unmount()
+    }
   })
 
   it('登录失败时显示错误且不保存令牌', async () => {

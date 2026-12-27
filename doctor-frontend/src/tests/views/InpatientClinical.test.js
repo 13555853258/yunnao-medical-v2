@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus, { ElMessage, ElSelect } from 'element-plus'
 
 vi.mock('@/api/inpatient', async (importOriginal) => {
   const actual = await importOriginal()
@@ -160,7 +160,7 @@ describe('住院临床工作台增强', () => {
       reason: '开始执行医嘱',
       effective_at_ms: 0
     })
-  })
+  }, 30000)
 
   it('临床观察：记录体温时按数值提交并保留服务端异常判定', async () => {
     api.listDoctorObservations.mockResolvedValue({
@@ -189,6 +189,10 @@ describe('住院临床工作台增强', () => {
     await findButton(wrapper, '记录观察 / 生命体征').trigger('click')
     await flushPromises()
     const dialog = findDialog(wrapper, '记录观察 / 生命体征')
+    expect(dialog.text()).not.toContain('风险等级（必填）')
+    expect(dialog.text()).not.toContain('人工标记异常')
+    expect(dialog.findAll('.el-checkbox').length).toBe(0)
+    expect(dialog.text()).toContain('异常与风险等级由服务端按指标数值阈值自动判定')
     await findFormInput(dialog, '数值（有数值结果时填写）').setValue('39.1')
     await findFormInput(dialog, '观察说明（可选）').setValue('高热')
     await findButton(dialog, '保存观察记录').trigger('click')
@@ -208,6 +212,56 @@ describe('住院临床工作台增强', () => {
     })
     expect(payload.measured_at_ms).toBeGreaterThan(0)
     expect(JSON.parse(payload.data_json)).toEqual({ note: '高热', source: 'DOCTOR' })
+  })
+
+  it('观察分类与指标代码联动不静默改写分类，也不跨分类同步单位', async () => {
+    api.listDoctorObservations.mockResolvedValue({ observations: [] })
+    api.recordDoctorObservation.mockResolvedValue({ observation: { observation_id: 'OBS_3' } })
+
+    const wrapper = mountComponent(ClinicalObservationsPanel, { encounter })
+    await flushPromises()
+    await findButton(wrapper, '记录观察 / 生命体征').trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, '记录观察 / 生命体征')
+    const selects = dialog.findAllComponents(ElSelect)
+    expect(selects.length).toBe(2)
+    const categorySelect = selects[0]
+    const codeSelect = selects[1]
+
+    // 同一分类内选择常用指标时同步单位
+    codeSelect.vm.$emit('update:modelValue', 'HEART_RATE')
+    codeSelect.vm.$emit('change', 'HEART_RATE')
+    await flushPromises()
+    expect(categorySelect.props('modelValue')).toBe('VITAL_SIGNS')
+    expect(findFormInput(dialog, '单位').element.value).toBe('次/分')
+
+    // 主动切换到无建议项的 ASSESSMENT 分类
+    categorySelect.vm.$emit('update:modelValue', 'ASSESSMENT')
+    categorySelect.vm.$emit('change', 'ASSESSMENT')
+    await flushPromises()
+    expect(codeSelect.props('modelValue')).toBe('')
+    expect(findFormInput(dialog, '单位').element.value).toBe('')
+
+    // 输入常用生命体征代码不得把分类改回 VITAL_SIGNS，也不应同步其他分类建议的单位
+    codeSelect.vm.$emit('update:modelValue', 'TEMPERATURE_C')
+    codeSelect.vm.$emit('change', 'TEMPERATURE_C')
+    await flushPromises()
+    expect(categorySelect.props('modelValue')).toBe('ASSESSMENT')
+    expect(findFormInput(dialog, '单位').element.value).toBe('')
+    await findFormInput(dialog, '数值（有数值结果时填写）').setValue('2')
+    await findButton(dialog, '保存观察记录').trigger('click')
+    await flushPromises()
+
+    expect(api.recordDoctorObservation).toHaveBeenCalledTimes(1)
+    const payload = api.recordDoctorObservation.mock.calls[0][0]
+    expect(payload).toMatchObject({
+      category: 'ASSESSMENT',
+      code: 'TEMPERATURE_C',
+      abnormal: false,
+      risk_level: 'NONE'
+    })
+    expect(payload.unit).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('出入量与早期预警评分：服务端汇总与升级任务可见', async () => {

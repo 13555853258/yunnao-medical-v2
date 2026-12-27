@@ -87,6 +87,9 @@
       <div v-if="surgeryConsents.length === 0" class="ca-warn">
         当前住院周期尚无已确认的手术知情同意（INFORMED_CONSENT，CONFIRMED），无法完成手术安全核查；请先在临床记录中创建并由患者在患者端确认。
       </div>
+      <div v-else-if="surgeryConsents.length > 1" class="ca-warn">
+        当前存在多份已确认手术知情同意，请逐份核对术式与 procedure_code 是否与本台手术一致后手动选择，不会自动默认选中。
+      </div>
       <div v-if="completeError" class="ca-dialog-error" role="alert">{{ completeError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitComplete">
         <el-form-item label="已确认的手术知情同意记录（必填）" required>
@@ -236,7 +239,8 @@ const completeForm = reactive({
 function openComplete(row) {
   completeTarget.value = row
   Object.assign(completeForm, {
-    consent_record_id: surgeryConsents.value[0]?.record_id || '',
+    // 仅当只有一份已确认手术知情同意时自动选中；多份时必须由医生核对术式与编码后显式选择。
+    consent_record_id: surgeryConsents.value.length === 1 ? surgeryConsents.value[0].record_id : '',
     identity_confirmed: false,
     site_confirmed: false,
     procedure_confirmed: false,

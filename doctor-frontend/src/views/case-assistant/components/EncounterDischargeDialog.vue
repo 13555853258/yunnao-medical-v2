@@ -61,10 +61,18 @@
             <el-form-item label="确认出院原因（必填）" required class="dis-grid-full">
               <el-input v-model="confirmForm.reason" maxlength="500" placeholder="例如 患者病情稳定，准予出院" :disabled="busy" />
             </el-form-item>
-            <el-form-item class="dis-grid-full">
-              <el-checkbox v-model="confirmForm.device_disposition_confirmed" :disabled="busy">
-                已确认使用中的约束/管路等护理设备离院处置
-              </el-checkbox>
+            <el-form-item label="护理设备离院处置确认（只读）" class="dis-grid-full">
+              <el-tag size="small" effect="plain" :type="activeDeviceDispositionConfirmed ? 'success' : 'warning'">
+                {{ activeDeviceDispositionConfirmed ? '已确认' : '未确认' }}
+              </el-tag>
+              <div class="ca-meta" style="margin-top: 4px">
+                {{ activeDeviceDispositionConfirmed
+                  ? '该申请创建时已勾选确认护理设备离院处置；确认环节只读取创建申请时保存的状态。'
+                  : '该申请创建时未勾选护理设备离院处置确认；确认环节不可补勾。' }}
+              </div>
+              <div v-if="!activeDeviceDispositionConfirmed" class="ca-warn-text" role="alert" style="margin-top: 4px">
+                若存在使用中的约束/管路等护理设备，服务端会阻断确认；请先取消本次申请，再重新创建出院申请并勾选“已确认使用中的约束/管路等护理设备离院处置”。
+              </div>
             </el-form-item>
           </div>
           <div class="dis-actions">
@@ -95,6 +103,17 @@
               <el-checkbox v-model="createForm.device_disposition_confirmed" :disabled="busy">
                 已确认使用中的约束/管路等护理设备离院处置
               </el-checkbox>
+              <div class="ca-meta" style="margin-top: 4px">
+                存在活动约束/管路时需在创建申请时勾选确认；确认出院时只读取本申请创建时保存的确认状态，事后补勾无效。
+              </div>
+              <div
+                v-if="!createForm.device_disposition_confirmed"
+                class="ca-warn-text"
+                role="alert"
+                style="margin-top: 4px"
+              >
+                未勾选时若存在活动约束/管路，确认出院会被服务端阻断；需取消本次申请后重新创建并勾选。
+              </div>
             </el-form-item>
           </div>
           <div class="dis-actions">
@@ -146,7 +165,7 @@ const confirmError = ref('')
 const cancelError = ref('')
 
 const createForm = reactive({ reason: '', effective_at: null, device_disposition_confirmed: false })
-const confirmForm = reactive({ secondary_actor_id: '', reason: '', effective_at: null, device_disposition_confirmed: false })
+const confirmForm = reactive({ secondary_actor_id: '', reason: '', effective_at: null })
 const cancelForm = reactive({ reason: '' })
 
 const canOperate = computed(() =>
@@ -155,6 +174,10 @@ const canOperate = computed(() =>
 const activeApplication = computed(() =>
   applications.value.find((item) => item.status === 'REQUESTED') || null
 )
+const activeDeviceDispositionConfirmed = computed(() => {
+  const data = parseJsonObject(activeApplication.value?.data_json, {})
+  return Boolean(data.device_disposition_confirmed)
+})
 
 function describeRecord(record) {
   const data = parseJsonObject(record?.data_json, {})
@@ -199,7 +222,6 @@ function resetForms() {
   confirmForm.secondary_actor_id = ''
   confirmForm.reason = ''
   confirmForm.effective_at = null
-  confirmForm.device_disposition_confirmed = false
   cancelForm.reason = ''
   createError.value = ''
   confirmError.value = ''
@@ -268,8 +290,9 @@ async function submitConfirm() {
       reason: confirmForm.reason.trim(),
       secondary_actor_id: secondary,
       effective_at_ms: toEpochMs(confirmForm.effective_at) || 0,
+      // 确认环节只回传创建申请时持久化的设备处置确认状态，不接受确认弹窗临时改写。
       data_json: JSON.stringify({
-        device_disposition_confirmed: Boolean(confirmForm.device_disposition_confirmed)
+        device_disposition_confirmed: activeDeviceDispositionConfirmed.value
       })
     })
     ElMessage.success('出院已确认，床位已释放并生成清洁任务；请继续完成病案归档')

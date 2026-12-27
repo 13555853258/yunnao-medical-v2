@@ -7,7 +7,7 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      模板发布后状态为 PUBLISHED，可包含 1–50 条医嘱（ORDER / MEDICATION_ORDER）或临床申请（CLINICAL_REQUEST）。
+      模板发布后状态为 PUBLISHED，可包含 1–50 条医嘱（ORDER / MEDICATION_ORDER）或通用临床申请（CLINICAL_REQUEST，仅检验/影像）。
       展开套餐时服务端会在单个事务中创建套餐父记录与全部子记录，子记录状态为 SUBMITTED。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
@@ -28,7 +28,12 @@
           </el-form-item>
           <el-form-item label="优先级（必填）" required>
             <el-select v-model="item.priority" style="width: 100%" :disabled="submitting">
-              <el-option v-for="option in PRIORITY_OPTIONS" :key="option" :label="PRIORITY_LABELS[option] || option" :value="option" />
+              <el-option
+                v-for="option in INPATIENT_PRIORITY_OPTIONS"
+                :key="option"
+                :label="PRIORITY_LABELS[option] || option"
+                :value="option"
+              />
             </el-select>
           </el-form-item>
 
@@ -67,7 +72,7 @@
           <template v-else-if="item.resource_type === 'CLINICAL_REQUEST'">
             <el-form-item label="申请类别（必填）" required>
               <el-select v-model="item.request_kind" style="width: 100%" :disabled="submitting">
-                <el-option v-for="kind in CLINICAL_REQUEST_KINDS" :key="kind.value" :label="kind.label" :value="kind.value" />
+                <el-option v-for="kind in GENERAL_CLINICAL_REQUEST_KINDS" :key="kind.value" :label="kind.label" :value="kind.value" />
               </el-select>
             </el-form-item>
             <el-form-item label="申请项目（可选，逗号或换行分隔）">
@@ -93,7 +98,9 @@ import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createDoctorOrderSetTemplate } from '@/api/inpatient'
 import {
-  CLINICAL_REQUEST_KINDS,
+  GENERAL_CLINICAL_REQUEST_KINDS,
+  GENERAL_CLINICAL_REQUEST_KIND_VALUES,
+  INPATIENT_PRIORITY_OPTIONS,
   ORDER_SET_ITEM_TYPES,
   PRIORITY_LABELS,
   splitListInput
@@ -104,7 +111,6 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'created'])
 
-const PRIORITY_OPTIONS = ['NORMAL', 'URGENT', 'EMERGENT', 'RESCUE']
 const ROUTE_OPTIONS = ['PO', 'IV', 'IM', 'SC', 'IH', 'INHALED', 'TOPICAL', 'RECTAL', 'SL', 'OTHER', '口服', '静脉', '肌内', '皮下', '雾化', '外用']
 const submitting = ref(false)
 const error = ref('')
@@ -169,6 +175,9 @@ function buildItems() {
         boxes
       }
     } else if (type === 'CLINICAL_REQUEST') {
+      if (!GENERAL_CLINICAL_REQUEST_KIND_VALUES.includes(item.request_kind)) {
+        return { error: `第 ${index + 1} 条临床申请仅支持检验（LAB）或影像检查（IMAGING）` }
+      }
       if (!item.summary.trim()) return { error: `第 ${index + 1} 条临床申请必须填写申请内容摘要` }
       orderData = {
         request_kind: item.request_kind,

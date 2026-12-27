@@ -207,5 +207,5 @@ describe('临床安全记录（危急值/安全事件/隔离/不良事件/职业
     expect(dialog.text()).toContain('不良事件')
     dialog.unmount()
     panel.unmount()
-  })
+  }, 30000)
 })

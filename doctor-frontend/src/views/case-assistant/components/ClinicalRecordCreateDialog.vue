@@ -30,7 +30,12 @@
         </el-form-item>
         <el-form-item label="优先级（必填）" required>
           <el-select v-model="form.priority" style="width: 100%" :disabled="creating">
-            <el-option v-for="(label, value) in PRIORITY_LABELS" :key="value" :label="label" :value="value" />
+            <el-option
+              v-for="value in INPATIENT_PRIORITY_OPTIONS"
+              :key="value"
+              :label="PRIORITY_LABELS[value] || value"
+              :value="value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="生效时间（可选，默认服务器时间）">
@@ -72,8 +77,9 @@
         <template v-else-if="type === 'CLINICAL_REQUEST'">
           <el-form-item label="申请类别（必填）" required>
             <el-select v-model="form.request_kind" style="width: 100%" :disabled="creating">
-              <el-option v-for="item in CLINICAL_REQUEST_KINDS" :key="item.value" :label="item.label" :value="item.value" />
+              <el-option v-for="item in GENERAL_CLINICAL_REQUEST_KINDS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
+            <div class="ca-meta" style="margin-top: 4px">通用入口仅支持检验/影像申请；手术、输血、会诊请使用对应专科面板。</div>
           </el-form-item>
           <el-form-item label="申请项目（可选，每行或逗号分隔）">
             <el-input v-model="form.items" type="textarea" :rows="2" placeholder="例如 血常规、C反应蛋白" :disabled="creating" />
@@ -200,8 +206,9 @@
 <script setup>
 import { CLINICAL_CREATE_TYPES } from '../useClinicalRecords'
 import {
-  CLINICAL_REQUEST_KINDS,
+  GENERAL_CLINICAL_REQUEST_KINDS,
   INFORMED_CONSENT_TYPES,
+  INPATIENT_PRIORITY_OPTIONS,
   INPATIENT_RECORD_TYPE_LABELS,
   PRIORITY_LABELS
 } from '@/utils/caseAssistant'

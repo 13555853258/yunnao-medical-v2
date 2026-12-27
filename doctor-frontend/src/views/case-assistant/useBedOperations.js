@@ -7,7 +7,7 @@ import {
   listBedWaitlist
 } from '@/api/caseAssistant'
 
-export function useBedOperations() {
+export function useBedOperations({ onCleaningCompleted } = {}) {
   // 等待队列
   const waitStatus = ref('')
   const waitWard = ref('')
@@ -104,18 +104,35 @@ export function useBedOperations() {
       return null
     }
     completing.value = true
+    const taskId = completeTarget.value.task_id
     try {
-      const data = await completeBedCleaningTask(completeTarget.value.task_id, {
+      const data = await completeBedCleaningTask(taskId, {
         expected_version: completeTarget.value.version,
         reason: completeForm.reason.trim()
       })
       completeVisible.value = false
       ElMessage.success('床位清洁已完成，床位恢复可用')
       await loadCleaningTasks()
+      if (typeof onCleaningCompleted === 'function') await onCleaningCompleted()
       return data || null
     } catch (failure) {
-      completeError.value = failure?.message || '完成床位清洁失败'
-      if (failure?.code === 40901 || failure?.code === 40902) await loadCleaningTasks()
+      const baseMessage = failure?.message || '完成床位清洁失败'
+      completeError.value = baseMessage
+      if (failure?.code === 40901 || failure?.code === 40902) {
+        await loadCleaningTasks()
+        const fresh = cleanTasks.value.find((task) => task?.task_id === taskId) || null
+        if (fresh && (!fresh.status || ['PENDING', 'IN_PROGRESS'].includes(fresh.status))) {
+          completeTarget.value = { ...(completeTarget.value || {}), ...fresh }
+          completeError.value = `${baseMessage}；已刷新床位清洁任务并按最新版本回填，请核对后重试`
+        } else {
+          completeVisible.value = false
+          const message = fresh
+            ? `${baseMessage}；床位清洁任务当前状态已变化，已关闭弹窗，请刷新列表后重新操作`
+            : `${baseMessage}；床位清洁任务已不在当前列表，已关闭弹窗，请刷新列表后重新打开`
+          completeError.value = message
+          ElMessage.warning(message)
+        }
+      }
       return null
     } finally {
       completing.value = false

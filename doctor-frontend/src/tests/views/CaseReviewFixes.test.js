@@ -500,6 +500,27 @@ describe('M12 入院/出院冲突恢复', () => {
     })
   })
 
+  it('CaseDetail 办理入院前按有效状态补查分页外住院周期，发现有效周期时阻止跳转', async () => {
+    api.listEncounters.mockImplementation(async (params = {}) => {
+      if (params.status === 'IN_HOSPITAL') {
+        return { encounters: [{ ...encounterData, status: 'IN_HOSPITAL' }] }
+      }
+      return { encounters: [] }
+    })
+    const wrapper = mountCaseDetail()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('当前存在在院/有效住院周期')
+
+    await findButton(wrapper, '办理入院').trigger('click')
+    await flushPromises()
+    expect(api.listEncounters).toHaveBeenCalledWith(
+      expect.objectContaining({ case_no: 'CASE_1', status: 'IN_HOSPITAL' })
+    )
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('在院/有效住院周期'))
+    wrapper.unmount()
+  })
+
   it('终末状态（死亡/转院/自动离院）也视为已关闭住院周期', async () => {
     for (const status of ['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']) {
       api.getEncounter.mockResolvedValue({ encounter: { ...encounterData, status } })

@@ -31,7 +31,7 @@
         <template #default="{ row }">
           <div>{{ dataOf(row).target_department || '—' }}</div>
           <div class="ca-meta">
-            受邀 {{ dataOf(row).target_doctor_id || '未指定' }} · 当前 {{ dataOf(row).assigned_doctor_id || '未指派' }}
+            受邀医生 {{ dataOf(row).assigned_doctor_id || dataOf(row).target_doctor_id || '未指定' }}
           </div>
         </template>
       </el-table-column>
@@ -142,8 +142,8 @@
             <el-input v-model="transitionForm.opinion" type="textarea" :rows="4" maxlength="8000" :disabled="transitioning" />
           </el-form-item>
         </div>
-        <div v-if="transitionForm.action === 'RETURN' && transitionTarget?.status === 'RETURNED'" class="ca-dialog-tip">
-          当前会诊处于已退回状态，该操作会重新发起会诊申请（回到 REQUESTED）。
+        <div v-if="transitionForm.action === 'RETURN' && ['RETURNED', 'REJECTED'].includes(transitionTarget?.status)" class="ca-dialog-tip">
+          当前会诊处于{{ transitionTarget?.status === 'REJECTED' ? '已拒绝' : '已退回' }}状态，该操作会重新发起会诊申请（回到 REQUESTED）。
         </div>
       </el-form>
       <template #footer>
@@ -205,7 +205,7 @@ function actionsOf(row) {
 }
 
 function actionLabel(row, action) {
-  if (action === 'RETURN' && row?.status === 'RETURNED') return '退回（重新发起）'
+  if (action === 'RETURN' && ['RETURNED', 'REJECTED'].includes(row?.status)) return '退回（重新发起）'
   return CONSULTATION_ACTION_LABELS[action] || action
 }
 

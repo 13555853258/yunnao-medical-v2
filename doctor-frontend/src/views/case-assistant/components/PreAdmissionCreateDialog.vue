@@ -45,7 +45,12 @@
         </el-form-item>
         <el-form-item label="优先级别（必填）" required>
           <el-select v-model="form.priority" style="width: 100%" :disabled="creating">
-            <el-option v-for="(label, value) in PRIORITY_LABELS" :key="value" :label="label" :value="value" />
+            <el-option
+              v-for="value in INPATIENT_PRIORITY_OPTIONS"
+              :key="value"
+              :label="PRIORITY_LABELS[value] || value"
+              :value="value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="空闲床位（可选，不选则进入等待队列）">
@@ -64,7 +69,7 @@
             />
           </el-select>
           <div v-if="form.ward_id && wardBeds.length === 0" class="ca-meta" style="margin-top: 4px">
-            该病区当前没有空闲床位，可先不选床位，登记后进入等待队列。
+            该病区当前没有符合患者性别的空闲床位，可先不选床位，登记后进入等待队列。
           </div>
         </el-form-item>
         <el-form-item label="入院原因（必填）" required class="pre-grid-full">
@@ -98,7 +103,9 @@ import { computed } from 'vue'
 import {
   GENDER_LABELS_MAP,
   PRE_ADMISSION_SOURCE_LABELS,
+  INPATIENT_PRIORITY_OPTIONS,
   PRIORITY_LABELS,
+  bedAllowedForPatient,
   labelOf
 } from '@/utils/caseAssistant'
 
@@ -107,6 +114,7 @@ const props = defineProps({
   form: { type: Object, required: true },
   wards: { type: Array, default: () => [] },
   beds: { type: Array, default: () => [] },
+  patientGender: { type: String, default: '' },
   creating: { type: Boolean, default: false },
   error: { type: String, default: '' }
 })
@@ -114,7 +122,12 @@ const props = defineProps({
 defineEmits(['update:modelValue', 'submit', 'ward-change'])
 
 const wardBeds = computed(() =>
-  props.beds.filter((bed) => bed.ward_id === props.form.ward_id && bed.status === 'AVAILABLE')
+  props.beds.filter(
+    (bed) =>
+      bed.ward_id === props.form.ward_id &&
+      bed.status === 'AVAILABLE' &&
+      bedAllowedForPatient(bed, props.patientGender)
+  )
 )
 
 function bedLabel(bed) {

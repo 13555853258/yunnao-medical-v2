@@ -27,7 +27,7 @@ const encounter = {
   condition_level: '稳定',
   chief_complaint: '发热 2 天',
   admission_diagnosis: '发热待查',
-  status: 'DISCHARGED',
+  status: 'IN_HOSPITAL',
   version: 3
 }
 
@@ -128,5 +128,38 @@ describe('病案首页：未生成时生成与刷新', () => {
     expect(findButton(wrapper, '确认主要诊断与出院诊断').attributes('disabled')).toBeDefined()
     expect(findButton(wrapper, '从已确认住院数据刷新首页').attributes('disabled')).toBeDefined()
     expect(findButton(wrapper, '生成编码建议').attributes('disabled')).toBeDefined()
+  })
+
+  it.each(['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE'])('终末状态 %s 下首页只读：禁用编辑/确认/刷新且不调用写接口', async (status) => {
+    api.getHomepage.mockResolvedValue({ homepage })
+    const wrapper = mountHomepage({ ...encounter, status })
+    await flushPromises()
+    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(wrapper.text()).toContain('病案首页只读')
+    const editButton = findButton(wrapper, '编辑首页字段')
+    const confirmButton = findButton(wrapper, '确认主要诊断与出院诊断')
+    const refreshButton = findButton(wrapper, '从已确认住院数据刷新首页')
+    expect(editButton.attributes('disabled')).toBeDefined()
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+    expect(refreshButton.attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '生成编码建议').attributes('disabled')).toBeDefined()
+    await editButton.trigger('click')
+    await confirmButton.trigger('click')
+    await refreshButton.trigger('click')
+    await flushPromises()
+    expect(api.updateHomepage).not.toHaveBeenCalled()
+    expect(api.confirmHomepage).not.toHaveBeenCalled()
+    expect(api.refreshHomepage).not.toHaveBeenCalled()
+  })
+
+  it('终末状态且尚未生成首页时禁用生成按钮并显示关闭只读警示', async () => {
+    api.getHomepage.mockRejectedValueOnce(
+      Object.assign(new Error('未找到对应记录，或当前账号无权访问'), { code: 40401 })
+    )
+    const wrapper = mountHomepage({ ...encounter, status: 'DECEASED' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('尚未生成病案首页')
+    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(findButton(wrapper, '从已确认住院数据生成病案首页').attributes('disabled')).toBeDefined()
   })
 })

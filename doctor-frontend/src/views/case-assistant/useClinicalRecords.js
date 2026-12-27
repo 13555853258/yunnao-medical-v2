@@ -7,6 +7,8 @@ import {
 } from '@/api/inpatient'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import {
+  CLOSED_ENCOUNTER_STATUSES,
+  GENERAL_CLINICAL_REQUEST_KIND_VALUES,
   INPATIENT_RECORD_TRANSITION_LABELS,
   INPATIENT_RECORD_TYPE_LABELS,
   SAFETY_DOUBLE_CHECK_TYPES,
@@ -61,6 +63,10 @@ export const CLINICAL_RESOURCE_FILTERS = [
 
 export function useClinicalRecords({ encounter }) {
   const store = useCaseAssistantStore()
+
+  function isEncounterClosed() {
+    return CLOSED_ENCOUNTER_STATUSES.includes(encounter?.status)
+  }
 
   const records = ref([])
   const loading = ref(false)
@@ -199,6 +205,7 @@ export function useClinicalRecords({ encounter }) {
       if (!createForm.content.trim()) return { error: '请填写医嘱内容' }
       return {
         prefix: 'ORD',
+        priority: createForm.priority,
         data: {
           order_kind: createForm.order_kind,
           content: createForm.content.trim(),
@@ -230,6 +237,9 @@ export function useClinicalRecords({ encounter }) {
       }
     }
     if (type === 'CLINICAL_REQUEST') {
+      if (!GENERAL_CLINICAL_REQUEST_KIND_VALUES.includes(createForm.request_kind)) {
+        return { error: '通用临床记录仅支持检验（LAB）或影像检查（IMAGING）申请；手术、输血等请使用专科面板' }
+      }
       if (!createForm.summary.trim()) return { error: '请填写申请内容摘要' }
       return {
         prefix: 'REQ',
@@ -253,6 +263,7 @@ export function useClinicalRecords({ encounter }) {
       }
       return {
         prefix: 'CONSENT',
+        priority: createForm.priority,
         data: {
           consent_type: createForm.consent_type,
           title: createForm.title.trim(),
@@ -337,6 +348,10 @@ export function useClinicalRecords({ encounter }) {
   async function submitCreate() {
     if (creating.value) return null
     createError.value = ''
+    if (isEncounterClosed()) {
+      createError.value = '住院周期已关闭，不能新建临床记录'
+      return null
+    }
     const built = buildCreatePayload()
     if (built.error) {
       createError.value = built.error
@@ -381,6 +396,7 @@ export function useClinicalRecords({ encounter }) {
 
   function actionNeedsSecondary(record, action) {
     if (!record || !action) return false
+    if (record.resource_type === 'DISCHARGE_APPLICATION' && action === 'CONFIRM') return true
     if (action === 'CLOSE' && SAFETY_DOUBLE_CHECK_TYPES.includes(record.resource_type)) return true
     const data = parseJsonObject(record.data_json, {})
     const kind = String(data.request_kind || '').toUpperCase()
@@ -412,6 +428,10 @@ export function useClinicalRecords({ encounter }) {
   }
 
   function openTransition(record) {
+    if (isEncounterClosed()) {
+      ElMessage.warning('住院周期已关闭，临床记录只读，不能执行状态转换')
+      return
+    }
     const actions = recordActionOptions(record)
     if (actions.length === 0) {
       ElMessage.info('该记录当前状态没有可用的医生端转换操作')
@@ -430,6 +450,10 @@ export function useClinicalRecords({ encounter }) {
   async function submitTransition() {
     if (transitioning.value || !transitionTarget.value) return null
     transitionError.value = ''
+    if (isEncounterClosed()) {
+      transitionError.value = '住院周期已关闭，临床记录只读，不能执行状态转换'
+      return null
+    }
     if (!transitionForm.action) {
       transitionError.value = '请选择状态转换操作'
       return null

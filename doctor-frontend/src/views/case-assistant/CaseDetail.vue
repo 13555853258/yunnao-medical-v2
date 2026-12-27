@@ -55,6 +55,7 @@
           </div>
           <el-button
             type="primary"
+            :loading="admissionChecking"
             :title="activeEncounter ? '当前存在在院/有效住院周期，不能重复办理入院' : ''"
             @click="goAdmission"
           >办理入院</el-button>
@@ -91,7 +92,7 @@
           </el-table-column>
           <el-table-column label="护理 / 病情" min-width="130">
             <template #default="{ row }">
-              <div>{{ row.nursing_level || '—' }}</div>
+              <div>{{ labelOf(NURSING_LEVEL_LABELS, row.nursing_level) }}</div>
               <div class="ca-meta">{{ row.condition_level || '—' }}</div>
             </template>
           </el-table-column>
@@ -150,6 +151,7 @@ import {
   ACTIVE_ENCOUNTER_STATUSES,
   ENCOUNTER_STATUS_LABELS,
   ENCOUNTER_STATUS_TONES,
+  NURSING_LEVEL_LABELS,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
@@ -256,21 +258,63 @@ async function reloadAll() {
   await Promise.all([loadCase(), loadEncounters(), loadFacilityLookup()])
 }
 
-function goAdmission() {
-  if (activeEncounter.value) {
-    const active = activeEncounter.value
-    ElMessage.warning(
-      `该病案已存在在院/有效住院周期（${active.encounter_no}，${labelOf(ENCOUNTER_STATUS_LABELS, active.status)}），不能重复办理入院；请进入该住院周期工作台处理`
+const admissionChecking = ref(false)
+
+function warnActiveEncounter(active) {
+  ElMessage.warning(
+    `该病案已存在在院/有效住院周期（${active.encounter_no}，${labelOf(ENCOUNTER_STATUS_LABELS, active.status)}），不能重复办理入院；请进入该住院周期工作台处理`
+  )
+}
+
+async function findActiveEncounterAcrossPages(caseNo) {
+  const results = await Promise.all(
+    ACTIVE_ENCOUNTER_STATUSES.map((status) =>
+      listEncounters({ case_no: caseNo, status, limit: 1, offset: 0 })
     )
+  )
+  for (const data of results) {
+    const list = Array.isArray(data?.encounters) ? data.encounters : []
+    const active = list.find((item) => ACTIVE_ENCOUNTER_STATUSES.includes(item?.status))
+    if (active) return active
+  }
+  return null
+}
+
+async function goAdmission() {
+  if (admissionChecking.value) return
+  if (activeEncounter.value) {
+    warnActiveEncounter(activeEncounter.value)
     return
   }
-  router.push({
-    name: 'CaseAssistantAdmissions',
-    query: {
-      case_no: caseData.value?.case_no || props.caseNo,
-      patient_id: caseData.value?.patient_id || ''
+  const caseNo = caseData.value?.case_no || props.caseNo
+  if (!caseNo) {
+    ElMessage.warning('未找到病案编号，请刷新后重试')
+    return
+  }
+  admissionChecking.value = true
+  try {
+    // 当前分页之外的住院周期可能不在列表中，办理入院前按有效状态补查，避免漏判重复入院。
+    let active = null
+    try {
+      active = await findActiveEncounterAcrossPages(caseNo)
+    } catch {
+      ElMessage.warning('暂时无法确认该病案是否存在有效在院周期，请刷新后重试')
+      return
     }
-  })
+    if (active) {
+      warnActiveEncounter(active)
+      return
+    }
+    router.push({
+      name: 'CaseAssistantAdmissions',
+      query: {
+        case_no: caseNo,
+        patient_id: caseData.value?.patient_id || ''
+      }
+    })
+  } finally {
+    admissionChecking.value = false
+  }
 }
 
 function handleCaseUpdated(updated) {

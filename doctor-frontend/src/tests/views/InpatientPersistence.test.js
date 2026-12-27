@@ -22,7 +22,7 @@ const encounter = {
   encounter_no: 'ENC_1',
   case_no: 'CASE_1',
   patient_id: 'P10001',
-  status: 'DISCHARGED',
+  status: 'IN_HOSPITAL',
   version: 1
 }
 
@@ -235,5 +235,209 @@ describe('质控与导出任务刷新后恢复', () => {
       status: 'READY',
       file_name: 'record.pdf'
     })
+  })
+
+  it('医生身份未恢复时不恢复/写入 anonymous 键，也不启动轮询', async () => {
+    sessionStorage.clear()
+    const qualityKey = 'case_assistant_quality_runs_v1:anonymous:ENC_1'
+    const exportKey = 'case_assistant_export_tasks_v1:anonymous:ENC_1'
+    localStorage.setItem(
+      qualityKey,
+      JSON.stringify([
+        {
+          run_id: 'RUN_ANON',
+          encounter_no: 'ENC_1',
+          deterministic_status: 'PASS',
+          ai_status: 'PENDING',
+          created_at_ms: 1700000000000
+        }
+      ])
+    )
+    localStorage.setItem(
+      exportKey,
+      JSON.stringify([
+        {
+          task_id: 'EXP_ANON',
+          archive_id: 'ARC_1',
+          export_kind: 'PDF',
+          status: 'PENDING',
+          created_at_ms: 1700000000000
+        }
+      ])
+    )
+    const keysBefore = Object.keys(localStorage).sort()
+    const qualityBefore = localStorage.getItem(qualityKey)
+    const exportBefore = localStorage.getItem(exportKey)
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useCaseAssistantStore()
+    expect(store.doctorId).toBe('')
+    const quality = mount(EncounterQuality, {
+      props: { encounter },
+      global: { plugins: [pinia, ElementPlus] }
+    })
+    const archive = mount(EncounterArchive, {
+      props: { encounter },
+      global: { plugins: [pinia, ElementPlus] }
+    })
+    wrappers.push(quality, archive)
+    await flushPromises()
+
+    expect(quality.text()).not.toContain('RUN_ANON')
+    expect(archive.text()).not.toContain('EXP_ANON')
+    expect(pollCallbacks.length).toBe(0)
+    expect(localStorage.getItem(qualityKey)).toBe(qualityBefore)
+    expect(localStorage.getItem(exportKey)).toBe(exportBefore)
+    expect(Object.keys(localStorage).sort()).toEqual(keysBefore)
+  })
+
+  it('医生身份异步恢复为 DOC_A 后恢复 DOC_A 键任务并继续轮询', async () => {
+    sessionStorage.clear()
+    const qualityKey = 'case_assistant_quality_runs_v1:DOC_A:ENC_1'
+    const exportKey = 'case_assistant_export_tasks_v1:DOC_A:ENC_1'
+    localStorage.setItem(
+      qualityKey,
+      JSON.stringify([
+        {
+          run_id: 'RUN_A',
+          encounter_no: 'ENC_1',
+          deterministic_status: 'PASS',
+          ai_status: 'PENDING',
+          created_at_ms: 1700000000000
+        }
+      ])
+    )
+    localStorage.setItem(
+      exportKey,
+      JSON.stringify([
+        {
+          task_id: 'EXP_A',
+          archive_id: 'ARC_1',
+          export_kind: 'PDF',
+          status: 'PENDING',
+          created_at_ms: 1700000000000
+        }
+      ])
+    )
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useCaseAssistantStore()
+    const quality = mount(EncounterQuality, {
+      props: { encounter },
+      global: { plugins: [pinia, ElementPlus] }
+    })
+    const archive = mount(EncounterArchive, {
+      props: { encounter },
+      global: { plugins: [pinia, ElementPlus] }
+    })
+    wrappers.push(quality, archive)
+    await flushPromises()
+    expect(quality.text()).not.toContain('RUN_A')
+    expect(archive.text()).not.toContain('EXP_A')
+    expect(pollCallbacks.length).toBe(0)
+
+    sessionStorage.setItem(doctorTokenKey, 'doctor-a-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-a-token')
+    sessionStorage.setItem(
+      doctorProfileKey,
+      JSON.stringify({ doctor_id: 'DOC_A', name: '医生甲', department: '呼吸内科' })
+    )
+    await store.restoreDoctor()
+    await flushPromises()
+
+    expect(store.doctorId).toBe('DOC_A')
+    expect(quality.text()).toContain('RUN_A')
+    expect(archive.text()).toContain('EXP_A')
+    expect(pollCallbacks.length).toBe(2)
+    expect(localStorage.getItem(qualityKey)).not.toBeNull()
+    expect(localStorage.getItem(exportKey)).not.toBeNull()
+  })
+
+  it('切换医生时不串任务、清空旧任务且空列表不写 []，clearSession 清理旧医生与匿名键', async () => {
+    localStorage.clear()
+    const qualityKeyA = 'case_assistant_quality_runs_v1:DOC_A:ENC_1'
+    const exportKeyA = 'case_assistant_export_tasks_v1:DOC_A:ENC_1'
+    const qualityKeyB = 'case_assistant_quality_runs_v1:DOC_B:ENC_1'
+    const exportKeyB = 'case_assistant_export_tasks_v1:DOC_B:ENC_1'
+    const qualityAnon = 'case_assistant_quality_runs_v1:anonymous:ENC_1'
+    const exportAnon = 'case_assistant_export_tasks_v1:anonymous:ENC_1'
+    localStorage.setItem(
+      qualityKeyA,
+      JSON.stringify([
+        {
+          run_id: 'RUN_A',
+          encounter_no: 'ENC_1',
+          deterministic_status: 'PASS',
+          ai_status: 'PENDING',
+          created_at_ms: 1700000000000
+        }
+      ])
+    )
+    localStorage.setItem(
+      exportKeyA,
+      JSON.stringify([
+        {
+          task_id: 'EXP_A',
+          archive_id: 'ARC_1',
+          export_kind: 'PDF',
+          status: 'PENDING',
+          created_at_ms: 1700000000000
+        }
+      ])
+    )
+    localStorage.setItem(qualityKeyB, '[]')
+    localStorage.setItem(exportKeyB, '[]')
+    localStorage.setItem(qualityAnon, '[]')
+    localStorage.setItem(exportAnon, '[]')
+    localStorage.setItem('other_application_key', 'keep')
+
+    sessionStorage.clear()
+    sessionStorage.setItem(doctorTokenKey, 'doctor-a-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-a-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_A', name: '医生甲' }))
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useCaseAssistantStore()
+    await store.restoreDoctor()
+    const quality = mount(EncounterQuality, {
+      props: { encounter },
+      global: { plugins: [pinia, ElementPlus] }
+    })
+    const archive = mount(EncounterArchive, {
+      props: { encounter },
+      global: { plugins: [pinia, ElementPlus] }
+    })
+    wrappers.push(quality, archive)
+    await flushPromises()
+    expect(store.doctorId).toBe('DOC_A')
+    expect(quality.text()).toContain('RUN_A')
+    expect(archive.text()).toContain('EXP_A')
+    const qualityABefore = localStorage.getItem(qualityKeyA)
+    const exportABefore = localStorage.getItem(exportKeyA)
+
+    sessionStorage.setItem(doctorTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_B', name: '医生乙' }))
+    await store.restoreDoctor()
+    await flushPromises()
+    expect(store.doctorId).toBe('DOC_B')
+    expect(quality.text()).not.toContain('RUN_A')
+    expect(archive.text()).not.toContain('EXP_A')
+    expect(localStorage.getItem(qualityKeyB)).toBeNull()
+    expect(localStorage.getItem(exportKeyB)).toBeNull()
+    expect(localStorage.getItem(qualityKeyA)).toBe(qualityABefore)
+    expect(localStorage.getItem(exportKeyA)).toBe(exportABefore)
+
+    store.clearSession()
+    await flushPromises()
+    expect(store.doctorId).toBe('')
+    expect(quality.text()).not.toContain('RUN_A')
+    expect(archive.text()).not.toContain('EXP_A')
+    expect(localStorage.getItem(qualityKeyA)).toBeNull()
+    expect(localStorage.getItem(exportKeyA)).toBeNull()
+    expect(localStorage.getItem(qualityAnon)).toBeNull()
+    expect(localStorage.getItem(exportAnon)).toBeNull()
+    expect(localStorage.getItem('other_application_key')).toBe('keep')
   })
 })

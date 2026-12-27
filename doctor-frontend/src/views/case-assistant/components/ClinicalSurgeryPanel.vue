@@ -2,13 +2,14 @@
   <div>
     <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），手术申请只读。</div>
     <div class="ca-hint">
-      手术申请经专用接口创建与推进：排期、加台、术前准备、开始手术、完成手术记录、转入恢复室、术后返回病房与关闭流程。
+      手术申请经专用接口创建与推进：排期、加台、术前准备、开始手术、转入恢复室、术后返回病房与关闭流程。
+      后端状态机补齐 IN_PROGRESS → COMPLETED 映射前，前端暂不开放「完成手术记录」入口（进行中状态不显示状态转换）。
       开始手术前必须完成独立双人手术安全核查（绑定已确认的手术知情同意），由下方「手术安全核查」登记并完成。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建手术申请</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示本住院周期 SURGERY 类临床申请（最多最近 500 条）。</span>
+      <span class="ca-meta">仅展示本住院周期 SURGERY 类临床申请（服务端分页完整加载）。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无手术申请">

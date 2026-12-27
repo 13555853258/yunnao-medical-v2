@@ -68,7 +68,7 @@
           </div>
           <div class="ca-kv">
             <span class="ca-kv-label">护理级别</span>
-            <div class="ca-kv-value">{{ encounter.nursing_level || '—' }}</div>
+            <div class="ca-kv-value">{{ labelOf(NURSING_LEVEL_LABELS, encounter.nursing_level) }}</div>
           </div>
           <div class="ca-kv">
             <span class="ca-kv-label">病情等级</span>
@@ -124,7 +124,9 @@
 
       <!-- 编辑住院信息 -->
       <el-dialog v-model="editVisible" title="编辑住院信息" width="640px" :close-on-click-modal="false">
-        <div class="ca-dialog-tip">保存会按版本更新住院周期；医护分工、护理级别和病情变化必须填写原因。</div>
+        <div class="ca-dialog-tip">
+          保存会按版本更新住院周期；医护分工和病情变化必须填写原因。护理等级变更必须使用版本化护理等级流程，请前往「住院临床 → 护理等级 / 交接 / 终末」页签处理。
+        </div>
         <div v-if="editConflict" class="ca-dialog-warn" role="alert">
           住院信息已被其他操作更新，已刷新最新住院信息。为避免覆盖他人修改，请关闭本窗口后重新打开并核对最新信息。
         </div>
@@ -134,10 +136,11 @@
             <el-form-item label="责任护理资源（可选）">
               <el-input v-model="editForm.responsible_nursing_resource" maxlength="128" />
             </el-form-item>
-            <el-form-item label="护理级别（必填）" required>
-              <el-select v-model="editForm.nursing_level" filterable allow-create default-first-option style="width: 100%">
-                <el-option v-for="item in NURSING_LEVEL_OPTIONS" :key="item" :label="item" :value="item" />
-              </el-select>
+            <el-form-item label="护理级别（只读）">
+              <div class="ca-kv-value">{{ labelOf(NURSING_LEVEL_LABELS, encounter?.nursing_level) }}</div>
+              <div class="ca-meta" style="margin-top: 4px">
+                护理等级变更请前往「住院临床 → 护理等级 / 交接 / 终末」页签，通过版本化流程切换。
+              </div>
             </el-form-item>
             <el-form-item label="病情等级（必填）" required>
               <el-select v-model="editForm.condition_level" filterable allow-create default-first-option style="width: 100%">
@@ -151,7 +154,7 @@
               <el-input v-model="editForm.admission_diagnosis" maxlength="500" />
             </el-form-item>
             <el-form-item label="修改原因（必填）" required class="enc-grid-full">
-              <el-input v-model="editForm.reason" maxlength="500" placeholder="例如 患者病情变化，调整为一级护理" />
+              <el-input v-model="editForm.reason" maxlength="500" placeholder="例如 患者病情变化，更新主诉与入院诊断" />
             </el-form-item>
           </div>
         </el-form>
@@ -222,7 +225,7 @@ import {
   ENCOUNTER_STATUS_LABELS,
   ENCOUNTER_STATUS_TONES,
   GENDER_LABELS_MAP,
-  NURSING_LEVEL_OPTIONS,
+  NURSING_LEVEL_LABELS,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
@@ -337,10 +340,7 @@ const {
   reloadTransfer,
   submitTransfer
 } = useEncounterActions({
-  route,
-  router,
   encounter,
-  activeTab,
   isArchived,
   isClosed,
   loadEncounter,

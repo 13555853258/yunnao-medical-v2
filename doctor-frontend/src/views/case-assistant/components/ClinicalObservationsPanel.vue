@@ -53,6 +53,7 @@
     <el-dialog v-model="createVisible" title="记录观察 / 生命体征" width="660px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
         体温、心率、呼吸、血压、血氧等指标请选择对应英文代码并填写数值，以便早期预警评分识别。
+        异常与风险等级由服务端按指标数值阈值自动判定，医生端不能人工选择或标记。
       </div>
       <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
@@ -90,14 +91,6 @@
           <el-form-item label="测量时间（必填）" required>
             <el-date-picker v-model="form.measured_at" type="datetime" placeholder="选择时间" style="width: 100%" :disabled="saving" />
           </el-form-item>
-          <el-form-item label="风险等级（必填）" required>
-            <el-select v-model="form.risk_level" style="width: 100%" :disabled="saving">
-              <el-option v-for="(label, value) in RISK_LEVEL_LABELS" :key="value" :label="label" :value="value" />
-            </el-select>
-          </el-form-item>
-          <el-form-item class="obs-grid-full">
-            <el-checkbox v-model="form.abnormal" :disabled="saving">人工标记异常（服务端仍会按阈值重新判定）</el-checkbox>
-          </el-form-item>
           <el-form-item label="观察说明（可选）" class="obs-grid-full">
             <el-input v-model="form.note" type="textarea" :rows="2" maxlength="1000" placeholder="例如 患者诉畏寒，精神稍差" :disabled="saving" />
           </el-form-item>
@@ -118,11 +111,12 @@ import { listDoctorObservations, recordDoctorObservation } from '@/api/inpatient
 import {
   CLOSED_ENCOUNTER_STATUSES,
   OBSERVATION_CATEGORY_LABELS,
-  OBSERVATION_CODE_SUGGESTIONS,
   RISK_LEVEL_LABELS,
   RISK_LEVEL_TONES,
   formatDateTime,
   labelOf,
+  observationCodeOptions,
+  observationCodeSpec,
   parseJsonObject,
   toEpochMs
 } from '@/utils/caseAssistant'
@@ -182,15 +176,11 @@ const form = reactive({
   numeric_value: '',
   unit: '℃',
   measured_at: null,
-  abnormal: false,
-  risk_level: 'NONE',
   note: ''
 })
 
-const codeOptions = computed(() => {
-  const base = OBSERVATION_CODE_SUGGESTIONS.filter((item) => item.category === form.category)
-  return base.length ? base : OBSERVATION_CODE_SUGGESTIONS
-})
+// 仅展示当前分类的常用指标建议；无建议时由 allow-create 手动输入，不回退成全量建议。
+const codeOptions = computed(() => observationCodeOptions(form.category))
 
 function openCreate() {
   form.category = 'VITAL_SIGNS'
@@ -198,24 +188,22 @@ function openCreate() {
   form.numeric_value = ''
   form.unit = '℃'
   form.measured_at = new Date()
-  form.abnormal = false
-  form.risk_level = 'NONE'
   form.note = ''
   formError.value = ''
   createVisible.value = true
 }
 
 function onCategoryChange() {
-  const first = OBSERVATION_CODE_SUGGESTIONS.find((item) => item.category === form.category)
+  const first = observationCodeOptions(form.category)[0]
   form.code = first?.value || ''
   form.unit = first?.unit || ''
 }
 
 function onCodeChange(code) {
-  const spec = OBSERVATION_CODE_SUGGESTIONS.find((item) => item.value === code)
+  // 仅在当前分类内匹配建议项并同步单位/默认值，不反向改写医生已选分类。
+  const spec = observationCodeSpec(form.category, code)
   if (spec) {
     form.unit = spec.unit
-    form.category = spec.category
   }
 }
 
@@ -261,8 +249,9 @@ async function submitCreate() {
       has_numeric_value: hasNumeric,
       unit: form.unit.trim() || undefined,
       measured_at_ms: measured,
-      abnormal: form.abnormal,
-      risk_level: form.risk_level,
+      // 网关要求 risk_level 字段存在；固定提交中性值，由服务端 observationRisk 按阈值自动判定。
+      abnormal: false,
+      risk_level: 'NONE',
       data_json: JSON.stringify({ note: form.note.trim(), source: 'DOCTOR' })
     })
     createVisible.value = false

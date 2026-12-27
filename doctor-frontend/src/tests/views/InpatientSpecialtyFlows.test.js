@@ -116,7 +116,6 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
       data_json: JSON.stringify({
         request_kind: 'CONSULT',
         target_department: '心血管内科',
-        target_doctor_id: 'DOC_2',
         assigned_doctor_id: 'DOC_2',
         purpose: '协助评估胸痛',
         patient_summary: '胸痛 2 小时',
@@ -144,6 +143,7 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
       encounter_no: 'ENC_1'
     })
     expect(wrapper.text()).toContain('心血管内科')
+    expect(wrapper.text()).toContain('受邀医生 DOC_2')
     expect(wrapper.text()).toContain('协助评估胸痛')
     expect(wrapper.text()).not.toContain('胸部 CT 平扫')
 
@@ -373,6 +373,56 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     })
     expect(wrapper.text()).toContain('已确认')
     expect(api.listDoctorNotifications.mock.calls.length).toBeGreaterThanOrEqual(2)
+    wrapper.unmount()
+  })
+
+  it('医生通知来源类型显示中文标签，短页仍可尝试下一页', async () => {
+    const observationNotice = {
+      notification_id: 'NOTICE_OBS',
+      recipient_id: 'DOC_001',
+      recipient_role: 'DOCTOR',
+      ward_id: 'WARD_1',
+      encounter_no: 'ENC_1',
+      patient_id: 'P10001',
+      source_type: 'OBSERVATION',
+      source_id: 'OBS_1',
+      title: '异常观察结果: TEMPERATURE_C',
+      severity: 'HIGH',
+      status: 'ACKNOWLEDGED',
+      due_at_ms: 1700003600000,
+      data_json: '{}',
+      version: 2,
+      created_at_ms: 1700000000000,
+      acknowledged_at_ms: 1700000500000
+    }
+    const consultationNotice = {
+      ...observationNotice,
+      notification_id: 'NOTICE_CONS',
+      source_type: 'CONSULTATION',
+      source_id: 'IREC_CONS_1',
+      title: '会诊响应超时，请立即处理',
+      severity: 'CRITICAL',
+      status: 'OPEN'
+    }
+    api.listDoctorNotifications.mockImplementation(async ({ offset }) => ({
+      notifications: offset === 0 ? [observationNotice, consultationNotice] : []
+    }))
+    const wrapper = mountComponent(DoctorNotificationsView)
+    await flushPromises()
+    expect(wrapper.text()).toContain('病情观察')
+    expect(wrapper.text()).toContain('会诊')
+    expect(wrapper.text()).toContain('异常观察结果')
+    const nextButton = findButton(wrapper, '下一页')
+    expect(nextButton).toBeTruthy()
+    expect(nextButton.attributes('disabled')).toBeUndefined()
+    await nextButton.trigger('click')
+    await flushPromises()
+    expect(api.listDoctorNotifications).toHaveBeenLastCalledWith({
+      ward_id: undefined,
+      status: undefined,
+      limit: 20,
+      offset: 20
+    })
     wrapper.unmount()
   })
 })

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElDatePicker } from 'element-plus'
+import ElementPlus, { ElDatePicker, ElSelect } from 'element-plus'
 
 vi.mock('@/api/inpatient', async (importOriginal) => {
   const actual = await importOriginal()
@@ -262,6 +262,88 @@ describe('住院专科流程：手术、输血与抢救', () => {
     await flushPromises()
     expect(dialog.text()).toContain('请选择已确认的手术知情同意记录')
     expect(api.transitionDoctorRecord).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('手术安全核查存在多份已确认知情同意时不默认选中，必须显式核对选择', async () => {
+    const surgery = record({
+      record_id: 'IREC_SURG_MULTI',
+      status: 'PREPARED',
+      data_json: JSON.stringify({
+        request_kind: 'SURGERY',
+        procedure_name: '腹腔镜阑尾切除术',
+        procedure_code: 'APPENDECTOMY'
+      })
+    })
+    const consentA = record({
+      record_id: 'CONSENT_A',
+      resource_type: 'INFORMED_CONSENT',
+      status: 'CONFIRMED',
+      data_json: JSON.stringify({
+        consent_type: 'SURGERY',
+        procedure_code: 'APPENDECTOMY',
+        title: '阑尾切除知情同意'
+      })
+    })
+    const consentB = record({
+      record_id: 'CONSENT_B',
+      resource_type: 'INFORMED_CONSENT',
+      status: 'CONFIRMED',
+      data_json: JSON.stringify({
+        consent_type: 'SURGERY',
+        procedure_code: 'CHOLECYSTECTOMY',
+        title: '胆囊切除知情同意'
+      })
+    })
+    const check = record({
+      record_id: 'CHK_MULTI',
+      resource_type: 'SURGERY_SAFETY_CHECK',
+      status: 'PENDING',
+      source_type: 'CLINICAL_REQUEST',
+      source_id: 'IREC_SURG_MULTI',
+      data_json: '{}'
+    })
+    api.listDoctorRecords.mockImplementation(async ({ resource_type }) => {
+      if (resource_type === 'SURGERY_SAFETY_CHECK') return { records: [check] }
+      if (resource_type === 'INFORMED_CONSENT') return { records: [consentA, consentB] }
+      return { records: [] }
+    })
+    api.transitionDoctorRecord.mockResolvedValue({ record: { ...check, status: 'COMPLETED', version: 2 } })
+
+    const wrapper = mountComponent(ClinicalSurgerySafetyPanel, {
+      encounter,
+      surgeries: [surgery],
+      disabled: false
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('已确认手术知情同意 2 份')
+    await findButton(wrapper, '完成核查').trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, '完成手术安全核查')
+    expect(dialog.text()).toContain('多份已确认手术知情同意')
+    const consentOptionLabels = wrapper
+      .findAllComponents({ name: 'ElOption' })
+      .map((option) => String(option.props('label') || ''))
+    expect(consentOptionLabels.some((label) => label.includes('CONSENT_A') && label.includes('APPENDECTOMY'))).toBe(true)
+    expect(consentOptionLabels.some((label) => label.includes('CONSENT_B') && label.includes('CHOLECYSTECTOMY'))).toBe(true)
+    const consentSelect = dialog.findComponent(ElSelect)
+    expect(consentSelect.props('modelValue')).toBe('')
+
+    await checkAllCheckboxes(dialog)
+    await findFormInput(dialog, '独立第二执行者医生 ID（必填）').setValue('DOC_002')
+    await findFormInput(dialog, '核查原因（必填）').setValue('术前核对术式')
+    await findButton(dialog, '确认完成核查').trigger('click')
+    await flushPromises()
+    expect(dialog.text()).toContain('请选择已确认的手术知情同意记录')
+    expect(api.transitionDoctorRecord).not.toHaveBeenCalled()
+
+    consentSelect.vm.$emit('update:modelValue', 'CONSENT_B')
+    await flushPromises()
+    await findButton(dialog, '确认完成核查').trigger('click')
+    await flushPromises()
+    expect(api.transitionDoctorRecord).toHaveBeenCalledTimes(1)
+    const payload = api.transitionDoctorRecord.mock.calls[0][1]
+    expect(JSON.parse(payload.data_json).consent_record_id).toBe('CONSENT_B')
     wrapper.unmount()
   })
 

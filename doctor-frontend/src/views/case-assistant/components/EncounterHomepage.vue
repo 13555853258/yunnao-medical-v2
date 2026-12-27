@@ -15,7 +15,8 @@
       <div class="ca-hint">
         病案首页是归档门禁的一部分：未生成并确认首页时，住院周期不能归档。
       </div>
-      <el-button type="primary" :disabled="isArchived" @click="openRefreshDialog">从已确认住院数据生成病案首页</el-button>
+      <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}，不能生成病案首页。</div>
+      <el-button type="primary" :disabled="isReadOnly" @click="openRefreshDialog">从已确认住院数据生成病案首页</el-button>
     </div>
 
     <template v-else-if="homepage">
@@ -29,13 +30,13 @@
         </span>
       </div>
       <div class="ca-toolbar">
-        <el-button type="primary" plain :disabled="isArchived" @click="openEditDialog">编辑首页字段</el-button>
-        <el-button type="primary" plain :disabled="isArchived" @click="openConfirmDialog">确认主要诊断与出院诊断</el-button>
-        <el-button :disabled="isArchived" @click="openRefreshDialog">从已确认住院数据刷新首页</el-button>
+        <el-button type="primary" plain :disabled="isReadOnly" @click="openEditDialog">编辑首页字段</el-button>
+        <el-button type="primary" plain :disabled="isReadOnly" @click="openConfirmDialog">确认主要诊断与出院诊断</el-button>
+        <el-button :disabled="isReadOnly" @click="openRefreshDialog">从已确认住院数据刷新首页</el-button>
         <el-button :loading="loading" @click="loadHomepage">刷新显示</el-button>
       </div>
 
-      <div v-if="isArchived" class="ca-warn">住院病案已归档，病案首页只读，不能修改、刷新、确认诊断或维护 ICD 映射。</div>
+      <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}，不能修改、刷新、确认诊断或维护 ICD 映射。</div>
       <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
       <div class="ca-kv-grid">
@@ -66,7 +67,7 @@
 
       <EncounterHomepageIcd
         :encounter="encounter"
-        :archived="isArchived"
+        :archived="isReadOnly"
         :initial-diagnosis="homepage.primary_diagnosis || homepage.fields?.admission_diagnosis || ''"
       />
     </template>
@@ -75,7 +76,7 @@
       v-model="editVisible"
       :encounter="encounter"
       :homepage="homepage"
-      :archived="isArchived"
+      :archived="isReadOnly"
       @updated="homepage = $event"
       @reloaded="applyReloadedHomepage"
       @reload-failed="error = $event"
@@ -133,6 +134,8 @@ import {
   refreshHomepage
 } from '@/api/caseAssistant'
 import {
+  CLOSED_ENCOUNTER_STATUSES,
+  ENCOUNTER_STATUS_LABELS,
   HOMEPAGE_EDITABLE_FIELDS,
   HOMEPAGE_FIELD_LABELS,
   HOMEPAGE_FIELD_STATE_TONES,
@@ -170,7 +173,11 @@ const refreshVisible = ref(false)
 const refreshError = ref('')
 const refreshReason = ref('')
 
-const isArchived = computed(() => props.encounter?.status === 'ARCHIVED')
+const isReadOnly = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
+const readOnlyMessage = computed(() => {
+  if (props.encounter?.status === 'ARCHIVED') return '住院病案已归档，病案首页只读'
+  return `住院周期已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），病案首页只读`
+})
 
 function displayFieldValue(field) {
   const value = homepage.value?.fields?.[field]
@@ -219,7 +226,7 @@ async function loadHomepage() {
 }
 
 function openEditDialog() {
-  if (isArchived.value || !homepage.value) return
+  if (isReadOnly.value || !homepage.value) return
   editVisible.value = true
 }
 
@@ -229,7 +236,7 @@ function applyReloadedHomepage(next) {
 }
 
 function openConfirmDialog() {
-  if (isArchived.value || !homepage.value) return
+  if (isReadOnly.value || !homepage.value) return
   const existing = Array.isArray(homepage.value.diagnoses) ? homepage.value.diagnoses : []
   const primary = homepage.value.primary_diagnosis || existing[0] || homepage.value.fields?.admission_diagnosis || ''
   confirmForm.primary_diagnosis = primary
@@ -249,8 +256,8 @@ function parseDiagnoses(text) {
 
 async function submitConfirm() {
   if (confirming.value || !homepage.value) return
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，病案首页只读')
+  if (isReadOnly.value) {
+    ElMessage.warning(readOnlyMessage.value)
     return
   }
   const primary = confirmForm.primary_diagnosis.trim()
@@ -295,8 +302,8 @@ async function submitConfirm() {
 }
 
 function openRefreshDialog() {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，病案首页只读')
+  if (isReadOnly.value) {
+    ElMessage.warning(readOnlyMessage.value)
     return
   }
   refreshReason.value = ''
@@ -306,8 +313,8 @@ function openRefreshDialog() {
 
 async function submitRefresh() {
   if (refreshing.value) return
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，病案首页只读')
+  if (isReadOnly.value) {
+    ElMessage.warning(readOnlyMessage.value)
     return
   }
   const reason = refreshReason.value.trim()

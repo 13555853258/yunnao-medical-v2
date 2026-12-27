@@ -22,9 +22,6 @@
           <el-form-item label="评估时间（必填）" required>
             <el-date-picker v-model="form.measured_at" type="datetime" placeholder="选择时间" style="width: 100%" :disabled="submitting" />
           </el-form-item>
-          <el-form-item label="评估说明（可选）" class="rs-grid-full">
-            <el-input v-model="form.note" type="textarea" :rows="2" maxlength="1000" :disabled="submitting" />
-          </el-form-item>
         </div>
         <div class="rs-answers">
           <div class="rs-answers-head">
@@ -171,7 +168,6 @@ const form = reactive({
   scale_type: 'BRADEN',
   scale_version: 'DEMO_CASE_V1',
   measured_at: new Date(),
-  note: '',
   answers: [blankAnswer()]
 })
 
@@ -224,7 +220,6 @@ async function submitCreate() {
     }
     answers[key] = Number(rawValue)
   }
-  if (form.note.trim()) answers.note = form.note.trim()
   submitting.value = true
   try {
     const data = await calculateDoctorRiskScale({

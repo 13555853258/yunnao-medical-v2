@@ -122,7 +122,7 @@
 
       <el-tab-pane label="等待队列 / 清洁 / 占用历史" name="beds">
         <div class="ca-card">
-          <BedOperationsPanel :wards="wards" :beds="beds" />
+          <BedOperationsPanel :wards="wards" :beds="beds" @refresh-facility="loadFacility" />
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -132,6 +132,7 @@
       :form="createForm"
       :wards="wards"
       :beds="beds"
+      :patient-gender="createPatientGender"
       :creating="creating"
       :error="createError"
       @ward-change="onWardChange($event, wards)"
@@ -158,7 +159,7 @@
       :wards="wards"
       @submit-reserve="handleReserve"
       @submit-admit="handleAdmit"
-      @submit-cancel="submitCancel"
+      @submit-cancel="handleCancel"
     />
   </div>
 </template>
@@ -172,6 +173,7 @@ import {
   PRE_ADMISSION_STATUS_LABELS,
   PRE_ADMISSION_STATUS_TONES,
   PRIORITY_LABELS,
+  bedAllowedForPatient,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
@@ -206,6 +208,7 @@ const {
   creating,
   createError,
   createForm,
+  createPatientGender,
   openCreate,
   onWardChange,
   submitCreate,
@@ -214,6 +217,7 @@ const {
   reserveError,
   reserveTarget,
   reserveForm,
+  reservePatientGender,
   openReserve,
   submitReserve,
   admitVisible,
@@ -241,7 +245,10 @@ const {
 const reserveBeds = computed(() => {
   if (!reserveTarget.value) return []
   return beds.value.filter(
-    (bed) => bed.ward_id === reserveTarget.value.preferred_ward_id && bed.status === 'AVAILABLE'
+    (bed) =>
+      bed.ward_id === reserveTarget.value.preferred_ward_id &&
+      bed.status === 'AVAILABLE' &&
+      bedAllowedForPatient(bed, reservePatientGender.value)
   )
 })
 
@@ -299,6 +306,13 @@ async function handleReserve() {
 async function handleAdmit() {
   await submitAdmit()
   await loadFacility()
+}
+
+async function handleCancel() {
+  const wasVisible = cancelVisible.value
+  const result = await submitCancel()
+  if (result || (wasVisible && !cancelVisible.value)) await loadFacility()
+  return result
 }
 
 onMounted(async () => {

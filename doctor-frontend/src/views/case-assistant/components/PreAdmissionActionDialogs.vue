@@ -26,7 +26,7 @@
           />
         </el-select>
         <div v-if="reserveBeds.length === 0" class="ca-meta" style="margin-top: 4px">
-          目标病区当前没有空闲床位，请先在“床位运营”中完成清洁任务或更换病区。
+          目标病区当前没有符合患者性别的空闲床位，请先在“床位运营”中完成清洁任务或更换病区。
         </div>
       </el-form-item>
       <el-form-item label="预留过期时间（可选，留空默认 24 小时，最长 7 天）">
@@ -69,9 +69,17 @@
           <el-input v-model="admitForm.responsible_nursing_resource" maxlength="128" placeholder="例如 病区责任护士组" :disabled="admitting" />
         </el-form-item>
         <el-form-item label="护理级别（必填）" required>
-          <el-select v-model="admitForm.nursing_level" filterable allow-create default-first-option style="width: 100%" :disabled="admitting">
-            <el-option v-for="item in NURSING_LEVEL_OPTIONS" :key="item" :label="item" :value="item" />
+          <el-select v-model="admitForm.nursing_level" filterable default-first-option style="width: 100%" :disabled="admitting">
+            <el-option
+              v-for="code in NURSING_LEVEL_CODES"
+              :key="code"
+              :label="NURSING_LEVEL_LABELS[code] || code"
+              :value="code"
+            />
           </el-select>
+          <div class="ca-meta" style="margin-top: 4px">
+            护理级别提交枚举码，须属于病区已发布生效服务标准支持的护理等级；显示为中文标签。
+          </div>
         </el-form-item>
         <el-form-item label="病情等级（必填）" required>
           <el-select v-model="admitForm.condition_level" filterable allow-create default-first-option style="width: 100%" :disabled="admitting">
@@ -126,7 +134,8 @@
 import {
   CONDITION_LEVEL_OPTIONS,
   GENDER_LABELS_MAP,
-  NURSING_LEVEL_OPTIONS,
+  NURSING_LEVEL_CODES,
+  NURSING_LEVEL_LABELS,
   labelOf
 } from '@/utils/caseAssistant'
 

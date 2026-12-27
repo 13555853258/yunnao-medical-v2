@@ -103,11 +103,18 @@ function fillDemo() {
   Object.assign(form, { username: 'doc_zhang', password: '123456' })
 }
 
+const CASE_ASSISTANT_NEXT_PATTERN =
+  /^\/case-assistant\/(?:cases|admissions|encounters|agent-tasks|notifications|archives|statistics)(?:\/|\?|#|$)/
+
 function resolveNext() {
   const next = route.query.next
   if (
     typeof next === 'string' &&
-    /^\/case-assistant\/(?:cases|encounters|archives|statistics)(?:\/|\?|$)/.test(next)
+    CASE_ASSISTANT_NEXT_PATTERN.test(next) &&
+    !next.includes('\\') &&
+    !next.includes('\r') &&
+    !next.includes('\n') &&
+    !next.split(/[?#]/, 1)[0].split('/').includes('..')
   ) {
     return next
   }

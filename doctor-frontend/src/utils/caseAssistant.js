@@ -78,8 +78,6 @@ export const ENCOUNTER_STATUS_TONES = {
   LEFT_AGAINST_ADVICE: 'warning'
 }
 
-export const TERMINAL_ENCOUNTER_STATUSES = ['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']
-
 export const BED_STATUS_LABELS = {
   AVAILABLE: '空闲',
   RESERVED: '已预留',
@@ -146,6 +144,8 @@ export const EXPORT_STATUS_TONES = {
   FAILED: 'danger'
 }
 
+
+export const INPATIENT_PRIORITY_OPTIONS = ['NORMAL', 'URGENT', 'EMERGENT', 'RESCUE']
 
 export const PRIORITY_LABELS = {
   NORMAL: '普通',
@@ -346,6 +346,8 @@ export const INPATIENT_RECORD_TYPE_LABELS = {
   SURGERY_SAFETY_CHECK: '手术安全核查',
   BLOOD_PRODUCT_CHECK: '输血核对',
   CLINICAL_REQUEST: '临床申请',
+  OBSERVATION: '病情观察',
+  CONSULTATION: '会诊',
   SPECIMEN: '标本',
   CRITICAL_VALUE: '危急值',
   SAFETY_EVENT: '安全事件',
@@ -524,22 +526,19 @@ export const INPATIENT_RECORD_ACTIONS = {
     EXECUTING: ['COMPLETE', 'STOP'],
     RETURNED: ['RESUBMIT']
   },
+  // 通用临床申请（LAB / IMAGING 等）动作；会诊、手术、输血由专科面板专用接口推进，不在此映射。
   CLINICAL_REQUEST: {
-    REQUESTED: ['ASSIGN', 'ACCEPT', 'REJECT', 'CANCEL', 'SCHEDULE', 'CROSSMATCH'],
-    ACCEPTED: ['START', 'CANCEL'],
-    IN_PROGRESS: ['REPORT', 'CANCEL'],
-    REPORTED: ['CLOSE', 'SECOND_REVIEW'],
+    REQUESTED: ['ASSIGN', 'ACCEPT', 'REJECT', 'CANCEL', 'SCHEDULE'],
+    ACCEPTED: ['START', 'RETURN', 'CANCEL'],
+    IN_PROGRESS: ['REPORT', 'RETURN', 'CANCEL'],
+    REPORTED: ['RETURN', 'SECOND_REVIEW', 'CLOSE'],
     REVIEWED: ['CLOSE'],
+    REJECTED: ['RETURN'],
+    RETURNED: ['RETURN'],
     SCHEDULED: ['PREPARE', 'POSTPONE', 'CANCEL'],
     PREPARED: ['START', 'POSTPONE', 'CANCEL'],
     POSTPONED: ['SCHEDULE', 'CANCEL'],
-    COMPLETED: ['CLOSE', 'TO_RECOVERY'],
-    IN_RECOVERY: ['RETURN_WARD'],
-    POSTOP_WARD: ['CLOSE'],
-    CROSSMATCHED: ['ISSUE', 'CANCEL'],
-    ISSUED: ['START', 'CANCEL'],
-    TRANSFUSING: ['COMPLETE', 'DISCARD', 'REACTION'],
-    REACTION_REPORTED: ['COMPLETE']
+    COMPLETED: ['CLOSE']
   },
   PATIENT_SERVICE: {
     DRAFT: ['PUBLISH'],
@@ -558,9 +557,6 @@ export const INPATIENT_RECORD_ACTIONS = {
   TRANSFER: {
     REQUESTED: ['ACCEPT', 'CANCEL'],
     ACCEPTED: ['COMPLETE']
-  },
-  DISCHARGE_APPLICATION: {
-    REQUESTED: ['CANCEL', 'CONFIRM']
   }
 }
 
@@ -590,7 +586,9 @@ export const CONSULTATION_ACTIONS = {
   ACCEPTED: ['START', 'RETURN', 'CANCEL'],
   IN_PROGRESS: ['REPORT', 'RETURN', 'CANCEL'],
   REPORTED: ['CLOSE', 'RETURN'],
-  RETURNED: ['RETURN', 'ASSIGN']
+  REJECTED: ['RETURN'],
+  RETURNED: ['RETURN', 'ASSIGN'],
+  REVIEWED: ['CLOSE']
 }
 
 export const CONSULTATION_ACTION_LABELS = {
@@ -609,7 +607,8 @@ export const SURGERY_ACTIONS = {
   SCHEDULED: ['PREPARE', 'POSTPONE', 'CANCEL'],
   PREPARED: ['START', 'POSTPONE', 'CANCEL'],
   POSTPONED: ['SCHEDULE', 'CANCEL'],
-  IN_PROGRESS: ['COMPLETE'],
+  // 后端 nextRecordStatus 尚未提供 IN_PROGRESS -> COMPLETED 映射，暂不向医生暴露 COMPLETE 动作。
+  IN_PROGRESS: [],
   COMPLETED: ['TO_RECOVERY'],
   IN_RECOVERY: ['RETURN_WARD'],
   POSTOP_WARD: ['CLOSE']
@@ -634,7 +633,8 @@ export const TRANSFUSION_ACTIONS = {
   CROSSMATCHED: ['ISSUE', 'RETURN', 'CANCEL'],
   ISSUED: ['START', 'RETURN', 'CANCEL'],
   TRANSFUSING: ['COMPLETE', 'DISCARD', 'REACTION'],
-  REACTION_REPORTED: ['COMPLETE']
+  REACTION_REPORTED: ['COMPLETE'],
+  RETURNED: ['RETURN']
 }
 
 export const TRANSFUSION_ACTION_LABELS = {
@@ -722,6 +722,18 @@ export const OBSERVATION_CODE_SUGGESTIONS = [
   { value: 'STOOL_OUTPUT', label: '排便量（ml）', unit: 'ml', category: 'OUTPUT' }
 ]
 
+// 观察指标建议仅按当前分类过滤；没有建议时由医生手动输入代码（allow-create），不跨分类回退。
+export function observationCodeOptions(category) {
+  return OBSERVATION_CODE_SUGGESTIONS.filter((item) => item.category === category)
+}
+
+// 仅在所选分类内匹配建议项，用于同步单位/默认值，不反向修改医生已选分类。
+export function observationCodeSpec(category, code) {
+  return OBSERVATION_CODE_SUGGESTIONS.find(
+    (item) => item.category === category && item.value === String(code ?? '').trim()
+  ) || null
+}
+
 export const CARE_DEVICE_TYPE_LABELS = {
   CONSTRAINT: '约束具',
   URINARY_CATHETER: '导尿管',
@@ -756,6 +768,12 @@ export const CLINICAL_REQUEST_KINDS = [
   { value: 'SURGERY', label: '手术' },
   { value: 'TRANSFUSION', label: '输血' }
 ]
+
+// 通用临床记录入口仅允许创建/选择 LAB、IMAGING；手术、输血等需由专科面板专用接口创建（携带专科必填字段）。
+export const GENERAL_CLINICAL_REQUEST_KIND_VALUES = ['LAB', 'IMAGING']
+export const GENERAL_CLINICAL_REQUEST_KINDS = CLINICAL_REQUEST_KINDS.filter((item) =>
+  GENERAL_CLINICAL_REQUEST_KIND_VALUES.includes(item.value)
+)
 
 export const INFORMED_CONSENT_TYPES = [
   { value: 'EXAM', label: '检查知情同意' },
@@ -1062,6 +1080,17 @@ export function needsPatientGenderNormalization(value) {
   return Boolean(normalized) && raw.toUpperCase() !== normalized
 }
 
+// 床位性别限制与后端 genderAllowed 保持一致：ANY/空 不限制；MALE/FEMALE 仅允许对应性别患者。
+export function bedAllowedForPatient(bed, gender) {
+  const rawAllowed = String(bed?.allowed_gender ?? '').trim()
+  if (!rawAllowed) return true
+  const allowed = rawAllowed.toUpperCase() === 'ANY' ? 'ANY' : normalizePatientGender(rawAllowed)
+  if (allowed === 'ANY') return true
+  if (!allowed) return false
+  const normalizedGender = normalizePatientGender(gender)
+  return ['MALE', 'FEMALE'].includes(normalizedGender) && allowed === normalizedGender
+}
+
 /**
  * 病案字段展示：空值必须结合 field_states 解释，不能把“来源未提供/读取失败”显示为“无”。
  */
@@ -1282,6 +1311,12 @@ export function formatInpatientRecordData(record) {
 }
 
 export function recordActionOptions(record) {
+  if (!record) return []
+  // CLINICAL_REQUEST 仅通用类型（LAB / IMAGING）走通用状态机；会诊/手术/输血由专科面板专用接口处理。
+  if (record.resource_type === 'CLINICAL_REQUEST') {
+    const kind = String(recordDataOf(record).request_kind || '').toUpperCase()
+    if (!GENERAL_CLINICAL_REQUEST_KIND_VALUES.includes(kind)) return []
+  }
   const map = INPATIENT_RECORD_ACTIONS[record?.resource_type] || {}
   return map[record?.status] || []
 }
@@ -1448,7 +1483,7 @@ const BACKEND_MESSAGE_MAP = {
   'duplicate changed field': '变更字段重复',
   'invalid field state': '字段状态不合法',
   'available field is empty': '标记为“已提供”的字段不能为空',
-  'only list fields support KNOWN_NONE': '只有过敏史、慢病史等列表字段可以标记为“明确为无”',
+  'only list fields support known_none': '只有过敏史、慢病史等列表字段可以标记为“明确为无”',
   'invalid age': '年龄不合法（应为 1-150 岁）',
   'profile is required': '缺少病案资料',
   'history field too long': '病史字段过长（最多 4000 字）',
@@ -1633,12 +1668,11 @@ const BACKEND_MESSAGE_MAP = {
   'closed encounter cannot change nursing level': '住院周期已关闭，不能切换护理等级',
   'nursing level effective time must advance': '护理等级生效时间必须晚于上一等级',
   'nursing level must use the versioned nursing-level workflow': '护理等级必须使用护理等级切换流程',
+  'ward has no effective service standard': '病区尚未发布生效的住院服务标准，请先在管理端发布病区标准后再确认入院',
   'ward standard does not support this nursing level': '当前病区标准不支持该护理等级',
   'invalid nursing level request': '护理等级请求参数有误',
   'unsupported care level': '不支持的护理等级',
   'invalid attending doctor change': '主管医生交接参数有误',
-  'invalid doctor patient grant': '医生-患者授权参数有误',
-  'invalid doctor ward assignment': '医生-病区授权参数有误',
 
   // 住院临床工作流
   'invalid inpatient record': '住院临床记录参数有误',
@@ -1664,7 +1698,7 @@ const BACKEND_MESSAGE_MAP = {
   'pharmacy stock is insufficient': '药房库存不足，无法开具该药品医嘱',
   'medication order requires an active encounter': '只有在院住院周期才能开具药品医嘱',
   'clinical request has no encounter': '临床申请必须关联住院周期',
-  'consent data must be a JSON object': '知情同意数据必须是 JSON 对象',
+  'consent data must be a json object': '知情同意数据必须是 JSON 对象',
   'informed consent requires type, title, statement, risks, alternatives and procedure': '知情同意必须填写类型、标题、告知内容、风险、替代方案及操作编码',
   'at least one participating doctor must review': '至少需要一名参与医生复核',
   'invalid early warning score request': '早期预警评分请求参数有误',
@@ -1684,7 +1718,7 @@ const BACKEND_MESSAGE_MAP = {
   'invalid care plan completion': '护理计划完成参数有误',
   'invalid patient education': '健康教育记录参数有误',
   'invalid risk scale request': '风险量表请求参数有误',
-  'risk answers must be a non-empty JSON object': '风险量表答案必须是非空 JSON 对象',
+  'risk answers must be a non-empty json object': '风险量表答案必须是非空 JSON 对象',
   'risk answers must contain integer scores': '风险量表答案必须包含整数分值',
   'configured risk scale version was not found': '未找到该量表版本对应的已发布规则；如未配置自定义规则，请使用内置版本 DEMO_CASE_V1',
   'braden item score must be 1..4': 'Braden 压疮量表每个条目分值必须在 1–4 之间',
@@ -1706,7 +1740,7 @@ const BACKEND_MESSAGE_MAP = {
   'archived encounter cannot accept new results': '住院周期已归档，不能发布新的临床结果',
   'invalid patient response': '患者确认响应参数有误',
   'invalid patient request': '患者请求参数有误',
-  'patient request data must be a JSON object': '患者请求数据必须是 JSON 对象',
+  'patient request data must be a json object': '患者请求数据必须是 JSON 对象',
   'invalid inpatient record type': '不支持的住院记录类型',
   'inpatient price and financial records are owned by billing': '费用与结算记录由住院计费流程维护，不能通过临床记录接口创建或转换',
   'charge requires a positive amount and traceable source': '费用记录必须关联可追溯来源及正数金额',
@@ -1753,8 +1787,8 @@ const BACKEND_MESSAGE_MAP = {
   'reaction description and immediate action are required': '上报输血反应必须填写反应描述及立即处理措施',
   'discard requires disposition and a positive blood volume': '废弃/退回血袋必须填写处置方式及大于 0 的容量',
   'invalid transfusion process observation': '输血过程观察参数有误',
-  'transfusion vital signs must be a non-empty JSON object': '输血过程必须填写非空的生命体征 JSON 对象',
-  'vital signs must be valid JSON': '生命体征必须是合法 JSON 对象',
+  'transfusion vital signs must be a non-empty json object': '输血过程必须填写非空的生命体征 JSON 对象',
+  'vital signs must be valid json': '生命体征必须是合法 JSON 对象',
   'transfusion process storage is not configured': '输血过程存储未配置',
   'close disposition is required': '关闭记录必须填写处置结果（disposition）',
   'notification/risk evidence is required': '必须填写通知/风险告知证据',
@@ -1764,17 +1798,17 @@ const BACKEND_MESSAGE_MAP = {
   'rescue is not in progress': '抢救当前不在进行中，不能继续操作',
   'rescue version conflict': '抢救记录版本已变化，请刷新后重试',
   'rescue cannot end before it started': '抢救结束时间不能早于开始时间',
-  'rescue content must be valid JSON': '抢救经过内容必须是合法 JSON 对象',
+  'rescue content must be valid json': '抢救经过内容必须是合法 JSON 对象',
   'record is not a rescue': '该记录不是抢救记录',
   'invalid verbal order': '口头/代录医嘱参数有误',
   'verbal order is not pending confirmation': '口头/代录医嘱当前不在待确认状态',
   'invalid order-set template': '医嘱套餐模板参数有误',
   'order-set template is not published': '医嘱套餐模板未发布或不可用',
   'invalid order-set template payload': '医嘱套餐模板内容无效',
-  'order_data string must be valid JSON': '医嘱套餐条目的 order_data 必须是合法 JSON',
+  'order_data string must be valid json': '医嘱套餐条目的 order_data 必须是合法 JSON',
   'invalid order-set item priority': '医嘱套餐条目优先级不合法',
   'record batch storage is not configured': '住院记录批处理存储未配置',
-  'medication reconciliation items must be a non-empty JSON array': '用药重整必须至少包含一条核对药品',
+  'medication reconciliation items must be a non-empty json array': '用药重整必须至少包含一条核对药品',
   'each medication reconciliation item requires drug_name, source and decision': '每条用药重整记录必须填写药品名称、来源和处置决定',
   'each medication reconciliation item requires continue boolean': '每条用药重整记录必须明确是否继续使用',
   'notification version conflict': '通知版本已变化，请刷新后重试',
@@ -1796,7 +1830,24 @@ const BACKEND_MESSAGE_MAP = {
   'surgery safety checklist requires a confirmed informed consent record': '手术安全核查需要已确认的手术知情同意',
   'surgery requires a completed independent safety checklist': '手术开始前必须完成独立双人手术安全核查',
   'transfusion requires a completed independent blood product check': '输血开始前必须完成独立双人输血核对',
-  'inpatient price and financial records are owned by billing; use the inpatient billing commands': '住院费用与结算由计费流程维护'
+  'inpatient price and financial records are owned by billing; use the inpatient billing commands': '住院费用与结算由计费流程维护',
+  'safety check must bind to a clinical request': '安全核查必须绑定到临床申请',
+  'safety check request binding is invalid': '安全核查绑定的临床申请无效（须为同住院周期的对应临床申请）',
+  'safety check type does not match clinical request': '安全核查类型与绑定的临床申请不一致',
+  'surgery stage action does not match the clinical request': '该手术阶段操作不适用于当前临床申请类型',
+  'transfusion action does not match the clinical request': '该输血操作不适用于当前临床申请类型',
+  'transfusion discard requires disposition and volume': '废弃/退回血袋必须填写处置方式及大于 0 的容量',
+  'imaging second review requires reviewer, actual review time and result': '影像二次复核必须填写复核医生、实际复核时间与复核结果',
+  'medication administration requires completed pharmacy dispense': '给药执行前必须完成药房配发',
+  'patient identity verification is required': '给药执行前必须确认患者身份',
+  'medication administration must bind to a medication order': '给药执行必须绑定药品医嘱',
+  'medication administration order binding is invalid': '给药执行绑定的药品医嘱无效',
+  'rescue must use the dedicated start, append and completion commands': '抢救记录必须使用专用的启动、补录与结束复核操作',
+  'mdt must use the dedicated team, opinion and close commands': 'MDT 必须使用专用的创建、意见与关闭操作',
+  'invalid incident occurrence/discovery time': '事件发生/发现时间不合法',
+  'transition data must be a json object': '状态转换补充数据必须是 JSON 对象',
+  'related record does not belong to encounter': '关联记录不属于当前住院周期',
+  'medication order data must be a json object': '药品医嘱数据必须是 JSON 对象'
 }
 
 const BACKEND_MESSAGE_PREFIXES = [

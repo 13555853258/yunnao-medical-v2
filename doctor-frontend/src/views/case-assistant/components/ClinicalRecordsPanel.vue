@@ -1,7 +1,10 @@
 <template>
   <div>
+    <div v-if="isClosed" class="ca-warn">
+      住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter?.status) }}），临床记录只读，不能新建记录或执行状态转换。
+    </div>
     <div class="ca-hint">
-      医嘱、药品医嘱、临床申请、知情同意与患者确认项由医生在此创建和推进；费用、结算与出院申请不在此入口维护。
+      医嘱、药品医嘱、通用临床申请（仅检验/影像）、知情同意与患者确认项由医生在此创建和推进；会诊、手术、输血由专科面板专用入口维护，出院申请见专用出院弹窗，费用与结算不在此入口维护。
       修改类操作使用最新版本号，遇到 40901 不会覆盖重试。
     </div>
 
@@ -69,6 +72,7 @@
             size="small"
             type="primary"
             link
+            :disabled="isClosed"
             @click="openTransition(row)"
           >状态转换</el-button>
           <span v-else class="ca-meta">当前无可用操作</span>
@@ -135,6 +139,7 @@
 import { computed, onMounted, ref } from 'vue'
 import {
   CLOSED_ENCOUNTER_STATUSES,
+  ENCOUNTER_STATUS_LABELS,
   INPATIENT_RECORD_STATUS_LABELS,
   INPATIENT_RECORD_STATUS_TONES,
   INPATIENT_RECORD_TRANSITION_LABELS,

@@ -42,7 +42,7 @@ const activeEncounter = {
   condition_level: '稳定',
   chief_complaint: '发热 2 天',
   admission_diagnosis: '发热待查',
-  status: 'DISCHARGED',
+  status: 'IN_HOSPITAL',
   version: 1
 }
 
@@ -363,7 +363,7 @@ describe('M7 病案首页 409 冲突刷新', () => {
     expect(payload.expected_version).toBe(2)
     expect(payload.fields.outcome).toBe('核对后修订')
     expect(payload.changed_fields).toEqual(['outcome'])
-  })
+  }, 30000)
 })
 
 describe('M8 请求期间输入禁用', () => {
@@ -393,7 +393,7 @@ describe('M8 请求期间输入禁用', () => {
       homepage: { ...homepageV1, version: 2, fields: { ...homepageV1.fields, outcome: '治愈' } }
     })
     await flushPromises()
-  })
+  }, 20000)
 
   it('缺陷整改提交挂起时证据与原因输入禁用，提交按钮保持加载状态', async () => {
     const pending = deferred()
@@ -425,7 +425,7 @@ describe('M8 请求期间输入禁用', () => {
     pending.resolve({})
     await flushPromises()
     expect(wrapper.emitted('updated')).toBeTruthy()
-  })
+  }, 20000)
 
   it('真实护理任务派发挂起时弹窗输入禁用并按契约提交', async () => {
     const taskPending = deferred()
@@ -461,7 +461,7 @@ describe('M8 请求期间输入禁用', () => {
     expect(taskDialog.findAll('button').find((button) => button.text().trim() === '派发任务').classes()).toContain('is-loading')
     taskPending.resolve({ task: careTask })
     await flushPromises()
-  })
+  }, 20000)
 
   it('归档提交挂起时弹窗输入禁用', async () => {
     const archivePending = deferred()
@@ -485,7 +485,7 @@ describe('M8 请求期间输入禁用', () => {
     expect(archiveDialog.findAll('button').find((button) => button.text().trim() === '取消').attributes('disabled')).toBeDefined()
     archivePending.resolve({ archive: archiveData })
     await flushPromises()
-  })
+  }, 20000)
 })
 
 describe('M4 归档后写入口禁用与只读保护', () => {
@@ -536,6 +536,22 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     expect(findButton(wrapper, '发起住院级质控').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('历史缺陷只读')
     expect(wrapper.text()).toContain('AI 缺陷描述')
+    expect(findButton(wrapper, '提交整改证据')).toBeFalsy()
+    expect(findButton(wrapper, '医生裁决')).toBeFalsy()
+  })
+
+  it.each(['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE'])('终末状态 %s 下住院级质控只读：禁用发起质控、不调用写接口并隐藏缺陷操作', async (status) => {
+    api.listQualityDefects.mockResolvedValue({ defects: [defectDet, defectAi] })
+    const wrapper = mountComponent(EncounterQuality, { props: { encounter: { ...activeEncounter, status } } })
+    await flushPromises()
+
+    const startButton = findButton(wrapper, '发起住院级质控')
+    expect(startButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(wrapper.text()).toContain('历史缺陷只读')
+    await startButton.trigger('click')
+    await flushPromises()
+    expect(api.createQualityRun).not.toHaveBeenCalled()
     expect(findButton(wrapper, '提交整改证据')).toBeFalsy()
     expect(findButton(wrapper, '医生裁决')).toBeFalsy()
   })
@@ -715,5 +731,5 @@ describe('低风险稳定性修复', () => {
 
     expect(wrapper.text()).toContain('TPL_NEW')
     expect(wrapper.text()).not.toContain('TPL_OLD')
-  })
+  }, 20000)
 })

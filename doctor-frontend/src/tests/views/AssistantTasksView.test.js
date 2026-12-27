@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElDatePicker } from 'element-plus'
 
 vi.mock('@/api/agentTasks', () => ({
   listAgentCapabilities: vi.fn(),
@@ -11,6 +11,7 @@ vi.mock('@/api/agentTasks', () => ({
 }))
 
 import * as api from '@/api/agentTasks'
+import { doctorTokenKey } from '@/api/caseAssistantGateway'
 import AssistantTasksView from '@/views/case-assistant/AssistantTasksView.vue'
 import AssistantTaskCreateDialog from '@/views/case-assistant/components/AssistantTaskCreateDialog.vue'
 
@@ -182,6 +183,41 @@ describe('病历助手智能体任务页面', () => {
     expect(detailDialog.findAll('button').some((button) => button.text().trim() === '停止任务')).toBe(false)
     expect(api.listAgentTasks.mock.calls.length).toBeGreaterThanOrEqual(2)
     wrapper.unmount()
+  })
+
+  it('过期时间选择过去时间时在弹窗内报错且不调用创建接口、不清除登录令牌', async () => {
+    sessionStorage.clear()
+    sessionStorage.setItem(doctorTokenKey, 'doctor-token')
+    const wrapper = mount(AssistantTaskCreateDialog, {
+      props: { modelValue: true, capabilities },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    const datePicker = wrapper.findComponent(ElDatePicker)
+    expect(datePicker.exists()).toBe(true)
+    const disabledDate = datePicker.props('disabledDate')
+    expect(typeof disabledDate).toBe('function')
+    const yesterday = new Date()
+    yesterday.setDate(yesterday.getDate() - 1)
+    const today = new Date()
+    today.setHours(0, 1, 0, 0)
+    expect(disabledDate(yesterday)).toBe(true)
+    expect(disabledDate(today)).toBe(false)
+
+    await findFormInput(wrapper, '患者 ID（除保存草稿外必填）').setValue('P10001')
+    await findFormInput(wrapper, '住院周期号（必填）').setValue('ENC_1')
+    await findFormInput(wrapper, '任务目标（必填，最多 2000 字）').setValue('汇总患者住院临床资料')
+    datePicker.vm.$emit('update:modelValue', new Date(Date.now() - 60_000))
+    await flushPromises()
+    await findButton(wrapper, '创建任务').trigger('click')
+    await flushPromises()
+
+    expect(api.createAgentTask).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('任务过期时间必须晚于当前时间')
+    expect(wrapper.text()).not.toContain('登录已过期')
+    expect(sessionStorage.getItem(doctorTokenKey)).toBe('doctor-token')
+    wrapper.unmount()
+    sessionStorage.clear()
   })
 
   it('能力未启用时创建按钮禁用且不调用接口', async () => {

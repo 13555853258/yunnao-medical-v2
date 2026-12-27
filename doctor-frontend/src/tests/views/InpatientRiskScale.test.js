@@ -156,6 +156,27 @@ describe('住院风险量表评估', () => {
     wrapper.unmount()
   })
 
+  it('评估表单已移除无效的评估说明，answers_json 仅包含整数条目且无 note', async () => {
+    const wrapper = mountComponent(ClinicalRiskScalePanel, { encounter })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('评估说明')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    const row = wrapper.findAll('.rs-answer-row')[0]
+    const inputs = row.findAll('input')
+    await inputs[0].setValue('sensory_perception')
+    await inputs[1].setValue('4')
+    await findButton(wrapper, '提交量表评估').trigger('click')
+    await flushPromises()
+    expect(api.calculateDoctorRiskScale).toHaveBeenCalledTimes(1)
+    const payload = api.calculateDoctorRiskScale.mock.calls[0][0]
+    const answers = JSON.parse(payload.answers_json)
+    expect(answers).toEqual({ sensory_perception: 4 })
+    expect(answers).not.toHaveProperty('note')
+    expect(Object.keys(answers)).not.toContain('note')
+    expect(Object.values(answers).every((value) => Number.isInteger(value))).toBe(true)
+    wrapper.unmount()
+  })
+
   it('非整数条目分值不会提交', async () => {
     const wrapper = mountComponent(ClinicalRiskScalePanel, { encounter })
     await flushPromises()

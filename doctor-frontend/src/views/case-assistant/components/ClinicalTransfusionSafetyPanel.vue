@@ -2,13 +2,16 @@
   <div class="blood-safety">
     <div class="ca-section-title">输血核对（独立双人）</div>
     <div class="ca-hint">
-      输血核对（BLOOD_PRODUCT_CHECK）绑定到输血申请；完成核对必须由独立第二执行者操作，并填写与发血一致的血袋编号。
-      开始输注前服务端会校验已完成核对记录与血袋号一致。
+      输血核对（BLOOD_PRODUCT_CHECK）仅可绑定已发血（ISSUED）且已填写血袋编号的输血申请；完成核对必须由独立第二执行者操作，
+      血袋编号锁定为绑定申请发血记录中的血袋编号。开始输注前服务端会校验已完成核对记录与血袋号一致。
     </div>
     <div class="ca-toolbar">
-      <el-button size="small" type="primary" :disabled="disabled || transfusions.length === 0" @click="openCreate">登记输血核对</el-button>
+      <el-button size="small" type="primary" :disabled="disabled || selectableTransfusions.length === 0" @click="openCreate">登记输血核对</el-button>
       <el-button size="small" :loading="checksLoading" @click="loadChecks">刷新</el-button>
       <span class="ca-meta">核对记录 {{ visibleChecks.length }} 条</span>
+    </div>
+    <div v-if="selectableTransfusions.length === 0" class="ca-meta">
+      当前暂无可登记核对的输血申请：请先完成输血申请发血并取得血袋编号（状态需为 ISSUED 且已填写 blood_bag_no）。
     </div>
     <div v-if="checksError" class="ca-error" role="alert">{{ checksError }}</div>
     <el-table v-loading="checksLoading" :data="visibleChecks" empty-text="暂无输血核对记录">
@@ -83,11 +86,17 @@
       <div v-if="completeTarget" class="ca-dialog-tip">
         核对单 <span class="ca-mono">{{ completeTarget.record_id }}</span> · 绑定输血申请 {{ transfusionLabel(completeTarget.source_id) }} · v{{ completeTarget.version }}
       </div>
-      <div class="ca-dialog-tip">血袋号必须与发血记录一致，否则开始输注时服务端会判定核对失败。</div>
+      <div class="ca-dialog-tip">血袋号锁定为绑定输血申请的发血记录，不能手工改写；不一致时开始输注会被服务端判定核对失败。</div>
+      <div v-if="completeBagIssue" class="ca-warn">{{ completeBagIssue }}</div>
       <div v-if="completeError" class="ca-dialog-error" role="alert">{{ completeError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitComplete">
-        <el-form-item label="血袋编号（必填，需与发血一致）" required>
-          <el-input v-model="completeForm.blood_bag_no" maxlength="128" placeholder="例如 BB-20261227-001" :disabled="completing" />
+        <el-form-item label="血袋编号（绑定发血记录，只读）" required>
+          <el-input
+            v-model="completeForm.blood_bag_no"
+            maxlength="128"
+            placeholder="请先完成发血并取得血袋编号"
+            :disabled="true"
+          />
         </el-form-item>
         <el-form-item label="核对确认项（四项均需确认）" required>
           <el-checkbox v-model="completeForm.patient_confirmed" :disabled="completing">患者身份已确认</el-checkbox>
@@ -138,8 +147,9 @@ const visibleChecks = computed(() => {
   if (transfusionIds.value.size === 0) return []
   return checks.value.filter((item) => transfusionIds.value.has(item.source_id))
 })
+// 仅已发血（ISSUED）且有血袋编号的输血申请可登记/完成核对，避免提前核对或核对无血袋号的申请。
 const selectableTransfusions = computed(() => props.transfusions.filter((item) => (
-  !['CANCELLED', 'COMPLETED', 'RETURNED'].includes(item.status)
+  item.status === 'ISSUED' && Boolean(String(dataOf(item).blood_bag_no || '').trim())
 )))
 
 function dataOf(row) {
@@ -161,10 +171,20 @@ const createError = ref('')
 const createForm = reactive({ transfusion_record_id: '', note: '' })
 
 function openCreate() {
+  if (selectableTransfusions.value.length === 0) {
+    ElMessage.warning('暂无可登记核对的输血申请，请先完成发血并取得血袋编号')
+    return
+  }
   createForm.transfusion_record_id = selectableTransfusions.value[0]?.record_id || ''
   createForm.note = ''
   createError.value = ''
   createVisible.value = true
+}
+
+function boundTransfusionBag(sourceId) {
+  const matched = props.transfusions.find((item) => item.record_id === sourceId)
+  if (!matched || matched.status !== 'ISSUED') return ''
+  return String(dataOf(matched).blood_bag_no || '').trim()
 }
 
 async function submitCreate() {
@@ -172,6 +192,11 @@ async function submitCreate() {
   createError.value = ''
   if (!createForm.transfusion_record_id) {
     createError.value = '请选择要绑定的输血申请'
+    return null
+  }
+  const selectable = selectableTransfusions.value.some((item) => item.record_id === createForm.transfusion_record_id)
+  if (!selectable) {
+    createError.value = '仅已发血（ISSUED）且已填写血袋编号的输血申请可登记核对'
     return null
   }
   creating.value = true
@@ -215,15 +240,19 @@ const completeForm = reactive({
   reason: ''
 })
 
-function boundTransfusionBag(sourceId) {
-  const matched = props.transfusions.find((item) => item.record_id === sourceId)
-  return matched ? String(dataOf(matched).blood_bag_no || '') : ''
-}
+const completeExpectedBag = computed(() => boundTransfusionBag(completeTarget.value?.source_id))
+const completeBagIssue = computed(() => {
+  if (!completeTarget.value) return ''
+  if (!completeExpectedBag.value) return '绑定的输血申请尚未发血或缺少血袋编号，请先完成发血并取得血袋编号。'
+  const typed = completeForm.blood_bag_no.trim()
+  if (typed && typed !== completeExpectedBag.value) return '血袋编号与绑定输血申请的发血记录不一致，请先完成发血并取得血袋编号后核对。'
+  return ''
+})
 
 function openComplete(row) {
   completeTarget.value = row
   Object.assign(completeForm, {
-    blood_bag_no: String(dataOf(row).blood_bag_no || boundTransfusionBag(row.source_id) || ''),
+    blood_bag_no: boundTransfusionBag(row.source_id),
     patient_confirmed: false,
     crossmatch_confirmed: false,
     blood_bag_confirmed: false,
@@ -239,8 +268,17 @@ async function submitComplete() {
   if (completing.value || !completeTarget.value) return null
   completeError.value = ''
   const form = completeForm
+  const expectedBag = completeExpectedBag.value
+  if (!expectedBag) {
+    completeError.value = '绑定的输血申请尚未发血或缺少血袋编号，请先完成发血并取得血袋编号'
+    return null
+  }
   if (!form.blood_bag_no.trim()) {
-    completeError.value = '请填写血袋编号'
+    completeError.value = '血袋编号为空，请先完成发血并取得血袋编号'
+    return null
+  }
+  if (form.blood_bag_no.trim() !== expectedBag) {
+    completeError.value = '血袋编号与绑定输血申请的发血记录不一致，请先完成发血并取得血袋编号后核对'
     return null
   }
   if (!form.patient_confirmed || !form.crossmatch_confirmed || !form.blood_bag_confirmed || !form.expiry_confirmed) {
@@ -263,7 +301,7 @@ async function submitComplete() {
       reason: form.reason.trim(),
       secondary_actor_id: form.secondary_actor_id.trim(),
       data_json: JSON.stringify({
-        blood_bag_no: form.blood_bag_no.trim(),
+        blood_bag_no: expectedBag,
         patient_confirmed: true,
         crossmatch_confirmed: true,
         blood_bag_confirmed: true,
