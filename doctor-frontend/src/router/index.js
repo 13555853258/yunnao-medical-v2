@@ -44,6 +44,12 @@ const caseAssistantChildren = [
     meta: { title: '病历助手智能体' }
   },
   {
+    path: 'notifications',
+    name: 'CaseAssistantNotifications',
+    component: () => import('../views/case-assistant/DoctorNotificationsView.vue'),
+    meta: { title: '医生通知' }
+  },
+  {
     path: 'archives',
     name: 'CaseAssistantArchives',
     component: () => import('../views/case-assistant/ArchiveSearch.vue'),

@@ -432,30 +432,35 @@ export function calculateDoctorRiskScale({
 export function createDoctorConsultation({
   encounter_no,
   target_department,
+  target_doctor_id,
   purpose,
   urgency,
   patient_summary,
+  key_results_json,
   expected_due_at_ms
 }) {
   return post(`${ROOT}/consultations`, {
     encounter_no,
     target_department,
+    target_doctor_id,
     purpose,
     urgency,
     patient_summary,
+    key_results_json,
     expected_due_at_ms
   })
 }
 
 export function transitionDoctorConsultation(
   recordId,
-  { action, reason, expected_version, assignee_id }
+  { action, reason, expected_version, assigned_doctor_id, opinion }
 ) {
   return post(`${ROOT}/consultations/${enc(recordId)}/transitions`, {
     action,
     reason,
     expected_version,
-    assignee_id
+    assigned_doctor_id,
+    opinion
   })
 }
 
@@ -488,9 +493,10 @@ export function appendDoctorMdtOpinion(
   })
 }
 
-export function closeDoctorMdt(recordId, { common_opinion, reason, expected_version }) {
+export function closeDoctorMdt(recordId, { common_opinion, followup_items, reason, expected_version }) {
   return post(`${ROOT}/mdts/${enc(recordId)}/close`, {
     common_opinion,
+    followup_items,
     reason,
     expected_version
   })
@@ -502,8 +508,11 @@ export function createDoctorSurgery({
   site,
   side,
   lead_surgeon_id,
+  assistant_ids,
   anesthesia_method,
   urgency,
+  planned_at_ms,
+  preparation_json,
   reason
 }) {
   return post(`${ROOT}/surgeries`, {
@@ -512,17 +521,26 @@ export function createDoctorSurgery({
     site,
     side,
     lead_surgeon_id,
+    assistant_ids,
     anesthesia_method,
     urgency,
+    planned_at_ms,
+    preparation_json,
     reason
   })
 }
 
-export function transitionDoctorSurgery(recordId, { action, reason, expected_version }) {
+export function transitionDoctorSurgery(
+  recordId,
+  { action, planned_at_ms, reason, data_json, expected_version, secondary_actor_id }
+) {
   return post(`${ROOT}/surgeries/${enc(recordId)}/transitions`, {
     action,
+    planned_at_ms,
     reason,
-    expected_version
+    data_json,
+    expected_version,
+    secondary_actor_id
   })
 }
 
@@ -531,6 +549,7 @@ export function createDoctorTransfusion({
   blood_type,
   product_type,
   quantity,
+  crossmatch_required,
   urgency,
   indication,
   expected_due_at_ms
@@ -540,6 +559,7 @@ export function createDoctorTransfusion({
     blood_type,
     product_type,
     quantity,
+    crossmatch_required,
     urgency,
     indication,
     expected_due_at_ms
@@ -548,13 +568,16 @@ export function createDoctorTransfusion({
 
 export function transitionDoctorTransfusion(
   recordId,
-  { action, reason, expected_version, data_json }
+  { action, blood_bag_no, quantity, reason, data_json, expected_version, secondary_actor_id }
 ) {
   return post(`${ROOT}/transfusions/${enc(recordId)}/transitions`, {
     action,
+    blood_bag_no,
+    quantity,
     reason,
+    data_json,
     expected_version,
-    data_json
+    secondary_actor_id
   })
 }
 

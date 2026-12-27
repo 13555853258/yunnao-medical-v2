@@ -24,6 +24,7 @@ describe('病历助手路由', () => {
       'CaseAssistantEncounter',
       'CaseAssistantDocument',
       'CaseAssistantAgentTasks',
+      'CaseAssistantNotifications',
       'CaseAssistantArchives',
       'CaseAssistantStatistics'
     ]))
@@ -31,6 +32,8 @@ describe('病历助手路由', () => {
     expect(cases.path).toBe('/case-assistant/cases')
     const admissions = router.getRoutes().find((route) => route.name === 'CaseAssistantAdmissions')
     expect(admissions.path).toBe('/case-assistant/admissions')
+    const notifications = router.getRoutes().find((route) => route.name === 'CaseAssistantNotifications')
+    expect(notifications.path).toBe('/case-assistant/notifications')
     expect(cases.meta.title).toBe('住院病案')
     // 供 PR #2 的统一守卫识别为公开页面，避免合并后被重定向到旧 /login。
     const login = router.getRoutes().find((route) => route.name === 'CaseAssistantLogin')

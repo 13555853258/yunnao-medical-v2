@@ -25,6 +25,7 @@
             <router-link to="/case-assistant/cases" :class="{ active: isCasesActive }" :aria-current="isCasesActive ? 'page' : undefined">住院病案</router-link>
             <router-link to="/case-assistant/admissions" :class="{ active: isAdmissionsActive }" :aria-current="isAdmissionsActive ? 'page' : undefined">预入院与床位</router-link>
             <router-link to="/case-assistant/agent-tasks" :class="{ active: isAgentTasksActive }" :aria-current="isAgentTasksActive ? 'page' : undefined">智能体任务</router-link>
+            <router-link to="/case-assistant/notifications" :class="{ active: isNotificationsActive }" :aria-current="isNotificationsActive ? 'page' : undefined">医生通知</router-link>
             <router-link to="/case-assistant/archives" :class="{ active: isArchivesActive }" :aria-current="isArchivesActive ? 'page' : undefined">归档检索</router-link>
             <router-link to="/case-assistant/statistics" :class="{ active: isStatisticsActive }" :aria-current="isStatisticsActive ? 'page' : undefined">住院统计</router-link>
           </nav>
@@ -75,6 +76,7 @@ let restoreRun = 0
 const isCasesActive = computed(() => route.path.startsWith('/case-assistant/cases') || route.path.startsWith('/case-assistant/encounters'))
 const isAdmissionsActive = computed(() => route.path.startsWith('/case-assistant/admissions'))
 const isAgentTasksActive = computed(() => route.path.startsWith('/case-assistant/agent-tasks'))
+const isNotificationsActive = computed(() => route.path.startsWith('/case-assistant/notifications'))
 const isArchivesActive = computed(() => route.path.startsWith('/case-assistant/archives'))
 const isStatisticsActive = computed(() => route.path.startsWith('/case-assistant/statistics'))
 

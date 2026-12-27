@@ -407,6 +407,8 @@ export const INPATIENT_RECORD_STATUS_LABELS = {
   EXPIRED: '已过期',
   ISSUED: '已发血',
   CROSSMATCHED: '已配血',
+  IN_RECOVERY: '恢复室观察',
+  POSTOP_WARD: '术后病房',
   TRANSFUSING: '输注中',
   REACTION_REPORTED: '已上报反应',
   RECORDED: '已记录',
@@ -429,6 +431,12 @@ export const INPATIENT_RECORD_STATUS_TONES = {
   ACCEPTED: 'info',
   REJECTED: 'danger',
   IN_PROGRESS: 'warning',
+  IN_RECOVERY: 'warning',
+  POSTOP_WARD: 'warning',
+  CROSSMATCHED: 'warning',
+  ISSUED: 'warning',
+  TRANSFUSING: 'warning',
+  REACTION_REPORTED: 'danger',
   REPORTED: 'success',
   COMPLETED: 'success',
   CLOSED: 'success',
@@ -554,6 +562,102 @@ export const INPATIENT_RECORD_ACTIONS = {
     REQUESTED: ['CANCEL', 'CONFIRM']
   }
 }
+
+// 专科流程动作：与 /v1/inpatient/doctor 专用接口允许的动作及通用状态机保持一致。
+export const CONSULTATION_ACTIONS = {
+  REQUESTED: ['ASSIGN', 'ACCEPT', 'REJECT', 'CANCEL'],
+  ACCEPTED: ['START', 'RETURN', 'CANCEL'],
+  IN_PROGRESS: ['REPORT', 'RETURN', 'CANCEL'],
+  REPORTED: ['CLOSE', 'RETURN'],
+  RETURNED: ['RETURN', 'ASSIGN']
+}
+
+export const CONSULTATION_ACTION_LABELS = {
+  ASSIGN: '指派会诊医生',
+  ACCEPT: '接受会诊',
+  REJECT: '拒绝会诊',
+  START: '开始会诊',
+  REPORT: '提交会诊意见',
+  CLOSE: '关闭会诊',
+  CANCEL: '取消会诊',
+  RETURN: '退回会诊'
+}
+
+export const SURGERY_ACTIONS = {
+  REQUESTED: ['SCHEDULE', 'ADD_ON', 'EMERGENCY_INSERT', 'CANCEL'],
+  SCHEDULED: ['PREPARE', 'POSTPONE', 'CANCEL'],
+  PREPARED: ['START', 'POSTPONE', 'CANCEL'],
+  POSTPONED: ['SCHEDULE', 'CANCEL'],
+  IN_PROGRESS: ['COMPLETE'],
+  COMPLETED: ['TO_RECOVERY'],
+  IN_RECOVERY: ['RETURN_WARD'],
+  POSTOP_WARD: ['CLOSE']
+}
+
+export const SURGERY_ACTION_LABELS = {
+  SCHEDULE: '安排手术排期',
+  ADD_ON: '加台手术',
+  EMERGENCY_INSERT: '紧急加台',
+  PREPARE: '术前准备',
+  POSTPONE: '延期手术',
+  START: '开始手术',
+  COMPLETE: '完成手术记录',
+  TO_RECOVERY: '转入恢复室',
+  RETURN_WARD: '术后返回病房',
+  CLOSE: '关闭手术流程',
+  CANCEL: '取消手术'
+}
+
+export const TRANSFUSION_ACTIONS = {
+  REQUESTED: ['CROSSMATCH', 'CANCEL'],
+  CROSSMATCHED: ['ISSUE', 'RETURN', 'CANCEL'],
+  ISSUED: ['START', 'RETURN', 'CANCEL'],
+  TRANSFUSING: ['COMPLETE', 'DISCARD', 'REACTION'],
+  REACTION_REPORTED: ['COMPLETE']
+}
+
+export const TRANSFUSION_ACTION_LABELS = {
+  CROSSMATCH: '配血',
+  ISSUE: '发血',
+  START: '开始输注',
+  RETURN: '退回',
+  COMPLETE: '完成输血',
+  REACTION: '上报输血反应',
+  DISCARD: '废弃 / 退回血袋',
+  CANCEL: '取消输血'
+}
+
+export const NOTIFICATION_SEVERITY_LABELS = {
+  CRITICAL: '紧急',
+  HIGH: '高',
+  WARNING: '警示',
+  INFO: '提示'
+}
+
+export const NOTIFICATION_SEVERITY_TONES = {
+  CRITICAL: 'danger',
+  HIGH: 'danger',
+  WARNING: 'warning',
+  INFO: 'info'
+}
+
+export const NOTIFICATION_STATUS_LABELS = {
+  OPEN: '待确认',
+  ACKNOWLEDGED: '已确认',
+  CLOSED: '已关闭'
+}
+
+export const NOTIFICATION_STATUS_TONES = {
+  OPEN: 'warning',
+  ACKNOWLEDGED: 'success',
+  CLOSED: 'info'
+}
+
+export const ORDER_SET_ITEM_TYPES = [
+  { value: 'ORDER', label: '医嘱' },
+  { value: 'MEDICATION_ORDER', label: '药品医嘱' },
+  { value: 'CLINICAL_REQUEST', label: '临床申请' }
+]
 
 export const OBSERVATION_CATEGORY_LABELS = {
   ASSESSMENT: '护理评估',
@@ -1161,6 +1265,29 @@ export function recordActionOptions(record) {
   return map[record?.status] || []
 }
 
+// 读取住院记录 data_json，解析失败时返回空对象。
+export function recordDataOf(record) {
+  return parseJsonObject(record?.data_json, {})
+}
+
+// 读取临床申请的子类型（CONSULT / SURGERY / TRANSFUSION 等）。
+export function clinicalRequestKind(record) {
+  if (!record || record.resource_type !== 'CLINICAL_REQUEST') return ''
+  return String(recordDataOf(record).request_kind || '').toUpperCase()
+}
+
+export function specialtyActionOptions(actions, record) {
+  return (actions && record && actions[record.status]) || []
+}
+
+// 从 MDT 记录中取出意见列表并统计独立作者数（用于关闭前提示）。
+export function mdtOpinionSummary(record) {
+  const data = recordDataOf(record)
+  const opinions = Array.isArray(data.opinions) ? data.opinions.filter((item) => item && typeof item === 'object') : []
+  const authors = new Set(opinions.map((item) => String(item.author_id || '').trim()).filter(Boolean))
+  return { opinions, authorCount: authors.size }
+}
+
 
 export function formatDateTime(ms) {
   if (isZeroTimestamp(ms)) return '—'
@@ -1561,10 +1688,65 @@ const BACKEND_MESSAGE_MAP = {
   'signed discharge summary is required': '缺少已签署的出院小结，不能确认出院',
   'confirmed case homepage is required': '病案首页尚未确认，不能确认出院',
   'active care devices require an explicit discharge disposition': '存在使用中的约束或管路设备，必须勾选“已确认护理设备离院处置”',
+  'unsupported clinical request urgency': '不支持的临床申请紧急程度',
+  'invalid consultation request': '会诊申请参数有误',
+  'invalid consultation transition': '会诊状态转换参数有误',
+  'record is not a consultation': '该记录不是会诊申请',
+  'assigned_doctor_id is required': '指派会诊必须填写受邀会诊医生编号',
+  'only assigned consultant can accept': '只有被指派的会诊医生可以接受会诊',
+  'consultation opinion is required': '提交会诊必须填写会诊意见',
+  'invalid mdt request': 'MDT 创建参数有误（至少需要两名成员及未来的计划时间）',
+  'invalid mdt opinion': 'MDT 意见参数有误',
+  'invalid mdt close request': 'MDT 关闭参数有误',
+  'mdt storage is not configured': 'MDT 存储未配置，暂时无法提交意见或关闭',
+  'mdt is not in progress': 'MDT 当前不在进行中，不能继续操作',
+  'stored mdt data is invalid': 'MDT 已存数据异常，请刷新后重试',
+  'stored mdt member list is invalid': 'MDT 成员列表异常，请刷新后重试',
+  'only an assigned mdt member may record or close the discussion': '只有 MDT 成员可以提交意见或关闭讨论',
+  'at least two independent mdt member opinions are required': '关闭 MDT 前至少需要两名成员分别提交独立意见',
+  'mdt close requires at least two member opinions and a common opinion': '关闭 MDT 必须至少有两名成员意见并填写共同意见',
+  'mdt version conflict': 'MDT 版本已变化，请刷新后重试',
+  'mdt member already submitted an opinion': '该 MDT 成员已提交过意见，不能重复提交',
+  'mdt record is not in progress': 'MDT 当前不在进行中，不能继续操作',
+  'future planned_at_ms is required': '必须填写未来的计划时间',
+  'add-on surgery requires a future slot, theater and authorizing clinician': '加台手术必须填写未来时间、手术间及授权医生',
+  'emergency surgery insertion requires a current slot, theater and authorizing clinician': '紧急加台必须填写当前时间、手术间及授权医生',
+  'surgery completion requires summary and post-op assessment': '完成手术必须填写手术经过摘要和术后评估',
+  'surgery completion requires a complete anesthesia summary': '完成手术必须完整填写麻醉方式、麻醉医生及起止时间',
+  'recovery handoff requires an independent receiver and assessment': '转入恢复室必须填写独立的接收人及评估',
+  'post-op ward handoff requires an independent receiver and target ward': '术后返回病房必须填写独立的接收人及目标病区',
+  'surgery can close only after post-op ward handoff': '手术只有在完成术后病房交接后才能关闭',
   'invalid surgery request': '手术申请参数有误',
   'invalid surgery transition': '手术状态转换参数有误',
   'invalid transfusion request': '输血申请参数有误',
   'invalid transfusion transition': '输血状态转换参数有误',
+  'blood bag and expiry are required': '发血必须填写血袋编号及血液有效期',
+  'reaction description and immediate action are required': '上报输血反应必须填写反应描述及立即处理措施',
+  'discard requires disposition and a positive blood volume': '废弃/退回血袋必须填写处置方式及大于 0 的容量',
+  'invalid transfusion process observation': '输血过程观察参数有误',
+  'transfusion vital signs must be a non-empty JSON object': '输血过程必须填写非空的生命体征 JSON 对象',
+  'vital signs must be valid JSON': '生命体征必须是合法 JSON 对象',
+  'transfusion process storage is not configured': '输血过程存储未配置',
+  'invalid rescue request': '抢救启动参数有误',
+  'invalid rescue entry': '抢救经过补录参数有误',
+  'invalid rescue completion': '抢救结束复核参数有误',
+  'rescue is not in progress': '抢救当前不在进行中，不能继续操作',
+  'rescue version conflict': '抢救记录版本已变化，请刷新后重试',
+  'rescue cannot end before it started': '抢救结束时间不能早于开始时间',
+  'rescue content must be valid JSON': '抢救经过内容必须是合法 JSON 对象',
+  'record is not a rescue': '该记录不是抢救记录',
+  'invalid verbal order': '口头/代录医嘱参数有误',
+  'verbal order is not pending confirmation': '口头/代录医嘱当前不在待确认状态',
+  'invalid order-set template': '医嘱套餐模板参数有误',
+  'order-set template is not published': '医嘱套餐模板未发布或不可用',
+  'invalid order-set template payload': '医嘱套餐模板内容无效',
+  'order_data string must be valid JSON': '医嘱套餐条目的 order_data 必须是合法 JSON',
+  'invalid order-set item priority': '医嘱套餐条目优先级不合法',
+  'record batch storage is not configured': '住院记录批处理存储未配置',
+  'medication reconciliation items must be a non-empty JSON array': '用药重整必须至少包含一条核对药品',
+  'each medication reconciliation item requires drug_name, source and decision': '每条用药重整记录必须填写药品名称、来源和处置决定',
+  'each medication reconciliation item requires continue boolean': '每条用药重整记录必须明确是否继续使用',
+  'notification version conflict': '通知版本已变化，请刷新后重试',
   'crossmatch_result is required': '配血结果必填',
   'infusion_result is required': '输注结果必填',
   'transfusion is not in progress': '当前输血状态不在输注中',

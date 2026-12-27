@@ -15,6 +15,7 @@ const caseCasesActive = computed(() =>
 )
 const caseAdmissionsActive = computed(() => route.path.startsWith('/case-assistant/admissions'))
 const caseAgentTasksActive = computed(() => route.path.startsWith('/case-assistant/agent-tasks'))
+const caseNotificationsActive = computed(() => route.path.startsWith('/case-assistant/notifications'))
 const caseArchivesActive = computed(() => route.path.startsWith('/case-assistant/archives'))
 const caseStatisticsActive = computed(() => route.path.startsWith('/case-assistant/statistics'))
 const doctor = ref()
@@ -124,6 +125,12 @@ async function logout() {
             :class="{ active: caseAgentTasksActive }"
             :aria-current="caseAgentTasksActive ? 'page' : undefined"
             >智能体任务</router-link
+          >
+          <router-link
+            to="/case-assistant/notifications"
+            :class="{ active: caseNotificationsActive }"
+            :aria-current="caseNotificationsActive ? 'page' : undefined"
+            >医生通知</router-link
           >
           <router-link
             to="/case-assistant/archives"
