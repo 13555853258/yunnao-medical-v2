@@ -15,7 +15,8 @@ const router = createRouter({
         { path: 'medicine-knowledge', component: () => import('@/views/MedicineKnowledgeView.vue'), meta: { title: '药品知识库' } },
         { path: 'qa-quality', component: () => import('@/views/QaQualityView.vue'), meta: { title: '问答质量' } },
         { path: 'inpatient-admin', component: () => import('@/views/InpatientAdminView.vue'), meta: { title: '住院授权' } },
-        { path: 'inpatient-master-admin', component: () => import('@/views/InpatientMasterAdminView.vue'), meta: { title: '住院主数据' } }
+        { path: 'inpatient-master-admin', component: () => import('@/views/InpatientMasterAdminView.vue'), meta: { title: '住院主数据' } },
+        { path: 'inpatient-operations-admin', component: () => import('@/views/InpatientOperationsAdminView.vue'), meta: { title: '住院运营' } }
       ] : [
         { path: 'dashboard', component: () => import('@/views/DashboardView.vue'), meta: { title: '数据概览' } },
         { path: 'departments', component: () => import('@/views/DepartmentView.vue'), meta: { title: '科室管理' } },
@@ -25,6 +26,7 @@ const router = createRouter({
         { path: 'ai-knowledge', component: () => import('@/views/AiKnowledgeView.vue'), meta: { title: 'AI知识库' } },
         { path: 'inpatient-admin', component: () => import('@/views/InpatientAdminView.vue'), meta: { title: '住院授权' } },
         { path: 'inpatient-master-admin', component: () => import('@/views/InpatientMasterAdminView.vue'), meta: { title: '住院主数据' } },
+        { path: 'inpatient-operations-admin', component: () => import('@/views/InpatientOperationsAdminView.vue'), meta: { title: '住院运营' } },
         { path: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { title: '个人中心' } }
       ]
     },

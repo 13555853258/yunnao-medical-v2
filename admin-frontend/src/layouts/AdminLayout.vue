@@ -94,6 +94,7 @@ const navigationItems = computed(() => schedulingMode
       { path: '/qa-quality', label: '问答质量' },
       { path: '/inpatient-admin', label: '住院授权' },
       { path: '/inpatient-master-admin', label: '住院主数据' },
+      { path: '/inpatient-operations-admin', label: '住院运营' },
     ]
   : [
       { path: '/dashboard', label: '数据概览' },
@@ -104,6 +105,7 @@ const navigationItems = computed(() => schedulingMode
       { path: '/ai-knowledge', label: 'AI知识库' },
       { path: '/inpatient-admin', label: '住院授权' },
       { path: '/inpatient-master-admin', label: '住院主数据' },
+      { path: '/inpatient-operations-admin', label: '住院运营' },
       { path: '/profile', label: '个人中心' },
     ])
 const now = new Date()
