@@ -1,8 +1,13 @@
 <template>
   <view class="page">
-    <button v-if="collapsed" class="new-triage" aria-label="新导诊" :disabled="busy" @tap="reset">
-      <image src="/static/icons/care/new-chat.svg" mode="aspectFit" aria-hidden="true" />
-    </button>
+    <view v-if="collapsed" class="new-triage-bar">
+      <button class="new-triage" aria-label="新导诊" :disabled="busy" @tap="reset">
+        <image src="/static/icons/care/new-chat.svg" mode="aspectFit" aria-hidden="true" />
+        <!-- #ifdef MP-WEIXIN -->
+        <text>新导诊</text>
+        <!-- #endif -->
+      </button>
+    </view>
     <view class="intro-wrap" :class="{ collapsed }" :aria-hidden="collapsed">
       <view class="intro">
         <view>

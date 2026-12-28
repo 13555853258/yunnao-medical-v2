@@ -274,11 +274,13 @@ button {
   pointer-events: none;
 }
 .intro-wrap.collapsed .intro { padding-block: 0; border-width: 0; }
-.new-triage {
+.new-triage-bar {
   position: fixed;
   top: env(safe-area-inset-top, 0px);
   right: 4px;
   z-index: 999;
+}
+.new-triage {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -291,6 +293,26 @@ button {
 .new-triage[disabled] { background: transparent; opacity: .55; }
 .new-triage::after { border: none; }
 .new-triage image { width: 22px; height: 22px; }
+/* #ifdef MP-WEIXIN */
+/* The native navigation bar and capsule sit above the page viewport. */
+.new-triage-bar {
+  position: sticky;
+  top: 0;
+  right: auto;
+  z-index: 3;
+  margin-top: -28rpx;
+  background: var(--yn-canvas);
+}
+.new-triage {
+  width: fit-content;
+  margin: 0 0 0 auto;
+  justify-content: flex-end;
+  gap: 8rpx;
+  color: var(--yn-teal-text);
+  font-size: 26rpx;
+}
+.new-triage image { width: 18px; height: 18px; }
+/* #endif */
 @keyframes show-new-triage { from { opacity: 0; transform: translateY(6px) scale(.8); } }
 @media (prefers-reduced-motion: reduce) {
   .intro-wrap, .intro-wrap .intro { transition: none; }
