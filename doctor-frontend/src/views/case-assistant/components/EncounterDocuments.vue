@@ -31,7 +31,7 @@
 
     <div v-if="error" class="ca-error">{{ error }}</div>
 
-    <el-table v-loading="loading" :data="documents" empty-text="该住院周期暂无文书">
+    <el-table v-loading="loading" :data="documents" empty-text="该住院记录暂无文书">
       <el-table-column label="文书标题" min-width="200">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDocument(row.document_id)">{{ row.title || labelOf(DOC_TYPE_LABELS, row.doc_type) }}</el-button>
@@ -55,7 +55,7 @@
       <el-table-column label="来源" min-width="110">
         <template #default="{ row }">
           {{ labelOf(DOCUMENT_SOURCE_LABELS, row.current?.source_type) }}
-          <div v-if="row.current?.model_name" class="ca-meta">{{ row.current.model_name }}</div>
+          <div v-if="row.current?.model_name" class="ca-meta">模型：{{ row.current.model_name }}</div>
         </template>
       </el-table-column>
       <el-table-column label="发生 / 更新时间" min-width="160">
@@ -75,7 +75,7 @@
 
     <el-dialog v-model="draftVisible" title="新建人工文书草稿" width="560px" :close-on-click-modal="false">
       <div v-if="isDischarged" class="ca-dialog-tip">
-        待归档住院周期仅可人工补建缺失的出院小结。当前页已有出院小结时会优先打开。若因分页未展示，服务端会拦截重复创建。
+        待归档住院记录只能人工补建缺失的出院小结。当前页已有出院小结时会优先打开；如已有出院小结但未显示在当前页，创建时系统会提示不能重复创建。
       </div>
       <div v-else class="ca-dialog-tip">
         草稿将按所选文书类型对应的已发布模板创建，初始为空内容。创建后可填写内容并保存为新版本。
@@ -87,9 +87,9 @@
           </el-select>
           <div v-if="draftTemplate" class="ca-meta" style="margin-top: 4px">
             当前发布模板：{{ draftTemplate.name }}（v{{ draftTemplate.version }}，时限 {{ draftTemplate.due_minutes }} 分钟）
-            <template v-if="draftTemplate.sections?.length">，章节：{{ draftTemplate.sections.join('、') }}</template>
+            <template v-if="draftTemplateSectionLabels.length">，章节：{{ draftTemplateSectionLabels.join('、') }}</template>
           </div>
-          <div v-else class="ca-meta" style="margin-top: 4px">未找到该类型已发布模板，创建可能被服务端拒绝。</div>
+          <div v-else class="ca-meta" style="margin-top: 4px">未找到该类型已发布的模板，暂时无法创建该类型文书。</div>
         </el-form-item>
         <el-form-item label="标题（可选，留空使用默认标题）">
           <el-input v-model="draftForm.title" maxlength="128" />
@@ -109,8 +109,7 @@
 
     <el-dialog v-model="generationVisible" title="AI 生成文书草稿" width="600px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        创建异步生成任务，任务进入 READY 后只是“候选内容”，仍须医生审核、修改、质控、提交和签署。
-        模型关闭、超时或校验失败会进入 FAILED，不会创建文书版本。
+        系统会在后台生成候选草稿，生成完成后仍需医生审核、修改，并完成质控、提交和签署；生成失败不会创建新的文书版本。
       </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="文书类型（必填）" required>
@@ -119,7 +118,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="基于已有文书（可选）">
-          <el-select v-model="generationForm.document_id" clearable placeholder="留空由服务端查找同类文书或新建" style="width: 100%">
+          <el-select v-model="generationForm.document_id" clearable placeholder="留空则由系统自动查找同类文书或新建" style="width: 100%">
             <el-option
               v-for="doc in generationCandidateDocuments"
               :key="doc.document_id"
@@ -127,7 +126,7 @@
               :value="doc.document_id"
             />
           </el-select>
-          <div class="ca-meta" style="margin-top: 4px">仅草稿或 AI 待审核状态的同类文书可以被 AI 编辑（选项仅列出当前页文书；留空由服务端自动匹配）。</div>
+          <div class="ca-meta" style="margin-top: 4px">仅草稿或 AI 待审核状态的同类文书可以由 AI 继续编辑；这里只列出当前页的文书，留空时系统会自动查找或新建。</div>
         </el-form-item>
         <el-form-item label="医生补充要点（可选，最多 8000 字）">
           <el-input
@@ -150,7 +149,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   createDocumentDraft,
@@ -172,6 +171,7 @@ import {
   labelOf,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { documentSectionLabel } from '@/utils/documentLabels'
 import CaPager from './CaPager.vue'
 import EncounterDocumentGenerationTask from './EncounterDocumentGenerationTask.vue'
 
@@ -179,6 +179,7 @@ const props = defineProps({
   encounter: { type: Object, required: true }
 })
 
+const route = useRoute()
 const router = useRouter()
 
 const documents = ref([])
@@ -220,6 +221,11 @@ const publishedTemplates = computed(() => {
 })
 
 const draftTemplate = computed(() => publishedTemplates.value.get(draftForm.doc_type) || null)
+const draftTemplateSectionLabels = computed(() =>
+  Array.isArray(draftTemplate.value?.sections)
+    ? draftTemplate.value.sections.map((section) => documentSectionLabel(section))
+    : []
+)
 
 const generationCandidateDocuments = computed(() =>
   documents.value.filter(
@@ -269,9 +275,11 @@ function search() {
 }
 
 function openDocument(documentId) {
+  const from = route?.query?.from
   router.push({
     name: 'CaseAssistantDocument',
-    params: { encounterNo: props.encounter.encounter_no, documentId }
+    params: { encounterNo: props.encounter.encounter_no, documentId },
+    ...(from ? { query: { from } } : {})
   })
 }
 
@@ -283,7 +291,7 @@ function openExistingDischargeSummary() {
   if (!isDischarged.value) return false
   const existing = findExistingDischargeSummary()
   if (!existing?.document_id) return false
-  ElMessage.info('该住院周期已有出院小结，已为您打开已有文书')
+  ElMessage.info('该住院记录已有出院小结，已为您打开已有文书')
   draftVisible.value = false
   openDocument(existing.document_id)
   return true
@@ -313,7 +321,7 @@ async function submitDraft() {
     return
   }
   if (isDischarged.value && draftForm.doc_type !== 'DISCHARGE_SUMMARY') {
-    ElMessage.warning('待归档住院周期仅允许补建出院小结')
+    ElMessage.warning('待归档住院记录仅允许补建出院小结')
     return
   }
   if (openExistingDischargeSummary()) return
@@ -335,13 +343,13 @@ async function submitDraft() {
       occurred_at_ms: toEpochMs(draftForm.occurred_at)
     })
     const doc = data?.document
-    if (!doc?.document_id) throw new Error('服务端未返回文书编号')
+    if (!doc?.document_id) throw new Error('未获取到新建文书编号，请稍后重试')
     ElMessage.success('文书草稿已创建')
     draftVisible.value = false
     openDocument(doc.document_id)
   } catch (failure) {
     if (isDischarged.value && isDuplicateDischargeSummaryError(failure)) {
-      ElMessage.warning('该住院周期已有出院小结，不能重复创建。请关闭弹窗并在文书列表或分页中打开已有出院小结')
+      ElMessage.warning('该住院记录已有出院小结，不能重复创建。请关闭弹窗并在文书列表或分页中打开已有出院小结')
       return
     }
     ElMessage.error(failure?.message || '创建文书草稿失败')
@@ -352,7 +360,7 @@ async function submitDraft() {
 
 function isDuplicateDischargeSummaryError(failure) {
   const message = `${failure?.rawMessage || ''} ${failure?.message || ''}`.toLowerCase()
-  return message.includes('document already exists for this encounter and type') || message.includes('该住院周期已存在相同文书')
+  return message.includes('document already exists for this encounter and type') || message.includes('该住院记录已存在相同文书')
 }
 
 function openGenerationDialog() {
@@ -466,7 +474,7 @@ async function submitGeneration() {
       clinician_notes: generationForm.clinician_notes.trim() || undefined
     })
     const task = data?.task
-    if (!task?.task_id) throw new Error('服务端未返回生成任务编号')
+    if (!task?.task_id) throw new Error('未获取到生成任务编号，请稍后重试')
     stopGenerationPolling()
     generationAttempts = 0
     generationTask.value = task

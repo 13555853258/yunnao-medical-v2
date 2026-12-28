@@ -32,17 +32,37 @@ const encounter = {
   version: 3
 }
 
+const RouterLinkStub = {
+  name: 'RouterLink',
+  props: { to: { type: [String, Object], default: '' } },
+  template: `<a :data-to="typeof to === 'string' ? to : JSON.stringify(to)"><slot /></a>`
+}
+
 function mountComponent(component, props = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   return mount(component, {
     props,
-    global: { plugins: [pinia, ElementPlus] }
+    global: { plugins: [pinia, ElementPlus], stubs: { RouterLink: RouterLinkStub } }
   })
 }
 
 function findButton(root, text) {
   return root.findAll('button').find((button) => button.text().trim() === text)
+}
+
+function findLink(root, text) {
+  return root.findAll('a').find((link) => link.text().trim() === text)
+}
+
+function routeOf(link) {
+  return JSON.parse(link.attributes('data-to'))
+}
+
+function primaryTextWithoutDetails(root) {
+  const clone = root.element.cloneNode(true)
+  clone.querySelectorAll('details, .el-table__expanded-cell').forEach((el) => el.remove())
+  return clone.textContent || ''
 }
 
 function findDialog(root, keyword) {
@@ -143,7 +163,7 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
       encounter_no: 'ENC_1'
     })
     expect(wrapper.text()).toContain('心血管内科')
-    expect(wrapper.text()).toContain('受邀医生 DOC_2')
+    expect(wrapper.text()).toContain('受邀医生工号 DOC_2')
     expect(wrapper.text()).toContain('协助评估胸痛')
     expect(wrapper.text()).not.toContain('胸部 CT 平扫')
 
@@ -151,11 +171,11 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     await flushPromises()
     const createDialog = findDialog(wrapper, '发起院内会诊')
     await findFormInput(createDialog, '受邀科室（必填）').setValue('呼吸内科')
-    await findFormInput(createDialog, '受邀医生 ID（可选，指定后仅该医生可接受）').setValue('DOC_3')
+    await findFormInput(createDialog, '受邀医生工号（可选，指定后仅该医生可接受）').setValue('DOC_3')
     await setDatePicker(wrapper, new Date(Date.now() + 7200000))
     await findFormInput(createDialog, '会诊目的（必填）').setValue('协助评估肺部阴影')
     await findFormInput(createDialog, '患者病情摘要（必填）').setValue('咳嗽咳痰 1 周')
-    await findFormInput(createDialog, '关键结果 JSON（可选，默认空对象）').setValue('{"ct":"右肺上叶结节"}')
+    await findFormInput(createDialog, '会诊关键结果（选填，高级）').setValue('{"ct":"右肺上叶结节"}')
     await findButton(createDialog, '提交会诊申请').trigger('click')
     await flushPromises()
 
@@ -281,18 +301,18 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     await flushPromises()
     const dialog = findDialog(wrapper, '创建多学科讨论（MDT）')
     await findFormInput(dialog, '团队名称（必填）').setValue('呼吸重症 MDT')
-    await findFormInput(dialog, '参与成员医生 ID（必填，至少 2 名，逗号或换行分隔）').setValue('DOC_1')
+    await findFormInput(dialog, '参与成员医生工号（必填，至少 2 名，用逗号或换行分隔）').setValue('DOC_1')
     await findButton(dialog, '创建 MDT').trigger('click')
     await flushPromises()
     expect(dialog.text()).toContain('MDT 至少需要两名参与成员')
     expect(api.createDoctorMdt).not.toHaveBeenCalled()
 
-    await findFormInput(dialog, '参与成员医生 ID（必填，至少 2 名，逗号或换行分隔）').setValue('DOC_1\nDOC_1')
+    await findFormInput(dialog, '参与成员医生工号（必填，至少 2 名，用逗号或换行分隔）').setValue('DOC_1\nDOC_1')
     await findButton(dialog, '创建 MDT').trigger('click')
     await flushPromises()
     expect(api.createDoctorMdt).not.toHaveBeenCalled()
 
-    await findFormInput(dialog, '参与成员医生 ID（必填，至少 2 名，逗号或换行分隔）').setValue('DOC_1\nDOC_2')
+    await findFormInput(dialog, '参与成员医生工号（必填，至少 2 名，用逗号或换行分隔）').setValue('DOC_1\nDOC_2')
     await setDatePicker(wrapper, new Date(Date.now() + 3600000))
     await findFormInput(dialog, '讨论目的（必填）').setValue('明确呼吸支持方案')
     await findFormInput(dialog, '患者病情摘要（必填）').setValue('ARDS 加重')
@@ -360,12 +380,31 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     expect(wrapper.text()).toContain('医生通知')
     expect(wrapper.text()).toContain('危急值：血钾 6.8 mmol/L')
     expect(wrapper.text()).toContain('待确认')
+    expect(wrapper.text()).toContain('来源：危急值')
+    expect(wrapper.text()).toContain('紧急')
+    expect(wrapper.text()).toContain('医生')
+    expect(wrapper.text()).toContain('病区 WARD_1')
+    expect(wrapper.text()).toContain('患者 P10001')
+    expect(wrapper.find('input[placeholder="按病区编号筛选（可选）"]').exists()).toBe(true)
+
+    const encounterLink = findLink(wrapper, 'ENC_1')
+    expect(encounterLink).toBeTruthy()
+    expect(routeOf(encounterLink)).toEqual({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'clinical', from: 'notifications' }
+    })
+    const primaryText = primaryTextWithoutDetails(wrapper)
+    expect(primaryText).not.toContain('DOCTOR')
+    expect(primaryText).not.toContain('DOC_001')
+    expect(primaryText).not.toContain('CRITICAL_VALUE')
 
     await findButton(wrapper, '确认通知').trigger('click')
     await flushPromises()
     const dialog = findDialog(wrapper, '确认医生通知')
+    expect(dialog.text()).toContain('危急值：血钾 6.8 mmol/L')
     await findFormInput(dialog, '确认说明 / 处置原因（必填）').setValue('已核对危急值并完成降钾处理')
-    await findButton(dialog, '确认已读').trigger('click')
+    await findButton(dialog, '确认通知').trigger('click')
     await flushPromises()
     expect(api.acknowledgeDoctorNotification).toHaveBeenCalledWith('NOTICE_1', {
       expected_version: 2,
@@ -390,7 +429,12 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
       severity: 'HIGH',
       status: 'ACKNOWLEDGED',
       due_at_ms: 1700003600000,
-      data_json: '{}',
+      data_json: JSON.stringify({
+        category: 'VITAL_SIGNS',
+        code: 'TEMPERATURE_C',
+        unit: '℃',
+        risk_level: 'HIGH'
+      }),
       version: 2,
       created_at_ms: 1700000000000,
       acknowledged_at_ms: 1700000500000
@@ -402,7 +446,13 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
       source_id: 'IREC_CONS_1',
       title: '会诊响应超时，请立即处理',
       severity: 'CRITICAL',
-      status: 'OPEN'
+      status: 'OPEN',
+      acknowledged_at_ms: 0,
+      data_json: JSON.stringify({
+        target_department: '心血管内科',
+        urgency: 'EMERGENT',
+        expected_due_at_ms: Date.now() + 3600000
+      })
     }
     api.listDoctorNotifications.mockImplementation(async ({ offset }) => ({
       notifications: offset === 0 ? [observationNotice, consultationNotice] : []
@@ -412,12 +462,62 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     expect(wrapper.text()).toContain('病情观察')
     expect(wrapper.text()).toContain('会诊')
     expect(wrapper.text()).toContain('异常观察结果')
+    expect(wrapper.findAll('.notif-title').map((el) => el.text())).toEqual([
+      '异常观察结果：体温',
+      '会诊响应超时，请立即处理'
+    ])
+    expect(wrapper.text()).toContain('来源：病情观察')
+    expect(wrapper.text()).toContain('来源：会诊')
+    expect(wrapper.text()).toContain('医生')
+    expect(wrapper.text()).toContain('高')
+    expect(wrapper.text()).toContain('紧急')
+
+    const mainLinks = wrapper.findAll('a').filter((link) => link.text().trim() === 'ENC_1')
+    expect(mainLinks.length).toBe(2)
+    expect(routeOf(mainLinks[0])).toEqual({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'clinical', from: 'notifications' }
+    })
+    const primaryText = primaryTextWithoutDetails(wrapper)
+    for (const rawValue of ['DOCTOR', 'DOC_001', 'TEMPERATURE_C', 'OBSERVATION', 'CONSULTATION', 'IREC_CONS_1', 'OBS_1']) {
+      expect(primaryText).not.toContain(rawValue)
+    }
+
+    const expandIcon = wrapper.find('.el-table__expand-icon')
+    expect(expandIcon.exists()).toBe(true)
+    await expandIcon.trigger('click')
+    await flushPromises()
+    const expandedCell = wrapper.find('.el-table__expanded-cell')
+    expect(expandedCell.exists()).toBe(true)
+    const detailText = expandedCell.text()
+    for (const expected of ['通知详情', '观察分类', '生命体征', '观察指标', '体温', '风险等级', '高风险', '单位', '℃']) {
+      expect(detailText).toContain(expected)
+    }
+    const workbenchLink = findLink(expandedCell, '前往住院工作台')
+    expect(workbenchLink).toBeTruthy()
+    expect(routeOf(workbenchLink)).toEqual({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'clinical', from: 'notifications' }
+    })
+    const techDetails = expandedCell.find('details.ca-tech-details')
+    expect(techDetails.exists()).toBe(true)
+    expect(techDetails.attributes('open')).toBeUndefined()
+    expect(techDetails.find('summary').text()).toBe('技术信息（仅供核对）')
+    const techText = techDetails.text()
+    for (const expected of ['NOTICE_OBS', 'OBSERVATION', 'OBS_1', 'TEMPERATURE_C']) {
+      expect(techText).toContain(expected)
+    }
+    expect(techDetails.find('pre').exists()).toBe(true)
+
     const nextButton = findButton(wrapper, '下一页')
     expect(nextButton).toBeTruthy()
     expect(nextButton.attributes('disabled')).toBeUndefined()
     await nextButton.trigger('click')
     await flushPromises()
-    expect(api.listDoctorNotifications).toHaveBeenLastCalledWith({
+    // 空页时分页组件会自动退回上一页，因此这里断言“曾请求下一页”而不是最后一次调用。
+    expect(api.listDoctorNotifications).toHaveBeenCalledWith({
       ward_id: undefined,
       status: undefined,
       limit: 20,

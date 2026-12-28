@@ -1,8 +1,7 @@
 <template>
   <div>
     <div class="ca-hint">
-      出入量由服务端按北京时间自然日汇总入量（INTAKE）与出量（OUTPUT）观察记录；早期预警评分仅使用近 24 小时生命体征，
-      高风险时服务端会自动生成升级护理任务，医生端不能手工伪造评分。
+      出入量按北京时间自然日汇总入量与出量记录；早期预警评分依据近 24 小时生命体征计算，高风险时会自动生成升级护理任务。
     </div>
 
     <div class="ca-toolbar">
@@ -46,21 +45,26 @@
         <div class="obs-ews-head">
           <strong>总分 {{ ews.total_score }}</strong>
           <el-tag :type="RISK_LEVEL_TONES[ews.risk_level] || 'info'" effect="plain">
-            {{ labelOf(RISK_LEVEL_LABELS, ews.risk_level) }}
+            {{ clinicalLabelOr(RISK_LEVEL_LABELS, ews.risk_level, '未分级') }}
           </el-tag>
-          <span v-if="ews.task_id" class="ca-warn-text">
-            已自动生成升级护理任务 <span class="ca-mono">{{ ews.task_id }}</span>
-          </span>
+          <span v-if="ews.task_id" class="ca-warn-text">已自动生成升级护理任务</span>
         </div>
         <div v-if="ewsRows.length" class="ca-kv-grid" style="margin-top: 8px">
           <div v-for="item in ewsRows" :key="item.key" class="ca-kv">
-            <span class="ca-kv-label">{{ item.key }}</span>
+            <span class="ca-kv-label">{{ item.label }}</span>
             <div class="ca-kv-value">{{ item.value }}</div>
           </div>
         </div>
         <div v-else class="ca-meta" style="margin-top: 8px">
           近 24 小时生命体征数据不完整或均为正常范围，未产生异常评分项。
         </div>
+        <details v-if="ews.task_id || ews.components_json" class="ca-tech-details">
+          <summary>技术信息（仅供核对）</summary>
+          <div v-if="ews.task_id" class="ca-meta">
+            升级护理任务编号 <span class="ca-mono">{{ ews.task_id }}</span>
+          </div>
+          <pre v-if="ews.components_json" class="obs-json">{{ prettyJson(ews.components_json) }}</pre>
+        </details>
       </div>
     </template>
   </div>
@@ -77,9 +81,11 @@ import {
   CLOSED_ENCOUNTER_STATUSES,
   RISK_LEVEL_LABELS,
   RISK_LEVEL_TONES,
-  labelOf,
-  parseJsonObject
+  formatDateTime,
+  parseJsonObject,
+  prettyJsonText
 } from '@/utils/caseAssistant'
+import { clinicalErrorMessage, clinicalLabelOr, ewsComponentLabel } from '@/utils/clinicalLabels'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
@@ -106,13 +112,30 @@ const dailyRows = computed(() => {
     }))
 })
 
+function formatEwsComponent(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const parts = []
+    if (value.value !== undefined && value.value !== null) parts.push(`数值 ${value.value}`)
+    if (value.score !== undefined && value.score !== null) parts.push(`得分 ${value.score} 分`)
+    if (value.measured_at_ms) parts.push(`测量时间 ${formatDateTime(value.measured_at_ms)}`)
+    return parts.length ? parts.join(' · ') : '已记录'
+  }
+  if (value === undefined || value === null || value === '') return '—'
+  return `得分 ${value} 分`
+}
+
 const ewsRows = computed(() => {
   const components = parseJsonObject(ews.value?.components_json, {})
   return Object.entries(components).map(([key, value]) => ({
     key,
-    value: typeof value === 'object' ? JSON.stringify(value) : String(value)
+    label: ewsComponentLabel(key),
+    value: formatEwsComponent(value)
   }))
 })
+
+function prettyJson(raw) {
+  return prettyJsonText(raw || '{}')
+}
 
 let fluidSeq = 0
 async function loadFluid() {
@@ -144,7 +167,7 @@ async function loadFluid() {
   } catch (failure) {
     if (seq !== fluidSeq) return null
     fluid.value = null
-    fluidError.value = failure?.message || '查询出入量失败'
+    fluidError.value = clinicalErrorMessage(failure, '查询出入量失败')
     return null
   } finally {
     if (seq === fluidSeq) fluidLoading.value = false
@@ -154,7 +177,7 @@ async function loadFluid() {
 async function calculateEws() {
   if (ewsLoading.value) return
   if (isClosed.value) {
-    ElMessage.warning('住院周期已关闭，不能计算早期预警评分')
+    ElMessage.warning('住院记录已关闭，不能计算早期预警评分')
     return
   }
   ewsLoading.value = true
@@ -165,12 +188,12 @@ async function calculateEws() {
     })
     ews.value = data || null
     if (data?.total_score >= 5) {
-      ElMessage.warning(`早期预警评分 ${data.total_score} 分，风险等级：${labelOf(RISK_LEVEL_LABELS, data.risk_level)}`)
+      ElMessage.warning(`早期预警评分 ${data.total_score} 分，风险等级：${clinicalLabelOr(RISK_LEVEL_LABELS, data.risk_level, '未分级')}`)
     } else {
       ElMessage.success('早期预警评分已计算')
     }
   } catch (failure) {
-    ElMessage.error(failure?.message || '计算早期预警评分失败')
+    ElMessage.error(clinicalErrorMessage(failure, '计算早期预警评分失败'))
   } finally {
     ewsLoading.value = false
   }
@@ -186,6 +209,9 @@ onMounted(loadFluid)
 .obs-metric strong { display: block; margin-top: 4px; color: #1f3d2b; font-size: 20px; }
 .obs-ews-card { padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .obs-ews-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.obs-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 10px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 720px) {
   .obs-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

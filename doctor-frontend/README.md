@@ -45,7 +45,9 @@ VITE_PATIENT_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run de
 
 ## 病历助手（住院病案与住院临床）
 
-医生工作站中的住院模块，不改动上述线下门诊、库存管理与在线接诊流程。`unified` 联合工作台模式下嵌入统一工作台（顶栏一级导航「病历助手」，二级导航为「住院病案 / 预入院与床位 / 智能体任务 / 医生通知 / 归档检索 / 住院统计」，沿用统一顶栏与登录态）；默认 `/api` 门诊模式保留独立布局与登录页，两种模式共用同一组页面与接口。
+医生工作站中的住院模块，不改动上述线下门诊、库存管理与在线接诊流程。`unified` 联合工作台模式下嵌入统一工作台（顶栏一级导航「病历助手」，二级导航按住院流程分组：「病案与入院」含「病案列表 / 预入院与床位」，「归档与统计」含「归档检索 / 住院统计」，「助手与提醒」含「智能体任务 / 医生通知」，沿用统一顶栏与登录态）；默认 `/api` 门诊模式保留独立布局与登录页，两种模式共用同一组页面与接口。
+
+- **住院导航与记录口径**：层级关系为患者住院病案（病案号）→ 预入院（预入院号）→ 确认入院生成住院号并进入住院工作台；预入院列表可直接看到已生成的住院号，病案号/预入院号/住院号在列表与详情间可互相跳转。住院工作台与文书页根据来源标记（`from=admissions|archives|notifications|agent-tasks`）显示对应返回目标，默认返回病案详情；统一术语为「病案号 / 预入院号 / 住院号」「主治医生工号」。医生通知、智能体任务、归档检索、住院统计与住院临床各页签的主要展示均已中文化，原始编号/JSON/哈希等技术信息收进默认折叠的「技术信息（仅供核对）」。
 
 - **入口与登录**：联合工作台从顶栏「病历助手」进入（`/doctor/case-assistant`），未登录时跳转当前模式的登录页（`unified` 为 `/doctor/login`，默认 `/api` 模式为独立 `/case-assistant/login`）。使用统一网关医生账号（演示 `doc_zhang` / `123456`）；令牌与统一工作台共用 `sessionStorage['yunnao_online_doctor']`，与旧门诊登录态 `localStorage['token']` 相互独立。
 - **联调前置（授权与人员资质）**：病历助手按医生-病区授权与医生-患者授权控制访问范围。后端演示数据不会自动授权给 `doc_zhang`（`DOC_001`）。现在可在管理端「住院授权」页面（`admin-frontend`，路由 `/inpatient-admin`）临时输入管理令牌后调用 `POST /admin/medical-record-assistant/doctor-ward-assignments`、`POST /admin/medical-record-assistant/doctor-patient-grants` 为医生授权（例如 `target_doctor_id=DOC_001`、`ward_id=WARD_DEMO_01`、`patient_id=P10001`）；也可直接按后端文档用 AdminToken 调接口。未被授权时病案列表为空且新建病案会提示未找到/无权限。当前后端 `doctorMayPerformClinicalAction` 未覆盖 `PATIENT_CONFIRMATION`、`FOLLOW_UP`、`OBSERVATION`、护理计划/患者宣教、约束管路等，这类操作默认走 staff credential 校验：需要该医生具备 ACTIVE 的 DOCTOR 人员资质（并具备对应病区范围）且包含实际需要的权限字符串：`INPATIENT_RECORD_CREATE`、`INPATIENT_RECORD_VIEW`、`INPATIENT_RECORD_TRANSITION`、`OBSERVATION_RECORD`、`OBSERVATION_VIEW`、`CARE_DEVICE_MANAGE`、`CARE_DEVICE_VIEW`、`CARE_PLAN_MANAGE`、`CARE_PLAN_VIEW`、`PATIENT_EDUCATION_MANAGE`、`PATIENT_EDUCATION_VIEW`、`INPATIENT_TERMINATION`（药物安全拦截豁免另需 `MEDICATION_SAFETY_OVERRIDE`）；可在管理端「住院主数据-人员资质」录入/读取回填。
@@ -60,7 +62,7 @@ VITE_PATIENT_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run de
   - 临床结果：只读查看检验/影像等结果版本与危急值；
   - 约束与管路：登记、每日复核、移除设备；
   - 护理计划与宣教：创建/结束护理计划，记录健康教育；
-  - 护理等级 / 交接 / 终末：版本化切换护理等级、发起/确认主管医生交接、办理死亡/转院/自动离院终末流程；
+  - 护理等级 / 交接 / 终末：版本化切换护理等级、发起/确认主治医生交接、办理死亡/转院/自动离院终末流程；
   - 专科流程与便捷医嘱（`ClinicalSpecialtyPanel`）：
     - 院内会诊：发起、指派受邀医生、接受/拒绝、开始、提交会诊意见、退回/关闭/取消；已拒绝或已退回的会诊可执行退回重新发起，已复核的会诊可关闭；列表“受邀医生”优先展示后端保存的 `assigned_doctor_id`；
     - 多学科讨论（MDT）：创建至少两名成员、成员提交独立意见、至少两名独立作者后汇总共同意见并关闭；
@@ -74,5 +76,5 @@ VITE_PATIENT_API_MODE=unified VITE_API_BASE_URL=http://127.0.0.1:8080 npm run de
 - **病历助手智能体任务**：新增「智能体任务」页面（`/case-assistant/agent-tasks`），读取 `/v1/medical-record-assistant/capabilities` 能力目录，仅当对应能力 `enabled=true` 时允许创建医生任务（住院临床摘要、生成未确认文书草稿、保存带来源的未确认草稿）；可查看任务列表、详情（`result_json` / `steps_json` / `plan_hash` / `error_code`）、轮询 `CREATED/RUNNING` 任务，并对非终态任务执行停止（`STOP`）或人工接管（`TAKE_OVER`）。任务结果只作为候选内容展示，不代表已签署或权威完成；L3 医生确认接口 `confirmAgentL3` 已在 API 层封装，当前三类普通任务不产生固定 L3 方案。
 - **原有病案与文书能力**：住院病案与资料维护、健康档案导入候选、病区与床位管理、转床与事件时间线、7 类医疗文书草稿/版本/提交/签署/修订、AI 文书生成任务、质控缺陷整改与医生裁决、病案首页与 ICD 编码确认、受控归档、归档检索、导出下载（SHA-256 校验）、住院统计与 CSV 导出（常规统计直接展示，仅演示数据单独注明）；`DISCHARGED`（已出院待归档）期间仍可发起住院级质控、整改/裁决缺陷并编辑/确认/刷新病案首页，直至归档；终末状态（`DECEASED` / `TRANSFERRED` / `LEFT_AGAINST_ADVICE`）与 `ARCHIVED` 下病案首页编辑/确认/刷新、住院级质控发起与缺陷整改/裁决只读；`DISCHARGED` 及关闭状态的临床记录状态转换、转床与编辑住院信息仍只读并禁用写入口。
 - **刷新恢复与分页**：质控运行与导出任务的最小状态元数据（编号/类型/状态/数量/哈希等，不含正文或导出内容）按当前医生和住院周期保存在 localStorage，刷新后恢复展示并继续轮询未完成任务；质控缺陷改为服务端分页（每页 20/50/100），不再只读前 100 条。
-- **启动配置与已知限制**：Vite 通过 `loadEnv` 读取 `.env.local` 中的 `VITE_API_BASE_URL`，同时用于 `/v1` 与 `/api` 代理。后端列表接口不返回 `total`，分页采用试翻下一页直至空页；没有 `GET /quality-runs` 历史列表，刷新后只恢复本机发起过的运行；医生端无护士站枚举接口，新建护理任务需填写护士站编号（本机按当前医生 ID 分键记住上次输入，登出清理旧键与分键）；后端暂无医嘱套餐模板列表接口，模板仅在本会话内记住刚创建的记录，也可手工输入已有模板记录编号展开（请勿使用含 `CLINICAL_REQUEST` 的旧模板）；未决导入候选在刷新后仍不保留。关闭住院周期（含 `DISCHARGED`）后前端已禁用并拦截主管医生交接确认入口；后端 `AcceptAttendingDoctorChange` / `applyAttendingDoctorChangeTx` 尚未校验住院周期关闭状态，待后端补门禁。编辑住院信息时护理级别仅只读展示，前端仍回传当前 `nursing_level`，避免后端 `UpdateEncounter` 将空值写入并清空护理级别。生产部署需配置同源 `/v1`、`/admin` 反向代理。
+- **启动配置与已知限制**：Vite 通过 `loadEnv` 读取 `.env.local` 中的 `VITE_API_BASE_URL`，同时用于 `/v1` 与 `/api` 代理。后端列表接口不返回 `total`，分页采用试翻下一页直至空页；没有 `GET /quality-runs` 历史列表，刷新后只恢复本机发起过的运行；医生端无护士站枚举接口，新建护理任务需填写护士站编号（本机按当前医生 ID 分键记住上次输入，登出清理旧键与分键）；后端暂无医嘱套餐模板列表接口，模板仅在本会话内记住刚创建的记录，也可手工输入已有模板记录编号展开（请勿使用含 `CLINICAL_REQUEST` 的旧模板）；未决导入候选在刷新后仍不保留。关闭住院周期（含 `DISCHARGED`）后前端已禁用并拦截主治医生交接确认入口；后端 `AcceptAttendingDoctorChange` / `applyAttendingDoctorChangeTx` 尚未校验住院周期关闭状态，待后端补门禁。编辑住院信息时护理级别仅只读展示，前端仍回传当前 `nursing_level`，避免后端 `UpdateEncounter` 将空值写入并清空护理级别。生产部署需配置同源 `/v1`、`/admin` 反向代理。
 - **验证**：在本目录运行 `npm test` 与 `npm run build`。

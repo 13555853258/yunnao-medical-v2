@@ -5,14 +5,29 @@
         <div class="ca-toolbar">
           <el-button type="primary" :disabled="isClosed" @click="openPlanCreate">新建护理计划</el-button>
           <el-button :loading="plansLoading" @click="loadPlans">刷新</el-button>
-          <span class="ca-meta">计划包含护理诊断、目标与措施；服务端保留创建人、生效时间与版本。</span>
+          <span class="ca-meta">计划包含护理诊断、目标与措施，并记录创建人、生效时间与版本。</span>
         </div>
         <div v-if="plansError" class="ca-error" role="alert">{{ plansError }}</div>
         <el-table v-loading="plansLoading" :data="plans" empty-text="暂无护理计划">
+          <el-table-column type="expand">
+            <template #default="{ row }">
+              <div class="cp-detail">
+                <details class="ca-tech-details">
+                  <summary>技术信息（仅供核对）</summary>
+                  <div class="ca-meta">
+                    计划编号 <span class="ca-mono">{{ row.care_plan_id || '—' }}</span> ·
+                    状态 {{ clinicalLabelOr(CARE_PLAN_STATUS_LABELS, row.status, '其他状态') }} ·
+                    版本 v{{ row.version }}
+                  </div>
+                  <pre class="cp-json">目标：{{ prettyJson(row.goals_json) }}
+措施：{{ prettyJson(row.interventions_json) }}</pre>
+                </details>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column label="护理诊断" min-width="190">
             <template #default="{ row }">
               <div class="ca-pre">{{ row.nursing_diagnosis }}</div>
-              <div class="ca-meta ca-mono">{{ row.care_plan_id }}</div>
             </template>
           </el-table-column>
           <el-table-column label="目标 / 措施" min-width="250">
@@ -24,7 +39,7 @@
           <el-table-column label="状态" min-width="110">
             <template #default="{ row }">
               <el-tag size="small" effect="plain" :type="row.status === 'ACTIVE' ? 'success' : 'info'">
-                {{ labelOf(CARE_PLAN_STATUS_LABELS, row.status) }}
+                {{ clinicalLabelOr(CARE_PLAN_STATUS_LABELS, row.status, '其他状态') }}
               </el-tag>
               <div class="ca-meta" style="margin-top: 3px">v{{ row.version }}</div>
             </template>
@@ -52,6 +67,21 @@
         </div>
         <div v-if="educationError" class="ca-error" role="alert">{{ educationError }}</div>
         <el-table v-loading="educationLoading" :data="educationRecords" empty-text="暂无健康教育记录">
+          <el-table-column type="expand">
+            <template #default="{ row }">
+              <div class="cp-detail">
+                <details class="ca-tech-details">
+                  <summary>技术信息（仅供核对）</summary>
+                  <div class="ca-meta">
+                    记录编号 <span class="ca-mono">{{ row.education_id || row.record_id || '—' }}</span> ·
+                    宣教人工号 <span class="ca-mono">{{ row.delivered_by || '—' }}</span>
+                  </div>
+                  <pre class="cp-json">宣教内容原始数据：{{ prettyJson(row.content_json) }}
+患者反馈原始数据：{{ prettyJson(row.patient_response_json) }}</pre>
+                </details>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column label="主题 / 内容" min-width="240">
             <template #default="{ row }">
               <div>{{ row.topic }}</div>
@@ -59,7 +89,7 @@
             </template>
           </el-table-column>
           <el-table-column label="理解程度" min-width="120">
-            <template #default="{ row }">{{ labelOf(UNDERSTANDING_LEVEL_LABELS, row.understanding_level) }}</template>
+            <template #default="{ row }">{{ clinicalLabelOr(UNDERSTANDING_LEVEL_LABELS, row.understanding_level, '未评估') }}</template>
           </el-table-column>
           <el-table-column label="患者反馈" min-width="180">
             <template #default="{ row }"><span class="ca-pre">{{ educationResponse(row) }}</span></template>
@@ -70,7 +100,7 @@
               <div class="ca-meta">复评 {{ formatDateTime(row.next_review_at_ms) }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="宣教人" min-width="105">
+          <el-table-column label="宣教人工号" min-width="120">
             <template #default="{ row }"><span class="ca-mono">{{ row.delivered_by || '—' }}</span></template>
           </el-table-column>
         </el-table>
@@ -89,7 +119,7 @@
         <el-form-item label="护理措施（必填，每行一条）" required>
           <el-input v-model="planForm.interventions" type="textarea" :rows="3" :disabled="saving" />
         </el-form-item>
-        <el-form-item label="生效时间（可选，默认服务器时间）">
+        <el-form-item label="生效时间（可选，默认当前时间）">
           <el-date-picker v-model="planForm.effective_from" type="datetime" placeholder="可留空" style="width: 100%" :disabled="saving" />
         </el-form-item>
       </el-form>
@@ -170,11 +200,12 @@ import {
   CLOSED_ENCOUNTER_STATUSES,
   UNDERSTANDING_LEVEL_LABELS,
   formatDateTime,
-  labelOf,
   parseJsonObject,
+  prettyJsonText,
   splitListInput,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { clinicalErrorMessage, clinicalLabelOr } from '@/utils/clinicalLabels'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
@@ -205,10 +236,18 @@ async function loadPlans() {
   } catch (failure) {
     if (seq !== plansSeq) return
     plans.value = []
-    plansError.value = failure?.message || '加载护理计划失败'
+    plansError.value = clinicalErrorMessage(failure, '加载护理计划失败')
   } finally {
     if (seq === plansSeq) plansLoading.value = false
   }
+}
+
+function jsonItemText(item) {
+  if (typeof item === 'string') return item
+  if (item && typeof item === 'object') {
+    return item.text || item.content || item.description || item.name || item.label || item.goal || item.intervention || '详见技术信息'
+  }
+  return String(item ?? '')
 }
 
 function joinJsonList(raw) {
@@ -219,9 +258,14 @@ function joinJsonList(raw) {
     value = raw
   }
   if (Array.isArray(value)) {
-    return value.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join('；') || '—'
+    return value.map(jsonItemText).filter(Boolean).join('；') || '—'
   }
+  if (value && typeof value === 'object') return jsonItemText(value) || '—'
   return value ? String(value) : '—'
+}
+
+function prettyJson(raw) {
+  return prettyJsonText(raw || '')
 }
 
 const planCreateVisible = ref(false)
@@ -267,7 +311,7 @@ async function submitPlanCreate() {
     ElMessage.success('护理计划已创建')
     await loadPlans()
   } catch (failure) {
-    planCreateError.value = failure?.message || '创建护理计划失败'
+    planCreateError.value = clinicalErrorMessage(failure, '创建护理计划失败')
   } finally {
     saving.value = false
   }
@@ -304,7 +348,7 @@ async function submitPlanComplete() {
     ElMessage.success('护理计划已结束')
     await loadPlans()
   } catch (failure) {
-    planCompleteError.value = failure?.message || '结束护理计划失败'
+    planCompleteError.value = clinicalErrorMessage(failure, '结束护理计划失败')
     if (failure?.code === 40901) await loadPlans()
   } finally {
     saving.value = false
@@ -331,7 +375,7 @@ async function loadEducation() {
   } catch (failure) {
     if (seq !== educationSeq) return
     educationRecords.value = []
-    educationError.value = failure?.message || '加载健康教育记录失败'
+    educationError.value = clinicalErrorMessage(failure, '加载健康教育记录失败')
   } finally {
     if (seq === educationSeq) educationLoading.value = false
   }
@@ -339,12 +383,12 @@ async function loadEducation() {
 
 function educationContent(row) {
   const data = parseJsonObject(row.content_json, {})
-  return data.content || data.summary || row.content_json || '—'
+  return data.content || data.summary || '—'
 }
 
 function educationResponse(row) {
   const data = parseJsonObject(row.patient_response_json, {})
-  return data.response || data.feedback || row.patient_response_json || '—'
+  return data.response || data.feedback || '—'
 }
 
 const educationCreateVisible = ref(false)
@@ -400,7 +444,7 @@ async function submitEducationCreate() {
     ElMessage.success('健康教育记录已保存')
     await loadEducation()
   } catch (failure) {
-    educationCreateError.value = failure?.message || '保存健康教育记录失败'
+    educationCreateError.value = clinicalErrorMessage(failure, '保存健康教育记录失败')
   } finally {
     saving.value = false
   }
@@ -415,6 +459,10 @@ onMounted(() => {
 <style scoped>
 .cp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .cp-grid-full { grid-column: 1 / -1; }
+.cp-detail { padding: 8px 16px 10px; }
+.cp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 6px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) {
   .cp-grid { grid-template-columns: minmax(0, 1fr); }
 }

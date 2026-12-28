@@ -184,7 +184,7 @@ describe('临床安全记录（危急值/安全事件/隔离/不良事件/职业
     })
     await flushPromises()
     expect(panel.text()).toContain('血钾 6.8 mmol/L')
-    expect(panel.text()).toContain('状态转换')
+    expect(panel.text()).toContain('执行操作')
 
     const form = reactive({
       priority: 'URGENT',

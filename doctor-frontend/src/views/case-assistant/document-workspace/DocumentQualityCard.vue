@@ -11,13 +11,15 @@
       </div>
     </div>
     <div class="ca-hint">
-      提交前必须通过当前版本的确定性规则质控；AI 生成的内容还必须等待 AI 质控完成。存在阻断缺陷时不能提交。
+      提交前必须通过当前版本的文书质控；AI 生成的内容还必须等待 AI 质控完成。存在阻断缺陷时不能提交。
+    </div>
+    <div v-if="archived" class="ca-hint">
+      住院病案已归档，质控缺陷只读。
     </div>
 
     <div v-if="qualityRun" class="run-card">
       <div class="run-head">
         <div class="run-tags">
-          <span class="ca-meta">运行 <span class="ca-mono">{{ qualityRun.run_id }}</span></span>
           <el-tag size="small" effect="plain" :type="qualityRun.deterministic_status === 'PASS' ? 'success' : 'danger'">
             {{ labelOf(QUALITY_DETERMINISTIC_LABELS, qualityRun.deterministic_status) }}
           </el-tag>
@@ -45,14 +47,24 @@
       <div v-if="qualityRun.document_version !== document.current_version" class="ca-warn" style="margin: 8px 0 0">
         该质控结论属于旧版本，不对当前版本 v{{ document.current_version }} 生效；请重新发起质控。
       </div>
+      <details v-if="qualityRun.run_id" class="ca-tech-details">
+        <summary>技术信息（仅供核对）</summary>
+        <div class="ca-meta" style="margin-top: 6px">运行编号：<span class="ca-mono">{{ qualityRun.run_id }}</span></div>
+      </details>
     </div>
     <div v-else class="ca-meta" style="margin-bottom: 10px">
-      保存新版本后服务端会自动发起当前版本质控，但自动运行不会返回可追踪的运行编号；请以文书状态与下方缺陷列表为准（可点击“刷新缺陷”查看最新结果）。
-      如需新的可追踪运行，可点击“对当前版本发起质控”。
+      保存新版本后系统会自动对当前版本发起质控，请以文书状态与下方缺陷列表为准（可点击“刷新缺陷”查看最新结果）。
+      如需重新质控，可点击“对当前版本发起质控”。
     </div>
 
     <div v-if="defectsLoading" class="ca-empty">正在加载缺陷…</div>
-    <QualityDefectList v-else :defects="defects" :current-version-id="document.current?.version_id || ''" @updated="emit('defects-updated')" />
+    <QualityDefectList
+      v-else
+      :defects="defects"
+      :current-version-id="document.current?.version_id || ''"
+      :archived="archived"
+      @updated="emit('defects-updated')"
+    />
   </div>
 </template>
 
@@ -71,7 +83,8 @@ defineProps({
   qualityCreating: { type: Boolean, default: false },
   qualityPolling: { type: Boolean, default: false },
   defects: { type: Array, default: () => [] },
-  defectsLoading: { type: Boolean, default: false }
+  defectsLoading: { type: Boolean, default: false },
+  archived: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['refresh-defects', 'start-quality', 'refresh-quality', 'defects-updated'])
@@ -81,4 +94,6 @@ const emit = defineEmits(['refresh-defects', 'start-quality', 'refresh-quality',
 .run-card { margin-bottom: 10px; padding: 10px 12px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .run-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .run-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #35553d; cursor: pointer; }
 </style>

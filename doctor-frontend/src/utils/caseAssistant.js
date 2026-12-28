@@ -255,12 +255,183 @@ export const ENCOUNTER_EVENT_TYPE_LABELS = {
   ENCOUNTER_UPDATE: '更新住院信息'
 }
 
+export const RECIPIENT_ROLE_LABELS = {
+  DOCTOR: '医生',
+  NURSE: '护士',
+  STAFF: '院内工作人员',
+  ADMIN: '管理员',
+  SYSTEM: '系统',
+  PHARMACIST: '药师',
+  TECHNICIAN: '医技人员'
+}
+
+export function recipientRoleLabel(role) {
+  const raw = String(role ?? '').trim().toUpperCase()
+  return RECIPIENT_ROLE_LABELS[raw] || '接收人'
+}
+
+export const ACTOR_ROLE_LABELS = {
+  ...RECIPIENT_ROLE_LABELS,
+  AGENT: '智能体',
+  PATIENT: '患者'
+}
+
+export function actorRoleLabel(role) {
+  const raw = String(role ?? '').trim().toUpperCase()
+  return ACTOR_ROLE_LABELS[raw] || '操作人'
+}
+
 export const AGENT_TASK_KIND_LABELS = {
   DOCTOR_INPATIENT_SUMMARY: '住院临床资料汇总',
   DOCTOR_DOCUMENT_DRAFT: '生成未确认文书草稿',
   DOCTOR_DOCUMENT_DRAFT_SAVE: '保存带来源的未确认草稿',
   DOCTOR_TREATMENT_RECORD_WORKFLOW: '医生诊疗记录工作流',
-  PATIENT_INPATIENT_SUMMARY: '患者住院资料汇总'
+  PATIENT_INPATIENT_SUMMARY: '患者住院资料汇总',
+  NURSING_TASK_DISPATCH: '护理任务派遣',
+  ADMIN_WARD_RUNTIME_BRIEF: '病区运行简报',
+  AUTHORIZED_CAPABILITY_ACTION: '授权能力操作',
+  PATIENT_RECORD_RESPONSE: '患者病案答复',
+  PATIENT_SERVICE_REQUEST_SUBMIT: '患者服务请求提交'
+}
+
+export function agentTaskKindLabel(kind) {
+  const raw = String(kind ?? '').trim()
+  if (!raw) return '病历助手任务'
+  return AGENT_TASK_KIND_LABELS[raw] || AGENT_TASK_KIND_LABELS[raw.toUpperCase()] || '病历助手任务'
+}
+
+export const AGENT_RISK_LEVEL_LABELS = {
+  L0: '只读（不写入）',
+  L1: '低风险',
+  L2: '中风险',
+  L3: '高风险'
+}
+
+export const AGENT_RISK_LEVEL_TONES = {
+  L0: 'info',
+  L1: 'success',
+  L2: 'warning',
+  L3: 'danger'
+}
+
+export function agentRiskLevelLabel(value) {
+  const raw = String(value ?? '').trim().toUpperCase()
+  return AGENT_RISK_LEVEL_LABELS[raw] || '风险等级未说明'
+}
+
+export function agentRiskLevelTone(value) {
+  const raw = String(value ?? '').trim().toUpperCase()
+  return AGENT_RISK_LEVEL_TONES[raw] || 'info'
+}
+
+export const AGENT_RESULT_STATUS_LABELS = {
+  CANDIDATE: '候选结果（待确认）',
+  AUTHORITATIVE_SOURCE: '已写入正式记录',
+  AUTHORITATIVE_READBACK: '已写入并回读校验',
+  AUTHORITATIVE_READ_ONLY: '只读查询完成',
+  TOOL_PLAN_EXECUTING: '正在执行工具计划',
+  DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW: '已生成草稿（需医生审核）',
+  TOOL_WORKFLOW_COMPLETED: '流程已完成'
+}
+
+export function agentResultStatusLabel(value) {
+  const raw = String(value ?? '').trim().toUpperCase()
+  if (!raw) return '—'
+  return AGENT_RESULT_STATUS_LABELS[raw] || '其他状态'
+}
+
+export const AGENT_UNAVAILABLE_REASON_LABELS = {
+  GOVERNANCE_PENDING: '待治理审批',
+  GOVERNANCE_APPROVAL_REQUIRED: '需完成治理审批',
+  NOT_YET_EFFECTIVE: '尚未生效',
+  EFFECTIVE_WINDOW_ENDED: '已过有效期',
+  CAPABILITY_DISABLED: '能力已停用',
+  DISABLED: '能力已停用',
+  R3_GATE_NOT_APPROVED: '尚未通过治理审批',
+  R6_L3_GATE_NOT_APPROVED: '尚未通过高风险治理审批'
+}
+
+export function agentUnavailableReasonLabel(reason) {
+  const raw = String(reason ?? '').trim()
+  if (!raw) return ''
+  const upper = raw.toUpperCase()
+  if (upper.startsWith('SUPERSEDED_BY_VERSION_')) {
+    const version = raw.slice('SUPERSEDED_BY_VERSION_'.length).trim()
+    return version ? `已被新版本 v${version} 取代` : '已被新版本取代'
+  }
+  return AGENT_UNAVAILABLE_REASON_LABELS[upper] || '暂不可用'
+}
+
+export const AGENT_ERROR_CODE_LABELS = {
+  NON_AUTHORITATIVE_RESULT: '结果尚未确认为正式结果',
+  TASK_KIND_NOT_AVAILABLE: '当前任务类型不可用',
+  L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION: '高风险任务已审核，等待医生确认',
+  L3_REVIEW_UNAVAILABLE: '高风险审核服务暂不可用',
+  L3_REVIEW_REJECTED: '高风险审核未通过',
+  L3_HUMAN_REJECTED: '医生已拒绝高风险任务',
+  AUTHORIZATION_UNAVAILABLE: '任务授权不可用',
+  AUTHORIZATION_NOT_ACTIVE: '任务授权未生效',
+  AUTHORIZATION_CHANGED: '任务授权已变更',
+  AUTHORIZATION_DRAFT: '任务授权尚未生效',
+  AUTHORIZATION_PAUSED: '任务授权已暂停',
+  AUTHORIZATION_STOPPED: '任务授权已停止',
+  AUTHORIZATION_REVOKED: '任务授权已撤销',
+  AUTHORIZATION_FAILED: '任务授权失败',
+  AUTHORIZATION_EXPIRED: '任务授权已过期',
+  INVALID_PLAN: '任务计划无效',
+  SELF_REVIEW_FORBIDDEN: '不能由发起人自行审核',
+  RISK_REVIEW_PATH_REQUIRED: '高风险任务需要独立审核',
+  NON_READ_CAPABILITY_IN_RUNTIME_BRIEF: '任务包含非只读操作，无法执行',
+  CAPABILITY_UNAVAILABLE: '所需能力暂不可用',
+  CAPABILITY_FAILED: '能力调用失败',
+  GENERATION_FAILED: '内容生成失败',
+  UNGROUNDED_CITATION: '生成结果缺少可核实的依据',
+  RESULT_ENCODING_FAILED: '结果保存失败',
+  GOVERNANCE_STOPPED_OR_CHANGED: '治理配置已变更，任务已停止',
+  EMERGENCY_STOPPED_HOSPITAL: '医院已启动紧急停用',
+  EMERGENCY_STOPPED_CAPABILITY: '能力已紧急停用',
+  EMERGENCY_STOPPED_AUTHORIZATION: '授权已紧急停用',
+  EMERGENCY_STOPPED_TASK: '任务已紧急停用',
+  AGENT_FACT_RECONCILIATION_DRIFT: '执行结果与正式记录不一致，已停止',
+  INVALID_WORKFLOW_PLAN: '诊疗记录流程计划无效',
+  INVALID_WORKFLOW_CONFIG: '诊疗记录流程配置无效',
+  INVALID_TREATMENT_CONTEXT: '诊疗上下文无效或不可用',
+  DOCUMENT_TEMPLATE_UNAVAILABLE: '文书模板暂不可用',
+  TOOL_CALLER_UNAVAILABLE: '工具调用服务暂不可用',
+  TOOL_PLANNING_FAILED: '工具计划生成失败',
+  MODEL_TOKEN_BUDGET_EXCEEDED: '模型用量超出限额',
+  MODEL_COST_BUDGET_EXCEEDED: '模型费用超出限额',
+  TOOL_PLAN_REJECTED: '工具计划未通过校验',
+  ARCHIVE_GATE_BLOCKED: '归档条件未满足，草稿待医生审核'
+}
+
+export function agentErrorCodeLabel(code) {
+  const raw = String(code ?? '').trim()
+  if (!raw) return ''
+  const upper = raw.toUpperCase()
+  const suffix = '_AFTER_PRIOR_FACTS'
+  const afterPriorFacts = upper.endsWith(suffix)
+  const base = afterPriorFacts ? upper.slice(0, -suffix.length) : upper
+  const label = AGENT_ERROR_CODE_LABELS[base]
+  if (label) return afterPriorFacts ? `${label}（已有正式操作完成）` : label
+  if (upper.startsWith('AUTHORIZATION_')) return '任务授权状态异常'
+  if (upper.startsWith('EMERGENCY_STOPPED_')) return '任务已紧急停用'
+  return '处理失败'
+}
+
+export const AGENT_ACTION_HUMAN_TAKEOVER = '人工接管'
+
+export const AGENT_CONTROL_ACTION_LABELS = {
+  STOP: '停止任务',
+  TAKE_OVER: AGENT_ACTION_HUMAN_TAKEOVER,
+  HUMAN_TAKEOVER: AGENT_ACTION_HUMAN_TAKEOVER,
+  MANUAL_TAKEOVER: AGENT_ACTION_HUMAN_TAKEOVER
+}
+
+export function agentTaskActionText(action) {
+  const raw = String(action ?? '').trim().toUpperCase()
+  if (!raw) return ''
+  return AGENT_CONTROL_ACTION_LABELS[raw] || '任务操作'
 }
 
 export const AGENT_TASK_STATE_LABELS = {
@@ -283,6 +454,17 @@ export const AGENT_TASK_STATE_TONES = {
   FAILED: 'danger',
   CANCELLED: 'info',
   HUMAN_TAKEOVER: 'info'
+}
+
+export function agentTaskStateLabel(state) {
+  const raw = String(state ?? '').trim().toUpperCase()
+  if (!raw) return '状态未知'
+  return AGENT_TASK_STATE_LABELS[raw] || '状态未知'
+}
+
+export function agentTaskStateTone(state) {
+  const raw = String(state ?? '').trim().toUpperCase()
+  return AGENT_TASK_STATE_TONES[raw] || 'info'
 }
 
 export const AGENT_ACTIVE_STATES = ['CREATED', 'RUNNING']
@@ -676,6 +858,26 @@ export const NOTIFICATION_STATUS_TONES = {
   CLOSED: 'info'
 }
 
+export function notificationSeverityLabel(severity) {
+  const raw = String(severity ?? '').trim().toUpperCase()
+  return NOTIFICATION_SEVERITY_LABELS[raw] || '提示'
+}
+
+export function notificationSeverityTone(severity) {
+  const raw = String(severity ?? '').trim().toUpperCase()
+  return NOTIFICATION_SEVERITY_TONES[raw] || 'info'
+}
+
+export function notificationStatusLabel(status) {
+  const raw = String(status ?? '').trim().toUpperCase()
+  return NOTIFICATION_STATUS_LABELS[raw] || '状态未知'
+}
+
+export function notificationStatusTone(status) {
+  const raw = String(status ?? '').trim().toUpperCase()
+  return NOTIFICATION_STATUS_TONES[raw] || 'info'
+}
+
 export const ORDER_SET_ITEM_TYPES = [
   { value: 'ORDER', label: '医嘱' },
   { value: 'MEDICATION_ORDER', label: '药品医嘱' }
@@ -722,6 +924,158 @@ export const OBSERVATION_CODE_SUGGESTIONS = [
   { value: 'DRAIN_OUTPUT', label: '引流量（ml）', unit: 'ml', category: 'OUTPUT' },
   { value: 'STOOL_OUTPUT', label: '排便量（ml）', unit: 'ml', category: 'OUTPUT' }
 ]
+
+// 面向医生展示的观察指标中文名：从建议项派生并去掉单位后缀，单位由单独字段展示。
+export const OBSERVATION_CODE_LABELS = {
+  ...OBSERVATION_CODE_SUGGESTIONS.reduce((map, item) => {
+    const label = String(item.label || '').replace(/（[^）]*）/g, '').trim()
+    if (item.value && label) map[item.value] = label
+    return map
+  }, {}),
+  TEMPERATURE_C: '体温',
+  HEART_RATE: '心率',
+  PULSE: '脉搏',
+  RESPIRATORY_RATE: '呼吸频率',
+  SPO2: '血氧饱和度',
+  SBP: '收缩压',
+  DBP: '舒张压',
+  URINE_OUTPUT: '尿量',
+  URINE_ML: '尿量',
+  ORAL_ML: '口服入量',
+  INTAKE_ML: '入量',
+  DRAIN_ML: '引流量',
+  STOOL_ML: '排便量',
+  WEIGHT: '体重',
+  HEIGHT: '身高',
+  BMI: '体重指数',
+  BLOOD_GLUCOSE: '血糖',
+  GLUCOSE_MMOL_L: '血糖',
+  PAIN_SCORE: '疼痛评分',
+  CONSCIOUSNESS: '意识状态',
+  EARLY_WARNING_SCORE: '早期预警评分'
+}
+
+export function observationCodeLabel(code) {
+  const raw = String(code ?? '').trim()
+  if (!raw) return '其他观察指标'
+  return OBSERVATION_CODE_LABELS[raw] || OBSERVATION_CODE_LABELS[raw.toUpperCase()] || '其他观察指标'
+}
+
+export const CONSULT_URGENCY_LABELS = {
+  NORMAL: '普通',
+  URGENT: '紧急',
+  EMERGENT: '急危'
+}
+
+export function consultUrgencyLabel(urgency) {
+  const raw = String(urgency ?? '').trim().toUpperCase()
+  return CONSULT_URGENCY_LABELS[raw] || '未说明'
+}
+
+const NOTIFICATION_FALLBACK_TITLES = {
+  OBSERVATION: '异常观察结果',
+  CRITICAL_VALUE: '危急值待确认',
+  CONSULTATION: '会诊响应超时，请立即处理',
+  ADVERSE_EVENT: '疑似输血反应待处理'
+}
+
+function containsCjk(text) {
+  return /[\u3400-\u9fff]/.test(String(text || ''))
+}
+
+export function notificationDisplayTitle(row) {
+  const sourceType = String(row?.source_type ?? '').trim().toUpperCase()
+  const rawTitle = String(row?.title ?? '').trim()
+  const fallbackTitle = NOTIFICATION_FALLBACK_TITLES[sourceType] || '系统通知'
+
+  if (sourceType === 'OBSERVATION') {
+    const match = rawTitle.match(/^异常观察结果\s*[:：]\s*(.+)$/)
+    if (match) {
+      const suffix = match[1].trim()
+      const label = containsCjk(suffix) ? suffix : observationCodeLabel(suffix)
+      return `异常观察结果：${label}`
+    }
+  }
+  if (!rawTitle || !containsCjk(rawTitle)) return fallbackTitle
+  if (sourceType === 'CRITICAL_VALUE') {
+    return rawTitle.replace(/^危急结果待确认\s*[:：]\s*/, '危急结果待确认：')
+  }
+  return rawTitle
+}
+
+function detailTextValue(value) {
+  if (value === undefined || value === null) return ''
+  if (typeof value === 'string') return value.trim()
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
+}
+
+export function notificationDetailRows(row) {
+  const sourceType = String(row?.source_type ?? '').trim().toUpperCase()
+  const data = parseJsonObject(row?.data_json, {})
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return []
+
+  if (sourceType === 'OBSERVATION') {
+    const category = detailTextValue(data.category)
+    const code = detailTextValue(data.code)
+    const riskLevel = detailTextValue(data.risk_level)
+    const unit = detailTextValue(data.unit)
+    if (!category && !code && !riskLevel && !unit) return []
+    const rows = [
+      {
+        label: '观察分类',
+        value: OBSERVATION_CATEGORY_LABELS[category.toUpperCase()] || '其他'
+      },
+      {
+        label: '观察指标',
+        value: observationCodeLabel(code)
+      },
+      {
+        label: '风险等级',
+        value: RISK_LEVEL_LABELS[riskLevel.toUpperCase()] || '未分级'
+      }
+    ]
+    if (unit) rows.push({ label: '单位', value: unit })
+    return rows
+  }
+
+  if (sourceType === 'CONSULTATION') {
+    const targetDepartment = detailTextValue(data.target_department)
+    const urgency = detailTextValue(data.urgency)
+    const expectedDueMs = Number(data.expected_due_at_ms)
+    const hasExpectedDue = Number.isFinite(expectedDueMs) && expectedDueMs > 0
+    if (!targetDepartment && !urgency && !hasExpectedDue) return []
+    const rows = [
+      { label: '目标科室', value: targetDepartment || '—' },
+      { label: '紧急程度', value: consultUrgencyLabel(urgency) }
+    ]
+    if (hasExpectedDue) rows.push({ label: '应完成时间', value: formatDateTime(expectedDueMs) })
+    return rows
+  }
+
+  if (sourceType === 'CRITICAL_VALUE') {
+    const summary = detailTextValue(data.summary)
+    if (!summary) return []
+    return [{ label: '结果摘要', value: summary }]
+  }
+
+  if (sourceType === 'ADVERSE_EVENT') {
+    const description = detailTextValue(data.description)
+    if (!description) return []
+    return [{ label: '反应描述', value: description }]
+  }
+
+  return []
+}
+
+export function notificationSourceLabel(rowOrType) {
+  const rawType = typeof rowOrType === 'string' || typeof rowOrType === 'number'
+    ? rowOrType
+    : rowOrType?.source_type
+  const sourceType = String(rawType ?? '').trim()
+  if (!sourceType) return '系统通知'
+  return INPATIENT_RECORD_TYPE_LABELS[sourceType] || INPATIENT_RECORD_TYPE_LABELS[sourceType.toUpperCase()] || '系统通知'
+}
 
 // 观察指标建议仅按当前分类过滤；没有建议时由医生手动输入代码（allow-create），不跨分类回退。
 export function observationCodeOptions(category) {
@@ -793,7 +1147,7 @@ export const TERMINATION_TYPE_LABELS = {
 }
 
 export const CASE_FIELD_LABELS = {
-  patient_id: '患者 ID',
+  patient_id: '患者编号',
   display_name: '姓名',
   gender: '性别',
   age: '年龄',
@@ -948,7 +1302,7 @@ export const HOMEPAGE_STATUS_TONES = {
 }
 
 export const HOMEPAGE_FIELD_LABELS = {
-  patient_id: '患者 ID',
+  patient_id: '患者编号',
   display_name: '姓名',
   gender: '性别',
   admission_diagnosis: '入院诊断',
@@ -1511,20 +1865,20 @@ const BACKEND_MESSAGE_MAP = {
   'occupied bed must be released by transfer or discharge': '已占用床位只能通过转床或出院释放',
   'occupied bed must change through admission, transfer or discharge': '已占用床位只能通过入院、转床或出院变更',
 
-  // 住院周期
+  // 住院记录
   'invalid admission request': '入院登记参数不完整',
   'invalid encounter update': '住院信息更新参数有误',
   'invalid discharge request': '出院请求参数有误',
   'invalid bed transfer': '转床请求参数有误',
-  'encounter version conflict': '住院周期版本已变化，请刷新后重新确认',
+  'encounter version conflict': '住院记录版本已变化，请刷新后重新确认',
   'encounter does not allow new documents': '当前住院状态不允许新建文书',
-  'encounter is closed': '住院周期已关闭，不能执行该操作',
-  'encounter is not active': '住院周期不在院，不能执行该操作',
+  'encounter is closed': '住院记录已关闭，不能执行该操作',
+  'encounter is not active': '住院记录不在院，不能执行该操作',
   'encounter cannot be discharged': '当前住院状态不能办理出院',
   'bed does not belong to an enabled ward': '所选床位不属于启用中的病区',
   'bed is not allowed for this patient': '所选床位不允许该患者性别使用，请更换床位',
   'patient already occupies this bed': '患者已占用该床位',
-  'bed or active encounter conflict': '床位已被占用，或该病案已存在在院/有效住院周期，请刷新住院周期与床位后重试',
+  'bed or active encounter conflict': '床位已被占用，或该病案已存在在院/有效住院记录，请刷新住院记录与床位后重试',
   'archived encounter is read-only': '住院病案已归档，只读，不能修改',
 
   // 护理执行来源与任务
@@ -1558,9 +1912,9 @@ const BACKEND_MESSAGE_MAP = {
   'document is not submitted': '文书尚未提交，不能直接签署',
   'document is not submitted for signature': '文书尚未提交，请先提交再签署',
   'document version is missing': '文书版本信息缺失，请刷新后重试',
-  'document already exists for this encounter and type': '该住院周期已存在相同文书',
-  'document does not belong to encounter': '文书不属于该住院周期',
-  'document does not match encounter or type': '文书与住院周期或文书类型不匹配',
+  'document already exists for this encounter and type': '该住院记录已存在相同文书',
+  'document does not belong to encounter': '文书不属于该住院记录',
+  'document does not match encounter or type': '文书与住院记录或文书类型不匹配',
   'only a draft or generated document can be edited by ai': '只有草稿或待审核状态的文书可以使用 AI 生成',
   'only the signed current version can be revised': '只有已签署的当前版本才能发起修订',
   'blocking quality defects must be closed before submission': '存在阻断缺陷，需处理并重新质控后再提交',
@@ -1626,7 +1980,7 @@ const BACKEND_MESSAGE_MAP = {
   // 归档、检索、导出与权限
   'invalid archive request': '归档请求参数有误',
   'invalid archive search': '归档检索参数有误',
-  'only a discharged encounter can be archived': '只有已出院的住院周期才能归档',
+  'only a discharged encounter can be archived': '只有已出院的住院记录才能归档',
   'confirmed homepage is required': '需要先确认病案首页',
   'encounter completeness quality control is required': '需要先完成住院完整性（出院）质控',
   'encounter completeness quality control has not passed': '住院完整性（出院）质控未通过',
@@ -1648,7 +2002,7 @@ const BACKEND_MESSAGE_MAP = {
   'reservation expiry requires a bed': '只有指定床位时才能设置预留过期时间',
   'reservation expiry must be within seven days': '床位预留有效期必须在七天以内',
   'patient already has an active pre-admission': '该患者已存在有效的预入院记录，请先在预入院列表处理',
-  'patient already has an active admission': '该患者已存在在院/有效住院周期，不能重复入院',
+  'patient already has an active admission': '该患者已存在在院/有效住院记录，不能重复入院',
   'pre-admission cannot reserve a bed': '当前预入院状态不能预留床位',
   'pre-admission has no active bed reservation': '预入院尚未预留有效床位，请先预留床位',
   'pre-admission version conflict': '预入院信息已变化，请刷新后重新确认',
@@ -1666,20 +2020,20 @@ const BACKEND_MESSAGE_MAP = {
   'death and automatic discharge require an independent second reviewer': '死亡与自动离院必须填写独立的第二复核人',
   'automatic discharge requires risk explanation and patient/family confirmation': '自动离院必须同时确认已告知风险并取得患者/家属确认',
   'transfer requires receiving facility confirmation': '转院必须填写接收机构确认信息',
-  'closed encounter cannot change nursing level': '住院周期已关闭，不能切换护理等级',
+  'closed encounter cannot change nursing level': '住院记录已关闭，不能切换护理等级',
   'nursing level effective time must advance': '护理等级生效时间必须晚于上一等级',
   'nursing level must use the versioned nursing-level workflow': '护理等级必须使用护理等级切换流程',
   'ward has no effective service standard': '病区尚未发布生效的住院服务标准，请先在管理端发布病区标准后再确认入院',
   'ward standard does not support this nursing level': '当前病区标准不支持该护理等级',
   'invalid nursing level request': '护理等级请求参数有误',
   'unsupported care level': '不支持的护理等级',
-  'invalid attending doctor change': '主管医生交接参数有误',
-  'attending change version conflict': '主管医生交接版本已变化，请刷新后重新确认',
-  'only target doctor can accept pending change': '只有目标医生本人可以确认待处理的主管医生交接',
-  'attending doctor changed concurrently': '主管医生已被其他操作变更，请刷新后重新确认',
-  'attending change already applied': '主管医生交接已生效，无需重复提交',
-  'encounter already has a pending attending change': '当前住院周期已存在待确认的主管医生交接，请勿重复发起',
-  'doctor is already attending': '该医生已是当前主管医生',
+  'invalid attending doctor change': '主治医生交接参数有误',
+  'attending change version conflict': '主治医生交接版本已变化，请刷新后重新确认',
+  'only target doctor can accept pending change': '只有目标医生本人可以确认待处理的主治医生交接',
+  'attending doctor changed concurrently': '主治医生已被其他操作变更，请刷新后重新确认',
+  'attending change already applied': '主治医生交接已生效，无需重复提交',
+  'encounter already has a pending attending change': '当前住院记录已存在待确认的主治医生交接，请勿重复发起',
+  'doctor is already attending': '该医生已是当前主治医生',
   'medication safety block': '用药安全拦截：存在用药安全风险，请核对过敏、重复用药或相互作用',
   'order-set items must contain 1-50 json objects': '医嘱套餐条目必须为 1–50 个 JSON 对象',
   'order-set application request payload mismatch': '医嘱套餐展开请求与原请求不一致，请重新发起展开',
@@ -1688,7 +2042,7 @@ const BACKEND_MESSAGE_MAP = {
   'invalid inpatient record': '住院临床记录参数有误',
   'invalid inpatient record transition': '住院临床状态转换参数有误',
   'unsupported inpatient record type': '不支持的住院临床记录类型',
-  'encounter_no is required for this record type': '该记录类型必须关联住院周期',
+  'encounter_no is required for this record type': '该记录类型必须关联住院记录',
   'invalid workflow transition': '当前状态不能执行该操作，请刷新后重试',
   'record version conflict': '临床记录版本已变化，请刷新后重新确认',
   'record is not a medication order': '该记录不是药品医嘱',
@@ -1706,8 +2060,8 @@ const BACKEND_MESSAGE_MAP = {
   'drug is not configured in pharmacy catalog': '药品目录中未找到该药品',
   'drug is disabled for prescribing': '该药品已停用，不能开具',
   'pharmacy stock is insufficient': '药房库存不足，无法开具该药品医嘱',
-  'medication order requires an active encounter': '只有在院住院周期才能开具药品医嘱',
-  'clinical request has no encounter': '临床申请必须关联住院周期',
+  'medication order requires an active encounter': '只有在院住院记录才能开具药品医嘱',
+  'clinical request has no encounter': '临床申请必须关联住院记录',
   'consent data must be a json object': '知情同意数据必须是 JSON 对象',
   'informed consent requires type, title, statement, risks, alternatives and procedure': '知情同意必须填写类型、标题、告知内容、风险、替代方案及操作编码',
   'at least one participating doctor must review': '至少需要一名参与医生复核',
@@ -1747,7 +2101,7 @@ const BACKEND_MESSAGE_MAP = {
   'device version conflict': '护理设备版本已变化，请刷新后重试',
   'invalid clinical result': '临床结果参数有误',
   'result must bind to a clinical request or specimen': '临床结果必须绑定到临床申请或标本',
-  'archived encounter cannot accept new results': '住院周期已归档，不能发布新的临床结果',
+  'archived encounter cannot accept new results': '住院记录已归档，不能发布新的临床结果',
   'invalid patient response': '患者确认响应参数有误',
   'invalid patient request': '患者请求参数有误',
   'patient request data must be a json object': '患者请求数据必须是 JSON 对象',
@@ -1842,7 +2196,7 @@ const BACKEND_MESSAGE_MAP = {
   'transfusion requires a completed independent blood product check': '输血开始前必须完成独立双人输血核对',
   'inpatient price and financial records are owned by billing; use the inpatient billing commands': '住院费用与结算由计费流程维护',
   'safety check must bind to a clinical request': '安全核查必须绑定到临床申请',
-  'safety check request binding is invalid': '安全核查绑定的临床申请无效（须为同住院周期的对应临床申请）',
+  'safety check request binding is invalid': '安全核查绑定的临床申请无效（须为同住院记录的对应临床申请）',
   'safety check type does not match clinical request': '安全核查类型与绑定的临床申请不一致',
   'surgery stage action does not match the clinical request': '该手术阶段操作不适用于当前临床申请类型',
   'transfusion action does not match the clinical request': '该输血操作不适用于当前临床申请类型',
@@ -1856,7 +2210,7 @@ const BACKEND_MESSAGE_MAP = {
   'mdt must use the dedicated team, opinion and close commands': 'MDT 必须使用专用的创建、意见与关闭操作',
   'invalid incident occurrence/discovery time': '事件发生/发现时间不合法',
   'transition data must be a json object': '状态转换补充数据必须是 JSON 对象',
-  'related record does not belong to encounter': '关联记录不属于当前住院周期',
+  'related record does not belong to encounter': '关联记录不属于当前住院记录',
   'medication order data must be a json object': '药品医嘱数据必须是 JSON 对象'
 }
 

@@ -120,6 +120,9 @@ describe('住院风险量表评估', () => {
     expect(wrapper.text()).toContain('中风险')
     expect(wrapper.text()).toContain('10 分')
     expect(wrapper.text()).not.toContain('NRS2002')
+    expect(wrapper.text()).not.toContain('DEMO_CASE_V1')
+    expect(wrapper.text()).not.toContain('量表规则版本')
+    expect(wrapper.text()).toContain('量表版本（选填，默认使用系统内置版本）')
 
     await findButton(wrapper, '提交量表评估').trigger('click')
     await flushPromises()

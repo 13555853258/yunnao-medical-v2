@@ -7,9 +7,8 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      模板发布后状态为 PUBLISHED，可包含 1–50 条医嘱（ORDER）或药品医嘱（MEDICATION_ORDER）。
-      展开套餐时服务端会在单个事务中创建套餐父记录与全部子记录。暂不支持临床申请（CLINICAL_REQUEST）条目：
-      后端展开会将其初始化为 SUBMITTED 且无法继续流转、会阻断出院，请改用临床记录页签单独创建检验/影像申请。
+      模板发布后即可用于展开，可包含 1–50 条医嘱或药品医嘱；展开时会一次生成套餐及全部子项。
+      暂不支持临床申请条目：此类条目展开后无法继续推进并会阻断出院，请改用临床记录页签单独创建检验/影像申请。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
@@ -59,7 +58,7 @@
             </el-form-item>
             <el-form-item label="给药途径（必填）" required>
               <el-select v-model="item.route" filterable allow-create default-first-option style="width: 100%" :disabled="submitting">
-                <el-option v-for="route in ROUTE_OPTIONS" :key="route" :label="route" :value="route" />
+                <el-option v-for="route in ROUTE_OPTIONS" :key="route.value" :label="route.label" :value="route.value" />
               </el-select>
             </el-form-item>
             <el-form-item label="频次（必填）" required>
@@ -90,13 +89,13 @@ import {
   ORDER_SET_ITEM_TYPES,
   PRIORITY_LABELS
 } from '@/utils/caseAssistant'
+import { ROUTE_OPTIONS } from '@/utils/specialtyLabels'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:modelValue', 'created'])
 
-const ROUTE_OPTIONS = ['PO', 'IV', 'IM', 'SC', 'IH', 'INHALED', 'TOPICAL', 'RECTAL', 'SL', 'OTHER', '口服', '静脉', '肌内', '皮下', '雾化', '外用']
 const submitting = ref(false)
 const error = ref('')
 const form = reactive({ name: '', items: [] })
@@ -158,10 +157,10 @@ function buildItems() {
       }
     } else if (type === 'CLINICAL_REQUEST') {
       return {
-        error: `第 ${index + 1} 条为临床申请条目：医嘱套餐暂不支持临床申请条目（后端状态机限制），请改用临床记录页签单独创建检验/影像申请`
+        error: `第 ${index + 1} 条为临床申请条目：医嘱套餐暂不支持临床申请条目，请改用临床记录页签单独创建检验/影像申请`
       }
     } else {
-      return { error: `第 ${index + 1} 条类型不受支持（仅支持 ORDER / MEDICATION_ORDER）` }
+      return { error: `第 ${index + 1} 条类型不受支持（仅支持医嘱和药品医嘱）` }
     }
     built.push({ resource_type: type, priority: item.priority, order_data: orderData })
   }

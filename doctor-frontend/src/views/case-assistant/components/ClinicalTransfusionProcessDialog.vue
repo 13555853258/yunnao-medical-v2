@@ -7,10 +7,10 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="target" class="ca-dialog-tip">
-      <span class="ca-mono">{{ target.record_id }}</span> · 血袋 {{ dataOf.blood_bag_no || '—' }} ·
+      记录编号 <span class="ca-mono">{{ target.record_id }}</span> · 血袋 {{ dataOf.blood_bag_no || '—' }} ·
       当前状态 {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, target.status) }} · v{{ target.version }}
     </div>
-    <div class="ca-hint">过程观察时间需晚于上一次记录，剩余血量不能大于上一次记录；生命体征需为非空 JSON 对象。</div>
+    <div class="ca-hint">过程观察时间需晚于上一次记录，剩余血量不能大于上一次记录；生命体征需按 JSON 对象填写且不能为空。</div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
       <div class="sp-grid">
@@ -26,8 +26,9 @@
         <el-form-item label="观察内容（必填）" required class="sp-grid-full">
           <el-input v-model="form.content" type="textarea" :rows="2" maxlength="1000" placeholder="例如 输注顺利，无寒战发热" :disabled="submitting" />
         </el-form-item>
-        <el-form-item label="生命体征 JSON 对象（必填）" required class="sp-grid-full">
-          <el-input v-model="form.vital_signs_json" type="textarea" :rows="2" :disabled="submitting" />
+        <el-form-item label="生命体征（必填，高级）" required class="sp-grid-full">
+          <el-input v-model="form.vital_signs_json" type="textarea" :rows="2" placeholder='例如 {"hr":80,"bp":"120/80","spo2":98}' :disabled="submitting" />
+          <div class="ca-meta">请按 JSON 对象格式填写生命体征，通常使用系统预填内容即可；例如心率、血压、血氧饱和度。</div>
         </el-form-item>
       </div>
     </el-form>
@@ -113,7 +114,7 @@ async function submit() {
     }
     vitalSigns = JSON.stringify(parsed)
   } catch {
-    error.value = '生命体征必须是非空的 JSON 对象'
+    error.value = '生命体征格式不正确，请填写非空的 JSON 对象'
     return null
   }
   submitting.value = true

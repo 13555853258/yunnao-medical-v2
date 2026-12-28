@@ -3,7 +3,7 @@
     <div class="ca-page-head">
       <div>
         <h1>病历助手智能体任务</h1>
-        <p>查看当前医生可用的智能体能力，创建一次性任务并跟踪执行。任务结果始终为候选内容或未确认草稿，不替代医生签署与住院核心流程。</p>
+        <p>查看当前医生可用的病历助手能力，创建一次性辅助任务并跟踪执行进度。任务结果仅作为候选内容或未确认草稿，需由医生审核确认，不替代医生签署与住院核心流程。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="capLoading || tasksLoading" @click="refreshAll">刷新</el-button>
@@ -14,8 +14,8 @@
     <div class="ca-card">
       <div class="ca-card-head">
         <div>
-          <h3>医生可见能力目录</h3>
-          <p>仅当能力 enabled=true 时才允许创建对应任务；能力不可用时展示服务端原因，不绕过限制。</p>
+          <h3>可用能力</h3>
+          <p>仅可对当前已启用的能力创建任务；暂不可用的能力会说明原因，暂不能发起。</p>
         </div>
       </div>
       <div v-if="capError" class="ca-error" role="alert">
@@ -23,23 +23,24 @@
         <el-button size="small" text type="primary" @click="loadCapabilities">重试</el-button>
       </div>
       <div v-if="capLoading && capabilities.length === 0" class="ca-empty">正在加载能力目录…</div>
-      <div v-else-if="capabilities.length === 0 && !capError" class="ca-empty">当前账号没有可见的智能体能力。</div>
+      <div v-else-if="capabilities.length === 0 && !capError" class="ca-empty">当前账号暂无可用的病历助手能力。</div>
       <div v-else class="cap-grid">
         <div v-for="cap in sortedCapabilities" :key="`${cap.capability_id}-${cap.capability_version}`" class="cap-card">
           <div class="cap-head">
-            <strong>{{ cap.display_name || cap.capability_id }}</strong>
+            <strong>{{ cap.display_name || '病历助手能力' }}</strong>
             <el-tag size="small" effect="plain" :type="cap.enabled ? 'success' : 'info'">
-              {{ cap.enabled ? '已启用' : '不可用' }}
+              {{ cap.enabled ? '已启用' : '暂不可用' }}
             </el-tag>
           </div>
           <div class="ca-meta">
-            <span class="ca-mono">{{ cap.capability_id }}</span> · v{{ cap.capability_version }} ·
-            风险 {{ cap.risk_level || '—' }}
+            <template v-if="capabilityVersion(cap)">版本 v{{ capabilityVersion(cap) }} · </template>
+            <span :class="`risk-${agentRiskLevelTone(cap.risk_level)}`">风险：{{ agentRiskLevelLabel(cap.risk_level) }}</span>
           </div>
-          <div class="ca-meta">{{ cap.description || '无描述' }}</div>
+          <div class="ca-meta">{{ cap.description || '暂无说明' }}</div>
           <div v-if="!cap.enabled" class="ca-warn-text" style="margin-top: 4px">
-            不可用原因：{{ cap.unavailable_reason || '服务端未启用' }}
+            {{ capabilityUnavailableText(cap) }}
           </div>
+          <div class="ca-meta cap-id">能力编号：<span class="ca-mono">{{ cap.capability_id || '—' }}</span></div>
         </div>
       </div>
     </div>
@@ -51,33 +52,39 @@
           <el-option v-for="(label, value) in AGENT_TASK_STATE_LABELS" :key="value" :label="label" :value="value" />
         </el-select>
         <el-button :loading="tasksLoading" @click="loadTasks">刷新任务</el-button>
-        <span class="ca-meta">任务按本人身份隔离；列表不返回 total，可继续尝试下一页直至空页。</span>
+        <span class="ca-meta">仅显示当前账号发起的任务；可逐页查看历史记录。</span>
       </div>
       <div v-if="tasksError" class="ca-error" role="alert">{{ tasksError }}</div>
       <el-table v-loading="tasksLoading" :data="tasks" empty-text="暂无智能体任务">
-        <el-table-column label="任务 / 类型" min-width="230">
+        <el-table-column label="任务类型 / 目标" min-width="250">
           <template #default="{ row }">
-            <div>{{ labelOf(AGENT_TASK_KIND_LABELS, row.task_kind) }}</div>
-            <div class="ca-meta"><span class="ca-mono">{{ row.task_id }}</span> · {{ row.task_kind }}</div>
+            <div class="task-kind">{{ agentTaskKindLabel(row.task_kind) }}</div>
+            <div class="ca-pre ca-meta">{{ row.goal || '—' }}</div>
+            <div class="ca-meta">任务编号：<span class="ca-mono">{{ row.task_id || '—' }}</span></div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" min-width="150">
+        <el-table-column label="状态" min-width="170">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain" :type="AGENT_TASK_STATE_TONES[row.state] || 'info'">
-              {{ labelOf(AGENT_TASK_STATE_LABELS, row.state) }}
+            <el-tag size="small" effect="plain" :type="agentTaskStateTone(row.state)">
+              {{ agentTaskStateLabel(row.state) }}
             </el-tag>
             <div class="ca-meta" style="margin-top: 4px">
-              v{{ row.version }} · 结果 {{ row.result_status || '—' }}
+              版本 v{{ row.version }} · 结果：{{ agentResultStatusLabel(row.result_status) }}
               <span v-if="row.stop_requested"> · 已请求停止</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="目标 / 绑定" min-width="260">
+        <el-table-column label="患者 / 住院号" min-width="210">
           <template #default="{ row }">
-            <div class="ca-pre">{{ row.goal }}</div>
+            <div>患者编号：{{ row.patient_id || '—' }}</div>
             <div class="ca-meta">
-              患者 <span class="ca-mono">{{ row.patient_id || '—' }}</span> ·
-              住院 <span class="ca-mono">{{ row.encounter_no || '—' }}</span>
+              住院号：
+              <router-link
+                v-if="row.encounter_no"
+                class="task-encounter-link"
+                :to="encounterRoute(row)"
+              >{{ row.encounter_no }}</router-link>
+              <span v-else>—</span>
             </div>
           </template>
         </el-table-column>
@@ -105,53 +112,67 @@
     <el-dialog v-model="detailVisible" title="智能体任务详情" width="760px" :close-on-click-modal="false">
       <template v-if="detailTask">
         <div class="det-head">
-          <el-tag effect="plain" :type="AGENT_TASK_STATE_TONES[detailTask.state] || 'info'">
-            {{ labelOf(AGENT_TASK_STATE_LABELS, detailTask.state) }}
+          <el-tag effect="plain" :type="agentTaskStateTone(detailTask.state)">
+            {{ agentTaskStateLabel(detailTask.state) }}
           </el-tag>
-          <span class="ca-meta">
-            <span class="ca-mono">{{ detailTask.task_id }}</span> · v{{ detailTask.version }} ·
-            {{ labelOf(AGENT_TASK_KIND_LABELS, detailTask.task_kind) }}
-          </span>
+          <span class="det-title">{{ agentTaskKindLabel(detailTask.task_kind) }}</span>
+          <span class="ca-meta">版本 v{{ detailTask.version }}</span>
           <el-button size="small" :loading="detailLoading" @click="refreshDetail">刷新</el-button>
         </div>
         <div v-if="detailError" class="ca-dialog-error" role="alert">{{ detailError }}</div>
-        <div v-if="detailTask.stop_requested" class="ca-warn">已请求停止：尚未开始的步骤会被取消，已经开始的权威调用会完成并保留事实。</div>
+        <div v-if="detailTask.stop_requested" class="ca-warn" style="margin-top: 10px">
+          已请求停止：尚未开始的步骤将被取消，已经开始的操作会继续完成并保留记录。
+        </div>
         <div class="ca-kv-grid" style="margin-top: 10px">
-          <div class="ca-kv ca-kv-full">
-            <span class="ca-kv-label">任务目标</span>
-            <div class="ca-kv-value ca-pre">{{ detailTask.goal }}</div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">任务类型</span>
+            <div class="ca-kv-value">{{ agentTaskKindLabel(detailTask.task_kind) }}</div>
           </div>
           <div class="ca-kv">
-            <span class="ca-kv-label">绑定患者 / 住院周期</span>
+            <span class="ca-kv-label">状态</span>
+            <div class="ca-kv-value">{{ agentTaskStateLabel(detailTask.state) }}</div>
+          </div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">结果说明</span>
+            <div class="ca-kv-value">{{ agentResultStatusLabel(detailTask.result_status) }}</div>
+          </div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">患者编号</span>
+            <div class="ca-kv-value">{{ detailTask.patient_id || '—' }}</div>
+          </div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">住院号</span>
             <div class="ca-kv-value">
-              <span class="ca-mono">{{ detailTask.patient_id || '—' }}</span> /
-              <span class="ca-mono">{{ detailTask.encounter_no || '—' }}</span>
+              <router-link
+                v-if="detailTask.encounter_no"
+                class="task-encounter-link"
+                :to="encounterRoute(detailTask)"
+              >{{ detailTask.encounter_no }}</router-link>
+              <span v-else>—</span>
             </div>
           </div>
           <div class="ca-kv">
-            <span class="ca-kv-label">方案哈希</span>
-            <div class="ca-kv-value ca-mono">{{ detailTask.plan_hash || '—' }}</div>
-          </div>
-          <div class="ca-kv">
-            <span class="ca-kv-label">结果状态</span>
-            <div class="ca-kv-value">{{ detailTask.result_status || '—' }}</div>
-          </div>
-          <div class="ca-kv">
-            <span class="ca-kv-label">错误码</span>
-            <div class="ca-kv-value ca-mono">{{ detailTask.error_code || '—' }}</div>
+            <span class="ca-kv-label">操作人</span>
+            <div class="ca-kv-value">
+              <div>{{ actorRoleLabel(detailTask.actor_role) }}</div>
+              <div class="ca-meta">操作人编号：{{ detailTask.actor_id || '—' }}</div>
+            </div>
           </div>
           <div class="ca-kv">
             <span class="ca-kv-label">创建 / 更新</span>
             <div class="ca-kv-value">{{ formatDateTime(detailTask.created_at_ms) }} / {{ formatDateTime(detailTask.updated_at_ms) }}</div>
           </div>
-          <div class="ca-kv">
-            <span class="ca-kv-label">发起身份</span>
-            <div class="ca-kv-value ca-mono">{{ detailTask.actor_role }} · {{ detailTask.actor_id }}</div>
+          <div v-if="detailTask.error_code" class="ca-kv ca-kv-full">
+            <span class="ca-kv-label">错误说明</span>
+            <div class="ca-kv-value task-error-text">{{ agentErrorCodeLabel(detailTask.error_code) }}</div>
           </div>
         </div>
 
         <div v-if="detailTask.state === 'WAITING_REVIEW' || detailTask.state === 'WAITING_HUMAN'" class="ca-warn" style="margin-top: 10px">
-          任务正在等待独立审核或真人确认，前端不能绕过。请勿重复创建同一任务；如属于固定 L3 医嘱方案，须由具备资格的医生按服务端方案哈希与证据哈希完成确认。
+          任务正在等待独立审核或医生确认，请勿重复创建同一任务；如属于高风险（L3）任务，须由具备资格的医生完成确认后方可继续。
+        </div>
+        <div v-if="detailTask.state === 'HUMAN_TAKEOVER'" class="ca-warn" style="margin-top: 10px">
+          该任务已转由人工处理。需要医生人工接管的任务，请直接在当前住院工作台继续处理。
         </div>
         <div v-if="canControl" class="det-actions">
           <el-button
@@ -164,10 +185,48 @@
           <el-button type="danger" plain @click="openControl('TAKE_OVER')">人工接管</el-button>
         </div>
 
-        <div class="ca-section-title">结果内容（result_json，候选/权威结果均以 result_status 为准）</div>
-        <pre class="det-json">{{ prettyJson(detailTask.result_json) }}</pre>
-        <div class="ca-section-title">执行步骤（steps_json）</div>
-        <pre class="det-json">{{ prettyJson(detailTask.steps_json) }}</pre>
+        <template v-if="detailResultSummary">
+          <div class="ca-section-title">结果摘要</div>
+          <div class="task-result-summary ca-pre">{{ detailResultSummary }}</div>
+        </template>
+
+        <details class="ca-tech-details">
+          <summary>技术信息（仅供核对）</summary>
+          <div class="ca-kv-grid tech-kv-grid">
+            <div class="ca-kv">
+              <span class="ca-kv-label">任务编号</span>
+              <div class="ca-kv-value ca-mono">{{ detailTask.task_id || '—' }}</div>
+            </div>
+            <div class="ca-kv">
+              <span class="ca-kv-label">任务类型代码</span>
+              <div class="ca-kv-value ca-mono">{{ detailTask.task_kind || '—' }}</div>
+            </div>
+            <div class="ca-kv">
+              <span class="ca-kv-label">状态代码</span>
+              <div class="ca-kv-value ca-mono">{{ detailTask.state || '—' }}</div>
+            </div>
+            <div class="ca-kv">
+              <span class="ca-kv-label">结果状态代码</span>
+              <div class="ca-kv-value ca-mono">{{ detailTask.result_status || '—' }}</div>
+            </div>
+            <div class="ca-kv">
+              <span class="ca-kv-label">错误代码</span>
+              <div class="ca-kv-value ca-mono">{{ detailTask.error_code || '—' }}</div>
+            </div>
+            <div class="ca-kv">
+              <span class="ca-kv-label">发起角色 / 编号</span>
+              <div class="ca-kv-value ca-mono">{{ detailTask.actor_role || '—' }} · {{ detailTask.actor_id || '—' }}</div>
+            </div>
+            <div class="ca-kv ca-kv-full">
+              <span class="ca-kv-label">方案哈希</span>
+              <div class="ca-kv-value ca-mono">{{ detailTask.plan_hash || '—' }}</div>
+            </div>
+          </div>
+          <div class="tech-json-title">原始结果数据</div>
+          <pre class="det-json">{{ prettyJson(detailTask.result_json) }}</pre>
+          <div class="tech-json-title">原始执行步骤</div>
+          <pre class="det-json">{{ prettyJson(detailTask.steps_json) }}</pre>
+        </details>
       </template>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
@@ -177,8 +236,8 @@
     <el-dialog v-model="controlVisible" :title="controlAction === 'STOP' ? '停止智能体任务' : '人工接管任务'" width="520px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
         {{ controlAction === 'STOP'
-          ? '停止后不会开始新的动作；已经开始的权威调用允许完成并保留事实。'
-          : '接管后任务转为 HUMAN_TAKEOVER，后续请按人工流程处理，不能继续由智能体执行。' }}
+          ? '停止后不会开始新的步骤；已经开始的正式操作会继续完成并保留记录。'
+          : '接管后任务将转由医生人工处理，智能体不再继续执行；需要医生人工接管的任务，请直接在当前住院工作台继续处理。' }}
       </div>
       <div v-if="controlError" class="ca-dialog-error" role="alert">{{ controlError }}</div>
       <el-form class="ca-dialog-form" label-position="top">
@@ -205,12 +264,18 @@ import {
 } from '@/api/agentTasks'
 import {
   AGENT_ACTIVE_STATES,
-  AGENT_TASK_KIND_LABELS,
   AGENT_TASK_STATE_LABELS,
-  AGENT_TASK_STATE_TONES,
   AGENT_TERMINAL_STATES,
+  actorRoleLabel,
+  agentErrorCodeLabel,
+  agentResultStatusLabel,
+  agentRiskLevelLabel,
+  agentRiskLevelTone,
+  agentTaskKindLabel,
+  agentTaskStateLabel,
+  agentTaskStateTone,
+  agentUnavailableReasonLabel,
   formatDateTime,
-  labelOf,
   prettyJsonText
 } from '@/utils/caseAssistant'
 import CaPager from './components/CaPager.vue'
@@ -258,6 +323,24 @@ const sortedCapabilities = computed(() =>
   [...capabilities.value].sort((a, b) => String(a.capability_id).localeCompare(String(b.capability_id))
     || Number(b.capability_version || 0) - Number(a.capability_version || 0))
 )
+
+function capabilityVersion(cap) {
+  const version = cap?.capability_version ?? cap?.version
+  return version === undefined || version === null || version === '' ? '' : String(version)
+}
+
+function capabilityUnavailableText(cap) {
+  const reason = agentUnavailableReasonLabel(cap?.unavailable_reason)
+  return reason ? `暂不可用：${reason}` : '暂不可用'
+}
+
+function encounterRoute(row) {
+  return {
+    name: 'CaseAssistantEncounter',
+    params: { encounterNo: row.encounter_no },
+    query: { tab: 'clinical', from: 'agent-tasks' }
+  }
+}
 
 let tasksSeq = 0
 async function loadTasks() {
@@ -338,7 +421,7 @@ async function fetchDetail(taskId, fromPoll = false) {
   try {
     const data = await getAgentTask(taskId)
     if (seq !== detailSeq || detailTask.value?.task_id !== taskId) return
-    if (!data?.task) throw new Error('服务端未返回任务详情')
+    if (!data?.task) throw new Error('未获取到任务详情，请重试')
     detailTask.value = data.task
     upsertTask(data.task)
     detailError.value = ''
@@ -418,6 +501,27 @@ async function submitControl() {
   }
 }
 
+function resultSummaryText(task) {
+  const raw = task?.result_json
+  if (!raw) return ''
+  let data = raw
+  if (typeof raw === 'string') {
+    try {
+      data = JSON.parse(raw)
+    } catch {
+      return ''
+    }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return ''
+  for (const key of ['summary', 'output', 'content', 'message', 'title', 'draft_summary']) {
+    const value = data[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
+const detailResultSummary = computed(() => resultSummaryText(detailTask.value))
+
 function prettyJson(raw) {
   if (!raw) return '（暂无）'
   return prettyJsonText(raw)
@@ -445,8 +549,23 @@ onBeforeUnmount(() => {
 .cap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .cap-card { padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .cap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.cap-id { margin-top: 4px; overflow-wrap: anywhere; }
+.risk-info { color: #4f5a52; }
+.risk-success { color: #167346; }
+.risk-warning { color: #83530f; }
+.risk-danger { color: #9c2a2a; }
+.task-kind { font-weight: 600; color: #242724; line-height: 1.5; }
+.task-encounter-link { color: #167346; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.task-encounter-link:hover { color: #005128; }
 .det-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.det-title { font-weight: 600; color: #242724; }
 .det-actions { display: flex; gap: 8px; margin-top: 12px; }
+.task-error-text { color: #9c2a2a; }
+.task-result-summary { padding: 10px 12px; border: 1px solid #dfe3df; border-radius: 3px; background: #fafcfa; line-height: 1.7; }
+.ca-tech-details { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #e1e7e2; }
+.ca-tech-details summary { color: #68716b; font-size: 13px; line-height: 1.6; cursor: pointer; user-select: none; }
+.tech-kv-grid { margin-top: 6px; }
+.tech-json-title { margin: 10px 0 2px; color: #4f5a52; font-size: 13px; }
 .det-json { max-height: 240px; margin: 4px 0 8px; padding: 10px; overflow: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .cap-grid { grid-template-columns: minmax(0, 1fr); }

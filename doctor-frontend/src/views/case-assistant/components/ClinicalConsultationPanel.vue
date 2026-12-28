@@ -1,14 +1,13 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），会诊申请只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），会诊申请只读。</div>
     <div class="ca-hint">
-      会诊通过专用接口发起与推进：指派会诊医生、受邀医生接受/拒绝、提交会诊意见与关闭均由服务端状态机控制；
-      接受会诊时若已指派医生，仅被指派的会诊医生可接受。
+      发起会诊后可指派会诊医生、接受或拒绝会诊、提交会诊意见并关闭；接受会诊时，如已指定受邀医生，仅该医生可接受。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">发起会诊</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示本住院周期 CONSULT 类临床申请。</span>
+      <span class="ca-meta">仅展示本次住院的院内会诊申请。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无会诊申请">
@@ -16,14 +15,17 @@
         <template #default="{ row }">
           <div class="sp-detail">
             <div class="ca-meta">
-              记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
-              业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
-              生效 {{ formatDateTime(row.effective_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
-            </div>
-            <div class="ca-meta" style="margin-top: 6px">
               病情摘要：<span class="ca-pre">{{ dataOf(row).patient_summary || '—' }}</span>
             </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
+                生效 {{ formatDateTime(row.effective_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
@@ -31,7 +33,7 @@
         <template #default="{ row }">
           <div>{{ dataOf(row).target_department || '—' }}</div>
           <div class="ca-meta">
-            受邀医生 {{ dataOf(row).assigned_doctor_id || dataOf(row).target_doctor_id || '未指定' }}
+            受邀医生工号 {{ dataOf(row).assigned_doctor_id || dataOf(row).target_doctor_id || '未指定' }}
           </div>
         </template>
       </el-table-column>
@@ -56,7 +58,7 @@
           <div v-if="dataOf(row).opinion" class="ca-pre">{{ dataOf(row).opinion }}</div>
           <span v-else class="ca-meta">尚未提交意见</span>
           <div v-if="dataOf(row).reported_at_ms" class="ca-meta">
-            {{ dataOf(row).reported_by || '—' }} · {{ formatDateTime(dataOf(row).reported_at_ms) }}
+            提交人工号 {{ dataOf(row).reported_by || '—' }} · {{ formatDateTime(dataOf(row).reported_at_ms) }}
           </div>
         </template>
       </el-table-column>
@@ -76,14 +78,14 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="发起院内会诊" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">会诊申请提交后状态为 REQUESTED，可继续指派受邀医生、接受、提交意见并关闭。</div>
+      <div class="ca-dialog-tip">提交后状态为已申请，可继续指派受邀医生、接受、提交会诊意见并关闭。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
           <el-form-item label="受邀科室（必填）" required>
             <el-input v-model="createForm.target_department" maxlength="128" placeholder="例如 心血管内科" :disabled="creating" />
           </el-form-item>
-          <el-form-item label="受邀医生 ID（可选，指定后仅该医生可接受）">
+          <el-form-item label="受邀医生工号（可选，指定后仅该医生可接受）">
             <el-input v-model="createForm.target_doctor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="creating" />
           </el-form-item>
           <el-form-item label="紧急程度（必填）" required>
@@ -102,8 +104,9 @@
           <el-form-item label="患者病情摘要（必填）" required class="sp-grid-full">
             <el-input v-model="createForm.patient_summary" type="textarea" :rows="3" maxlength="4000" :disabled="creating" />
           </el-form-item>
-          <el-form-item label="关键结果 JSON（可选，默认空对象）" class="sp-grid-full">
-            <el-input v-model="createForm.key_results_json" type="textarea" :rows="2" placeholder='例如 {"labs":["WBC 12.5"]}' :disabled="creating" />
+          <el-form-item label="会诊关键结果（选填，高级）" class="sp-grid-full">
+            <el-input v-model="createForm.key_results_json" type="textarea" :rows="2" placeholder='通常无需填写；如需记录，例如 {"labs":["WBC 12.5"]}' :disabled="creating" />
+            <div class="ca-meta">通常无需填写；如需记录关键检查结果，请按 JSON 格式填写。</div>
           </el-form-item>
         </div>
       </el-form>
@@ -115,7 +118,7 @@
 
     <el-dialog v-model="transitionVisible" title="会诊状态转换" width="640px" :close-on-click-modal="false">
       <div v-if="transitionTarget" class="ca-dialog-tip">
-        会诊 <span class="ca-mono">{{ transitionTarget.record_id }}</span> ·
+        会诊记录 <span class="ca-mono">{{ transitionTarget.business_no || transitionTarget.record_id }}</span> ·
         {{ dataOf(transitionTarget).target_department || '—' }} ·
         当前状态 {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, transitionTarget.status) }} · v{{ transitionTarget.version }}
       </div>
@@ -135,7 +138,7 @@
           <el-form-item label="操作原因（必填）" required>
             <el-input v-model="transitionForm.reason" maxlength="500" :disabled="transitioning" />
           </el-form-item>
-          <el-form-item v-if="transitionForm.action === 'ASSIGN'" label="受邀会诊医生 ID（必填）" required class="sp-grid-full">
+          <el-form-item v-if="transitionForm.action === 'ASSIGN'" label="受邀会诊医生工号（必填）" required class="sp-grid-full">
             <el-input v-model="transitionForm.assigned_doctor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="transitioning" />
           </el-form-item>
           <el-form-item v-if="transitionForm.action === 'REPORT'" label="会诊意见（必填）" required class="sp-grid-full">
@@ -143,7 +146,7 @@
           </el-form-item>
         </div>
         <div v-if="transitionForm.action === 'RETURN' && ['RETURNED', 'REJECTED'].includes(transitionTarget?.status)" class="ca-dialog-tip">
-          当前会诊处于{{ transitionTarget?.status === 'REJECTED' ? '已拒绝' : '已退回' }}状态，该操作会重新发起会诊申请（回到 REQUESTED）。
+          当前会诊{{ transitionTarget?.status === 'REJECTED' ? '已被拒绝' : '已被退回' }}，该操作会重新发起会诊申请，状态回到“已申请”。
         </div>
       </el-form>
       <template #footer>
@@ -268,7 +271,7 @@ async function submitCreate() {
     const parsed = JSON.parse(keyResults)
     if (parsed === null || typeof parsed !== 'object') throw new Error('not object')
   } catch {
-    createError.value = '关键结果必须是合法的 JSON 对象或数组'
+    createError.value = '会诊关键结果格式不正确，请填写合法的 JSON 对象或数组'
     return null
   }
   creating.value = true
@@ -337,7 +340,7 @@ async function submitTransition() {
     return null
   }
   if (action === 'ASSIGN' && !transitionForm.assigned_doctor_id.trim()) {
-    transitionError.value = '指派会诊必须填写受邀会诊医生 ID'
+    transitionError.value = '指派会诊必须填写受邀会诊医生工号'
     return null
   }
   if (action === 'REPORT' && !transitionForm.opinion.trim()) {
@@ -378,6 +381,8 @@ onMounted(loadRecords)
 .sp-grid-full { grid-column: 1 / -1; }
 .sp-detail { padding: 8px 16px 10px; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) {
   .sp-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -7,8 +7,8 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      创建成功只代表任务已受理。智能体输出始终是候选结果或未确认草稿，不能视为权威病历已完成；
-      请根据任务状态轮询结果，必要时停止任务或转人工流程，模型失败不得当作成功。
+      创建成功仅表示任务已受理。智能体输出仅作为候选结果或未确认草稿，需由医生审核确认；
+      可在任务详情中查看执行进度，必要时停止任务或转人工处理。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
@@ -23,16 +23,16 @@
             />
           </el-select>
           <div v-if="availability(form.task_kind).enabled" class="ca-meta" style="margin-top: 4px">
-            能力 {{ kindCapability(form.task_kind) }} 已启用（能力目录 enabled=true）。
+            已选能力：{{ availability(form.task_kind).displayName }} · 风险：{{ agentRiskLevelLabel(availability(form.task_kind).riskLevel) }}
           </div>
           <div v-else class="ca-warn-text" style="margin-top: 4px" role="alert">
-            能力不可用：{{ availability(form.task_kind).reason }}。前端不会在能力未启用时提交任务。
+            能力不可用：{{ availability(form.task_kind).reason }}。当前无法提交该类型任务，请选择其他可用任务类型。
           </div>
         </el-form-item>
-        <el-form-item label="患者 ID（除保存草稿外必填）">
+        <el-form-item label="患者编号（除保存草稿外必填）">
           <el-input v-model="form.patient_id" maxlength="64" placeholder="例如 P10001" :disabled="creating" />
         </el-form-item>
-        <el-form-item label="住院周期号（必填）" required>
+        <el-form-item label="住院号（必填）" required>
           <el-input v-model="form.encounter_no" maxlength="64" placeholder="例如 ENC_20261226_0001" :disabled="creating" />
         </el-form-item>
         <el-form-item label="任务目标（必填，最多 2000 字）" required class="ag-grid-full">
@@ -45,16 +45,19 @@
             :disabled="creating"
           />
         </el-form-item>
-        <el-form-item label="输入参数 JSON 对象（可选，由能力 Schema 校验）" class="ag-grid-full">
+        <el-form-item label="补充参数（选填，高级）" class="ag-grid-full">
           <el-input
             v-model="form.input_json"
             type="textarea"
             :rows="5"
-            placeholder='例如 {"doc_type":"DAILY_PROGRESS_NOTE","limit":50}'
+            placeholder="留空即可（系统使用默认参数）"
             :disabled="creating"
           />
+          <div class="ca-meta" style="margin-top: 4px">
+            通常无需填写，留空使用系统默认参数；仅高级用户按模板填写。
+          </div>
         </el-form-item>
-        <el-form-item label="任务过期时间（可选，留空默认 15 分钟）">
+        <el-form-item label="任务过期时间（选填，默认 15 分钟）">
           <el-date-picker
             v-model="form.expires_at"
             type="datetime"
@@ -64,7 +67,7 @@
             :disabled-date="disabledExpiresDate"
           />
           <div class="ca-meta" style="margin-top: 4px">
-            不能选择过去的日期；若选择当天，具体时间必须晚于当前时间，否则不会提交任务。
+            默认 15 分钟内有效；若选择当天，具体时间需晚于当前时间。
           </div>
         </el-form-item>
       </div>
@@ -85,7 +88,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createAgentTask } from '@/api/agentTasks'
-import { newRequestId, toEpochMs } from '@/utils/caseAssistant'
+import { agentRiskLevelLabel, agentUnavailableReasonLabel, newRequestId, toEpochMs } from '@/utils/caseAssistant'
 
 const doctorKinds = [
   {
@@ -146,12 +149,30 @@ function availability(kind) {
   const capabilityId = kindCapability(kind)
   const capability = capabilityMap.value[capabilityId]
   if (!capability) {
-    return { enabled: false, reason: `能力目录中未找到 ${capabilityId || '对应能力'}` }
+    return {
+      enabled: false,
+      capability: null,
+      displayName: '',
+      riskLevel: '',
+      reason: '能力目录中未找到对应能力'
+    }
   }
   if (capability.enabled !== true) {
-    return { enabled: false, reason: capability.unavailable_reason || capabilityId + ' 当前未启用' }
+    return {
+      enabled: false,
+      capability,
+      displayName: capability.display_name || '病历助手能力',
+      riskLevel: capability.risk_level || '',
+      reason: agentUnavailableReasonLabel(capability.unavailable_reason) || '当前未启用'
+    }
   }
-  return { enabled: true, reason: '' }
+  return {
+    enabled: true,
+    capability,
+    displayName: capability.display_name || '病历助手能力',
+    riskLevel: capability.risk_level || '',
+    reason: ''
+  }
 }
 
 function templateFor(kind) {
@@ -199,15 +220,15 @@ async function submit() {
   error.value = ''
   const available = availability(form.task_kind)
   if (!available.enabled) {
-    error.value = `当前任务能力不可用：${available.reason}`
+    error.value = `当前任务类型不可用：${available.reason}`
     return
   }
   if (form.task_kind !== 'DOCTOR_DOCUMENT_DRAFT_SAVE' && !form.patient_id.trim()) {
-    error.value = '该任务类型必须填写患者 ID'
+    error.value = '该任务类型必须填写患者编号'
     return
   }
   if (!form.encounter_no.trim()) {
-    error.value = '请填写住院周期号'
+    error.value = '请填写住院号'
     return
   }
   if (!form.goal.trim()) {
@@ -222,7 +243,7 @@ async function submit() {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not object')
       inputJson = JSON.stringify(parsed)
     } catch {
-      error.value = '输入参数必须是合法的 JSON 对象'
+      error.value = '请留空，或填写有效的补充参数（JSON 对象）'
       return
     }
   }
@@ -246,7 +267,7 @@ async function submit() {
       input_json: inputJson,
       requestId
     })
-    if (!data?.task?.task_id) throw new Error('服务端未返回智能体任务编号')
+    if (!data?.task?.task_id) throw new Error('未获取到智能体任务编号，请重试')
     ElMessage.success('任务已受理；请查看任务详情并等待执行结果')
     emit('created', data.task)
     emit('update:modelValue', false)

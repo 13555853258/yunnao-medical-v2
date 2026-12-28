@@ -3,7 +3,7 @@
     <div class="ca-page-head">
       <div>
         <h1>归档检索</h1>
-        <p>在主治医生授权范围内全文检索已归档病案；未授权对象不会出现在结果中。</p>
+        <p>按住院号检索已归档的住院病历（仅显示您授权范围内的结果）。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="loading" @click="load">刷新</el-button>
@@ -27,10 +27,23 @@
         </el-select>
       </div>
       <div class="ca-toolbar">
-        <span class="ca-toolbar-label">归档时间</span>
-        <el-date-picker v-model="filters.from" type="datetime" placeholder="起始时间（可选）" style="width: 200px" />
-        <span class="ca-toolbar-label">至</span>
-        <el-date-picker v-model="filters.to" type="datetime" placeholder="结束时间（可选）" style="width: 200px" />
+        <span class="ca-toolbar-label">归档日期</span>
+        <span class="ca-toolbar-label">起始日期</span>
+        <el-date-picker
+          v-model="filters.from"
+          type="date"
+          placeholder="起始日期（可选）"
+          aria-label="起始日期"
+          style="width: 170px"
+        />
+        <span class="ca-toolbar-label">结束日期</span>
+        <el-date-picker
+          v-model="filters.to"
+          type="date"
+          placeholder="结束日期（可选）"
+          aria-label="结束日期"
+          style="width: 170px"
+        />
         <el-button type="primary" :loading="loading" @click="search">检索</el-button>
         <el-button @click="reset">重置</el-button>
       </div>
@@ -48,23 +61,34 @@
           <div class="result-title">
             <router-link
               class="result-link"
-              :to="{ name: 'CaseAssistantEncounter', params: { encounterNo: item.encounter_no }, query: { tab: 'archive' } }"
-            >住院周期 {{ item.encounter_no }}</router-link>
+              :to="{ name: 'CaseAssistantEncounter', params: { encounterNo: item.encounter_no }, query: { tab: 'archive', from: 'archives' } }"
+            >住院号 {{ item.encounter_no }}</router-link>
             <span class="ca-chip">{{ item.department || '未知科室' }}</span>
-            <span class="ca-meta">病案 <span class="ca-mono">{{ item.case_no }}</span></span>
+            <span class="ca-meta">
+              病案号
+              <router-link
+                v-if="item.case_no"
+                class="ca-link ca-mono"
+                :to="{ name: 'CaseAssistantCaseDetail', params: { caseNo: item.case_no } }"
+              >{{ item.case_no }}</router-link>
+              <span v-else class="ca-mono">—</span>
+            </span>
           </div>
           <span class="ca-meta">归档时间 {{ formatDateTime(item.archived_at_ms) }}</span>
         </div>
         <div class="ca-meta">
-          患者 ID <span class="ca-mono">{{ item.patient_id || '—' }}</span>
-          · 主治医生 <span class="ca-mono">{{ item.attending_doctor_id || '—' }}</span>
-          · 匹配位置：{{ item.match_location || '—' }}
-          · 归档 <span class="ca-mono">{{ item.archive_id }}</span>
+          患者编号 <span class="ca-mono">{{ item.patient_id || '—' }}</span>
+          · 主治医生工号 <span class="ca-mono">{{ item.attending_doctor_id || '—' }}</span>
+          · 匹配位置：{{ archiveMatchLocationLabel(item.match_location) }}
         </div>
         <div class="result-snippet ca-pre">{{ item.snippet || '（无摘要）' }}</div>
-        <div class="ca-meta">
-          快照哈希：<span class="ca-mono" :title="item.snapshot_hash">{{ item.snapshot_hash || '—' }}</span>
-        </div>
+        <details class="ca-tech-details">
+          <summary>技术信息</summary>
+          <div class="ca-meta">归档编号 <span class="ca-mono">{{ item.archive_id || '—' }}</span></div>
+          <div class="ca-meta">
+            校验码 <span class="ca-mono" :title="item.snapshot_hash">{{ item.snapshot_hash || '—' }}</span>
+          </div>
+        </details>
       </div>
       <CaPager v-model:page="page" v-model:limit="limit" :count="results.length" :loading="loading" />
     </template>
@@ -77,9 +101,13 @@ import { searchArchives } from '@/api/caseAssistant'
 import {
   DOC_TYPES,
   DOC_TYPE_LABELS,
-  formatDateTime,
-  toEpochMs
+  formatDateTime
 } from '@/utils/caseAssistant'
+import {
+  archiveMatchLocationLabel,
+  endOfDayEpochMs,
+  startOfDayEpochMs
+} from '@/utils/recordDisplay'
 import CaPager from './components/CaPager.vue'
 
 const filters = reactive({ q: '', department: '', doc_type: '', from: null, to: null })
@@ -93,11 +121,11 @@ const limit = ref(20)
 let searchSeq = 0
 async function load() {
   const seq = ++searchSeq
-  const fromMs = toEpochMs(filters.from)
-  const toMs = toEpochMs(filters.to)
+  const fromMs = startOfDayEpochMs(filters.from)
+  const toMs = endOfDayEpochMs(filters.to)
   if (fromMs && toMs && fromMs > toMs) {
     loading.value = false
-    error.value = '归档起始时间不能晚于结束时间'
+    error.value = '归档起始日期不能晚于结束日期'
     return
   }
   const limitValue = limit.value
@@ -154,4 +182,9 @@ onMounted(load)
 .result-link { color: #167346; font-size: 15px; font-weight: 600; text-decoration: none; }
 .result-link:hover { text-decoration: underline; }
 .result-snippet { margin: 8px 0; padding: 8px 10px; border-left: 3px solid #cbd3ce; background: #fafcfa; color: #34443a; font-size: 13px; }
+.ca-link { color: #167346; font-weight: 600; text-decoration: none; }
+.ca-link:hover { text-decoration: underline; }
+.ca-tech-details { margin-top: 6px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { cursor: pointer; color: #4f5a52; user-select: none; }
+.ca-tech-details[open] summary { margin-bottom: 4px; }
 </style>

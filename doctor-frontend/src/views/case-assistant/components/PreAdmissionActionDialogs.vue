@@ -8,7 +8,7 @@
     @update:model-value="$emit('update:reserveVisible', $event)"
   >
     <div v-if="reserveTarget" class="ca-dialog-tip">
-      预入院 <span class="ca-mono">{{ reserveTarget.pre_admission_no }}</span> ·
+      预入院号 <span class="ca-mono">{{ reserveTarget.pre_admission_no }}</span> ·
       病区 {{ wardName(reserveTarget.preferred_ward_id) }} · 当前版本 v{{ reserveTarget.version }}
     </div>
     <div class="ca-dialog-tip">
@@ -26,11 +26,18 @@
           />
         </el-select>
         <div v-if="reserveBeds.length === 0" class="ca-meta" style="margin-top: 4px">
-          目标病区当前没有符合患者性别的空闲床位，请先在“床位运营”中完成清洁任务或更换病区。
+          目标病区当前没有符合患者性别的空闲床位，可更换病区，或在「预入院与床位」的床位等待/清洁任务中处理。
         </div>
       </el-form-item>
       <el-form-item label="预留过期时间（可选，留空默认 24 小时，最长 7 天）">
-        <el-date-picker v-model="reserveForm.expires_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="reserving" />
+        <el-date-picker
+          v-model="reserveForm.expires_at"
+          type="datetime"
+          placeholder="可留空"
+          style="width: 100%"
+          :disabled="reserving"
+          :disabled-date="disablePastDate"
+        />
       </el-form-item>
       <el-form-item label="预留原因（必填）" required>
         <el-input v-model="reserveForm.reason" maxlength="500" :disabled="reserving" />
@@ -51,21 +58,21 @@
     @update:model-value="$emit('update:admitVisible', $event)"
   >
     <div v-if="admitTarget" class="ca-dialog-tip">
-      预入院 <span class="ca-mono">{{ admitTarget.pre_admission_no }}</span> ·
+      预入院号 <span class="ca-mono">{{ admitTarget.pre_admission_no }}</span> ·
       病区 {{ wardName(admitTarget.preferred_ward_id) }} ·
-      床位 {{ admitTarget.reserved_bed_id || admitTarget.preferred_bed_id || '—' }} ·
+      床位 {{ admitBedText }} ·
       版本 v{{ admitTarget.version }}
     </div>
     <div class="ca-dialog-tip">
-      确认后服务端将原子占用已预留床位并生成正式住院周期、入院记录与首次病程记录的权威时限。
+      确认后将占用已预留床位，并生成住院号、入院记录与首次病程记录。
     </div>
     <div v-if="admitError" class="ca-dialog-error" role="alert">{{ admitError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit-admit')">
       <div class="pre-grid">
-        <el-form-item label="主治医生 ID（必填）" required>
+        <el-form-item label="主治医生工号（必填）" required>
           <el-input v-model="admitForm.attending_doctor_id" maxlength="64" placeholder="例如 DOC_001" :disabled="admitting" />
         </el-form-item>
-        <el-form-item label="责任护理资源（可选）">
+        <el-form-item label="责任护士组/护理单元（可选）">
           <el-input v-model="admitForm.responsible_nursing_resource" maxlength="128" placeholder="例如 病区责任护士组" :disabled="admitting" />
         </el-form-item>
         <el-form-item label="护理级别（必填）" required>
@@ -77,9 +84,6 @@
               :value="code"
             />
           </el-select>
-          <div class="ca-meta" style="margin-top: 4px">
-            护理级别提交枚举码，须属于病区已发布生效服务标准支持的护理等级；显示为中文标签。
-          </div>
         </el-form-item>
         <el-form-item label="病情等级（必填）" required>
           <el-select v-model="admitForm.condition_level" filterable allow-create default-first-option style="width: 100%" :disabled="admitting">
@@ -92,7 +96,7 @@
         <el-form-item label="入院诊断（必填）" required class="pre-grid-full">
           <el-input v-model="admitForm.admission_diagnosis" maxlength="1000" placeholder="例如 发热待查" :disabled="admitting" />
         </el-form-item>
-        <el-form-item label="入院生效时间（可选，默认服务器时间）">
+        <el-form-item label="入院生效时间（可选，默认当前时间）">
           <el-date-picker v-model="admitForm.effective_admitted_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="admitting" />
         </el-form-item>
         <el-form-item label="确认原因（必填）" required>
@@ -131,6 +135,7 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import {
   CONDITION_LEVEL_OPTIONS,
   GENDER_LABELS_MAP,
@@ -141,6 +146,7 @@ import {
 
 const props = defineProps({
   wards: { type: Array, default: () => [] },
+  bedName: { type: [Function, String], default: null },
   reserveVisible: { type: Boolean, default: false },
   reserveTarget: { type: Object, default: null },
   reserveForm: { type: Object, required: true },
@@ -162,6 +168,24 @@ const props = defineProps({
 function wardName(wardId) {
   const ward = props.wards.find((item) => item.ward_id === wardId)
   return ward ? ward.name : (wardId || '—')
+}
+
+const admitBedText = computed(() => {
+  const bedId = props.admitTarget?.reserved_bed_id || props.admitTarget?.preferred_bed_id
+  if (!bedId) return '—'
+  if (typeof props.bedName === 'function') {
+    const label = props.bedName(bedId)
+    if (label) return label
+  } else if (typeof props.bedName === 'string' && props.bedName.trim()) {
+    return props.bedName.trim()
+  }
+  return bedId
+})
+
+function disablePastDate(date) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return date.getTime() < today.getTime()
 }
 </script>
 

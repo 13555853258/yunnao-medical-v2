@@ -7,7 +7,7 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      正式入院必须先登记预入院。指定空闲床位时，服务端会在同一事务中预留该床位；不指定床位时进入所选病区的床位等待队列。
+      正式入院前需先登记预入院。选择床位后，登记时会为您预留该床位；不指定床位时进入所选病区的床位等待队列。
       预留过期时间可选，留空默认 24 小时，最长 7 天。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
@@ -36,8 +36,8 @@
               :value="ward.ward_id"
             />
           </el-select>
-          <div v-if="enabledWards.length === 0" class="ca-meta" style="margin-top: 4px">
-            暂无可选启用病区，请先在病案详情的“病区与床位管理”中创建或启用病区。
+          <div v-if="enabledWards.length === 0 && facilityLoaded" class="ca-meta" style="margin-top: 4px">
+            当前没有可用病区，请先在「病区与床位管理」中创建或启用病区。
           </div>
         </el-form-item>
         <el-form-item label="科室（必填）" required>
@@ -82,7 +82,14 @@
           <el-date-picker v-model="form.expected_admitted_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
         </el-form-item>
         <el-form-item v-if="form.bed_id" label="床位预留过期时间（可选，默认 24 小时）">
-          <el-date-picker v-model="form.reservation_expires_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
+          <el-date-picker
+            v-model="form.reservation_expires_at"
+            type="datetime"
+            placeholder="可留空"
+            style="width: 100%"
+            :disabled="creating"
+            :disabled-date="disablePastDate"
+          />
         </el-form-item>
         <el-form-item label="注意事项（可选）" class="pre-grid-full">
           <el-input v-model="form.attention" type="textarea" :rows="2" maxlength="1000" placeholder="例如 需隔离、需备血等" :disabled="creating" />
@@ -116,7 +123,8 @@ const props = defineProps({
   beds: { type: Array, default: () => [] },
   patientGender: { type: String, default: '' },
   creating: { type: Boolean, default: false },
-  error: { type: String, default: '' }
+  error: { type: String, default: '' },
+  facilityLoaded: { type: Boolean, default: true }
 })
 
 defineEmits(['update:modelValue', 'submit', 'ward-change'])
@@ -136,6 +144,12 @@ function bedLabel(bed) {
   const gender = labelOf(GENDER_LABELS_MAP, bed.allowed_gender || 'ANY')
   const isolation = bed.isolation_kind ? ` · ${bed.isolation_kind}` : ''
   return `${bed.room_no} 房 ${bed.bed_no} 床 · ${gender}${isolation}${bed.demo ? ' · 演示' : ''}`
+}
+
+function disablePastDate(date) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return date.getTime() < today.getTime()
 }
 </script>
 

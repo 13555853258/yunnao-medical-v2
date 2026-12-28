@@ -48,6 +48,13 @@ import EncounterNursing from '@/views/case-assistant/components/EncounterNursing
 import EncounterArchive from '@/views/case-assistant/components/EncounterArchive.vue'
 import EncounterTimeline from '@/views/case-assistant/components/EncounterTimeline.vue'
 import CaseImportPanel from '@/views/case-assistant/components/CaseImportPanel.vue'
+import {
+  archiveMatchLocationLabel,
+  endOfDayEpochMs,
+  startOfDayEpochMs,
+  statisticsDatasetLabel,
+  statisticsDimensionLabel
+} from '@/utils/recordDisplay'
 
 const caseData = {
   case_no: 'CASE_001',
@@ -112,7 +119,10 @@ function mountPage(component, { props, stubs } = {}) {
     global: {
       plugins: [pinia, ElementPlus],
       stubs: {
-        RouterLink: { template: '<a><slot /></a>' },
+        RouterLink: {
+          props: ['to'],
+          template: '<a :data-to="typeof to === \'string\' ? to : JSON.stringify(to)"><slot /></a>'
+        },
         RouterView: { template: '<div />' },
         ...(stubs || {})
       }
@@ -170,19 +180,26 @@ describe('病历助手页面冒烟渲染', () => {
     const wrapper = mountPage(CaseList)
     await flushPromises()
     expect(api.listCases).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('病案列表')
+    expect(wrapper.text()).toContain('维护患者住院病案，办理预入院并进入住院工作台。')
     expect(wrapper.text()).toContain('CASE_001')
     expect(wrapper.text()).toContain('张明')
     expect(wrapper.text()).toContain('来源未提供')
     expect(wrapper.text()).toContain('演示数据')
   })
 
-  it('病案详情渲染资料、导入区和住院周期', async () => {
+  it('病案详情渲染资料、导入区和住院记录', async () => {
     const wrapper = mountPage(CaseDetail, { props: { caseNo: 'CASE_001' } })
     await flushPromises()
     expect(api.getCase).toHaveBeenCalledWith('CASE_001')
+    expect(wrapper.text()).toContain('病案号 CASE_001')
+    expect(wrapper.text()).toContain('患者 张明（P10001）')
     expect(wrapper.text()).toContain('患者病案资料')
     expect(wrapper.text()).toContain('张明')
     expect(wrapper.text()).toContain('从健康档案导入')
+    expect(wrapper.text()).toContain('住院记录')
+    expect(wrapper.text()).toContain('每次住院生成一条住院记录')
+    expect(wrapper.text()).not.toContain('原子占用')
     expect(wrapper.text()).toContain('ENC_001')
   })
 
@@ -190,7 +207,15 @@ describe('病历助手页面冒烟渲染', () => {
     const wrapper = mountPage(EncounterWorkspace, { props: { encounterNo: 'ENC_001' } })
     await flushPromises()
     expect(api.getEncounter).toHaveBeenCalledWith('ENC_001')
-    expect(wrapper.text()).toContain('住院 ENC_001')
+    expect(api.getCase).toHaveBeenCalledWith('CASE_001')
+    expect(wrapper.text()).toContain('住院号 ENC_001')
+    expect(wrapper.text()).not.toContain('住院周期绑定唯一病案')
+    expect(wrapper.text()).not.toContain('服务端返回')
+    expect(wrapper.text()).toContain('患者 张明（编号 P10001）')
+    expect(wrapper.text()).toContain('病案号 CASE_001')
+    expect(wrapper.text()).toContain('当前住院的基本信息与诊断摘要。')
+    expect(wrapper.text()).toContain('主治医生工号')
+    expect(wrapper.text()).toContain('DOC_001')
     expect(wrapper.text()).toContain('发热 2 天')
     expect(wrapper.text()).toContain('医疗文书')
     expect(wrapper.text()).toContain('住院临床')
@@ -211,7 +236,49 @@ describe('病历助手页面冒烟渲染', () => {
     await flushPromises()
     expect(api.searchArchives).toHaveBeenCalled()
     expect(wrapper.text()).toContain('归档检索')
+    expect(wrapper.text()).toContain('按住院号检索已归档的住院病历（仅显示您授权范围内的结果）。')
     expect(wrapper.text()).toContain('未检索到授权范围内的归档病案')
+  })
+
+  it('归档检索结果展示住院号与病案号链接，技术字段收进折叠区', async () => {
+    api.searchArchives.mockResolvedValue({
+      results: [
+        {
+          archive_id: 'ARC_9',
+          encounter_no: 'ENC_9',
+          case_no: 'CASE_9',
+          patient_id: 'P9',
+          department: '呼吸内科',
+          attending_doctor_id: 'DOC_9',
+          match_location: 'diagnosis',
+          snippet: '发热伴咳嗽',
+          snapshot_hash: 'HASH_9',
+          archived_at_ms: 1700000000000
+        }
+      ]
+    })
+    const wrapper = mountPage(ArchiveSearch)
+    await flushPromises()
+    expect(wrapper.text()).toContain('住院号 ENC_9')
+    expect(wrapper.text()).not.toContain('住院周期')
+    expect(wrapper.text()).toContain('患者编号')
+    expect(wrapper.text()).toContain('主治医生工号')
+    expect(wrapper.text()).toContain('匹配位置：诊断')
+    expect(wrapper.text()).toContain('CASE_9')
+    const links = wrapper.findAll('a')
+    const encounterLink = links.find((link) => link.attributes('data-to')?.includes('CaseAssistantEncounter'))
+    expect(encounterLink.attributes('data-to')).toContain('"tab":"archive"')
+    expect(encounterLink.attributes('data-to')).toContain('"from":"archives"')
+    const caseLink = links.find((link) => link.attributes('data-to')?.includes('CaseAssistantCaseDetail'))
+    expect(caseLink.text()).toBe('CASE_9')
+    const tech = wrapper.find('details.ca-tech-details')
+    expect(tech.exists()).toBe(true)
+    expect(tech.element.open).toBe(false)
+    expect(tech.text()).toContain('技术信息')
+    expect(tech.text()).toContain('归档编号')
+    expect(tech.text()).toContain('ARC_9')
+    expect(tech.text()).toContain('HASH_9')
+    expect(wrapper.text()).not.toContain('匹配位置：diagnosis')
   })
 
   it('统计页常规数据直接展示，仅演示数据单独注明', async () => {
@@ -227,9 +294,60 @@ describe('病历助手页面冒烟渲染', () => {
     expect(wrapper.text()).toContain('统计明细')
     expect(wrapper.text()).not.toContain('真实数据（REAL）')
     expect(wrapper.text()).not.toContain('真实数据')
-    expect(wrapper.text()).toContain('演示数据（DEMO）')
+    expect(wrapper.text()).toContain('演示数据')
+    expect(wrapper.text()).not.toContain('演示数据（DEMO）')
     expect(wrapper.text()).toContain('不计入上方统计')
-    expect(wrapper.text()).toContain('discharges')
+    expect(wrapper.text()).not.toContain('DEMO')
+    expect(wrapper.text()).not.toContain('discharges')
+    expect(wrapper.text()).toContain('其他指标')
+    expect(wrapper.text()).toContain('导出表格')
+  })
+
+  it('统计页将分组、维度、指标、数据集映射为医生可读文本', async () => {
+    api.getStatistics.mockResolvedValue({
+      rows: [
+        { dataset: 'REAL', grouping: 'doctor', dimension: 'DOC_001', metric: 'documents', value: 4 },
+        { dataset: 'REAL', grouping: 'source_type', dimension: 'UNKNOWN_SOURCE', metric: 'care_tasks_completed', value: 1 },
+        { dataset: 'REAL', grouping: 'encounter', dimension: 'ALL', metric: 'average_length_of_stay_minutes', value: 120 },
+        { dataset: 'OTHER_X', grouping: 'defect_category', dimension: 'COMPLETENESS', metric: 'quality_defects', value: 2 }
+      ],
+      generated_at_ms: 1700000000000
+    })
+    const wrapper = mountPage(StatisticsView)
+    await flushPromises()
+    expect(wrapper.text()).toContain('医生工号 DOC_001')
+    expect(wrapper.text()).toContain('医生')
+    expect(wrapper.text()).toContain('文书数量')
+    expect(wrapper.text()).toContain('任务来源')
+    expect(wrapper.text()).toContain('其他来源')
+    expect(wrapper.text()).toContain('完成护理任务数')
+    expect(wrapper.text()).toContain('全部住院')
+    expect(wrapper.text()).toContain('平均住院时长（分钟）')
+    expect(wrapper.text()).toContain('其他统计数据')
+    expect(wrapper.text()).toContain('以下为未归类的统计数据，单独保留展示。')
+    expect(wrapper.text()).toContain('缺陷类别')
+    expect(wrapper.text()).toContain('完整性')
+    expect(wrapper.text()).toContain('质控缺陷数')
+    expect(wrapper.text()).not.toContain('UNKNOWN_SOURCE')
+    expect(wrapper.text()).not.toContain('OTHER_X')
+  })
+
+  it('展示辅助函数按本地日期边界与中文映射工作', () => {
+    const day = new Date(2026, 11, 28, 15, 30, 0)
+    expect(startOfDayEpochMs(day)).toBe(new Date(2026, 11, 28, 0, 0, 0, 0).getTime())
+    expect(endOfDayEpochMs(day)).toBe(new Date(2026, 11, 28, 23, 59, 59, 999).getTime())
+    expect(endOfDayEpochMs('2026-12-28')).toBe(new Date(2026, 11, 28, 23, 59, 59, 999).getTime())
+    expect(endOfDayEpochMs(null)).toBeUndefined()
+    expect(archiveMatchLocationLabel('document')).toBe('病历内容')
+    expect(archiveMatchLocationLabel('diagnosis')).toBe('诊断')
+    expect(archiveMatchLocationLabel('unknown')).toBe('病历内容')
+    expect(archiveMatchLocationLabel('')).toBe('—')
+    expect(statisticsDatasetLabel('REAL')).toBe('实际数据')
+    expect(statisticsDatasetLabel('DEMO')).toBe('演示数据')
+    expect(statisticsDatasetLabel('X')).toBe('其他')
+    expect(statisticsDimensionLabel('unknown', 'x')).toBe('—')
+    expect(statisticsDimensionLabel('encounter', 'ALL')).toBe('全部住院')
+    expect(statisticsDimensionLabel('doctor', 'DOC_001')).toBe('医生工号 DOC_001')
   })
 
   it('统计页没有演示数据时不显示演示数据提示', async () => {
@@ -260,14 +378,21 @@ describe('病历助手页面冒烟渲染', () => {
     expect(wrapper.text()).not.toContain('退出登录')
   })
 
-  it('独立布局渲染医生信息与导航', async () => {
+  it('独立布局渲染医生信息与分组导航', async () => {
     sessionStorage.setItem(doctorTokenKey, 'doctor-token')
     sessionStorage.setItem(doctorProfileTokenKey, 'doctor-token')
     sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_001', name: '张文远', department: '全科/呼吸内科' }))
     const wrapper = mountPage(CaseAssistantLayout)
     await flushPromises()
-    expect(wrapper.text()).toContain('住院病案')
+    expect(wrapper.text()).toContain('病历助手')
+    expect(wrapper.text()).toContain('病案与入院')
+    expect(wrapper.text()).toContain('病案列表')
+    expect(wrapper.text()).toContain('归档与统计')
     expect(wrapper.text()).toContain('归档检索')
+    expect(wrapper.text()).toContain('助手与提醒')
+    expect(wrapper.text()).toContain('返回医生工作站')
+    expect(wrapper.text()).not.toContain('医疗文书')
+    expect(wrapper.text()).not.toContain('质控归档')
     expect(wrapper.text()).toContain('张文远')
   })
 
@@ -291,11 +416,11 @@ describe('病历助手页面冒烟渲染', () => {
     const documents = mountPage(EncounterDocuments, { props: { encounter: encounterData } })
     await flushPromises()
     expect(documents.text()).toContain('新建人工文书草稿')
-    expect(documents.text()).toContain('该住院周期暂无文书')
+    expect(documents.text()).toContain('该住院记录暂无文书')
 
     const deadlines = mountPage(EncounterDeadlines, { props: { encounter: encounterData } })
     await flushPromises()
-    expect(deadlines.text()).toContain('文书时限由服务端在入院时生成并维护')
+    expect(deadlines.text()).toContain('文书时限在入院时生成并维护')
     expect(deadlines.text()).toContain('暂无文书时限记录')
 
     const quality = mountPage(EncounterQuality, { props: { encounter: encounterData } })
@@ -312,12 +437,13 @@ describe('病历助手页面冒烟渲染', () => {
     const nursing = mountPage(EncounterNursing, { props: { encounter: encounterData } })
     await flushPromises()
     expect(nursing.text()).toContain('真实护士站执行队列')
-    expect(nursing.text()).toContain('暂无真实护理任务')
+    expect(nursing.text()).toContain('暂无护理任务')
 
     const archive = mountPage(EncounterArchive, { props: { encounter: encounterData } })
     await flushPromises()
-    expect(archive.text()).toContain('该住院周期尚未归档')
-    expect(archive.text()).toContain('执行受控归档')
+    expect(archive.text()).toContain('该住院记录尚未归档')
+    expect(archive.text()).toContain('请先办理出院并完成必需文书，出院后方可归档。')
+    expect(archive.text()).not.toContain('归档病案')
 
     const timeline = mountPage(EncounterTimeline, { props: { encounter: encounterData } })
     await flushPromises()
@@ -392,12 +518,14 @@ describe('病历助手页面冒烟渲染', () => {
     await flushPromises()
     await clickExact(nursing, '新建护理任务')
     expect(nursing.text()).toContain('派发任务')
-    expect(nursing.text()).toContain('护士站 ID（必填）')
+    expect(nursing.text()).toContain('护士站编号（必填）')
     nursing.unmount()
 
-    const archive = mountPage(EncounterArchive, { props: { encounter: encounterData } })
+    const archive = mountPage(EncounterArchive, {
+      props: { encounter: { ...encounterData, status: 'DISCHARGED' } }
+    })
     await flushPromises()
-    await clickExact(archive, '执行受控归档')
+    await clickExact(archive, '归档病案')
     expect(archive.text()).toContain('确认归档')
     archive.unmount()
   }, 30000)

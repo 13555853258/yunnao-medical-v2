@@ -15,7 +15,7 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 
-export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onAdmitted } = {}) {
+export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onAdmitted, reserveBeds } = {}) {
   const store = useCaseAssistantStore()
 
   // 兼容字符串、Vue ref 与 getter；路由 query 变化时每次读取最新值。
@@ -23,6 +23,12 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
     if (typeof option === 'function') return option()
     if (option && typeof option === 'object' && 'value' in option) return option.value
     return option
+  }
+
+  function currentReserveBeds() {
+    const value = resolveOption(reserveBeds)
+    if (value === undefined || value === null) return null
+    return Array.isArray(value) ? value : []
   }
 
   const preAdmissions = ref([])
@@ -33,9 +39,10 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
   const patientFilter = ref(String(resolveOption(initialPatientId) || ''))
   const page = ref(1)
   const limit = ref(20)
+  let skipNextPageWatch = false
 
   let listSeq = 0
-  async function loadPreAdmissions() {
+  async function loadPreAdmissions(options = {}) {
     const seq = ++listSeq
     loading.value = true
     error.value = ''
@@ -47,12 +54,14 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
         limit: limit.value,
         offset: (page.value - 1) * limit.value
       })
-      if (seq !== listSeq) return
+      if (seq !== listSeq) return false
       preAdmissions.value = Array.isArray(data?.pre_admissions) ? data.pre_admissions : []
+      return true
     } catch (failure) {
-      if (seq !== listSeq) return
-      preAdmissions.value = []
+      if (seq !== listSeq) return false
+      if (!options.preserveOnError) preAdmissions.value = []
       error.value = failure?.message || '加载预入院列表失败'
+      return false
     } finally {
       if (seq === listSeq) loading.value = false
     }
@@ -70,11 +79,35 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
     search()
   }
 
-  watch(page, () => loadPreAdmissions())
+  async function reloadAtFirstPage() {
+    if (page.value !== 1) {
+      skipNextPageWatch = true
+      page.value = 1
+    }
+    return loadPreAdmissions()
+  }
+
+  watch(page, () => {
+    if (skipNextPageWatch) {
+      skipNextPageWatch = false
+      return
+    }
+    loadPreAdmissions()
+  })
   watch(limit, () => {
     if (page.value === 1) loadPreAdmissions()
     else page.value = 1
   })
+
+  // 路由 query 中的患者编号变化时同步筛选条件，避免页面仍停留在上一位患者。
+  watch(
+    () => String(resolveOption(initialPatientId) || ''),
+    (value) => {
+      if (value === patientFilter.value) return
+      patientFilter.value = value
+      search()
+    }
+  )
 
   async function normalizeCaseGender(caseNo, reason) {
     const data = await getCase(caseNo)
@@ -132,7 +165,11 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       createPatientGender.value = gender
       return gender
     } catch {
-      if (seq === createGenderSeq) createPatientGender.value = ''
+      if (seq === createGenderSeq) {
+        // 读取失败时不缓存病案号，下一次选择病区或修改病案号时会重新读取。
+        createPatientGender.value = ''
+        createGenderCaseNo = ''
+      }
       return ''
     }
   }
@@ -146,6 +183,8 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       }
       if (!createVisible.value) return
       const caseNo = String(value || '').trim()
+      // 病案号变化时清空已选床位，并丢弃旧患者性别缓存，避免沿用上一位患者的床位选择。
+      createForm.bed_id = ''
       if (!caseNo) {
         createGenderSeq += 1
         createGenderCaseNo = ''
@@ -153,7 +192,6 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
         return
       }
       if (caseNo === createGenderCaseNo) return
-      // 病案号变化时立即丢弃旧患者性别，避免用上一位患者的性别过滤床位。
       createGenderSeq += 1
       createGenderCaseNo = ''
       createPatientGender.value = ''
@@ -163,7 +201,8 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
           refreshCreatePatientGender()
         }
       }, 250)
-    }
+    },
+    { flush: 'sync' }
   )
 
   if (getCurrentScope()) {
@@ -196,7 +235,7 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
     createForm.ward_id = wardId
     createForm.bed_id = ''
     const ward = (wards || []).find((item) => item.ward_id === wardId)
-    if (ward?.department) createForm.department = ward.department
+    createForm.department = ward?.department || ''
     if (wardId && createForm.case_no.trim() && createForm.case_no.trim() !== createGenderCaseNo) {
       await refreshCreatePatientGender()
     }
@@ -237,7 +276,16 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
           const synced = await normalizeCaseGender(caseNo, '规范化患者性别编码以校验床位')
           if (synced) createPatientGender.value = readCasePatientGender({ inpatient_case: synced })
         } catch (failure) {
-          if (failure?.code !== 40401) throw failure
+          if (failure?.code === 40401) {
+            // 无权访问或未找到病案时由后续预入院接口校验并返回提示。
+          } else if (failure?.code === 40901 || failure?.code === 40902) {
+            // 病案性别同步阶段冲突：刷新病案与性别缓存，不按预入院冲突刷新预入院列表。
+            await refreshCreatePatientGender()
+            createError.value = '病案信息已更新，请核对后重试'
+            return null
+          } else {
+            throw failure
+          }
         }
       }
       const data = await createPreAdmission({
@@ -258,7 +306,11 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       })
       const item = data?.pre_admission
       createVisible.value = false
-      await loadPreAdmissions()
+      // 新记录按创建患者筛选并回到第一页；若当前状态/病区筛选会隐藏新记录则清除筛选。
+      if (item?.patient_id) patientFilter.value = String(item.patient_id)
+      if (statusFilter.value && statusFilter.value !== item?.status) statusFilter.value = ''
+      if (wardFilter.value && wardFilter.value !== item?.preferred_ward_id) wardFilter.value = ''
+      await reloadAtFirstPage()
       ElMessage.success(
         item?.status === 'RESERVED'
           ? '预入院已创建并预留床位，请继续确认入院'
@@ -302,7 +354,12 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
     baseMessage,
     isUsable = () => true
   ) {
-    await loadPreAdmissions()
+    const loaded = await loadPreAdmissions({ preserveOnError: true })
+    if (!loaded) {
+      const detail = error.value || '请稍后重试'
+      errorRef.value = `${baseMessage}；刷新预入院列表失败，请稍后重试（${detail}）`
+      return false
+    }
     const fresh = findPreAdmission(preAdmissionNo)
     if (fresh && isUsable(fresh)) {
       targetRef.value = { ...(targetRef.value || {}), ...fresh }
@@ -340,7 +397,10 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       reservePatientGender.value = gender
       return gender
     } catch {
-      if (seq === reserveGenderSeq) reservePatientGender.value = ''
+      if (seq === reserveGenderSeq) {
+        // 读取失败时清空性别缓存，下一次打开或分配床位时重新读取。
+        reservePatientGender.value = ''
+      }
       return ''
     }
   }
@@ -367,6 +427,19 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       reserveError.value = '请填写预留原因'
       return null
     }
+    const availableBeds = currentReserveBeds()
+    if (availableBeds && !availableBeds.some((bed) => bed?.bed_id === reserveForm.bed_id)) {
+      reserveForm.bed_id = ''
+      reserveError.value = '所选床位已不可用，请重新选择空闲床位'
+      return null
+    }
+    if (reserveForm.expires_at) {
+      const expiry = toEpochMs(reserveForm.expires_at)
+      if (!expiry || expiry <= Date.now()) {
+        reserveError.value = '预留过期时间必须晚于当前时间'
+        return null
+      }
+    }
     reserving.value = true
     const preAdmissionNo = reserveTarget.value.pre_admission_no
     try {
@@ -374,7 +447,16 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
         const synced = await normalizeCaseGender(reserveTarget.value.case_no, '规范化患者性别编码以校验床位')
         if (synced) reservePatientGender.value = readCasePatientGender({ inpatient_case: synced })
       } catch (failure) {
-        if (failure?.code !== 40401) throw failure
+        if (failure?.code === 40401) {
+          // 无权访问或未找到病案时由后续预留接口校验并返回提示。
+        } else if (failure?.code === 40901 || failure?.code === 40902) {
+          // 病案性别同步阶段冲突：刷新病案性别，不按预入院冲突刷新预入院列表。
+          await refreshReservePatientGender(reserveTarget.value)
+          reserveError.value = '病案信息已更新，请核对后重试'
+          return null
+        } else {
+          throw failure
+        }
       }
       const expiresAt = toEpochMs(reserveForm.expires_at)
       const data = await reservePreAdmissionBed(preAdmissionNo, {
@@ -391,7 +473,7 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       const baseMessage = failure?.message || '预留床位失败'
       reserveError.value = baseMessage
       if (failure?.code === 40901 || failure?.code === 40902) {
-        await refreshConflictTarget(
+        const refreshed = await refreshConflictTarget(
           reserveTarget,
           reserveVisible,
           reserveError,
@@ -399,6 +481,12 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
           baseMessage,
           (fresh) => !fresh?.status || ['PENDING', 'WAITING'].includes(fresh.status)
         )
+        if (refreshed) {
+          const bedsNow = currentReserveBeds()
+          if (bedsNow && !bedsNow.some((bed) => bed?.bed_id === reserveForm.bed_id)) {
+            reserveForm.bed_id = ''
+          }
+        }
       }
       return null
     } finally {
@@ -439,7 +527,7 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
     if (!admitTarget.value || admitTarget.value.status !== 'RESERVED') {
       return '仅已预留床位的预入院可以确认入院'
     }
-    if (!admitForm.attending_doctor_id.trim()) return '请填写主治医生 ID'
+    if (!admitForm.attending_doctor_id.trim()) return '请填写主治医生工号'
     if (!admitForm.nursing_level.trim()) return '请选择护理级别'
     if (!admitForm.condition_level.trim()) return '请选择病情等级'
     if (!admitForm.chief_complaint.trim()) return '请填写主诉'
@@ -458,7 +546,16 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
       try {
         await normalizeCaseGender(admitTarget.value.case_no, '规范化患者性别编码以校验床位')
       } catch (failure) {
-        if (failure?.code !== 40401) throw failure
+        if (failure?.code === 40401) {
+          // 无权访问或未找到病案时由后续确认入院接口校验并返回提示。
+        } else if (failure?.code === 40901 || failure?.code === 40902) {
+          // 病案性别同步阶段冲突：刷新病案，不按预入院冲突刷新预入院列表。
+          await getCase(admitTarget.value.case_no).catch(() => null)
+          admitError.value = '病案信息已更新，请核对后重试'
+          return null
+        } else {
+          throw failure
+        }
       }
       const data = await admitPreAdmission(preAdmissionNo, {
         attending_doctor_id: admitForm.attending_doctor_id.trim(),
@@ -472,7 +569,7 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
         expected_version: admitTarget.value.version
       })
       const encounter = data?.encounter
-      if (!encounter?.encounter_no) throw new Error('服务端未返回住院号')
+      if (!encounter?.encounter_no) throw new Error('未获取到住院号，请稍后重试')
       admitVisible.value = false
       ElMessage.success('正式入院办理成功')
       await loadPreAdmissions()

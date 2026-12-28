@@ -13,7 +13,10 @@
   </el-dialog>
 
   <el-dialog v-model="signVisible" title="医生签署" width="560px" :close-on-click-modal="false">
-    <div class="ca-dialog-warn">签署后当前版本内容锁定，不可再直接编辑。签署记录会绑定版本号、医生身份、时间和内容哈希。</div>
+    <div class="ca-dialog-warn">签署后当前版本内容将锁定，不能直接编辑。签署记录会保存签署医生、签署时间和内容校验信息。</div>
+    <div v-if="dirty" class="ca-dialog-warn">
+      当前编辑区有未保存的修改，签署只针对已提交的当前版本，未保存的修改不会包含在签署内容中。请先保存并重新提交后再签署。
+    </div>
     <el-form class="ca-dialog-form" label-position="top">
       <el-form-item label="签署声明（必填，最多 500 字）" required>
         <el-input v-model="signStatement" type="textarea" :rows="3" maxlength="500" show-word-limit />
@@ -42,9 +45,9 @@
 
   <el-dialog v-model="generationVisible" title="AI 生成文书草稿" width="580px" :close-on-click-modal="false">
     <div class="ca-dialog-tip">
-      生成候选内容是异步任务。READY 只表示已生成可编辑版本，仍需医生审核、质控、提交与签署；FAILED 不会创建版本。
+      系统会在后台生成候选草稿，生成完成后仍需医生审核、修改，并完成质控、提交与签署；生成失败不会创建新的文书版本。
     </div>
-    <div v-if="dirty" class="ca-dialog-warn">当前编辑区有未保存修改。AI 生成将基于服务端当前版本创建下一版本，不包含未保存的修改。</div>
+    <div v-if="dirty" class="ca-dialog-warn">当前编辑区有未保存修改。AI 生成将基于当前已保存的版本创建下一版本，不包含未保存的修改。</div>
     <el-form class="ca-dialog-form" label-position="top">
       <el-form-item label="医生补充要点（可选，最多 8000 字）">
         <el-input
@@ -71,11 +74,11 @@
         <span v-if="versionPreview.signed"> · 已签署</span>
       </div>
       <div v-for="section in Object.keys(versionPreview.sections || {})" :key="section" class="doc-section">
-        <div class="doc-label">{{ section }}</div>
+        <div class="doc-label">{{ documentSectionLabel(section) }}</div>
         <div class="doc-readonly ca-pre">{{ versionPreview.sections[section] || '（空）' }}</div>
       </div>
       <div v-if="versionPreview.narrative" class="doc-section">
-        <div class="doc-label">叙述性正文（narrative）</div>
+        <div class="doc-label">补充叙述</div>
         <div class="doc-readonly ca-pre">{{ versionPreview.narrative }}</div>
       </div>
     </template>
@@ -87,6 +90,7 @@
 
 <script setup>
 import { DOCUMENT_SOURCE_LABELS, formatDateTime, labelOf } from '@/utils/caseAssistant'
+import { documentSectionLabel } from '@/utils/documentLabels'
 
 const submitVisible = defineModel('submitVisible', { type: Boolean, default: false })
 const submitReason = defineModel('submitReason', { type: String, default: '' })

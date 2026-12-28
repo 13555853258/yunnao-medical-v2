@@ -2,8 +2,8 @@
   <div>
     <div class="ca-card-head" style="margin-bottom: 10px">
       <div>
-        <h3>从健康档案导入（只读候选）</h3>
-        <p>导入只生成候选与字段差异，不会静默覆盖住院病案，也不会回写健康档案。</p>
+        <h3>从健康档案导入</h3>
+        <p>导入前会先比对现有病案资料，由您核对确认后再写入，不会直接覆盖。</p>
       </div>
       <el-button
         type="primary"
@@ -18,26 +18,29 @@
 
     <div v-if="error" class="ca-error">{{ error }}</div>
     <div v-if="!candidate && !importing" class="ca-empty">
-      尚未发起导入。发起后可查看来源值、住院当前值及字段差异，再选择需要接受的字段。
+      尚未发起导入。点击“从健康档案导入”后，可比对健康档案与住院病案资料，再选择需要采纳的字段。
     </div>
 
     <template v-if="candidate">
       <div class="ca-toolbar" style="margin-bottom: 8px">
-        <span class="ca-meta">候选编号：<span class="ca-mono">{{ candidate.candidate_id }}</span></span>
         <el-tag size="small" effect="plain" :type="IMPORT_STATUS_TONES[candidate.status] || 'info'">
-          {{ IMPORT_STATUS_LABELS[candidate.status] || candidate.status }}
+          {{ importStatusLabel(candidate.status) }}
         </el-tag>
-        <span v-if="candidate.source_snapshot_id" class="ca-meta">
-          来源快照：<span class="ca-mono">{{ candidate.source_snapshot_id }}</span>
-        </span>
-        <span v-if="candidate.source_version" class="ca-meta">来源版本：{{ candidate.source_version }}</span>
-        <span class="ca-meta">抓取时间：{{ formatDateTime(candidate.fetched_at_ms) }}</span>
+        <span class="ca-meta">获取时间：{{ formatDateTime(candidate.fetched_at_ms) }}</span>
       </div>
+      <details class="ca-tech-details">
+        <summary>技术信息（仅供核对）</summary>
+        <div class="ca-meta">候选编号：<span class="ca-mono">{{ candidate.candidate_id }}</span></div>
+        <div v-if="candidate.source_snapshot_id" class="ca-meta">
+          来源快照：<span class="ca-mono">{{ candidate.source_snapshot_id }}</span>
+        </div>
+        <div v-if="candidate.source_version" class="ca-meta">来源版本：{{ candidate.source_version }}</div>
+      </details>
 
       <div v-if="staleDiffFields.length > 0" class="ca-warn" role="alert" style="margin-bottom: 10px">
         <div>
-          病案资料已更新，请重新生成导入候选。当前候选基于生成时的旧快照，继续接受会覆盖之后的人工修改
-          （涉及字段：{{ staleDiffFields.map((field) => CASE_FIELD_LABELS[field] || field).join('、') }}）。
+          病案资料已更新，请重新生成导入候选。当前候选基于生成时的旧数据，继续接受会覆盖之后的人工修改
+          （涉及字段：{{ staleDiffFields.map((field) => caseFieldLabel(field)).join('、') }}）。
         </div>
         <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap">
           <el-button
@@ -57,23 +60,23 @@
       </div>
 
       <div v-if="candidate.status === 'IMPORT_FAILED'" class="ca-warn">
-        读取健康档案失败：来源字段状态为“读取失败”，表示未知，不能显示为“无过敏”或“无既往史”。
-        可以稍后重试导入，或由医生在病案资料中人工补录。
+        读取健康档案失败：标记为“读取失败”的字段表示情况未知，不能据此判断为“无过敏”或“无既往史”。
+        可以稍后重试导入，或在病案资料中人工补录。
       </div>
       <div v-else-if="candidate.status === 'NO_CHANGES'" class="ca-hint">
-        来源资料与住院病案当前值一致，没有需要确认的差异字段。
+        健康档案资料与住院病案当前值一致，没有需要确认的差异字段。
       </div>
       <div v-else-if="candidate.status === 'ACCEPTED'" class="ca-hint">
-        已接受选定字段并生成新的病案版本。
+        已采纳选定字段并生成新的病案版本。
       </div>
       <div v-else-if="candidate.status === 'DISCARDED'" class="ca-hint">
         该候选已放弃，病案未发生任何变化。
       </div>
 
       <div v-if="unavailableStates.length > 0" class="ca-meta" style="margin-bottom: 10px">
-        来源未提供 / 读取失败 / 明确为无的字段：
+        健康档案中标记为“来源未提供”“读取失败”或“明确为无”的字段：
         <span v-for="item in unavailableStates" :key="item.field" class="ca-chip" style="margin: 2px 4px 2px 0">
-          {{ CASE_FIELD_LABELS[item.field] || item.field }}：{{ labelOf(FIELD_STATE_LABELS, item.state, item.state) }}
+          {{ caseFieldLabel(item.field) }}：{{ fieldStateLabel(item.state) }}
         </span>
       </div>
 
@@ -88,7 +91,7 @@
         <div class="ca-diff-row" style="color: #68716b; font-size: 12px">
           <div v-if="candidate.status === 'PENDING'">选择字段</div>
           <div v-else>字段</div>
-          <div>来源值（{{ candidate.source_version || '未知来源版本' }}）</div>
+          <div>健康档案来源值</div>
           <div>住院病案当前值</div>
         </div>
         <div v-for="field in diffFields" :key="field" class="ca-diff-row">
@@ -99,11 +102,11 @@
               :disabled="accepting || discarding || !selectableFields.includes(field)"
               @change="toggleField(field, $event)"
             >
-              <span class="ca-diff-label">{{ CASE_FIELD_LABELS[field] || field }}</span>
+              <span class="ca-diff-label">{{ caseFieldLabel(field) }}</span>
             </el-checkbox>
-            <span v-else class="ca-diff-label">{{ CASE_FIELD_LABELS[field] || field }}</span>
+            <span v-else class="ca-diff-label">{{ caseFieldLabel(field) }}</span>
             <div v-if="candidate.field_states?.[field]" class="ca-meta" style="margin-top: 4px">
-              来源状态：{{ profileFieldState(candidate.field_states[field]) }}
+              来源状态：{{ fieldStateLabel(candidate.field_states[field]) }}
             </div>
           </div>
           <div>
@@ -112,7 +115,7 @@
           <div>
             <span :class="{ 'ca-pre': CASE_LONG_TEXT_FIELDS.includes(field) }">{{ currentValueText(field) }}</span>
             <div v-if="staleDiffFields.includes(field)" class="ca-meta" style="margin-top: 4px">
-              候选生成时快照：{{ snapshotValueText(field) }}
+              生成候选时的旧值：{{ snapshotValueText(field) }}
             </div>
           </div>
         </div>
@@ -133,7 +136,7 @@
 
     <el-dialog v-model="acceptVisible" title="接受导入字段" width="500px" append-to-body :close-on-click-modal="false" class="ca-dialog">
       <div class="ca-dialog-tip">
-        将把以下 {{ selectedFields.length }} 个字段写入住院病案并生成新版本：
+        将把以下 {{ selectedFields.length }} 个字段更新到住院病案并生成新的病案版本：
         {{ selectedFieldLabels }}
       </div>
       <el-form class="ca-dialog-form" label-position="top">
@@ -181,14 +184,39 @@ import {
   IMPORT_STATUS_TONES,
   findStaleImportFields,
   formatDateTime,
-  labelOf,
+  genderDisplayText,
   profileFieldRawText,
-  profileFieldState,
   profileValueText,
   translateCaseAssistantMessage
 } from '@/utils/caseAssistant'
 
 const STALE_MESSAGE = '病案资料已更新，请重新生成导入候选'
+const EXTRA_STATUS_LABELS = {
+  CONFIRMED: '已确认',
+  REJECTED: '已拒绝'
+}
+
+function caseFieldLabel(field) {
+  if (field === 'patient_id') return '患者编号'
+  return CASE_FIELD_LABELS[field] || '其他字段'
+}
+
+function importStatusLabel(status) {
+  if (!status) return '状态未知'
+  return IMPORT_STATUS_LABELS[status] || EXTRA_STATUS_LABELS[status] || '状态未知'
+}
+
+function fieldStateLabel(state) {
+  if (!state) return '未说明'
+  return FIELD_STATE_LABELS[state] || EXTRA_STATUS_LABELS[state] || '状态未知'
+}
+
+function readableFieldText(raw, field) {
+  const text = profileFieldRawText(raw, field)
+  if (!text) return ''
+  if (field === 'gender') return genderDisplayText(text)
+  return text
+}
 
 const props = defineProps({
   caseData: { type: Object, required: true }
@@ -238,7 +266,7 @@ const selectableFields = computed(() => {
 })
 
 const selectedFieldLabels = computed(() =>
-  selectedFields.value.map((field) => CASE_FIELD_LABELS[field] || field).join('、')
+  selectedFields.value.map((field) => caseFieldLabel(field)).join('、')
 )
 
 // 候选 current_values 是生成时快照；若与最新病案当前值不一致，说明生成后病案被人工修改过，
@@ -282,7 +310,7 @@ async function startImport() {
   try {
     const data = await createCaseImport(props.caseData.patient_id)
     const created = data?.candidate
-    if (!created?.candidate_id) throw new Error('服务端未返回导入候选')
+    if (!created?.candidate_id) throw new Error('未获取到导入候选，请重试')
     candidate.value = created
     selectedFields.value = []
     // 创建响应通常已包含完整候选详情；仅在缺少字段时再读取一次。
@@ -296,7 +324,9 @@ async function startImport() {
     // 若父组件 caseData 尚未刷新，重新生成后拉取最新病案，避免把新候选误判为旧快照。
     if (staleDiffFields.value.length > 0) await fetchLatestCase()
   } catch (failure) {
-    error.value = failure?.message || '发起导入失败'
+    error.value =
+      translateCaseAssistantMessage(failure?.rawMessage || failure?.message, failure?.code) ||
+      '发起导入失败'
     ElMessage.error(error.value)
   } finally {
     importing.value = false
@@ -354,7 +384,7 @@ function sourceValueText(field) {
   if (state === 'KNOWN_NONE') return '明确无（来源确认）'
   if (state === 'IMPORT_FAILED') return '读取失败'
   if (state === 'NOT_PROVIDED') return '来源未提供'
-  const fromDiff = profileFieldRawText(candidate.value?.diff_fields?.[field], field)
+  const fromDiff = readableFieldText(candidate.value?.diff_fields?.[field], field)
   if (fromDiff) return fromDiff
   return profileValueText(candidate.value?.profile, candidate.value?.field_states, field)
 }
@@ -365,14 +395,17 @@ function currentValueText(field) {
     return profileValueText(latest.profile, latest.field_states, field)
   }
   const raw = candidate.value?.current_values?.[field]
-  const text = profileFieldRawText(raw, field)
+  const text = readableFieldText(raw, field)
   if (text) return text
   return profileValueText(props.caseData.profile, props.caseData.field_states, field)
 }
 
 function snapshotValueText(field) {
   const raw = candidate.value?.current_values?.[field]
-  return profileFieldRawText(raw, field) || '（空）'
+  const text = readableFieldText(raw, field)
+  if (text) return text
+  if (field === 'gender') return '未知'
+  return '（空）'
 }
 
 function toggleField(field, checked) {
@@ -489,3 +522,8 @@ watch(
   }
 )
 </script>
+
+<style scoped>
+.ca-tech-details { margin: 6px 0 10px; color: #68716b; font-size: 12px; line-height: 1.7; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
+</style>

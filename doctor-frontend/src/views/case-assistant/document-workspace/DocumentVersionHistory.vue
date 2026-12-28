@@ -14,7 +14,7 @@
       </div>
       <div class="ca-meta">
         {{ labelOf(DOCUMENT_SOURCE_LABELS, version.source_type) }}
-        <template v-if="version.author_id"> · <span class="ca-mono">{{ version.author_id }}</span></template>
+        <template v-if="version.author_id"> · 作者工号 <span class="ca-mono">{{ version.author_id }}</span></template>
         <template v-if="version.revision_of_version"> · 修订自 v{{ version.revision_of_version }}</template>
         · {{ formatDateTime(version.created_at_ms) }}
       </div>

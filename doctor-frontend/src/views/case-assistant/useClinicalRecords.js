@@ -14,6 +14,7 @@ import {
   SAFETY_DOUBLE_CHECK_TYPES,
   formatInpatientRecordData,
   labelOf,
+  newRequestId,
   parseJsonObject,
   recordActionOptions,
   splitListInput,
@@ -86,7 +87,7 @@ export function useClinicalRecords({ encounter }) {
       const data = await listDoctorRecords({
         encounter_no: currentEncounter()?.encounter_no || '',
         resource_type: resourceFilter.value || undefined,
-        status: statusFilter.value.trim() || undefined,
+        status: String(statusFilter.value ?? '').trim() || undefined,
         limit: limit.value,
         offset: (page.value - 1) * limit.value
       })
@@ -122,6 +123,8 @@ export function useClinicalRecords({ encounter }) {
   const creating = ref(false)
   const createError = ref('')
   const createType = ref('ORDER')
+  // 同一表单内容的一次创建尝试复用同一 business_no / requestId，超时重试不会生成重复记录。
+  let createAttempt = null
   const createForm = reactive({
     priority: 'NORMAL',
     effective_at: null,
@@ -162,6 +165,7 @@ export function useClinicalRecords({ encounter }) {
   function openCreate(type = 'ORDER') {
     createType.value = type
     createError.value = ''
+    createAttempt = null
     Object.assign(createForm, {
       priority: 'NORMAL',
       effective_at: null,
@@ -346,11 +350,15 @@ export function useClinicalRecords({ encounter }) {
     return { error: '不支持的记录类型' }
   }
 
+  function createAttemptFingerprint({ encounterNo, priority, effectiveAtMs, dataJson, prefix }) {
+    return JSON.stringify([createType.value, prefix, encounterNo, priority, effectiveAtMs, dataJson])
+  }
+
   async function submitCreate() {
     if (creating.value) return null
     createError.value = ''
     if (isEncounterClosed()) {
-      createError.value = '住院周期已关闭，不能新建临床记录'
+      createError.value = '住院记录已关闭，不能新建临床记录'
       return null
     }
     const built = buildCreatePayload()
@@ -358,16 +366,36 @@ export function useClinicalRecords({ encounter }) {
       createError.value = built.error
       return null
     }
+    const encounterNo = currentEncounter()?.encounter_no || ''
+    const priority = built.priority || 'NORMAL'
+    const effectiveAtMs = toEpochMs(createForm.effective_at) || 0
+    const dataJson = JSON.stringify(built.data)
+    const fingerprint = createAttemptFingerprint({
+      encounterNo,
+      priority,
+      effectiveAtMs,
+      dataJson,
+      prefix: built.prefix
+    })
+    if (!createAttempt || createAttempt.fingerprint !== fingerprint) {
+      createAttempt = {
+        fingerprint,
+        businessNo: businessNo(built.prefix),
+        requestId: newRequestId()
+      }
+    }
     creating.value = true
     try {
       const data = await createDoctorRecord({
         resource_type: createType.value,
-        business_no: businessNo(built.prefix),
-        encounter_no: currentEncounter()?.encounter_no || '',
-        priority: built.priority || 'NORMAL',
-        effective_at_ms: toEpochMs(createForm.effective_at) || 0,
-        data_json: JSON.stringify(built.data)
+        business_no: createAttempt.businessNo,
+        encounter_no: encounterNo,
+        priority,
+        effective_at_ms: effectiveAtMs,
+        data_json: dataJson,
+        requestId: createAttempt.requestId
       })
+      createAttempt = null
       createVisible.value = false
       ElMessage.success(`已创建${labelOf(INPATIENT_RECORD_TYPE_LABELS, createType.value)}`)
       await loadRecords()
@@ -430,12 +458,12 @@ export function useClinicalRecords({ encounter }) {
 
   function openTransition(record) {
     if (isEncounterClosed()) {
-      ElMessage.warning('住院周期已关闭，临床记录只读，不能执行状态转换')
+      ElMessage.warning('住院记录已关闭，临床记录只读，不能执行操作')
       return
     }
     const actions = recordActionOptions(record)
     if (actions.length === 0) {
-      ElMessage.info('该记录当前状态没有可用的医生端转换操作')
+      ElMessage.info('该记录当前状态没有可执行的操作')
       return
     }
     transitionTarget.value = record
@@ -452,11 +480,11 @@ export function useClinicalRecords({ encounter }) {
     if (transitioning.value || !transitionTarget.value) return null
     transitionError.value = ''
     if (isEncounterClosed()) {
-      transitionError.value = '住院周期已关闭，临床记录只读，不能执行状态转换'
+      transitionError.value = '住院记录已关闭，临床记录只读，不能执行操作'
       return null
     }
     if (!transitionForm.action) {
-      transitionError.value = '请选择状态转换操作'
+      transitionError.value = '请选择要执行的操作'
       return null
     }
     if (!transitionForm.reason.trim()) {
@@ -465,7 +493,7 @@ export function useClinicalRecords({ encounter }) {
     }
     const secondary = transitionForm.secondary_actor_id.trim()
     if (actionNeedsSecondary(transitionTarget.value, transitionForm.action) && !secondary) {
-      transitionError.value = `${labelOf(INPATIENT_RECORD_TRANSITION_LABELS, transitionForm.action)}必须填写独立的第二执行者`
+      transitionError.value = `${labelOf(INPATIENT_RECORD_TRANSITION_LABELS, transitionForm.action)}必须填写第二执行者医生工号`
       return null
     }
     let dataJson = transitionForm.data_json.trim()
@@ -479,14 +507,14 @@ export function useClinicalRecords({ encounter }) {
         parsedData = parsed
         dataJson = JSON.stringify(parsed)
       } catch {
-        transitionError.value = '补充数据必须是合法的 JSON 对象'
+        transitionError.value = '补充说明数据必须是合法的 JSON 对象'
         return null
       }
     }
     if (transitionForm.action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(transitionTarget.value.resource_type)) {
       const disposition = String(parsedData?.disposition || '').trim()
       if (!disposition) {
-        transitionError.value = '关闭该记录必须在补充数据 disposition 中填写处置结果'
+        transitionError.value = '关闭该记录时，请在补充说明数据中填写处置结果（disposition）'
         return null
       }
     }
@@ -506,10 +534,10 @@ export function useClinicalRecords({ encounter }) {
       return data?.record || null
     } catch (failure) {
       if (failure?.code === 40901) {
-        transitionError.value = '记录版本已变化，已刷新最新列表；你的输入已保留，请关闭后重新打开该记录再确认。'
+        transitionError.value = '记录已被他人更新，已刷新最新列表；你的输入已保留，请关闭后重新打开该记录再确认。'
         await loadRecords()
       } else {
-        transitionError.value = failure?.message || '执行状态转换失败'
+        transitionError.value = failure?.message || '执行操作失败'
       }
       return null
     } finally {

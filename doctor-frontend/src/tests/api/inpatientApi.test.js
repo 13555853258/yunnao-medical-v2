@@ -63,6 +63,26 @@ describe('住院医生端 API 契约路径', () => {
       }
     })
 
+    await createDoctorRecord({
+      resource_type: 'ORDER',
+      business_no: 'ORD_2',
+      encounter_no: 'ENC_1',
+      priority: 'NORMAL',
+      data_json: '{"content":"低盐饮食"}',
+      requestId: 'req-clinical-retry-0001'
+    })
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/inpatient/doctor/records', {
+      method: 'POST',
+      data: {
+        resource_type: 'ORDER',
+        business_no: 'ORD_2',
+        encounter_no: 'ENC_1',
+        priority: 'NORMAL',
+        data_json: '{"content":"低盐饮食"}'
+      },
+      requestId: 'req-clinical-retry-0001'
+    })
+
     await transitionDoctorRecord('IREC_1', {
       action: 'CONFIRM',
       expected_version: 2,

@@ -77,6 +77,22 @@ function findFormInput(root, label) {
   return item.find('input, textarea')
 }
 
+const RouterLinkStub = {
+  name: 'RouterLink',
+  props: { to: { type: [String, Object], default: '' } },
+  template: `<a :data-to="typeof to === 'string' ? to : JSON.stringify(to)"><slot /></a>`
+}
+
+function routeOf(link) {
+  return JSON.parse(link.attributes('data-to'))
+}
+
+function primaryTextWithoutDetails(root) {
+  const clone = root.element.cloneNode(true)
+  clone.querySelectorAll('details').forEach((el) => el.remove())
+  return clone.textContent || ''
+}
+
 describe('病历助手智能体任务页面', () => {
   beforeAll(() => {
     if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -107,23 +123,43 @@ describe('病历助手智能体任务页面', () => {
     api.createAgentTask.mockResolvedValue({ task: created })
     api.getAgentTask.mockResolvedValue({ task: completed })
 
-    const wrapper = mount(AssistantTasksView, { global: { plugins: [ElementPlus] } })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
     await flushPromises()
     expect(api.listAgentCapabilities).toHaveBeenCalledTimes(1)
     expect(api.listAgentTasks).toHaveBeenCalledWith({ state: undefined, limit: 20, offset: 0 })
     expect(wrapper.text()).toContain('医生住院临床资料只读')
-    expect(wrapper.text()).toContain('医生住院临床资料只读')
-    expect(wrapper.text()).toContain('不可用原因：GOVERNANCE_PENDING')
+    expect(wrapper.text()).toContain('版本 v2')
+    expect(wrapper.text()).toContain('风险：只读（不写入）')
+    expect(wrapper.text()).toContain('风险：低风险')
+    expect(wrapper.text()).toContain('暂不可用：待治理审批')
+    expect(wrapper.text()).toContain('能力编号：doctor.inpatient_clinical.read')
     expect(wrapper.text()).toContain('暂无智能体任务')
+    expect(wrapper.text()).not.toContain('GOVERNANCE_PENDING')
+    expect(wrapper.text()).not.toContain('enabled=true')
+    expect(wrapper.text()).not.toContain('L0')
+    expect(wrapper.text()).not.toContain('L1')
 
     await findButton(wrapper, '创建智能体任务').trigger('click')
     await flushPromises()
     const createDialog = findDialog(wrapper, '创建一次性病历助手智能体任务')
-    expect(createDialog.text()).toContain('能力 doctor.inpatient_clinical.read 已启用')
-    await findFormInput(createDialog, '患者 ID（除保存草稿外必填）').setValue('P10001')
-    await findFormInput(createDialog, '住院周期号（必填）').setValue('ENC_1')
+    expect(createDialog.text()).toContain('已选能力：医生住院临床资料只读')
+    expect(createDialog.text()).toContain('风险：只读（不写入）')
+    expect(createDialog.text()).not.toContain('doctor.inpatient_clinical.read')
+    expect(createDialog.text()).not.toContain('enabled=true')
+    expect(createDialog.text()).not.toContain('Schema')
+    expect(createDialog.find('textarea[placeholder="留空即可（系统使用默认参数）"]').exists()).toBe(true)
+    expect(createDialog.text()).toContain('患者编号（除保存草稿外必填）')
+    expect(createDialog.text()).toContain('住院号（必填）')
+    expect(createDialog.text()).not.toContain('患者 ID')
+    expect(createDialog.text()).not.toContain('住院周期号')
+    await findFormInput(createDialog, '患者编号（除保存草稿外必填）').setValue('P10001')
+    await findFormInput(createDialog, '住院号（必填）').setValue('ENC_1')
     await findFormInput(createDialog, '任务目标（必填，最多 2000 字）').setValue('汇总患者住院临床资料')
-    const jsonInput = findFormInput(createDialog, '输入参数 JSON 对象（可选，由能力 Schema 校验）')
+    const jsonInput = findFormInput(createDialog, '补充参数（选填，高级）')
+    expect(createDialog.text()).toContain('通常无需填写，留空使用系统默认参数；仅高级用户按模板填写。')
+    expect(createDialog.text()).toContain('任务过期时间（选填，默认 15 分钟）')
     await jsonInput.setValue('{\n  "limit": 20\n}')
     await findButton(createDialog, '创建任务').trigger('click')
     await flushPromises()
@@ -140,8 +176,36 @@ describe('病历助手智能体任务页面', () => {
     expect(payload.requestId).toBeTruthy()
 
     const detailDialog = findDialog(wrapper, '智能体任务详情')
+    const detailPrimary = primaryTextWithoutDetails(detailDialog)
+    expect(detailPrimary).toContain('住院临床资料汇总')
+    expect(detailPrimary).toContain('已完成')
+    expect(detailPrimary).toContain('候选结果（待确认）')
+    expect(detailPrimary).toContain('医生')
+    expect(detailPrimary).toContain('操作人编号：DOC_001')
+    expect(detailPrimary).toContain('结果摘要')
+    expect(detailPrimary).toContain('候选住院摘要')
+    expect(detailPrimary).not.toContain('CANDIDATE')
+    expect(detailPrimary).not.toContain('DOCTOR')
+    expect(detailPrimary).not.toContain('DOCTOR_INPATIENT_SUMMARY')
+    expect(detailPrimary).not.toContain('plan-hash-1')
+    expect(detailPrimary).not.toContain('TASK_NEW')
+    const detailLink = detailDialog.findAll('a').find((link) => link.text().trim() === 'ENC_1')
+    expect(detailLink).toBeTruthy()
+    expect(routeOf(detailLink)).toEqual({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'clinical', from: 'agent-tasks' }
+    })
+
+    const techDetails = detailDialog.find('details.ca-tech-details')
+    expect(techDetails.exists()).toBe(true)
+    expect(techDetails.attributes('open')).toBeUndefined()
+    expect(techDetails.find('summary').text()).toBe('技术信息（仅供核对）')
+    const techText = techDetails.text()
+    for (const expected of ['TASK_NEW', 'plan-hash-1', 'CANDIDATE', 'doctor.inpatient_clinical.read', '候选住院摘要']) {
+      expect(techText).toContain(expected)
+    }
     expect(detailDialog.text()).toContain('TASK_NEW')
-    expect(detailDialog.text()).toContain('已完成')
     expect(detailDialog.text()).toContain('候选住院摘要')
     expect(detailDialog.text()).toContain('doctor.inpatient_clinical.read')
     wrapper.unmount()
@@ -156,17 +220,41 @@ describe('病历助手智能体任务页面', () => {
       task: { ...waiting, state: 'CANCELLED', version: 5, stop_requested: true }
     })
 
-    const wrapper = mount(AssistantTasksView, { global: { plugins: [ElementPlus] } })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
     await flushPromises()
     expect(wrapper.text()).toContain('TASK_1')
     expect(wrapper.text()).toContain('执行中')
+    const table = wrapper.find('.el-table')
+    const tableText = table.text()
+    expect(tableText).toContain('住院临床资料汇总')
+    expect(tableText).toContain('患者编号：P10001')
+    expect(tableText).toContain('住院号：')
+    expect(tableText).not.toContain('DOCTOR_INPATIENT_SUMMARY')
+    expect(tableText).not.toContain('DOCTOR')
+    expect(tableText).not.toContain('plan-hash-1')
+    const tableLink = table.findAll('a').find((link) => link.text().trim() === 'ENC_1')
+    expect(tableLink).toBeTruthy()
+    expect(routeOf(tableLink)).toEqual({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'clinical', from: 'agent-tasks' }
+    })
 
     await findButton(wrapper, '查看详情').trigger('click')
     await flushPromises()
     expect(api.getAgentTask).toHaveBeenCalledWith('TASK_1')
     const detailDialog = findDialog(wrapper, '智能体任务详情')
     expect(detailDialog.text()).toContain('等待真人确认')
-    expect(detailDialog.text()).toContain('前端不能绕过')
+    const detailPrimary = primaryTextWithoutDetails(detailDialog)
+    expect(detailPrimary).toContain('任务正在等待独立审核或医生确认')
+    expect(detailPrimary).not.toContain('前端不能绕过')
+    expect(detailPrimary).not.toContain('哈希')
+    expect(detailPrimary).not.toContain('WAITING_HUMAN')
+    expect(detailPrimary).not.toContain('DOCTOR')
+    expect(detailPrimary).not.toContain('HUMAN_TAKEOVER')
+    expect(detailPrimary).not.toContain('TASK_1')
 
     await findButton(detailDialog, '停止任务').trigger('click')
     await flushPromises()
@@ -204,8 +292,8 @@ describe('病历助手智能体任务页面', () => {
     expect(disabledDate(yesterday)).toBe(true)
     expect(disabledDate(today)).toBe(false)
 
-    await findFormInput(wrapper, '患者 ID（除保存草稿外必填）').setValue('P10001')
-    await findFormInput(wrapper, '住院周期号（必填）').setValue('ENC_1')
+    await findFormInput(wrapper, '患者编号（除保存草稿外必填）').setValue('P10001')
+    await findFormInput(wrapper, '住院号（必填）').setValue('ENC_1')
     await findFormInput(wrapper, '任务目标（必填，最多 2000 字）').setValue('汇总患者住院临床资料')
     datePicker.vm.$emit('update:modelValue', new Date(Date.now() - 60_000))
     await flushPromises()
@@ -227,11 +315,50 @@ describe('病历助手智能体任务页面', () => {
     })
     await flushPromises()
     expect(wrapper.text()).toContain('能力不可用')
-    expect(wrapper.text()).toContain('能力目录中未找到 doctor.inpatient_clinical.read')
+    expect(wrapper.text()).toContain('能力目录中未找到对应能力')
+    expect(wrapper.text()).not.toContain('doctor.inpatient_clinical.read')
+    expect(wrapper.text()).not.toContain('前端不会')
     const create = findButton(wrapper, '创建任务')
     expect(create.attributes('disabled')).toBeDefined()
     await create.trigger('click')
     await flushPromises()
     expect(api.createAgentTask).not.toHaveBeenCalled()
+  })
+
+  it('任务详情将错误说明与接管提示转换为中文，原始错误码仅保留在技术信息中', async () => {
+    const waiting = {
+      ...baseTask,
+      task_id: 'TASK_L3',
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      state: 'WAITING_HUMAN',
+      result_status: 'CANDIDATE',
+      error_code: 'L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION',
+      actor_role: 'DOCTOR',
+      result_json: '{"summary":"待确认草稿"}'
+    }
+    api.listAgentTasks.mockResolvedValue({ tasks: [waiting] })
+    api.getAgentTask.mockResolvedValue({ task: waiting })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    await findButton(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    const detailDialog = findDialog(wrapper, '智能体任务详情')
+    const primary = primaryTextWithoutDetails(detailDialog)
+    expect(primary).toContain('错误说明')
+    expect(primary).toContain('高风险任务已审核，等待医生确认')
+    expect(primary).toContain('医生')
+    expect(primary).toContain('候选结果（待确认）')
+    expect(primary).toContain('待确认草稿')
+    expect(primary).not.toContain('L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION')
+    expect(primary).not.toContain('WAITING_HUMAN')
+    expect(primary).not.toContain('CANDIDATE')
+    expect(primary).not.toContain('DOCTOR')
+    const techText = detailDialog.find('details.ca-tech-details').text()
+    expect(techText).toContain('L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION')
+    expect(techText).toContain('WAITING_HUMAN')
+    expect(techText).toContain('CANDIDATE')
+    wrapper.unmount()
   })
 })

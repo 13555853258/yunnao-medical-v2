@@ -1,8 +1,7 @@
 <template>
   <div>
     <div class="ca-hint">
-      文书时限由服务端在入院时生成并维护。是否逾期以服务器返回的状态与剩余秒数为准，不使用浏览器本地时间倒推。
-      点击“刷新”获取最新的剩余时间。
+      文书时限在入院时生成并维护，是否逾期及剩余时间以记录生成时间为准计算。点击“刷新”获取最新的剩余时间。
     </div>
     <div class="ca-toolbar">
       <span class="ca-toolbar-label">状态</span>
@@ -17,16 +16,16 @@
       <el-table-column label="文书类型" min-width="140">
         <template #default="{ row }">{{ labelOf(DOC_TYPE_LABELS, row.doc_type) }}</template>
       </el-table-column>
-      <el-table-column label="模板版本" min-width="120">
+      <el-table-column label="模板信息" min-width="150">
         <template #default="{ row }">
-          <span class="ca-mono">{{ row.template_id || '—' }}</span>
-          <span v-if="row.template_version" class="ca-meta"> v{{ row.template_version }}</span>
+          <div class="ca-meta">模板编号 <span class="ca-mono">{{ row.template_id || '—' }}</span></div>
+          <div v-if="row.template_version" class="ca-meta">模板版本 {{ row.template_version }}</div>
         </template>
       </el-table-column>
       <el-table-column label="截止时间" min-width="150">
         <template #default="{ row }">{{ formatDateTime(row.due_at_ms) }}</template>
       </el-table-column>
-      <el-table-column label="剩余时间（服务端）" min-width="140">
+      <el-table-column label="剩余时间" min-width="140">
         <template #default="{ row }">
           <span :style="{ color: row.status === 'OVERDUE' ? '#b42318' : undefined }">
             {{ formatRemaining(row.remaining_seconds, row.status) }}
@@ -45,7 +44,7 @@
           <template v-if="row.status === 'COMPLETED'">
             <div>{{ formatDateTime(row.completed_at_ms) }}</div>
             <div class="ca-meta">
-              版本 v{{ row.completed_version ?? '—' }}
+              第 {{ row.completed_version ?? '—' }} 版
               <router-link
                 v-if="row.completed_document_id"
                 class="deadline-link"

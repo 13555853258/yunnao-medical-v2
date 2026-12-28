@@ -25,6 +25,7 @@ import * as api from '@/api/caseAssistant'
 import { doctorProfileKey, doctorProfileTokenKey, doctorTokenKey } from '@/api/caseAssistantGateway'
 import PreAdmissionView from '@/views/case-assistant/PreAdmissionView.vue'
 import { useBedOperations } from '@/views/case-assistant/useBedOperations'
+import { usePreAdmission } from '@/views/case-assistant/usePreAdmission'
 
 const dialogStub = {
   props: ['modelValue', 'title'],
@@ -96,6 +97,22 @@ function deferred() {
     reject = rej
   })
   return { promise, resolve, reject }
+}
+
+function mountPreAdmission(options = {}) {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const state = {}
+  const wrapper = mount(
+    {
+      setup() {
+        Object.assign(state, usePreAdmission(options))
+        return () => null
+      }
+    },
+    { global: { plugins: [pinia, ElementPlus] } }
+  )
+  return { state, wrapper }
 }
 
 describe('预入院取消与床位清洁完成后刷新床位', () => {
@@ -315,7 +332,8 @@ describe('预入院取消与床位清洁完成后刷新床位', () => {
     mockRoute.query = { case_no: 'CASE_1', patient_id: 'P10001' }
     const wrapper = mountWithStubs(PreAdmissionView, {})
     await flushPromises()
-    expect(wrapper.text()).toContain('当前为病案 CASE_1 办理入院')
+    expect(wrapper.text()).toContain('正在为病案号 CASE_1（患者 P10001）办理入院')
+    expect(wrapper.text()).toContain('查看病案详情')
     await findButton(wrapper, '新建预入院').trigger('click')
     await flushPromises()
     expect(wrapper.find('.test-dialog input[placeholder="例如 CASE_..."]').element.value).toBe('CASE_1')
@@ -326,8 +344,11 @@ describe('预入院取消与床位清洁完成后刷新床位', () => {
     mockRoute.query = { case_no: 'CASE_2', patient_id: 'P10002' }
     await nextTick()
     await flushPromises()
-    expect(wrapper.text()).toContain('当前为病案 CASE_2 办理入院')
+    expect(wrapper.text()).toContain('正在为病案号 CASE_2（患者 P10002）办理入院')
     expect(wrapper.text()).not.toContain('CASE_1')
+    expect(api.listPreAdmissions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ patient_id: 'P10002' })
+    )
     await findButton(wrapper, '新建预入院').trigger('click')
     await flushPromises()
     expect(wrapper.find('.test-dialog input[placeholder="例如 CASE_..."]').element.value).toBe('CASE_2')
@@ -337,7 +358,7 @@ describe('预入院取消与床位清洁完成后刷新床位', () => {
     mockRoute.query = {}
     await nextTick()
     await flushPromises()
-    expect(wrapper.text()).not.toContain('办理入院：请点击')
+    expect(wrapper.text()).not.toContain('正在为病案号')
     await findButton(wrapper, '新建预入院').trigger('click')
     await flushPromises()
     expect(wrapper.find('.test-dialog input[placeholder="例如 CASE_..."]').element.value).toBe('')
@@ -372,7 +393,7 @@ describe('预入院取消与床位清洁完成后刷新床位', () => {
     await flushPromises()
     await findButton(wrapper2, '新建预入院').trigger('click')
     await flushPromises()
-    expect(wrapper2.text()).toContain('暂无可选启用病区')
+    expect(wrapper2.text()).toContain('当前没有可用病区，请先在「病区与床位管理」中创建或启用病区。')
     expect(wrapper2.find('.test-dialog').text()).not.toContain('停用病区')
     wrapper2.unmount()
   }, 30000)
@@ -466,4 +487,407 @@ describe('预入院取消与床位清洁完成后刷新床位', () => {
     expect(findBedOptions(wrapper)).toEqual(['BED_NEW'])
     wrapper.unmount()
   }, 30000)
+
+  it('病区与床位加载失败时显示错误与重试入口，不误报“当前没有可用病区”', async () => {
+    api.listWards.mockRejectedValueOnce(new Error('网络不可用'))
+    const wrapper = mountWithStubs(PreAdmissionView, {})
+    await flushPromises()
+    const alert = wrapper.find('.ca-error[role="alert"]')
+    expect(alert.exists()).toBe(true)
+    expect(alert.text()).toContain('病区与床位信息加载失败，请重试')
+    expect(alert.text()).toContain('网络不可用')
+    expect(wrapper.text()).toContain('重试')
+
+    await findButton(wrapper, '新建预入院').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.test-dialog').text()).not.toContain('当前没有可用病区')
+    await findButton(wrapper, '取消').trigger('click')
+    await flushPromises()
+
+    api.listWards.mockResolvedValueOnce({
+      wards: [{ ward_id: 'WARD_OFF', name: '停用病区', department: '呼吸内科', enabled: false }]
+    })
+    api.listBeds.mockResolvedValueOnce({ beds: [] })
+    await findButton(wrapper, '重试').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.ca-error[role="alert"]').exists()).toBe(false)
+    await findButton(wrapper, '新建预入院').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.test-dialog').text()).toContain(
+      '当前没有可用病区，请先在「病区与床位管理」中创建或启用病区。'
+    )
+    wrapper.unmount()
+  }, 30000)
+
+  it('创建预入院成功后保留病案上下文、同步创建患者筛选并清除隐藏新记录的筛选', async () => {
+    mockRoute.query = { case_no: 'CASE_1', patient_id: 'P10001' }
+    api.listWards.mockResolvedValue({
+      wards: [
+        { ward_id: 'WARD_1', name: '一病区', department: '呼吸内科', enabled: true },
+        { ward_id: 'WARD_2', name: '二病区', department: '呼吸内科', enabled: true }
+      ]
+    })
+    api.listBeds.mockResolvedValue({
+      beds: [
+        {
+          bed_id: 'BED_1',
+          ward_id: 'WARD_1',
+          room_no: 'A',
+          bed_no: '01',
+          status: 'AVAILABLE',
+          allowed_gender: 'ANY',
+          version: 1
+        }
+      ]
+    })
+    const createdRow = {
+      pre_admission_no: 'PRE_NEW',
+      case_no: 'CASE_2',
+      patient_id: 'P10002',
+      status: 'RESERVED',
+      preferred_ward_id: 'WARD_1',
+      reserved_bed_id: 'BED_1',
+      department: '呼吸内科',
+      admission_reason: '首次入院',
+      version: 1
+    }
+    api.listPreAdmissions.mockImplementation(async (params = {}) => ({
+      pre_admissions: params.patient_id === 'P10002' ? [createdRow] : []
+    }))
+    api.createPreAdmission.mockResolvedValue({ pre_admission: createdRow })
+
+    const wrapper = mountWithStubs(PreAdmissionView, {})
+    await flushPromises()
+    const toolbarSelects = wrapper.findAll('.ca-toolbar select')
+    const statusSelect = toolbarSelects.find((select) =>
+      select.findAll('option').some((option) => option.attributes('value') === 'ADMITTED')
+    )
+    const wardSelect = toolbarSelects.find((select) =>
+      select.findAll('option').some((option) => option.attributes('value') === 'WARD_2')
+    )
+    await statusSelect.setValue('ADMITTED')
+    await wardSelect.setValue('WARD_2')
+    await flushPromises()
+    expect(api.listPreAdmissions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ patient_id: 'P10001', status: 'ADMITTED', ward_id: 'WARD_2' })
+    )
+
+    await findButton(wrapper, '新建预入院').trigger('click')
+    await flushPromises()
+    await wrapper.find('.test-dialog input[placeholder="例如 CASE_..."]').setValue('CASE_2')
+    await flushPromises()
+    await wrapper.find('.test-dialog').findAll('select')[1].setValue('WARD_1')
+    await flushPromises()
+    await wrapper.find('.test-dialog').findAll('select')[3].setValue('BED_1')
+    await flushPromises()
+    await findButton(wrapper, '登记并预留床位').trigger('click')
+    await flushPromises()
+
+    expect(api.createPreAdmission).toHaveBeenCalledWith(
+      expect.objectContaining({ case_no: 'CASE_2', ward_id: 'WARD_1', bed_id: 'BED_1' })
+    )
+    expect(mockRouter.replace).toHaveBeenCalledWith({
+      name: 'CaseAssistantAdmissions',
+      query: { case_no: 'CASE_2', patient_id: 'P10002' }
+    })
+    expect(api.listPreAdmissions).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        patient_id: 'P10002',
+        status: undefined,
+        ward_id: undefined,
+        offset: 0
+      })
+    )
+    expect(wrapper.find('.test-dialog').exists()).toBe(false)
+    expect(wrapper.text()).toContain('PRE_NEW')
+    expect(wrapper.text()).toContain('CASE_2')
+    wrapper.unmount()
+  }, 30000)
+
+  it('已入院行展示住院号与进入住院工作台入口，非可操作状态展示明确文案', async () => {
+    mockRoute.query = {}
+    api.listPreAdmissions.mockResolvedValue({
+      pre_admissions: [
+        {
+          pre_admission_no: 'PRE_A',
+          case_no: 'CASE_1',
+          patient_id: 'P10001',
+          status: 'ADMITTED',
+          encounter_no: 'ENC_9',
+          version: 1,
+          admission_reason: '待入院'
+        },
+        {
+          pre_admission_no: 'PRE_C',
+          case_no: 'CASE_1',
+          patient_id: 'P10001',
+          status: 'CANCELLED',
+          version: 1,
+          admission_reason: '待入院'
+        },
+        {
+          pre_admission_no: 'PRE_E',
+          case_no: 'CASE_1',
+          patient_id: 'P10001',
+          status: 'EXPIRED',
+          version: 1,
+          admission_reason: '待入院'
+        },
+        {
+          pre_admission_no: 'PRE_M',
+          case_no: 'CASE_1',
+          patient_id: 'P10001',
+          status: 'ADMITTED',
+          version: 1,
+          admission_reason: '待入院'
+        }
+      ]
+    })
+    const wrapper = mountWithStubs(PreAdmissionView, {})
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('住院号')
+    expect(text).toContain('ENC_9')
+    expect(text).toContain('进入住院工作台')
+    expect(text).toContain('已入院（缺少住院号）')
+    expect(text).toContain('已取消')
+    expect(text).toContain('已过期')
+    expect(text).not.toContain('不可操作')
+
+    await findButton(wrapper, '进入住院工作台').trigger('click')
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_9' },
+      query: { from: 'admissions' }
+    })
+    wrapper.unmount()
+  }, 30000)
+
+  it('预留床位冲突后刷新设施，清空已不可用的预选床位并保留弹窗', async () => {
+    mockRoute.query = {}
+    let bedOccupied = false
+    const row = {
+      pre_admission_no: 'PRE_R1',
+      case_no: 'CASE_1',
+      patient_id: 'P10001',
+      status: 'WAITING',
+      version: 1,
+      preferred_ward_id: 'WARD_1',
+      admission_reason: '待入院'
+    }
+    api.listPreAdmissions.mockResolvedValue({ pre_admissions: [row] })
+    api.listBeds.mockImplementation(async () => ({
+      beds: [
+        {
+          bed_id: 'BED_1',
+          ward_id: 'WARD_1',
+          room_no: 'A',
+          bed_no: '01',
+          status: bedOccupied ? 'OCCUPIED' : 'AVAILABLE',
+          allowed_gender: 'ANY',
+          version: 1
+        }
+      ]
+    }))
+    api.reservePreAdmissionBed.mockImplementation(async () => {
+      bedOccupied = true
+      throw Object.assign(new Error('预入院信息已变化，请刷新后重新确认'), { code: 40901 })
+    })
+
+    const wrapper = mountWithStubs(PreAdmissionView, {})
+    await flushPromises()
+    await findButton(wrapper, '预留床位').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.find('.test-dialog')
+    const bedSelect = dialog.findAll('select').find((select) =>
+      select.findAll('option').some((option) => option.attributes('value') === 'BED_1')
+    )
+    expect(bedSelect).toBeTruthy()
+    await bedSelect.setValue('BED_1')
+    await flushPromises()
+    await findButton(wrapper, '确认预留').trigger('click')
+    await flushPromises()
+
+    expect(api.reservePreAdmissionBed).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.test-dialog').exists()).toBe(true)
+    expect(wrapper.find('.test-dialog').find('select').element.value).toBe('')
+    expect(wrapper.find('.test-dialog').text()).toContain('目标病区当前没有符合患者性别的空闲床位')
+    expect(wrapper.find('.test-dialog').text()).toContain('已刷新预入院列表并按最新版本回填')
+    wrapper.unmount()
+  }, 30000)
+})
+
+describe('预入院提交与冲突恢复细节', () => {
+  beforeEach(() => {
+    Object.values(api).forEach((fn) => {
+      if (typeof fn?.mockReset === 'function') fn.mockReset()
+    })
+    localStorage.clear()
+    sessionStorage.clear()
+    sessionStorage.setItem(doctorTokenKey, 'doctor-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-token')
+    sessionStorage.setItem(
+      doctorProfileKey,
+      JSON.stringify({ doctor_id: 'DOC_001', name: '张文远', department: '呼吸内科' })
+    )
+    mockRoute.query = {}
+    mockRouter.push.mockReset()
+    mockRouter.replace.mockReset()
+    api.listPreAdmissions.mockResolvedValue({ pre_admissions: [] })
+    api.getCase.mockResolvedValue({
+      inpatient_case: {
+        case_no: 'CASE_1',
+        patient_id: 'P10001',
+        version: 1,
+        profile: { patient_id: 'P10001', gender: 'MALE' }
+      }
+    })
+    api.normalizeLegacyCaseGender.mockImplementation(async (data) => {
+      const current = data?.inpatient_case || data || null
+      return { changed: false, inpatient_case: current }
+    })
+  })
+
+  it('预留床位时校验预留过期时间必须晚于当前时间', async () => {
+    const { state, wrapper } = mountPreAdmission()
+    state.openReserve({
+      pre_admission_no: 'PRE_1',
+      case_no: 'CASE_1',
+      preferred_ward_id: 'WARD_1',
+      status: 'WAITING',
+      version: 1
+    })
+    state.reserveForm.bed_id = 'BED_1'
+    state.reserveForm.reason = '预留床位'
+    state.reserveForm.expires_at = new Date(Date.now() - 60_000)
+    expect(await state.submitReserve()).toBeNull()
+    expect(state.reserveError.value).toBe('预留过期时间必须晚于当前时间')
+    expect(api.reservePreAdmissionBed).not.toHaveBeenCalled()
+
+    state.reserveForm.expires_at = new Date(Date.now() + 3600_000)
+    api.reservePreAdmissionBed.mockResolvedValue({
+      pre_admission: { pre_admission_no: 'PRE_1', status: 'RESERVED', version: 2 }
+    })
+    expect(await state.submitReserve()).toMatchObject({ status: 'RESERVED' })
+    expect(api.reservePreAdmissionBed).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('创建预入院成功后回到第一页并按创建患者重新查询', async () => {
+    const { state, wrapper } = mountPreAdmission({ initialPatientId: 'P10001' })
+    state.page.value = 2
+    await flushPromises()
+    api.listPreAdmissions.mockClear()
+    api.createPreAdmission.mockResolvedValue({
+      pre_admission: {
+        pre_admission_no: 'PRE_2',
+        case_no: 'CASE_2',
+        patient_id: 'P10002',
+        status: 'WAITING',
+        version: 1,
+        preferred_ward_id: 'WARD_1'
+      }
+    })
+    state.openCreate()
+    state.createForm.case_no = 'CASE_2'
+    state.createForm.ward_id = 'WARD_1'
+    state.createForm.department = '呼吸内科'
+    state.createForm.admission_reason = '待入院'
+    state.createForm.bed_id = ''
+    await state.submitCreate()
+    expect(state.page.value).toBe(1)
+    expect(state.patientFilter.value).toBe('P10002')
+    expect(api.listPreAdmissions).toHaveBeenCalledTimes(1)
+    expect(api.listPreAdmissions).toHaveBeenCalledWith(
+      expect.objectContaining({ patient_id: 'P10002', offset: 0 })
+    )
+    wrapper.unmount()
+  })
+
+  it('病案性别同步 40901 冲突时刷新病案并提示核对，不当作预入院冲突刷新预入院列表', async () => {
+    const conflict = () => Object.assign(new Error('病案版本已变化，请刷新后重新确认'), { code: 40901 })
+
+    // 创建预入院
+    api.normalizeLegacyCaseGender.mockRejectedValueOnce(conflict())
+    const createCase = mountPreAdmission({ initialCaseNo: 'CASE_1' })
+    createCase.state.openCreate()
+    await createCase.state.onWardChange('WARD_1', [
+      { ward_id: 'WARD_1', name: '一病区', department: '呼吸内科' }
+    ])
+    createCase.state.createForm.bed_id = 'BED_1'
+    const createCallsBefore = api.getCase.mock.calls.length
+    expect(await createCase.state.submitCreate()).toBeNull()
+    expect(api.createPreAdmission).not.toHaveBeenCalled()
+    expect(createCase.state.createError.value).toBe('病案信息已更新，请核对后重试')
+    expect(createCase.state.createError.value).not.toContain('已刷新预入院列表')
+    expect(api.listPreAdmissions).not.toHaveBeenCalled()
+    expect(api.getCase.mock.calls.length).toBeGreaterThan(createCallsBefore)
+    createCase.wrapper.unmount()
+
+    // 预留床位
+    api.normalizeLegacyCaseGender.mockRejectedValueOnce(conflict())
+    const reserveCase = mountPreAdmission()
+    reserveCase.state.openReserve({
+      pre_admission_no: 'PRE_1',
+      case_no: 'CASE_1',
+      preferred_ward_id: 'WARD_1',
+      status: 'WAITING',
+      version: 1
+    })
+    reserveCase.state.reserveForm.bed_id = 'BED_1'
+    reserveCase.state.reserveForm.reason = '有空床'
+    expect(await reserveCase.state.submitReserve()).toBeNull()
+    expect(api.reservePreAdmissionBed).not.toHaveBeenCalled()
+    expect(reserveCase.state.reserveError.value).toBe('病案信息已更新，请核对后重试')
+    expect(reserveCase.state.reserveVisible.value).toBe(true)
+    expect(api.listPreAdmissions).not.toHaveBeenCalled()
+    reserveCase.wrapper.unmount()
+
+    // 确认入院
+    api.normalizeLegacyCaseGender.mockRejectedValueOnce(conflict())
+    const admitCase = mountPreAdmission()
+    admitCase.state.openAdmit({
+      pre_admission_no: 'PRE_2',
+      case_no: 'CASE_1',
+      preferred_ward_id: 'WARD_1',
+      status: 'RESERVED',
+      reserved_bed_id: 'BED_1',
+      preferred_bed_id: 'BED_1',
+      preliminary_diagnosis: '发热待查',
+      version: 2
+    })
+    admitCase.state.admitForm.attending_doctor_id = 'DOC_001'
+    expect(await admitCase.state.submitAdmit()).toBeNull()
+    expect(api.admitPreAdmission).not.toHaveBeenCalled()
+    expect(admitCase.state.admitError.value).toBe('病案信息已更新，请核对后重试')
+    expect(admitCase.state.admitVisible.value).toBe(true)
+    expect(api.listPreAdmissions).not.toHaveBeenCalled()
+    admitCase.wrapper.unmount()
+  })
+
+  it('冲突后刷新预入院列表失败时保留弹窗与现有列表，并提示加载失败而不是记录不存在', async () => {
+    const { state, wrapper } = mountPreAdmission()
+    const row = {
+      pre_admission_no: 'PRE_1',
+      case_no: 'CASE_1',
+      preferred_ward_id: 'WARD_1',
+      status: 'WAITING',
+      version: 1
+    }
+    state.preAdmissions.value = [row]
+    state.openReserve(row)
+    state.reserveForm.bed_id = 'BED_1'
+    state.reserveForm.reason = '有空床'
+    api.reservePreAdmissionBed.mockRejectedValueOnce(
+      Object.assign(new Error('预入院信息已变化，请刷新后重新确认'), { code: 40901 })
+    )
+    api.listPreAdmissions.mockRejectedValueOnce(new Error('网络异常'))
+    expect(await state.submitReserve()).toBeNull()
+    expect(state.reserveVisible.value).toBe(true)
+    expect(state.preAdmissions.value).toHaveLength(1)
+    expect(state.reserveError.value).toContain('刷新预入院列表失败')
+    expect(state.reserveError.value).toContain('网络异常')
+    expect(state.reserveError.value).not.toContain('已不在当前列表')
+    wrapper.unmount()
+  })
 })

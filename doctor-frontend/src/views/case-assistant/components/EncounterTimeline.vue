@@ -27,13 +27,21 @@
         <span class="ca-meta">生效 {{ formatDateTime(event.effective_at_ms) }} · 记录 {{ formatDateTime(event.recorded_at_ms) }}</span>
       </div>
       <div class="ca-meta">
-        操作者 <span class="ca-mono">{{ event.actor_id || '—' }}</span>
-        · 事件 <span class="ca-mono">{{ event.event_id }}</span>
-        <template v-if="event.request_id"> · 请求 <span class="ca-mono">{{ event.request_id }}</span></template>
+        操作人工号 <span class="ca-mono">{{ event.actor_id || '—' }}</span>
+        <template v-if="event.actor_role"> · {{ actorRoleLabel(event.actor_role) }}</template>
       </div>
-      <details v-if="event.payload_json" class="timeline-payload">
-        <summary>查看事件内容</summary>
-        <pre class="ca-mono">{{ prettyJsonText(event.payload_json) }}</pre>
+      <details
+        v-if="event.event_id || event.request_id || event.actor_id || event.payload_json"
+        class="ca-tech-details"
+      >
+        <summary>技术信息（仅供核对）</summary>
+        <div v-if="event.event_id" class="ca-meta">事件编号 <span class="ca-mono">{{ event.event_id }}</span></div>
+        <div v-if="event.request_id" class="ca-meta">请求标识 <span class="ca-mono">{{ event.request_id }}</span></div>
+        <div v-if="event.actor_id" class="ca-meta">操作人工号 <span class="ca-mono">{{ event.actor_id }}</span></div>
+        <template v-if="event.payload_json">
+          <div class="ca-meta" style="margin-top: 4px">事件内容</div>
+          <pre class="ca-mono">{{ prettyJsonText(event.payload_json) }}</pre>
+        </template>
       </details>
     </div>
 
@@ -46,6 +54,7 @@ import { onMounted, ref, watch } from 'vue'
 import { listEncounterEvents } from '@/api/caseAssistant'
 import {
   ENCOUNTER_EVENT_TYPE_LABELS,
+  actorRoleLabel,
   formatDateTime,
   labelOf,
   prettyJsonText
@@ -104,6 +113,7 @@ onMounted(load)
 .timeline-item { position: relative; margin-bottom: 10px; padding: 10px 12px 10px 16px; border: 1px solid #e1e7e2; border-left: 3px solid #167346; border-radius: 3px; background: #fff; }
 .timeline-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
 .timeline-head strong { color: #242724; font-size: 14px; }
-.timeline-payload { margin-top: 6px; color: #68716b; font-size: 12px; }
-.timeline-payload pre { margin: 6px 0 0; padding: 8px; max-height: 200px; overflow: auto; border: 1px solid #e1e7e2; background: #f8f9f8; white-space: pre-wrap; }
+.ca-tech-details { margin-top: 6px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
+.ca-tech-details pre { margin: 6px 0 0; padding: 8px; max-height: 200px; overflow: auto; border: 1px solid #e1e7e2; background: #f8f9f8; white-space: pre-wrap; }
 </style>

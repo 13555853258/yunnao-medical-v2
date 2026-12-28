@@ -4,54 +4,74 @@
       <div class="task-tags">
         <strong>AI 文书生成任务</strong>
         <el-tag size="small" effect="plain" :type="GENERATION_STATUS_TONES[task.status] || 'info'">
-          {{ labelOf(GENERATION_STATUS_LABELS, task.status) }}
+          {{ generationTaskStatusLabel(task.status) }}
         </el-tag>
-        <span class="ca-meta">{{ labelOf(DOC_TYPE_LABELS, task.doc_type) }} · 任务 <span class="ca-mono">{{ task.task_id }}</span></span>
+        <span class="ca-meta">{{ labelOf(DOC_TYPE_LABELS, task.doc_type) }}</span>
       </div>
       <div class="ca-inline-actions">
         <el-button
-          v-if="['PENDING', 'PROCESSING'].includes(task.status)"
+          v-if="isActive"
           size="small"
           plain
           :loading="refreshing"
           @click="$emit('refresh')"
         >刷新状态</el-button>
         <el-button
-          v-if="task.status === 'READY' && task.result_document_id"
+          v-if="task.status === 'READY' && resultDocumentId"
           size="small"
           type="primary"
-          @click="$emit('open', task.result_document_id)"
+          @click="$emit('open', resultDocumentId)"
         >打开生成结果文书</el-button>
         <el-button size="small" text @click="$emit('clear')">收起</el-button>
       </div>
     </div>
     <div v-if="awaitingRefresh" class="ca-warn" style="margin: 8px 0 0" role="alert">
-      自动轮询已暂停（任务可能仍未结束）。请点击“刷新状态”确认最新结果，或点击“收起”后重新发起新的生成任务。
+      自动刷新已暂停（任务可能仍未结束）。请点击“刷新状态”确认最新结果，或点击“收起”后重新发起新的生成任务。
     </div>
     <div v-if="task.status === 'READY'" class="ca-hint" style="margin: 8px 0 0">
-      AI 已生成候选内容并创建文书版本，仍须医生审核、质控、提交和签署，不代表已通过质控或归档。
-      <template v-if="task.document_id"> 文书 ID：<span class="ca-mono">{{ task.document_id }}</span></template>
+      AI 已生成候选内容并创建文书版本，生成完成后仍需医生核对内容再提交、签署。
+      <template v-if="resultVersionId">结果版本：<span class="ca-mono">{{ resultVersionId }}</span>。</template>
     </div>
     <div v-else-if="task.status === 'FAILED'" class="ca-warn" style="margin: 8px 0 0">
-      AI 文书生成失败，未创建文书版本。错误码：<span class="ca-mono">{{ task.error_code || '—' }}</span>
-      <template v-if="task.error_message">，原因：{{ task.error_message }}</template>。
-      失败不会自动恢复，请确认模型配置后由医生重新发起生成任务。
+      <div>生成失败：{{ task.error_message || '请稍后重试' }}</div>
+      <div class="ca-meta" style="margin-top: 4px">请确认模型配置后由医生重新发起生成任务。</div>
+    </div>
+    <div v-else-if="task.status === 'CANCELLED'" class="ca-meta" style="margin-top: 6px">
+      生成任务已取消，可重新发起生成。
+    </div>
+    <div v-else-if="isWaiting" class="ca-meta" style="margin-top: 6px">
+      任务已受理，等待处理…
+    </div>
+    <div v-else-if="isActive" class="ca-meta" style="margin-top: 6px">
+      AI 正在生成候选草稿，请稍候…
     </div>
     <div v-else class="ca-meta" style="margin-top: 6px">
-      {{ task.status === 'PENDING' ? '任务已受理，等待处理…' : 'AI 正在生成候选草稿，请稍候…' }}
-      （{{ modelText }}，模板 v{{ task.template_version ?? '—' }}）
+      任务处理中，请稍后刷新查看。
     </div>
+
+    <details class="ca-tech-details">
+      <summary>技术信息（仅供核对）</summary>
+      <div class="tech-grid">
+        <div><span>任务编号</span><b class="ca-mono">{{ task.task_id || '—' }}</b></div>
+        <div v-if="resultDocumentId"><span>结果文书编号</span><b class="ca-mono">{{ resultDocumentId }}</b></div>
+        <div v-if="resultVersionId"><span>结果版本编号</span><b class="ca-mono">{{ resultVersionId }}</b></div>
+        <div v-if="task.model_provider"><span>模型提供方</span><b>{{ task.model_provider }}</b></div>
+        <div v-if="task.model_name"><span>模型名称</span><b>{{ task.model_name }}</b></div>
+        <div v-if="task.template_version"><span>模板版本</span><b>v{{ task.template_version }}</b></div>
+        <div v-if="task.error_code"><span>错误码</span><b class="ca-mono">{{ task.error_code }}</b></div>
+      </div>
+    </details>
   </div>
 </template>
 
 <script setup>
 import { computed } from 'vue'
+import { DOC_TYPE_LABELS, GENERATION_STATUS_TONES, labelOf } from '@/utils/caseAssistant'
 import {
-  DOC_TYPE_LABELS,
-  GENERATION_STATUS_LABELS,
-  GENERATION_STATUS_TONES,
-  labelOf
-} from '@/utils/caseAssistant'
+  generationTaskResultDocumentId,
+  generationTaskResultVersionId,
+  generationTaskStatusLabel
+} from '@/utils/documentLabels'
 
 const props = defineProps({
   task: { type: Object, default: null },
@@ -61,16 +81,16 @@ const props = defineProps({
 
 defineEmits(['refresh', 'clear', 'open'])
 
+const ACTIVE_STATUSES = ['PENDING', 'PROCESSING', 'QUEUED', 'RUNNING']
+const isActive = computed(() => Boolean(props.task && ACTIVE_STATUSES.includes(props.task.status)))
+const isWaiting = computed(() => Boolean(props.task && ['PENDING', 'QUEUED'].includes(props.task.status)))
+
 const awaitingRefresh = computed(() =>
-  Boolean(props.task && ['PENDING', 'PROCESSING'].includes(props.task.status) && !props.polling)
+  Boolean(isActive.value && !props.polling)
 )
 
-const modelText = computed(() => {
-  if (!props.task) return ''
-  const provider = props.task.model_provider || '未配置模型'
-  const name = props.task.model_name ? ` / ${props.task.model_name}` : ''
-  return `${provider}${name}`
-})
+const resultDocumentId = computed(() => generationTaskResultDocumentId(props.task))
+const resultVersionId = computed(() => generationTaskResultVersionId(props.task))
 </script>
 
 <style scoped>
@@ -79,4 +99,10 @@ const modelText = computed(() => {
 .task-card.task-READY { border-color: #b9d1be; background: #f3faf5; }
 .task-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .task-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ca-tech-details { margin-top: 10px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #35553d; cursor: pointer; }
+.tech-grid { display: grid; gap: 4px; margin-top: 8px; }
+.tech-grid > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; line-height: 1.55; }
+.tech-grid span { color: #68716b; }
+.tech-grid b { color: #242724; font-weight: 400; word-break: break-word; }
 </style>

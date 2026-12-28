@@ -247,7 +247,7 @@ describe('输血核对绑定规则与专科列表完整分页', () => {
     expect(bagInput.element.value).toBe('BB-20261227-001')
     expect(dialog.text()).not.toContain('BB-STALE-MISMATCH')
     await checkAllCheckboxes(dialog)
-    await findFormInput(dialog, '独立第二执行者医生 ID（必填）').setValue('DOC_002')
+    await findFormInput(dialog, '独立第二执行者医生工号（必填）').setValue('DOC_002')
     await findFormInput(dialog, '核对原因（必填）').setValue('输血前双人核对完成')
     await findButton(dialog, '确认完成核对').trigger('click')
     await flushPromises()

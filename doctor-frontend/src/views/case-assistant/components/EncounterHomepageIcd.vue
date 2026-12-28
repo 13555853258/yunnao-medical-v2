@@ -2,14 +2,14 @@
   <div>
     <div class="ca-section-title">ICD-10 编码映射</div>
     <div class="ca-hint">
-      编码只从已成功导入的 ICD-10 词表返回候选。未命中时保持“未匹配”，不会补造编码；编码必须由医生确认，且确认时不能人工修改或补造编码。
+      编码仅从已导入的 ICD-10 词表返回候选，未匹配时保持“未匹配”。请核对编码后再确认，系统不会自动生成编码。
     </div>
     <div class="ca-toolbar">
       <el-input v-model="icdForm.diagnosis" class="ca-grow" placeholder="输入诊断名称，例如 社区获得性肺炎" maxlength="1000" :disabled="archived" />
       <el-select v-model="icdForm.diagnosis_role" style="width: 130px" :disabled="archived">
         <el-option v-for="(label, value) in ICD_ROLE_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
-      <el-input v-model="icdForm.catalog_version" style="width: 190px" placeholder="词表版本（可选）" maxlength="64" clearable :disabled="archived" />
+      <el-input v-model="icdForm.catalog_version" style="width: 190px" placeholder="编码版本（可选）" maxlength="64" clearable :disabled="archived" />
       <el-button type="primary" :loading="icdLoading" :disabled="archived" @click="requestIcdSuggestions">生成编码建议</el-button>
     </div>
     <div v-if="icdError" class="ca-error" role="alert">{{ icdError }}</div>
@@ -37,14 +37,14 @@
       <div class="ca-meta">
         <span>来源：{{ labelOf(ICD_SOURCE_LABELS, item.source) }}</span>
         <template v-if="item.confidence !== undefined && item.confidence !== null"> · 置信度 {{ formatConfidence(item.confidence) }}</template>
-        <template v-if="item.catalog_version"> · 词表版本 {{ item.catalog_version }}</template>
+        <template v-if="item.catalog_version"> · 编码版本 {{ item.catalog_version }}</template>
         <template v-if="item.evidence"> · 依据：{{ item.evidence }}</template>
       </div>
-      <div v-if="item.mapping_id" class="ca-meta">映射 ID：<span class="ca-mono">{{ item.mapping_id }}</span></div>
+      <div v-if="item.mapping_id" class="ca-meta">映射编号：<span class="ca-mono">{{ item.mapping_id }}</span></div>
       <div v-if="item.status === 'CONFIRMED'" class="ca-meta">
-        已由 <span class="ca-mono">{{ item.confirmed_by || '—' }}</span> 于 {{ formatDateTime(item.confirmed_at_ms) }} 确认
+        确认人工号：<span class="ca-mono">{{ item.confirmed_by || '—' }}</span> · 确认时间 {{ formatDateTime(item.confirmed_at_ms) }}
       </div>
-      <div v-if="item.status === 'UNMAPPED'" class="ca-meta">词表未命中，保持未编码；不能在前端补造编码。</div>
+      <div v-if="item.status === 'UNMAPPED'" class="ca-meta">词表未命中，保持未编码；系统不会自动生成编码。</div>
     </div>
 
     <details class="ca-details">
@@ -71,14 +71,14 @@
 
     <el-dialog v-model="icdConfirmVisible" title="确认 ICD-10 映射" width="520px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        编码来自已导入 ICD-10 词表的建议，不能在确认时人工修改或补造。如需要其他编码，请重新生成编码建议后确认。
+        编码来自已导入的 ICD-10 词表建议，确认时不能手动修改。如需其他编码，请重新生成编码建议后再确认。
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitIcdConfirm">
         <el-form-item label="诊断">{{ icdConfirmTarget?.diagnosis }}（{{ labelOf(ICD_ROLE_LABELS, icdConfirmTarget?.diagnosis_role) }}）</el-form-item>
         <el-form-item label="ICD-10 编码（来自词表建议）">
           <el-input :model-value="icdConfirmTarget?.code || ''" disabled />
         </el-form-item>
-        <el-form-item v-if="icdConfirmTarget?.catalog_version" label="词表版本">
+        <el-form-item v-if="icdConfirmTarget?.catalog_version" label="编码版本">
           <el-input :model-value="icdConfirmTarget?.catalog_version || ''" disabled />
         </el-form-item>
         <el-form-item label="确认原因（必填）" required>
@@ -201,7 +201,7 @@ function openIcdConfirm(item) {
     return
   }
   if (!item?.code) {
-    ElMessage.warning('词表未命中编码，不能确认或补造编码')
+    ElMessage.warning('未匹配到编码，无法确认；请重新生成编码建议')
     return
   }
   icdConfirmTarget.value = item
@@ -218,7 +218,7 @@ async function submitIcdConfirm() {
     return
   }
   if (!target.code) {
-    ElMessage.warning('词表未命中编码，不能确认或补造编码')
+    ElMessage.warning('未匹配到编码，无法确认；请重新生成编码建议')
     return
   }
   if (!icdConfirmForm.reason.trim()) {

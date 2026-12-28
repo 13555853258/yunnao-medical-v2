@@ -284,7 +284,7 @@ describe('H3 导入候选快照一致性校验', () => {
     expect(wrapper.text()).toContain('病案资料已更新，请重新生成导入候选')
     // 当前值列应展示最新病案值，而不是候选生成时的旧快照
     expect(wrapper.text()).toContain('头孢')
-    expect(wrapper.text()).toContain('候选生成时快照：青霉素')
+    expect(wrapper.text()).toContain('生成候选时的旧值：青霉素')
     expect(findButton(wrapper, '重新生成导入候选')).toBeTruthy()
     expect(findButton(wrapper, '刷新病案')).toBeTruthy()
     expect(ElMessage.warning).toHaveBeenCalledWith('病案资料已更新，请重新生成导入候选')
@@ -396,13 +396,14 @@ describe('H4 权限过滤后分页兼容', () => {
     expect(fullPager.emitted('update:page')?.[0]).toEqual([2])
   })
 
-  it('开启兼容模式后，过滤后的短页仍可尝试下一页，空页后停止', async () => {
+  it('开启兼容模式后，过滤后的短页仍可尝试下一页，空页退回上一页且不重复触发', async () => {
     const shortPager = mountWithElement(CaPager, {
       props: { page: 2, limit: 20, count: 5, mayHaveMore: true }
     })
     const next = findButton(shortPager, '下一页')
     expect(next.attributes('disabled')).toBeUndefined()
-    expect(shortPager.text()).toContain('后端未返回总数')
+    expect(shortPager.text()).not.toContain('后端未返回总数')
+    expect(shortPager.find('.ca-pager-note').exists()).toBe(false)
     await next.trigger('click')
     expect(shortPager.emitted('update:page')?.[0]).toEqual([3])
 
@@ -410,12 +411,20 @@ describe('H4 权限过滤后分页兼容', () => {
       props: { page: 3, limit: 20, count: 0, mayHaveMore: true }
     })
     expect(findButton(emptyPager, '下一页').attributes('disabled')).toBeDefined()
+    expect(emptyPager.emitted('update:page')?.[0]).toEqual([2])
+    // 父组件未回写 page 时重复的 loading/count 变化不应再次触发回退。
+    await emptyPager.setProps({ loading: true })
+    await emptyPager.setProps({ loading: false })
+    expect(emptyPager.emitted('update:page')).toHaveLength(1)
+    await emptyPager.setProps({ page: 2 })
+    expect(emptyPager.emitted('update:page')?.[1]).toEqual([1])
   })
 
-  it('CaseList 使用兼容分页：短页可翻到下一页，后端返回空页后停止', async () => {
+  it('CaseList 使用兼容分页：短页可翻到下一页，后端返回空页后自动退回上一页', async () => {
     api.listCases
       .mockResolvedValueOnce({ cases: [{ ...baseCase }, { ...baseCase, case_no: 'CASE_2' }] })
       .mockResolvedValueOnce({ cases: [] })
+      .mockResolvedValueOnce({ cases: [{ ...baseCase }, { ...baseCase, case_no: 'CASE_2' }] })
 
     const wrapper = mountWithElement(CaseList)
     await flushPromises()
@@ -424,8 +433,10 @@ describe('H4 权限过滤后分页兼容', () => {
     expect(next.attributes('disabled')).toBeUndefined()
     await next.trigger('click')
     await flushPromises()
-    expect(api.listCases).toHaveBeenLastCalledWith({ patient_id: undefined, limit: 20, offset: 20 })
-    expect(findButton(wrapper, '下一页').attributes('disabled')).toBeDefined()
+    expect(api.listCases).toHaveBeenCalledWith({ patient_id: undefined, limit: 20, offset: 20 })
+    expect(api.listCases).toHaveBeenLastCalledWith({ patient_id: undefined, limit: 20, offset: 0 })
+    expect(wrapper.text()).toContain('第 1 页')
+    expect(findButton(wrapper, '下一页').attributes('disabled')).toBeUndefined()
   })
 })
 
@@ -474,15 +485,15 @@ describe('M12 入院/出院冲突恢复', () => {
 
   it('后端 bed or active encounter conflict 映射为中文提示', () => {
     const message = translateCaseAssistantMessage('bed or active encounter conflict', 40901)
-    expect(message).toContain('在院/有效住院周期')
+    expect(message).toContain('在院/有效住院记录')
     expect(message).toContain('床位')
   })
 
-  it('CaseDetail 存在在院周期时阻止重复办理入院；无在院周期时跳转预入院登记', async () => {
+  it('CaseDetail 存在在院记录时阻止重复办理入院；无在院记录时跳转预入院登记', async () => {
     api.listEncounters.mockResolvedValue({ encounters: [{ ...encounterData, status: 'IN_HOSPITAL' }] })
     const activeWrapper = mountCaseDetail()
     await flushPromises()
-    expect(activeWrapper.text()).toContain('当前存在在院/有效住院周期')
+    expect(activeWrapper.text()).toContain('当前存在在院或有效住院记录')
 
     await findButton(activeWrapper, '办理入院').trigger('click')
     await flushPromises()
@@ -548,7 +559,7 @@ describe('M12 入院/出院冲突恢复', () => {
     wrapper.unmount()
   })
 
-  it('CaseDetail 办理入院前按有效状态补查分页外住院周期，发现有效周期时阻止跳转', async () => {
+  it('CaseDetail 办理入院前按有效状态补查分页外住院记录，发现有效记录时阻止跳转', async () => {
     api.listEncounters.mockImplementation(async (params = {}) => {
       if (params.status === 'IN_HOSPITAL') {
         return { encounters: [{ ...encounterData, status: 'IN_HOSPITAL' }] }
@@ -557,7 +568,7 @@ describe('M12 入院/出院冲突恢复', () => {
     })
     const wrapper = mountCaseDetail()
     await flushPromises()
-    expect(wrapper.text()).not.toContain('当前存在在院/有效住院周期')
+    expect(wrapper.text()).not.toContain('当前存在在院或有效住院记录')
 
     await findButton(wrapper, '办理入院').trigger('click')
     await flushPromises()
@@ -565,7 +576,7 @@ describe('M12 入院/出院冲突恢复', () => {
       expect.objectContaining({ case_no: 'CASE_1', status: 'IN_HOSPITAL' })
     )
     expect(mockRouter.push).not.toHaveBeenCalled()
-    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('在院/有效住院周期'))
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('在院/有效住院记录'))
     wrapper.unmount()
   })
 
@@ -605,11 +616,67 @@ describe('M12 入院/出院冲突恢复', () => {
 
     second.resolve({ encounter: { ...encounterData, encounter_no: 'ENC_2', version: 2 } })
     await flushPromises()
-    expect(wrapper.text()).toContain('住院 ENC_2')
+    expect(wrapper.text()).toContain('住院号 ENC_2')
 
     first.resolve({ encounter: { ...encounterData, encounter_no: 'ENC_1', version: 1 } })
     await flushPromises()
-    expect(wrapper.text()).toContain('住院 ENC_2')
-    expect(wrapper.text()).not.toContain('住院 ENC_1')
+    expect(wrapper.text()).toContain('住院号 ENC_2')
+    expect(wrapper.text()).not.toContain('住院号 ENC_1')
+  })
+
+  it('EncounterWorkspace 返回按钮按 query.from 返回来源页面，默认返回病案详情', async () => {
+    const origins = [
+      { from: 'admissions', label: '← 返回预入院与床位', to: { name: 'CaseAssistantAdmissions' } },
+      { from: 'archives', label: '← 返回归档检索', to: { name: 'CaseAssistantArchives' } },
+      { from: 'notifications', label: '← 返回医生通知', to: { name: 'CaseAssistantNotifications' } },
+      { from: 'agent-tasks', label: '← 返回智能体任务', to: { name: 'CaseAssistantAgentTasks' } }
+    ]
+    for (const item of origins) {
+      mockRoute.query = { from: item.from, tab: 'clinical' }
+      mockRouter.push.mockReset()
+      const wrapper = mountEncounterWorkspace()
+      await flushPromises()
+      const back = wrapper.find('.ca-back')
+      expect(back.text()).toBe(item.label)
+      await back.trigger('click')
+      expect(mockRouter.push).toHaveBeenCalledWith(item.to)
+      wrapper.unmount()
+    }
+
+    mockRoute.query = {}
+    mockRouter.push.mockReset()
+    api.getEncounter.mockResolvedValueOnce({ encounter: { ...encounterData, demo: true } })
+    const defaultWrapper = mountEncounterWorkspace()
+    await flushPromises()
+    expect(api.getCase).toHaveBeenCalledWith('CASE_1')
+    expect(defaultWrapper.text()).toContain('患者 张明（编号 P10001）')
+    const back = defaultWrapper.find('.ca-back')
+    expect(back.text()).toBe('← 返回病案详情')
+    await back.trigger('click')
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'CaseAssistantCaseDetail',
+      params: { caseNo: 'CASE_1' }
+    })
+    defaultWrapper.unmount()
+
+    // 住院信息缺少病案号时，默认返回病案列表。
+    mockRouter.push.mockReset()
+    api.getEncounter.mockResolvedValueOnce({ encounter: { ...encounterData, case_no: '' } })
+    const noCaseWrapper = mountEncounterWorkspace()
+    await flushPromises()
+    await noCaseWrapper.find('.ca-back').trigger('click')
+    expect(mockRouter.push).toHaveBeenCalledWith({ name: 'CaseAssistantCases' })
+    noCaseWrapper.unmount()
+    mockRoute.query = {}
+  })
+
+  it('EncounterWorkspace 患者姓名读取失败时静默降级为患者编号', async () => {
+    api.getCase.mockRejectedValueOnce(new Error('读取病案失败'))
+    const wrapper = mountEncounterWorkspace()
+    await flushPromises()
+    expect(wrapper.text()).toContain('住院号 ENC_1')
+    expect(wrapper.text()).toContain('患者编号 P10001')
+    expect(wrapper.text()).not.toContain('读取病案失败')
+    wrapper.unmount()
   })
 })

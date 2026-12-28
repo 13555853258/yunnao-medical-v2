@@ -7,8 +7,8 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="target" class="ca-dialog-tip">
-      {{ dataOf.product_type || '血液制品' }} × {{ dataOf.quantity || '—' }} ·
-      <span class="ca-mono">{{ target.record_id }}</span> ·
+      {{ bloodProductTypeLabel(dataOf.product_type) }} × {{ dataOf.quantity || '—' }} ·
+      记录编号 <span class="ca-mono">{{ target.record_id }}</span> ·
       当前状态 {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, target.status) }} · v{{ target.version }}
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
@@ -47,7 +47,7 @@
         </template>
 
         <template v-if="form.action === 'START'">
-          <el-form-item label="独立第二执行者医生 ID（必填）" required class="sp-grid-full">
+          <el-form-item label="独立第二执行者医生工号（必填）" required class="sp-grid-full">
             <el-input v-model="form.secondary_actor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="submitting" />
           </el-form-item>
         </template>
@@ -59,7 +59,7 @@
           <el-form-item label="退回/废弃容量 ml（必填，正数）" required>
             <el-input-number v-model="form.returned_volume" :min="1" :max="10000" style="width: 100%" :disabled="submitting" />
           </el-form-item>
-          <el-form-item label="独立第二执行者医生 ID（必填）" required class="sp-grid-full">
+          <el-form-item label="独立第二执行者医生工号（必填）" required class="sp-grid-full">
             <el-input v-model="form.secondary_actor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="submitting" />
           </el-form-item>
         </template>
@@ -103,6 +103,7 @@ import {
   specialtyActionOptions,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { bloodProductTypeLabel } from '@/utils/specialtyLabels'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -194,7 +195,7 @@ async function submit() {
   }
   if (action === 'START' || action === 'DISCARD') {
     if (!form.secondary_actor_id.trim()) {
-      error.value = `${actionLabel(action)}必须填写独立第二执行者医生 ID`
+      error.value = `${actionLabel(action)}必须填写独立第二执行者医生工号`
       return null
     }
     payload.secondary_actor_id = form.secondary_actor_id.trim()

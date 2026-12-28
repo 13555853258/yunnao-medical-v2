@@ -1,13 +1,13 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="办理出院（出院申请与双人确认）"
+    title="出院申请与确认"
     width="720px"
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      正式出院必须先生成出院申请，再执行双人确认。服务端会在确认时重新检查：出院小结已签署、病案首页已确认、无阻断缺陷、无未完成医嘱/申请、无未关闭安全事件、费用已结清及护理设备处置已确认。
+      正式出院需先提交出院申请，再由另一位医生确认后生效。确认前系统会核对出院小结签署、病案首页确认、质控缺陷、未完成医嘱、费用结算与护理设备处置等条件。
     </div>
     <div v-if="!canOperate" class="ca-dialog-warn">
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter?.status) }}”，不能新建、取消或确认出院申请，仅可查看历史记录。
@@ -24,10 +24,15 @@
 
     <div v-if="loading && applications.length === 0" class="ca-empty">正在加载出院申请…</div>
     <el-table v-else :data="applications" size="small" empty-text="尚未创建出院申请">
-      <el-table-column label="申请编号 / 版本" min-width="185">
+      <el-table-column label="申请信息" min-width="185">
         <template #default="{ row }">
-          <div class="ca-mono">{{ row.record_id }}</div>
-          <div class="ca-meta">{{ row.business_no }} · v{{ row.version }}</div>
+          <div>第 {{ row.version }} 版</div>
+          <div class="ca-meta">申请时间 {{ formatDateTime(applicationRequestedAt(row)) }}</div>
+          <details v-if="row.record_id || row.business_no" class="ca-tech-details">
+            <summary>技术信息（仅供核对）</summary>
+            <div class="ca-meta">申请编号 <span class="ca-mono">{{ row.record_id || '—' }}</span></div>
+            <div class="ca-meta">业务编号 <span class="ca-mono">{{ row.business_no || '—' }}</span></div>
+          </details>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="105">
@@ -49,15 +54,15 @@
       <div v-if="activeApplication">
         <div class="ca-section-title">确认正式出院（需独立第二执行者）</div>
         <div class="ca-hint">
-          待确认申请 <span class="ca-mono">{{ activeApplication.record_id }}</span>（v{{ activeApplication.version }}）。
+          待确认申请（第 {{ activeApplication.version }} 版，申请时间 {{ formatDateTime(applicationRequestedAt(activeApplication)) }}）。
           第二执行者必须是另一位具备本病区权限的医生，不能与当前登录医生相同。
         </div>
         <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitConfirm">
           <div class="dis-grid">
-            <el-form-item label="第二执行者医生 ID（必填）" required>
+            <el-form-item label="第二执行者医生工号（必填）" required>
               <el-input v-model="confirmForm.secondary_actor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="busy" />
             </el-form-item>
-            <el-form-item label="出院生效时间（可选，默认服务器时间）">
+            <el-form-item label="实际出院时间（可选，默认当前时间）">
               <el-date-picker v-model="confirmForm.effective_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="busy" />
             </el-form-item>
             <el-form-item label="确认出院原因（必填）" required class="dis-grid-full">
@@ -73,7 +78,7 @@
                   : '该申请创建时未勾选护理设备离院处置确认；确认环节不可补勾。' }}
               </div>
               <div v-if="!activeDeviceDispositionConfirmed" class="ca-warn-text" role="alert" style="margin-top: 4px">
-                若存在使用中的约束/管路等护理设备，服务端会阻断确认；请先取消本次申请，再重新创建出院申请并勾选“已确认使用中的约束/管路等护理设备离院处置”。
+                若存在使用中的约束/管路等护理设备，将无法完成确认；请先取消本次申请，再重新创建出院申请并勾选“已确认使用中的约束/管路等护理设备离院处置”。
               </div>
             </el-form-item>
           </div>
@@ -93,7 +98,7 @@
         <div class="ca-section-title">新建出院申请</div>
         <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
           <div class="dis-grid">
-            <el-form-item label="计划出院时间（可选）">
+            <el-form-item label="计划出院时间（可选，默认当前时间）">
               <el-date-picker v-model="createForm.effective_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="busy" />
             </el-form-item>
             <el-form-item label="申请原因（必填）" required>
@@ -104,7 +109,7 @@
                 已确认使用中的约束/管路等护理设备离院处置
               </el-checkbox>
               <div class="ca-meta" style="margin-top: 4px">
-                存在活动约束/管路时需在创建申请时勾选确认；确认出院时只读取本申请创建时保存的确认状态，事后补勾无效。
+                存在活动约束/管路时需在创建申请时勾选确认；确认时以申请保存的确认状态为准。
               </div>
               <div
                 v-if="!createForm.device_disposition_confirmed"
@@ -112,7 +117,7 @@
                 role="alert"
                 style="margin-top: 4px"
               >
-                未勾选时若存在活动约束/管路，确认出院会被服务端阻断；需取消本次申请后重新创建并勾选。
+                未勾选时若存在活动约束/管路，将无法确认出院；需取消本次申请后重新创建并勾选。
               </div>
             </el-form-item>
           </div>
@@ -145,6 +150,7 @@ import {
   formatDateTime,
   formatInpatientRecordData,
   labelOf,
+  newRequestId,
   parseJsonObject,
   toEpochMs
 } from '@/utils/caseAssistant'
@@ -167,6 +173,8 @@ const cancelError = ref('')
 const createForm = reactive({ reason: '', effective_at: null, device_disposition_confirmed: false })
 const confirmForm = reactive({ secondary_actor_id: '', reason: '', effective_at: null })
 const cancelForm = reactive({ reason: '' })
+// 同一份申请内容在提交失败后重试时复用同一业务编号与请求标识，避免超时后重复创建申请。
+let createAttempt = null
 
 const canOperate = computed(() =>
   ['ADMITTED', 'IN_HOSPITAL', 'DISCHARGE_PENDING'].includes(props.encounter?.status)
@@ -185,6 +193,13 @@ function describeRecord(record) {
   if (data.device_disposition_confirmed) parts.push('护理设备离院处置已确认')
   if (data.patient_response?.action) parts.push(`患者响应：${data.patient_response.action}`)
   return formatInpatientRecordData(record) || parts.join('；') || '—'
+}
+
+function applicationRequestedAt(record) {
+  const data = parseJsonObject(record?.data_json, {})
+  const requestedAt = Number(data.requested_at_ms)
+  if (Number.isFinite(requestedAt) && requestedAt > 0) return requestedAt
+  return record?.created_at_ms || record?.updated_at_ms || 0
 }
 
 let loadSeq = 0
@@ -223,6 +238,7 @@ function resetForms() {
   confirmForm.reason = ''
   confirmForm.effective_at = null
   cancelForm.reason = ''
+  createAttempt = null
   createError.value = ''
   confirmError.value = ''
   cancelError.value = ''
@@ -241,22 +257,40 @@ async function submitCreate() {
     createError.value = '请填写出院申请原因'
     return
   }
+  const reason = createForm.reason.trim()
+  const effectiveAtMs = toEpochMs(createForm.effective_at) || 0
+  const deviceConfirmed = Boolean(createForm.device_disposition_confirmed)
+  const fingerprint = JSON.stringify([
+    props.encounter.encounter_no,
+    reason,
+    effectiveAtMs,
+    deviceConfirmed
+  ])
+  if (!createAttempt || createAttempt.fingerprint !== fingerprint) {
+    createAttempt = {
+      fingerprint,
+      businessNo: `DISCH_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`.toUpperCase(),
+      requestId: newRequestId()
+    }
+  }
   busy.value = true
   try {
     const data = await createDoctorRecord({
       resource_type: 'DISCHARGE_APPLICATION',
-      business_no: `DISCH_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      business_no: createAttempt.businessNo,
       encounter_no: props.encounter.encounter_no,
       priority: 'NORMAL',
-      effective_at_ms: toEpochMs(createForm.effective_at) || 0,
+      effective_at_ms: effectiveAtMs,
       data_json: JSON.stringify({
-        reason: createForm.reason.trim(),
-        device_disposition_confirmed: Boolean(createForm.device_disposition_confirmed),
+        reason,
+        device_disposition_confirmed: deviceConfirmed,
         requested_at_ms: Date.now()
-      })
+      }),
+      requestId: createAttempt.requestId
     })
-    if (!data?.record) throw new Error('服务端未返回出院申请记录')
-    ElMessage.success('出院申请已创建，请完成全部出院门禁后由第二位医生确认')
+    createAttempt = null
+    if (!data?.record) throw new Error('未获取到出院申请记录，请重试')
+    ElMessage.success('出院申请已创建，请完成出院前各项核对后由第二位医生确认')
     await loadApplications()
   } catch (failure) {
     if (failure?.code === 40901) await handleConflict('出院申请状态已变化', createError)
@@ -271,7 +305,7 @@ async function submitConfirm() {
   confirmError.value = ''
   const secondary = confirmForm.secondary_actor_id.trim()
   if (!secondary) {
-    confirmError.value = '请填写独立第二执行者医生 ID'
+    confirmError.value = '请填写第二执行者医生工号'
     return
   }
   if (store.doctorId && secondary === store.doctorId) {
@@ -300,7 +334,7 @@ async function submitConfirm() {
     emit('update:modelValue', false)
     await loadApplications()
   } catch (failure) {
-    if (failure?.code === 40901) await handleConflict('出院申请或住院周期版本已变化', confirmError)
+    if (failure?.code === 40901) await handleConflict('出院申请或住院记录版本已变化', confirmError)
     else confirmError.value = failure?.message || '确认出院失败'
   } finally {
     busy.value = false
@@ -348,6 +382,8 @@ watch(
 .dis-grid-full { grid-column: 1 / -1; }
 .dis-actions { display: flex; justify-content: flex-end; }
 .dis-cancel-row { display: flex; gap: 10px; align-items: center; }
+.ca-tech-details { margin-top: 4px; color: #68716b; font-size: 12px; line-height: 1.6; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) {
   .dis-grid { grid-template-columns: minmax(0, 1fr); }
   .dis-cancel-row { flex-direction: column; align-items: stretch; }

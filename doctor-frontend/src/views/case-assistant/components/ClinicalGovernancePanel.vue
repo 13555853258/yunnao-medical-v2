@@ -1,17 +1,17 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），护理等级、主管医生交接与终末离院均只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ clinicalLabelOr(ENCOUNTER_STATUS_LABELS, encounter.status, '状态未知') }}），护理等级、主治医生交接与终末离院均只读。</div>
     <el-tabs v-model="activeTab">
       <el-tab-pane label="护理等级" name="nursing">
         <div class="ca-toolbar">
           <el-button type="primary" :disabled="isClosed" @click="openLevel">切换护理等级</el-button>
           <el-button :loading="levelLoading" @click="loadLevels">刷新</el-button>
-          <span class="ca-meta">护理等级以服务端版本化区间记录为准，切换需要住院周期最新版本 {{ encounter.version }}。</span>
+          <span class="ca-meta">护理等级变更会记录依据、原因与生效时间，并保留历史记录。</span>
         </div>
         <div v-if="levelError" class="ca-error" role="alert">{{ levelError }}</div>
         <el-table v-loading="levelLoading" :data="levels" empty-text="尚未记录护理等级历史">
           <el-table-column label="护理等级" min-width="130">
-            <template #default="{ row }">{{ labelOf(NURSING_LEVEL_LABELS, row.nursing_level) }}</template>
+            <template #default="{ row }">{{ clinicalLabelOr(NURSING_LEVEL_LABELS, row.nursing_level, '其他等级') }}</template>
           </el-table-column>
           <el-table-column label="依据" min-width="230">
             <template #default="{ row }"><span class="ca-pre">{{ row.basis || '—' }}</span></template>
@@ -22,7 +22,7 @@
               <div class="ca-meta">至 {{ row.effective_until_ms ? formatDateTime(row.effective_until_ms) : '当前' }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="下达医生" min-width="180">
+          <el-table-column label="下达医生工号" min-width="180">
             <template #default="{ row }">
               <span class="ca-mono">{{ row.ordered_by || '—' }}</span>
             </template>
@@ -30,21 +30,21 @@
         </el-table>
       </el-tab-pane>
 
-      <el-tab-pane label="主管医生交接" name="handover">
+      <el-tab-pane label="主治医生交接" name="handover">
         <div class="ca-hint">
-          发起交接只会登记待确认交接单，目标医生必须在本人登录会话中确认后才生效；生效前仍由原主管医生负责。
+          发起交接后，需由目标医生本人登录并确认后生效；确认前仍由原主治医生负责。
         </div>
         <div class="ca-toolbar">
-          <el-button type="primary" :disabled="isClosed" @click="openChange">发起主管医生交接</el-button>
+          <el-button type="primary" :disabled="isClosed" @click="openChange">发起主治医生交接</el-button>
           <el-button plain :disabled="isClosed" @click="openAccept">确认交接（目标医生）</el-button>
-          <span class="ca-meta">当前主管医生 <span class="ca-mono">{{ encounter.attending_doctor_id || '—' }}</span></span>
+          <span class="ca-meta">当前主治医生 <span class="ca-mono">{{ encounter.attending_doctor_id || '—' }}</span></span>
         </div>
         <div v-if="changeResult" class="ca-card" style="padding: 12px 14px; margin-bottom: 12px">
           <strong>最近发起的交接</strong>
           <div class="ca-meta" style="margin-top: 6px">
-            交接单 <span class="ca-mono">{{ changeResult.change_id }}</span> →
-            目标医生 <span class="ca-mono">{{ changeResult.to_doctor_id }}</span> ·
-            状态 {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, changeResult.status) }} · v{{ changeResult.version }}
+            交接单编号 <span class="ca-mono">{{ changeResult.change_id }}</span> →
+            目标医生工号 <span class="ca-mono">{{ changeResult.to_doctor_id }}</span> ·
+            状态 {{ clinicalLabelOr(INPATIENT_RECORD_STATUS_LABELS, changeResult.status, '其他状态') }} · v{{ changeResult.version }}
           </div>
           <div class="ca-meta">待目标医生登录后使用“确认交接”完成接受。</div>
         </div>
@@ -52,12 +52,12 @@
 
       <el-tab-pane label="终末离院" name="terminal">
         <div class="ca-hint">
-          死亡、转院或自动离院必须通过终末流程；死亡与自动离院需要独立第二复核人，自动离院还需已告知风险并取得患者/家属确认，转院需填写接收机构确认。
-          终末状态（已死亡/已转院/自动离院）会关闭住院周期，之后不能再编辑住院信息、转床、发文书或质控。
+          死亡、转院或自动离院请通过终末离院办理：死亡与自动离院需填写第二复核医生，自动离院还需确认已告知风险并取得患者/家属同意，转院需填写接收机构确认信息。
+          办理后住院记录将关闭，不能再编辑住院信息、转床、发文书或质控。
         </div>
         <div class="ca-toolbar">
           <el-button type="danger" plain :disabled="isClosed" @click="openTerminate">办理终末离院</el-button>
-          <span class="ca-meta">当前状态：{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}</span>
+          <span class="ca-meta">当前状态：{{ clinicalLabelOr(ENCOUNTER_STATUS_LABELS, encounter.status, '状态未知') }}</span>
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -69,7 +69,7 @@
         <div class="gov-grid">
           <el-form-item label="护理等级（必填）" required>
             <el-select v-model="levelForm.nursing_level" style="width: 100%" :disabled="saving">
-              <el-option v-for="item in NURSING_LEVEL_CODES" :key="item" :label="`${NURSING_LEVEL_LABELS[item]}（${item}）`" :value="item" />
+              <el-option v-for="item in NURSING_LEVEL_CODES" :key="item" :label="clinicalLabelOr(NURSING_LEVEL_LABELS, item, '其他等级')" :value="item" />
             </el-select>
           </el-form-item>
           <el-form-item label="生效时间（可选，必须晚于上一等级）">
@@ -90,18 +90,19 @@
     </el-dialog>
 
     <!-- 发起交接 -->
-    <el-dialog v-model="changeVisible" title="发起主管医生交接" width="600px" :close-on-click-modal="false">
+    <el-dialog v-model="changeVisible" title="发起主治医生交接" width="600px" :close-on-click-modal="false">
       <div v-if="changeError" class="ca-dialog-error" role="alert">{{ changeError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitChange">
         <div class="gov-grid">
-          <el-form-item label="目标医生 ID（必填）" required>
+          <el-form-item label="目标医生工号（必填）" required>
             <el-input v-model="changeForm.to_doctor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="saving" />
           </el-form-item>
           <el-form-item label="计划生效时间（可选）">
             <el-date-picker v-model="changeForm.effective_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="saving" />
           </el-form-item>
-          <el-form-item label="待交接事项 JSON 对象（必填，无事项填 {}）" required class="gov-grid-full">
-            <el-input v-model="changeForm.pending_items_json" type="textarea" :rows="3" placeholder='例如 {"pending_orders":["复查血常规"],"notes":"关注血压"}' :disabled="saving" />
+          <el-form-item label="交接事项（必填，高级）" required class="gov-grid-full">
+            <el-input v-model="changeForm.pending_items_json" type="textarea" :rows="3" placeholder='例如 {"pending_orders":["复查血常规"],"notes":"关注血压"}；无事项保留 {}' :disabled="saving" />
+            <div class="ca-meta" style="margin-top: 4px">请按模板填写交接事项 JSON；无事项可填写 {}</div>
           </el-form-item>
           <el-form-item label="交接原因（必填）" required class="gov-grid-full">
             <el-input v-model="changeForm.reason" maxlength="500" :disabled="saving" />
@@ -115,8 +116,8 @@
     </el-dialog>
 
     <!-- 确认交接 -->
-    <el-dialog v-model="acceptVisible" title="确认主管医生交接（目标医生本人）" width="520px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">必须由目标医生本人登录确认；服务端会校验当前医生是否为目标医生及当前版本。</div>
+    <el-dialog v-model="acceptVisible" title="确认主治医生交接（目标医生本人）" width="520px" :close-on-click-modal="false">
+      <div class="ca-dialog-tip">请由目标医生本人核对交接单后确认；确认后主治医生变更生效。</div>
       <div v-if="acceptError" class="ca-dialog-error" role="alert">{{ acceptError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitAccept">
         <el-form-item label="交接单编号（必填）" required>
@@ -124,6 +125,7 @@
         </el-form-item>
         <el-form-item label="交接单版本（必填）" required>
           <el-input-number v-model="acceptForm.expected_version" :min="1" :precision="0" style="width: 100%" :disabled="saving" />
+          <div class="ca-meta" style="margin-top: 4px">请填写待确认交接单上的编号与版本</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -134,7 +136,7 @@
 
     <!-- 终末离院 -->
     <el-dialog v-model="terminateVisible" title="办理终末离院" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">终末离院不可在医生端撤销；提交后服务端会关闭住院周期并生成终末记录。</div>
+      <div class="ca-dialog-tip">终末离院提交后不可撤销；确认后住院记录将关闭并生成终末记录。</div>
       <div v-if="terminateError" class="ca-dialog-error" role="alert">{{ terminateError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitTerminate">
         <div class="gov-grid">
@@ -146,7 +148,7 @@
           <el-form-item label="发生时间（必填）" required>
             <el-date-picker v-model="terminateForm.occurred_at" type="datetime" style="width: 100%" :disabled="saving" />
           </el-form-item>
-          <el-form-item v-if="terminateForm.termination_type !== 'TRANSFER'" label="独立第二复核人医生 ID（必填）" required>
+          <el-form-item v-if="terminateForm.termination_type !== 'TRANSFER'" label="第二复核医生工号（必填）" required>
             <el-input v-model="terminateForm.secondary_actor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="saving" />
           </el-form-item>
           <el-form-item v-if="terminateForm.termination_type === 'TRANSFER'" label="接收机构确认信息（必填）" required>
@@ -193,9 +195,9 @@ import {
   NURSING_LEVEL_LABELS,
   TERMINATION_TYPE_LABELS,
   formatDateTime,
-  labelOf,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { clinicalErrorMessage, clinicalLabelOr } from '@/utils/clinicalLabels'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
@@ -231,7 +233,7 @@ async function loadLevels() {
   } catch (failure) {
     if (seq !== levelSeq) return
     levels.value = []
-    levelError.value = failure?.message || '加载护理等级历史失败'
+    levelError.value = clinicalErrorMessage(failure, '加载护理等级历史失败')
   } finally {
     if (seq === levelSeq) levelLoading.value = false
   }
@@ -271,14 +273,14 @@ async function submitLevel() {
     emit('refresh-encounter')
     await loadLevels()
   } catch (failure) {
-    levelFormError.value = failure?.message || '切换护理等级失败'
+    levelFormError.value = clinicalErrorMessage(failure, '切换护理等级失败')
     if (failure?.code === 40901) emit('refresh-encounter')
   } finally {
     saving.value = false
   }
 }
 
-// 主管医生交接
+// 主治医生交接
 const changeVisible = ref(false)
 const changeError = ref('')
 const changeResult = ref(null)
@@ -297,11 +299,11 @@ async function submitChange() {
   if (saving.value) return
   changeError.value = ''
   if (!changeForm.to_doctor_id.trim()) {
-    changeError.value = '请填写目标医生 ID'
+    changeError.value = '请填写目标医生工号'
     return
   }
   if (changeForm.to_doctor_id.trim() === store.doctorId) {
-    changeError.value = '目标医生不能是当前主管医生本人'
+    changeError.value = '目标医生不能是当前主治医生本人'
     return
   }
   let pending = {}
@@ -309,7 +311,7 @@ async function submitChange() {
     pending = JSON.parse(changeForm.pending_items_json || '{}')
     if (!pending || typeof pending !== 'object' || Array.isArray(pending)) throw new Error('invalid')
   } catch {
-    changeError.value = '待交接事项必须是合法的 JSON 对象'
+    changeError.value = '交接事项需按 JSON 对象格式填写；无事项可填写 {}'
     return
   }
   if (!changeForm.reason.trim()) {
@@ -327,9 +329,9 @@ async function submitChange() {
     })
     changeResult.value = data?.change || null
     changeVisible.value = false
-    ElMessage.success('主管医生交接已发起，等待目标医生确认')
+    ElMessage.success('主治医生交接已发起，等待目标医生确认')
   } catch (failure) {
-    changeError.value = failure?.message || '发起主管医生交接失败'
+    changeError.value = clinicalErrorMessage(failure, '发起主治医生交接失败')
   } finally {
     saving.value = false
   }
@@ -341,7 +343,7 @@ const acceptForm = reactive({ change_id: '', expected_version: 1 })
 
 function openAccept() {
   if (isClosed.value) {
-    ElMessage.warning('住院周期已关闭，不能确认主管医生交接')
+    ElMessage.warning('住院记录已关闭，不能确认主治医生交接')
     return
   }
   acceptForm.change_id = changeResult.value?.change_id || ''
@@ -353,7 +355,7 @@ function openAccept() {
 async function submitAccept() {
   if (saving.value) return
   if (isClosed.value) {
-    acceptError.value = '住院周期已关闭，不能确认主管医生交接'
+    acceptError.value = '住院记录已关闭，不能确认主治医生交接'
     ElMessage.warning(acceptError.value)
     return
   }
@@ -373,10 +375,10 @@ async function submitAccept() {
     })
     acceptVisible.value = false
     if (data?.change) changeResult.value = data.change
-    ElMessage.success('主管医生交接已确认')
+    ElMessage.success('主治医生交接已确认')
     emit('refresh-encounter')
   } catch (failure) {
-    acceptError.value = failure?.message || '确认主管医生交接失败'
+    acceptError.value = clinicalErrorMessage(failure, '确认主治医生交接失败')
   } finally {
     saving.value = false
   }
@@ -424,8 +426,8 @@ function validateTerminate() {
     if (!terminateForm.receiver_confirmation.trim()) return '转院必须填写接收机构确认信息'
   } else {
     const secondary = terminateForm.secondary_actor_id.trim()
-    if (!secondary) return `${labelOf(TERMINATION_TYPE_LABELS, type)}必须填写独立第二复核人`
-    if (store.doctorId && secondary === store.doctorId) return '第二复核人不能是当前登录医生'
+    if (!secondary) return `${clinicalLabelOr(TERMINATION_TYPE_LABELS, type, '终末离院')}必须填写第二复核医生工号`
+    if (store.doctorId && secondary === store.doctorId) return '第二复核医生不能是当前登录医生'
   }
   if (type === 'AUTO_DISCHARGE' && (!terminateForm.risk_explained || !terminateForm.family_confirmed)) {
     return '自动离院必须确认已告知风险并取得患者/家属确认'
@@ -462,11 +464,11 @@ async function submitTerminate() {
         terminateForm.termination_type !== 'TRANSFER' ? terminateForm.secondary_actor_id.trim() : undefined
     })
     terminateVisible.value = false
-    ElMessage.success(`终末离院已办理：${labelOf(ENCOUNTER_STATUS_LABELS, data?.encounter?.status)}`)
+    ElMessage.success(`终末离院已办理：${clinicalLabelOr(ENCOUNTER_STATUS_LABELS, data?.encounter?.status, '状态已更新')}`)
     emit('refresh-encounter')
     await loadLevels()
   } catch (failure) {
-    terminateError.value = failure?.message || '办理终末离院失败'
+    terminateError.value = clinicalErrorMessage(failure, '办理终末离院失败')
   } finally {
     saving.value = false
   }

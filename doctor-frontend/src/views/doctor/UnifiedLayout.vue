@@ -5,19 +5,12 @@ import { ElMessage } from 'element-plus'
 import { FirstAidKit } from '@element-plus/icons-vue'
 import { gateway, tokenKey } from '../../api/online'
 import { useCaseAssistantStore } from '../../stores/caseAssistant'
+import CaseAssistantNav from '../case-assistant/CaseAssistantNav.vue'
 
 const route = useRoute()
 const router = useRouter()
 const inCaseAssistant = computed(() => route.path.startsWith('/case-assistant'))
 const outpatientActive = computed(() => route.path.startsWith('/outpatient'))
-const caseCasesActive = computed(() =>
-  route.path.startsWith('/case-assistant/cases') || route.path.startsWith('/case-assistant/encounters')
-)
-const caseAdmissionsActive = computed(() => route.path.startsWith('/case-assistant/admissions'))
-const caseAgentTasksActive = computed(() => route.path.startsWith('/case-assistant/agent-tasks'))
-const caseNotificationsActive = computed(() => route.path.startsWith('/case-assistant/notifications'))
-const caseArchivesActive = computed(() => route.path.startsWith('/case-assistant/archives'))
-const caseStatisticsActive = computed(() => route.path.startsWith('/case-assistant/statistics'))
 const doctor = ref()
 const updating = ref(false)
 const error = ref('')
@@ -107,44 +100,7 @@ async function logout() {
         </div>
       </div>
       <div v-if="inCaseAssistant" class="portal-sub-nav-wrap">
-        <nav class="portal-sub-nav" aria-label="病历助手导航">
-          <router-link
-            to="/case-assistant/cases"
-            :class="{ active: caseCasesActive }"
-            :aria-current="caseCasesActive ? 'page' : undefined"
-            >住院病案</router-link
-          >
-          <router-link
-            to="/case-assistant/admissions"
-            :class="{ active: caseAdmissionsActive }"
-            :aria-current="caseAdmissionsActive ? 'page' : undefined"
-            >预入院与床位</router-link
-          >
-          <router-link
-            to="/case-assistant/agent-tasks"
-            :class="{ active: caseAgentTasksActive }"
-            :aria-current="caseAgentTasksActive ? 'page' : undefined"
-            >智能体任务</router-link
-          >
-          <router-link
-            to="/case-assistant/notifications"
-            :class="{ active: caseNotificationsActive }"
-            :aria-current="caseNotificationsActive ? 'page' : undefined"
-            >医生通知</router-link
-          >
-          <router-link
-            to="/case-assistant/archives"
-            :class="{ active: caseArchivesActive }"
-            :aria-current="caseArchivesActive ? 'page' : undefined"
-            >归档检索</router-link
-          >
-          <router-link
-            to="/case-assistant/statistics"
-            :class="{ active: caseStatisticsActive }"
-            :aria-current="caseStatisticsActive ? 'page' : undefined"
-            >住院统计</router-link
-          >
-        </nav>
+        <CaseAssistantNav />
       </div>
     </header>
     <main class="portal-main-content">
@@ -180,46 +136,13 @@ async function logout() {
   text-decoration: underline;
 }
 .portal-sub-nav-wrap {
+  padding: 0 0 2px;
   border-top: 1px solid #edf2ee;
   background: #f7faf8;
 }
-.portal-sub-nav {
-  display: flex;
-  align-items: stretch;
-  gap: 28px;
+.portal-sub-nav-wrap :deep(.ca-assistant-nav) {
   width: min(1380px, calc(100% - 64px));
-  min-height: 44px;
   margin: 0 auto;
-  overflow-x: auto;
-}
-.portal-sub-nav a {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 4px;
-  color: #4d5e52;
-  font-size: 14px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.portal-sub-nav a::after {
-  position: absolute;
-  right: 4px;
-  bottom: 0;
-  left: 4px;
-  height: 2px;
-  background: transparent;
-  content: '';
-}
-.portal-sub-nav a:hover,
-.portal-sub-nav a.active {
-  color: #287c39;
-}
-.portal-sub-nav a.active {
-  font-weight: 600;
-}
-.portal-sub-nav a.active::after {
-  background: #287c39;
 }
 @media (max-width: 1020px) {
   .portal-doctor,
@@ -255,9 +178,8 @@ async function logout() {
   .portal-links span {
     display: none;
   }
-  .portal-sub-nav {
+  .portal-sub-nav-wrap :deep(.ca-assistant-nav) {
     width: calc(100% - 32px);
-    gap: 20px;
   }
 }
 </style>

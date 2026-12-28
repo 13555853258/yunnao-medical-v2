@@ -154,4 +154,18 @@ describe('病历助手登录页', () => {
     expect(mockDoctorLogin).not.toHaveBeenCalled()
     expect(ElMessage.warning).toHaveBeenCalledWith('请输入医生工号')
   })
+
+  it('登录页文案面向医生，不再出现网关/旧门诊/病例助手等工程化措辞', async () => {
+    const wrapper = await mountLogin()
+    const text = wrapper.text()
+    expect(text).toContain('病历助手 · 医生登录')
+    expect(text).toContain('使用医生账号登录病历助手')
+    expect(text).toContain('如登录过期或提示无权访问，请重新登录；仍无法登录请联系信息科或管理员。')
+    expect(text).not.toContain('CASE ASSISTANT')
+    expect(text).not.toContain('INPATIENT RECORDS')
+    expect(text).not.toContain('统一网关')
+    expect(text).not.toContain('旧门诊')
+    expect(text).not.toContain('病例助手')
+    expect(text).not.toContain('后端网关')
+  })
 })

@@ -2,8 +2,8 @@
   <div class="blood-safety">
     <div class="ca-section-title">输血核对（独立双人）</div>
     <div class="ca-hint">
-      输血核对（BLOOD_PRODUCT_CHECK）仅可绑定已发血（ISSUED）且已填写血袋编号的输血申请；完成核对必须由独立第二执行者操作，
-      血袋编号锁定为绑定申请发血记录中的血袋编号。开始输注前服务端会校验已完成核对记录与血袋号一致。
+      输血核对仅可绑定已发血且已填写血袋编号的输血申请；完成核对必须由独立第二执行者操作，
+      血袋编号锁定为绑定申请发血记录中的血袋编号。开始输注前系统会校验核对记录与血袋号一致。
     </div>
     <div class="ca-toolbar">
       <el-button size="small" type="primary" :disabled="disabled || selectableTransfusions.length === 0" @click="openCreate">登记输血核对</el-button>
@@ -11,7 +11,7 @@
       <span class="ca-meta">核对记录 {{ visibleChecks.length }} 条</span>
     </div>
     <div v-if="selectableTransfusions.length === 0" class="ca-meta">
-      当前暂无可登记核对的输血申请：请先完成输血申请发血并取得血袋编号（状态需为 ISSUED 且已填写 blood_bag_no）。
+      当前暂无可登记核对的输血申请：请先完成输血申请发血并取得血袋编号。
     </div>
     <div v-if="checksError" class="ca-error" role="alert">{{ checksError }}</div>
     <el-table v-loading="checksLoading" :data="visibleChecks" empty-text="暂无输血核对记录">
@@ -39,7 +39,7 @@
           </div>
           <div class="ca-meta">
             血袋号 <span class="ca-mono">{{ dataOf(row).blood_bag_no || '—' }}</span> ·
-            双人签名 {{ dataOf(row).primary_actor_id || '—' }} / {{ dataOf(row).secondary_actor_id || '—' }}
+            双人签名工号 {{ dataOf(row).primary_actor_id || '—' }} / {{ dataOf(row).secondary_actor_id || '—' }}
           </div>
         </template>
       </el-table-column>
@@ -59,7 +59,7 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="登记输血核对" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">登记后核对单状态为 PENDING，需再填写四项确认、血袋号与独立第二执行者完成核对。</div>
+      <div class="ca-dialog-tip">登记后核对单状态为待处理，需再填写四项确认、血袋号与独立第二执行者完成核对。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <el-form-item label="绑定输血申请（必填）" required>
@@ -67,7 +67,7 @@
             <el-option
               v-for="item in selectableTransfusions"
               :key="item.record_id"
-              :label="`${dataOf(item).product_type || '血液制品'} × ${dataOf(item).quantity || '—'}（${item.record_id}）`"
+              :label="transfusionLabel(item.record_id)"
               :value="item.record_id"
             />
           </el-select>
@@ -86,7 +86,7 @@
       <div v-if="completeTarget" class="ca-dialog-tip">
         核对单 <span class="ca-mono">{{ completeTarget.record_id }}</span> · 绑定输血申请 {{ transfusionLabel(completeTarget.source_id) }} · v{{ completeTarget.version }}
       </div>
-      <div class="ca-dialog-tip">血袋号锁定为绑定输血申请的发血记录，不能手工改写；不一致时开始输注会被服务端判定核对失败。</div>
+      <div class="ca-dialog-tip">血袋号锁定为绑定输血申请的发血记录，不能手工改写；不一致时开始输注将无法通过核对。</div>
       <div v-if="completeBagIssue" class="ca-warn">{{ completeBagIssue }}</div>
       <div v-if="completeError" class="ca-dialog-error" role="alert">{{ completeError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitComplete">
@@ -104,7 +104,7 @@
           <el-checkbox v-model="completeForm.blood_bag_confirmed" :disabled="completing">血袋信息已确认</el-checkbox>
           <el-checkbox v-model="completeForm.expiry_confirmed" :disabled="completing">血液有效期已确认</el-checkbox>
         </el-form-item>
-        <el-form-item label="独立第二执行者医生 ID（必填）" required>
+        <el-form-item label="独立第二执行者医生工号（必填）" required>
           <el-input v-model="completeForm.secondary_actor_id" maxlength="64" placeholder="例如 DOC_002，不能与当前登录医生相同" :disabled="completing" />
         </el-form-item>
         <el-form-item label="核对原因（必填）" required>
@@ -129,6 +129,7 @@ import {
   labelOf,
   recordDataOf
 } from '@/utils/caseAssistant'
+import { bloodProductTypeLabel } from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
 
 const props = defineProps({
@@ -158,8 +159,9 @@ function dataOf(row) {
 
 function transfusionLabel(recordId) {
   const matched = props.transfusions.find((item) => item.record_id === recordId)
-  if (!matched) return recordId || '—'
-  return `${dataOf(matched).product_type || '血液制品'} × ${dataOf(matched).quantity || '—'}（${recordId}）`
+  if (!matched) return '未知输血申请'
+  const label = `${bloodProductTypeLabel(dataOf(matched).product_type)} × ${dataOf(matched).quantity || '—'}`
+  return matched.business_no ? `${label}（${matched.business_no}）` : `${label}（记录编号 ${recordId}）`
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +198,7 @@ async function submitCreate() {
   }
   const selectable = selectableTransfusions.value.some((item) => item.record_id === createForm.transfusion_record_id)
   if (!selectable) {
-    createError.value = '仅已发血（ISSUED）且已填写血袋编号的输血申请可登记核对'
+    createError.value = '仅已发血且已填写血袋编号的输血申请可登记核对'
     return null
   }
   creating.value = true
@@ -286,7 +288,7 @@ async function submitComplete() {
     return null
   }
   if (!form.secondary_actor_id.trim()) {
-    completeError.value = '请填写独立第二执行者医生 ID'
+    completeError.value = '请填写独立第二执行者医生工号'
     return null
   }
   if (!form.reason.trim()) {

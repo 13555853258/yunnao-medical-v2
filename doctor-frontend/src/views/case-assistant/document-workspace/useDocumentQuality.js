@@ -12,20 +12,27 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
   const qualityPolling = ref(false)
   let qualityTimer = null
   let qualityAttempts = 0
+  let qualityCreateSeq = 0
 
   const defects = ref([])
   const defectsLoading = ref(false)
+  let defectsSeq = 0
 
   async function refreshDefects() {
-    if (!document.value) return
+    const target = document.value
+    if (!target) return
+    const documentId = target.document_id
+    const seq = ++defectsSeq
     defectsLoading.value = true
     try {
-      const data = await listQualityDefects({ document_id: document.value.document_id, limit: 100, offset: 0 })
+      const data = await listQualityDefects({ document_id: documentId, limit: 100, offset: 0 })
+      if (seq !== defectsSeq || document.value?.document_id !== documentId) return
       defects.value = Array.isArray(data?.defects) ? data.defects : []
     } catch (failure) {
+      if (seq !== defectsSeq || document.value?.document_id !== documentId) return
       ElMessage.error(failure?.message || '加载文书缺陷失败')
     } finally {
-      defectsLoading.value = false
+      if (seq === defectsSeq) defectsLoading.value = false
     }
   }
 
@@ -97,14 +104,18 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
 
   async function startDocumentQuality() {
     if (qualityCreating.value || !document.value) return
+    const target = document.value
+    const documentId = target.document_id
+    const seq = ++qualityCreateSeq
     qualityCreating.value = true
     try {
       const data = await createQualityRun({
-        encounter_no: document.value.encounter_no,
-        document_id: document.value.document_id
+        encounter_no: target.encounter_no,
+        document_id: documentId
       })
+      if (seq !== qualityCreateSeq || isDisposed() || document.value?.document_id !== documentId) return
       const run = data?.run
-      if (!run) throw new Error('服务端未返回质控运行结果')
+      if (!run) throw new Error('未获取到质控结果，请稍后重试')
       stopQualityPolling()
       qualityAttempts = 0
       qualityRun.value = run
@@ -113,9 +124,10 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
       await refreshDocumentState()
       await refreshDefects()
     } catch (failure) {
+      if (seq !== qualityCreateSeq || isDisposed() || document.value?.document_id !== documentId) return
       ElMessage.error(failure?.message || '发起质控失败')
     } finally {
-      qualityCreating.value = false
+      if (seq === qualityCreateSeq) qualityCreating.value = false
     }
   }
 
@@ -126,6 +138,10 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
 
   function resetForDocument() {
     stopQualityPolling()
+    defectsSeq += 1
+    qualityCreateSeq += 1
+    defectsLoading.value = false
+    qualityCreating.value = false
     defects.value = []
     qualityRun.value = null
   }

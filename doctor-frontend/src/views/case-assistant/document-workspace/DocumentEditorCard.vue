@@ -4,7 +4,7 @@
       <div>
         <h3>文书内容</h3>
         <p>
-          每次保存都会生成不可变的新版本，旧版本和签署不会被覆盖。保存后服务端会自动对新版本发起质控，旧版本的质控结论不再生效。
+          每次保存都会生成不可变的新版本，旧版本和签署不会被覆盖。保存后系统会自动对新版本发起质控，旧版本的质控结论不再生效。
         </p>
       </div>
       <span v-if="canEdit && dirty" class="ca-chip" style="border-color: #d9b45b; color: #8a5a00; background: #fff8e6">有未保存修改</span>
@@ -18,7 +18,7 @@
 
     <div v-if="canEdit" class="doc-editor">
       <div v-for="section in sectionKeys" :key="section" class="doc-section">
-        <label class="doc-label">{{ section }}</label>
+        <label class="doc-label">{{ documentSectionLabel(section) }}</label>
         <el-input
           v-model="draft.sections[section]"
           type="textarea"
@@ -26,18 +26,18 @@
           maxlength="10000"
           show-word-limit
           :disabled="saving"
-          :placeholder="`请输入“${section}”内容`"
+          :placeholder="`请输入“${documentSectionLabel(section)}”内容`"
         />
       </div>
       <div class="doc-section">
-        <label class="doc-label">叙述性正文（narrative，可选）</label>
+        <label class="doc-label">补充叙述（可选）</label>
         <el-input
           v-model="draft.narrative"
           type="textarea"
           :rows="4"
           maxlength="50000"
           :disabled="saving"
-          placeholder="可选的结构化叙述正文；与上方章节内容一并保存"
+          placeholder="可补充病程经过、查体或处理要点等文字叙述；与上方章节内容一并保存"
         />
       </div>
       <div class="doc-section">
@@ -59,21 +59,21 @@
         <template v-else>当前状态不可编辑。</template>
       </div>
       <div v-for="section in currentSectionKeys" :key="section" class="doc-section">
-        <div class="doc-label">{{ section }}</div>
+        <div class="doc-label">{{ documentSectionLabel(section) }}</div>
         <div class="doc-readonly ca-pre">{{ document.current?.sections?.[section] || '（空）' }}</div>
       </div>
       <div v-if="document.current?.narrative" class="doc-section">
-        <div class="doc-label">叙述性正文（narrative）</div>
+        <div class="doc-label">补充叙述</div>
         <div class="doc-readonly ca-pre">{{ document.current.narrative }}</div>
       </div>
       <div v-if="dirty" class="doc-section">
         <div class="doc-label">未保存的草稿内容（已保留，当前状态不可提交）</div>
         <div v-for="section in Object.keys(draft.sections)" :key="`draft-${section}`" class="doc-section">
-          <div class="doc-label">{{ section }}</div>
+          <div class="doc-label">{{ documentSectionLabel(section) }}</div>
           <div class="doc-readonly ca-pre">{{ draft.sections[section] || '（空）' }}</div>
         </div>
         <div v-if="draft.narrative" class="doc-section">
-          <div class="doc-label">叙述性正文（narrative）</div>
+          <div class="doc-label">补充叙述</div>
           <div class="doc-readonly ca-pre">{{ draft.narrative }}</div>
         </div>
       </div>
@@ -83,6 +83,7 @@
 
 <script setup>
 import { DOCUMENT_STATUS_LABELS, labelOf } from '@/utils/caseAssistant'
+import { documentSectionLabel } from '@/utils/documentLabels'
 
 const draft = defineModel('draft', { type: Object, required: true })
 const saveReason = defineModel('saveReason', { type: String, required: true })

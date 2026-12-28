@@ -7,8 +7,8 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      临床记录由医生录入，后续状态转换严格按服务端状态机执行。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口；
-      危急值、安全事件、隔离、不良事件与职业暴露可在此登记并按安全处置状态机确认/升级/解决/关闭。
+      临床记录由医生录入，后续操作按规范流程逐步推进。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口；
+      危急值、安全事件、隔离、不良事件与职业暴露可在此登记，并按规定确认、升级、解决或关闭。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit')">
@@ -23,7 +23,7 @@
             <el-option
               v-for="item in createTypes"
               :key="item"
-              :label="INPATIENT_RECORD_TYPE_LABELS[item]"
+              :label="INPATIENT_RECORD_TYPE_LABELS[item] || '其他记录'"
               :value="item"
             />
           </el-select>
@@ -33,12 +33,12 @@
             <el-option
               v-for="value in INPATIENT_PRIORITY_OPTIONS"
               :key="value"
-              :label="PRIORITY_LABELS[value] || value"
+              :label="PRIORITY_LABELS[value] || '普通'"
               :value="value"
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="生效时间（可选，默认服务器时间）">
+        <el-form-item label="生效时间（可选，默认当前时间）">
           <el-date-picker v-model="form.effective_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
         </el-form-item>
 
@@ -63,7 +63,7 @@
           </el-form-item>
           <el-form-item label="给药途径（必填）" required>
             <el-select v-model="form.route" filterable allow-create default-first-option style="width: 100%" :disabled="creating">
-              <el-option v-for="item in ROUTE_OPTIONS" :key="item" :label="item" :value="item" />
+              <el-option v-for="item in ROUTE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
           <el-form-item label="频次（必填）" required>
@@ -99,7 +99,7 @@
             </el-select>
           </el-form-item>
           <el-form-item :label="form.consent_type === 'TREATMENT_REFUSAL' ? '操作编码（拒绝治疗可留空）' : '操作/手术编码（必填）'" :required="form.consent_type !== 'TREATMENT_REFUSAL'">
-            <el-input v-model="form.procedure_code" maxlength="64" placeholder="例如 PROC_APPENDECTOMY" :disabled="creating" />
+            <el-input v-model="form.procedure_code" maxlength="64" placeholder="请输入操作或手术编码" :disabled="creating" />
           </el-form-item>
           <el-form-item label="标题（必填）" required class="rec-grid-full">
             <el-input v-model="form.title" maxlength="128" :disabled="creating" />
@@ -223,7 +223,18 @@ defineProps({
 defineEmits(['update:modelValue', 'update:type', 'submit'])
 
 const createTypes = CLINICAL_CREATE_TYPES
-const ROUTE_OPTIONS = ['PO', 'IV', 'IM', 'SC', 'IH', 'INHALED', 'TOPICAL', 'RECTAL', 'SL', 'OTHER', '口服', '静脉', '肌内', '皮下', '雾化', '外用']
+const ROUTE_OPTIONS = [
+  { value: 'PO', label: '口服' },
+  { value: 'IV', label: '静脉注射' },
+  { value: 'IM', label: '肌内注射' },
+  { value: 'SC', label: '皮下注射' },
+  { value: 'IH', label: '吸入' },
+  { value: 'INHALED', label: '雾化吸入' },
+  { value: 'TOPICAL', label: '外用' },
+  { value: 'RECTAL', label: '直肠给药' },
+  { value: 'SL', label: '舌下含服' },
+  { value: 'OTHER', label: '其他' }
+]
 </script>
 
 <style scoped>

@@ -1,15 +1,15 @@
 <template>
-  <el-dialog v-model="visible" title="新建真实护理任务" width="640px" :close-on-click-modal="false">
+  <el-dialog v-model="visible" title="新建护理任务" width="640px" :close-on-click-modal="false">
     <div class="ca-dialog-tip">
-      任务会进入真实护士站执行队列（PENDING）。负责人可选，非空时必须是该病区具备护理执行资格的 STAFF；
-      勾选双人核对后，执行端完成时必须由第二位工作人员核对。
+      任务会进入护士站执行队列。负责人可选，填写时需为该病区具备护理执行资格的护士；
+      勾选双人核对后，执行完成时需由另一位工作人员核对。
     </div>
     <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitTask">
       <div class="task-grid">
-        <el-form-item label="护士站 ID（必填）" required>
+        <el-form-item label="护士站编号（必填）" required>
           <el-input v-model="taskForm.nurse_station_id" maxlength="64" placeholder="例如 NS_DEMO_01" :disabled="taskCreating" />
-          <div class="ca-meta" style="margin-top: 4px">医生端不能枚举护士站；请填写管理员配置的护士站编号，本机会按当前医生分别记住上次输入。</div>
+          <div class="ca-meta" style="margin-top: 4px">请填写管理员配置的护士站编号；系统会按当前医生记住上次填写。</div>
         </el-form-item>
         <el-form-item label="任务类型（必填）" required>
           <el-select
@@ -24,7 +24,7 @@
             <el-option
               v-for="item in DOCTOR_NURSING_TASK_TYPE_SUGGESTIONS"
               :key="item"
-              :label="`${labelOf(DOCTOR_TASK_TYPE_LABELS, item)}（${item}）`"
+              :label="labelOf(DOCTOR_TASK_TYPE_LABELS, item)"
               :value="item"
             />
           </el-select>
@@ -40,12 +40,12 @@
             <el-option
               v-for="value in INPATIENT_PRIORITY_OPTIONS"
               :key="value"
-              :label="PRIORITY_LABELS[value] || value"
+              :label="PRIORITY_LABELS[value] || '普通'"
               :value="value"
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="负责人 STAFF ID（可选）">
+        <el-form-item label="负责人工号（可选）">
           <el-input v-model="taskForm.assigned_staff_id" maxlength="64" placeholder="留空表示待护士站分派" :disabled="taskCreating" />
         </el-form-item>
         <el-form-item label="计划执行时间（必填）" required>
@@ -56,7 +56,7 @@
         </el-form-item>
         <el-form-item label="标记" class="task-grid-full">
           <el-checkbox v-model="taskForm.double_check_required" :disabled="taskCreating">需要独立双人核对</el-checkbox>
-          <el-checkbox v-model="taskForm.demo" :disabled="taskCreating" style="margin-left: 16px">演示数据（demo）</el-checkbox>
+          <el-checkbox v-model="taskForm.demo" :disabled="taskCreating" style="margin-left: 16px">演示数据</el-checkbox>
         </el-form-item>
       </div>
     </el-form>
@@ -145,12 +145,12 @@ async function submitTask() {
   if (taskCreating.value) return
   formError.value = ''
   if (props.disabled) {
-    formError.value = '当前住院周期已关闭或不在院，不能派发护理任务'
+    formError.value = '当前住院记录已关闭或不在院，不能派发护理任务'
     return
   }
   const station = taskForm.nurse_station_id.trim()
   if (!station) {
-    formError.value = '请填写护士站 ID'
+    formError.value = '请填写护士站编号'
     return
   }
   if (!taskForm.task_type.trim()) {
@@ -194,7 +194,7 @@ async function submitTask() {
         // 忽略本地存储不可用
       }
     }
-    ElMessage.success('真实护理任务已派发到护士站')
+    ElMessage.success('护理任务已派发到护士站')
     visible.value = false
     emit('created')
   } catch (failure) {

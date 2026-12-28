@@ -7,15 +7,15 @@
       <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 200px" @change="searchDefects">
         <el-option v-for="(label, value) in DEFECT_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
-      <span class="ca-meta">住院级质控省略文书 ID，检查出院完整性、时限、签署与病案首页规则；当前版本质控需在文书页发起。</span>
+      <span class="ca-meta">住院级质控检查出院完整性、时限、签署与病案首页规则；单份文书的当前版本质控请在文书页发起。</span>
     </div>
     <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}</div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
     <div class="ca-meta" style="margin-top: 8px">
-      质控运行编号与状态按当前医生和住院周期保存在本机，刷新页面后自动恢复；文书正文不会被保存。
+      质控运行记录按当前医生和住院记录保存，刷新页面后自动恢复；文书正文不会被保存。
     </div>
-    <div v-if="runs.length > 0" class="ca-section-title">本次会话发起的质控运行</div>
+    <div v-if="runs.length > 0" class="ca-section-title">质控运行记录</div>
     <div v-for="run in runs" :key="run.run_id" class="run-card">
       <div class="run-head">
         <div class="run-tags">
@@ -40,12 +40,19 @@
           >刷新状态</el-button>
         </span>
       </div>
-      <div class="ca-meta">
-        运行编号 <span class="ca-mono">{{ run.run_id }}</span>
-        <template v-if="run.document_id"> · 文书 <span class="ca-mono">{{ run.document_id }}</span></template>
-        <template v-if="run.ai_task_id"> · AI 任务 <span class="ca-mono">{{ run.ai_task_id }}</span></template>
-        <template v-if="run.document_version"> · 版本 v{{ run.document_version }}</template>
-      </div>
+      <details class="ca-tech-details">
+        <summary>技术信息（仅供核对）</summary>
+        <div class="ca-meta">质控运行编号 <span class="ca-mono">{{ run.run_id }}</span></div>
+        <template v-if="run.document_id">
+          <div class="ca-meta">文书编号 <span class="ca-mono">{{ run.document_id }}</span></div>
+        </template>
+        <template v-if="run.ai_task_id">
+          <div class="ca-meta">AI 任务编号 <span class="ca-mono">{{ run.ai_task_id }}</span></div>
+        </template>
+        <template v-if="run.document_version">
+          <div class="ca-meta">文书版本 第 {{ run.document_version }} 版</div>
+        </template>
+      </details>
       <div v-if="run.ai_status === 'FAILED'" class="ca-warn" style="margin: 8px 0 0">
         AI 质控任务失败：这不代表质控通过，请稍后重新发起住院级质控或人工核查。
       </div>
@@ -103,7 +110,7 @@ const isReadOnly = computed(() =>
 )
 const readOnlyMessage = computed(() => props.encounter?.status === 'ARCHIVED'
   ? '住院病案已归档，不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。'
-  : `住院周期已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。`)
+  : `住院记录已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。`)
 const statusFilter = ref('')
 const defectsPage = ref(1)
 const defectsLimit = ref(20)
@@ -263,7 +270,7 @@ async function startEncounterQuality() {
   if (isReadOnly.value) {
     ElMessage.warning(props.encounter?.status === 'ARCHIVED'
       ? '住院病案已归档，不能发起新的质控'
-      : '住院周期已关闭，不能发起新的质控')
+      : '住院记录已关闭，不能发起新的质控')
     return
   }
   creating.value = true
@@ -273,7 +280,7 @@ async function startEncounterQuality() {
     const data = await createQualityRun({ encounter_no: props.encounter.encounter_no })
     if (disposed || epoch !== identityEpoch) return
     const run = data?.run
-    if (!run) throw new Error('服务端未返回质控运行结果')
+    if (!run) throw new Error('未获取到质控运行结果，请重试')
     updateRun(run)
     ElMessage.success('质控运行已创建')
     if (['PENDING', 'PROCESSING'].includes(run.ai_status)) {
@@ -346,4 +353,6 @@ onBeforeUnmount(() => {
 .run-card { margin-bottom: 10px; padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .run-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .run-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ca-tech-details { margin-top: 4px; color: #68716b; font-size: 12px; line-height: 1.7; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 </style>

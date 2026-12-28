@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="ca-hint">
-      确定性阻断缺陷不会被“提交整改证据”直接关闭：请修正文书并重新质控。AI 语义缺陷需由医生裁决并记录理由，AI 质控失败不得视为通过。
+      规则类阻断缺陷不能通过“提交整改证据”直接关闭，请修正文书并重新质控。AI 语义缺陷需由医生裁决并记录理由，AI 质控失败不得视为通过。
     </div>
     <div v-if="defects.length === 0" class="ca-empty">暂无质控缺陷</div>
 
@@ -43,10 +43,10 @@
       <div v-if="defect.suggestion" class="ca-meta">建议：{{ defect.suggestion }}</div>
 
       <div class="defect-meta">
-        <span>规则 <span class="ca-mono">{{ defect.rule_code || '—' }}</span><template v-if="defect.rule_version"> v{{ defect.rule_version }}</template></span>
+        <span>规则编号 <span class="ca-mono">{{ defect.rule_code || '—' }}</span><template v-if="defect.rule_version"> 第 {{ defect.rule_version }} 版</template></span>
         <span v-if="defect.location">位置：{{ defect.location }}</span>
-        <span>缺陷 <span class="ca-mono">{{ defect.defect_id }}</span></span>
-        <span v-if="defect.document_id">文书 <span class="ca-mono">{{ defect.document_id }}</span></span>
+        <span>缺陷编号 <span class="ca-mono">{{ defect.defect_id }}</span></span>
+        <span v-if="defect.document_id">文书编号 <span class="ca-mono">{{ defect.document_id }}</span></span>
         <span v-if="defect.due_at_ms">期限：{{ formatDateTime(defect.due_at_ms) }}</span>
         <span>创建：{{ formatDateTime(defect.created_at_ms) }}</span>
         <span v-if="defect.closed_at_ms">关闭：{{ formatDateTime(defect.closed_at_ms) }}</span>
@@ -59,14 +59,14 @@
       </div>
       <div v-if="defect.closure_evidence" class="ca-meta">关闭证据 / 整改证据：{{ defect.closure_evidence }}</div>
 
-      <details v-if="defect.evidence_json" class="defect-evidence">
-        <summary>查看证据 JSON</summary>
+      <details v-if="defect.evidence_json" class="defect-evidence ca-tech-details">
+        <summary>查看证据详情</summary>
         <pre class="ca-mono">{{ prettyJsonText(defect.evidence_json) }}</pre>
       </details>
     </div>
 
     <el-dialog v-model="remediationVisible" title="提交缺陷整改证据" width="520px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-tip">整改接口只提交证据，不直接关闭确定性规则缺陷；关闭阻断缺陷需要修正文书并重新质控。</div>
+      <div class="ca-dialog-tip">提交整改说明或证据后，由医生裁决确认。</div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="缺陷">{{ remediationTarget?.message || '—' }}</el-form-item>
         <el-form-item label="整改证据（必填，最多 2000 字）" required>
@@ -83,7 +83,7 @@
     </el-dialog>
 
     <el-dialog v-model="adjudicationVisible" title="医生裁决" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-warn">裁决将记录医生身份、理由与服务器时间；AI 不确定性缺陷必须由医生作出决定。</div>
+      <div class="ca-dialog-warn">裁决将记录医生身份、理由与当前时间；AI 无法确定的缺陷需由医生作出决定。</div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="缺陷">{{ adjudicationTarget?.message || '—' }}</el-form-item>
         <el-form-item label="裁决决定（必填）" required>
@@ -265,4 +265,5 @@ async function submitAdjudication() {
 .defect-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; color: #68716b; font-size: 12px; line-height: 1.6; }
 .defect-evidence { margin-top: 6px; color: #68716b; font-size: 12px; }
 .defect-evidence pre { margin: 6px 0 0; padding: 8px; max-height: 180px; overflow: auto; border: 1px solid #e1e7e2; background: #f8f9f8; white-space: pre-wrap; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 </style>

@@ -437,7 +437,7 @@ describe('M8 请求期间输入禁用', () => {
     await flushPromises()
 
     const taskDialog = nursing.find('.el-dialog')
-    const stationInput = findFormInput(taskDialog, '护士站 ID（必填）')
+    const stationInput = findFormInput(taskDialog, '护士站编号（必填）')
     const titleInput = findFormInput(taskDialog, '任务标题（必填）')
     const requirementsInput = findFormInput(taskDialog, '护理要求（可选）')
     await stationInput.setValue('NS_DEMO_01')
@@ -466,9 +466,11 @@ describe('M8 请求期间输入禁用', () => {
   it('归档提交挂起时弹窗输入禁用', async () => {
     const archivePending = deferred()
     api.createArchive.mockReturnValue(archivePending.promise)
-    const archive = mountComponent(EncounterArchive, { props: { encounter: activeEncounter } })
+    const archive = mountComponent(EncounterArchive, {
+      props: { encounter: { ...activeEncounter, status: 'DISCHARGED' } }
+    })
     await flushPromises()
-    await findButton(archive, '执行受控归档').trigger('click')
+    await findButton(archive, '归档病案').trigger('click')
     await flushPromises()
 
     const archiveDialog = archive.find('.el-dialog')
@@ -547,7 +549,7 @@ describe('M4 归档后写入口禁用与只读保护', () => {
 
     const startButton = findButton(wrapper, '发起住院级质控')
     expect(startButton.attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(wrapper.text()).toContain('住院记录已关闭')
     expect(wrapper.text()).toContain('历史缺陷只读')
     await startButton.trigger('click')
     await flushPromises()
@@ -607,7 +609,7 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     const wrapper = mountComponent(EncounterNursing, { props: { encounter: archivedEncounter } })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('当前住院周期已处于终末或归档状态，护理任务只读')
+    expect(wrapper.text()).toContain('当前住院记录已处于终末或归档状态，护理任务只读')
     expect(wrapper.text()).toContain('测量体温')
     expect(inpatientApi.listDoctorNursingTasks).toHaveBeenCalledWith({
       encounter_no: 'ENC_001',
@@ -632,14 +634,14 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     await findButton(creator, '新建护理任务').trigger('click')
     await flushPromises()
     const taskDialog = creator.find('.el-dialog')
-    await findFormInput(taskDialog, '护士站 ID（必填）').setValue('NS_1')
+    await findFormInput(taskDialog, '护士站编号（必填）').setValue('NS_1')
     await findFormInput(taskDialog, '任务标题（必填）').setValue('测量血压')
     await creator.setProps({ encounter: archivedEncounter })
     await flushPromises()
     await taskDialog.findAll('button').find((button) => button.text().trim() === '派发任务').trigger('click')
     await flushPromises()
     expect(inpatientApi.createDoctorNursingTask).not.toHaveBeenCalled()
-    expect(taskDialog.text()).toContain('当前住院周期已关闭或不在院')
+    expect(taskDialog.text()).toContain('当前住院记录已关闭或不在院')
 
     inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [nursingTask] })
     const editor = mountComponent(EncounterNursing, { props: { encounter: inHospitalEncounter } })
@@ -648,21 +650,22 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     await flushPromises()
     const assignDialog = editor.findAll('.el-dialog').find((dialog) => dialog.text().includes('确认改派'))
     expect(assignDialog).toBeTruthy()
-    await findFormInput(assignDialog, '新负责人 STAFF ID（必填）').setValue('CARE_2')
+    await findFormInput(assignDialog, '新负责人工号（必填）').setValue('CARE_2')
     await findFormInput(assignDialog, '改派原因（必填）').setValue('调整负责人')
     await editor.setProps({ encounter: archivedEncounter })
     await flushPromises()
     await assignDialog.findAll('button').find((button) => button.text().trim() === '确认改派').trigger('click')
     await flushPromises()
     expect(inpatientApi.assignDoctorNursingTask).not.toHaveBeenCalled()
-    expect(assignDialog.text()).toContain('当前住院周期已关闭或不在院')
+    expect(assignDialog.text()).toContain('当前住院记录已关闭或不在院')
   })
 })
 
 describe('低风险稳定性修复', () => {
   it('归档加载失败时清除旧归档状态且隐藏执行归档入口，重新加载后可恢复', async () => {
+    const dischargedEncounter = { ...activeEncounter, status: 'DISCHARGED' }
     api.getArchive.mockResolvedValueOnce({ archive: archiveData })
-    const wrapper = mountComponent(EncounterArchive, { props: { encounter: activeEncounter } })
+    const wrapper = mountComponent(EncounterArchive, { props: { encounter: dischargedEncounter } })
     await flushPromises()
     expect(wrapper.text()).toContain('住院归档')
 
@@ -671,13 +674,50 @@ describe('低风险稳定性修复', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('归档加载失败')
     expect(wrapper.text()).not.toContain('住院归档')
-    expect(wrapper.text()).not.toContain('该住院周期尚未归档')
-    expect(findButton(wrapper, '执行受控归档')).toBeFalsy()
+    expect(wrapper.text()).not.toContain('该住院记录尚未归档')
+    expect(findButton(wrapper, '归档病案')).toBeFalsy()
 
     api.getArchive.mockResolvedValueOnce({ archive: null })
     await findButton(wrapper, '重新加载').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('该住院周期尚未归档')
+    expect(wrapper.text()).toContain('该住院记录尚未归档')
+    expect(findButton(wrapper, '归档病案')).toBeTruthy()
+  })
+
+  it('未出院住院记录不显示归档按钮并给出说明，已出院后方可归档', async () => {
+    api.getArchive.mockResolvedValue({ archive: null })
+    const wrapper = mountComponent(EncounterArchive, { props: { encounter: activeEncounter } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('该住院记录尚未归档')
+    expect(wrapper.text()).toContain('请先办理出院并完成必需文书，出院后方可归档。')
+    expect(findButton(wrapper, '归档病案')).toBeFalsy()
+
+    await wrapper.setProps({ encounter: { ...activeEncounter, status: 'DISCHARGED' } })
+    await flushPromises()
+    const archiveButton = findButton(wrapper, '归档病案')
+    expect(archiveButton).toBeTruthy()
+    expect(archiveButton.attributes('disabled')).toBeUndefined()
+  })
+
+  it('归档卡片与技术信息分离：主区域不直接展示原始哈希与清单字段', async () => {
+    api.getArchive.mockResolvedValue({
+      archive: {
+        ...archiveData,
+        snapshot_hash: 'snap-hash-raw-value',
+        manifest_json: '{"documents":2}'
+      }
+    })
+    const wrapper = mountComponent(EncounterArchive, {
+      props: { encounter: { ...activeEncounter, status: 'ARCHIVED' } }
+    })
+    await flushPromises()
+    const tech = wrapper.find('details.ca-tech-details')
+    expect(tech.exists()).toBe(true)
+    expect(tech.text()).toContain('技术信息（仅供核对）')
+    expect(tech.text()).toContain('snap-hash-raw-value')
+    expect(tech.text()).toContain('ARC_1')
+    expect(wrapper.text()).not.toContain('SHA-256')
+    expect(wrapper.text()).not.toContain('受控归档')
   })
 
   it('住院级质控卸载后在途轮询响应不会再次调用 loadDefects', async () => {

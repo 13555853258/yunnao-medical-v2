@@ -123,16 +123,18 @@ export function useDocumentGeneration({
 
   async function confirmGeneration() {
     if (generationSubmitting.value || !document.value) return
+    const targetDocumentId = document.value.document_id
     generationSubmitting.value = true
     try {
       const data = await createDocumentGenerationTask({
         encounter_no: document.value.encounter_no,
-        document_id: document.value.document_id,
+        document_id: targetDocumentId,
         doc_type: document.value.doc_type,
         clinician_notes: generationNotes.value.trim() || undefined
       })
+      if (isDisposed() || document.value?.document_id !== targetDocumentId) return
       const task = data?.task
-      if (!task?.task_id) throw new Error('服务端未返回生成任务编号')
+      if (!task?.task_id) throw new Error('未获取到生成任务编号，请稍后重试')
       stopGenerationPolling()
       generationAttempts = 0
       generationTask.value = task
@@ -141,6 +143,7 @@ export function useDocumentGeneration({
       if (['PENDING', 'PROCESSING'].includes(task.status)) scheduleGenerationPoll(task.task_id)
       else if (task.status === 'READY') await reloadAfterGeneration()
     } catch (failure) {
+      if (isDisposed() || document.value?.document_id !== targetDocumentId) return
       ElMessage.error(failure?.message || '创建 AI 生成任务失败')
     } finally {
       generationSubmitting.value = false

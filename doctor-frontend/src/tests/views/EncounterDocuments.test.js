@@ -4,8 +4,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus, { ElMessage } from 'element-plus'
 
 const mockRouter = { push: vi.fn(), replace: vi.fn() }
+const mockRoute = { path: '/case-assistant/cases', fullPath: '/case-assistant/cases', query: {} }
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ path: '/case-assistant/cases', fullPath: '/case-assistant/cases', query: {} }),
+  useRoute: () => mockRoute,
   useRouter: () => mockRouter,
   onBeforeRouteLeave: () => {},
   onBeforeRouteUpdate: () => {}
@@ -64,9 +65,9 @@ const OptionStub = {
 
 const mountedWrappers = []
 
-function mountComponent(status, documents = []) {
+function mountComponent(status, documents = [], templates = []) {
   api.listDocuments.mockResolvedValue({ documents })
-  api.listDocumentTemplates.mockResolvedValue({ templates: [] })
+  api.listDocumentTemplates.mockResolvedValue({ templates })
   const pinia = createPinia()
   setActivePinia(pinia)
   const wrapper = mount(EncounterDocuments, {
@@ -103,6 +104,7 @@ beforeEach(() => {
   })
   mockRouter.push.mockReset()
   mockRouter.replace.mockReset()
+  mockRoute.query = {}
   vi.mocked(ElMessage.info).mockReset()
   vi.mocked(ElMessage.warning).mockReset()
   vi.mocked(ElMessage.error).mockReset()
@@ -130,7 +132,8 @@ describe('EncounterDocuments 待归档补建出院小结', () => {
     const dialog = wrapper.find('.test-dialog')
     expect(dialog.exists()).toBe(true)
     expect(dialog.text()).toContain('当前页已有出院小结时会优先打开')
-    expect(dialog.text()).toContain('分页未展示，服务端会拦截重复创建')
+    expect(dialog.text()).toContain('创建时系统会提示不能重复创建')
+    expect(dialog.text()).not.toContain('服务端会拦截重复创建')
 
     const typeSelect = findDraftTypeSelect(dialog)
     const options = typeSelect.findAll('option')
@@ -163,7 +166,7 @@ describe('EncounterDocuments 待归档补建出院小结', () => {
 
     expect(wrapper.find('.test-dialog').exists()).toBe(false)
     expect(api.createDocumentDraft).not.toHaveBeenCalled()
-    expect(ElMessage.info).toHaveBeenCalledWith('该住院周期已有出院小结，已为您打开已有文书')
+    expect(ElMessage.info).toHaveBeenCalledWith('该住院记录已有出院小结，已为您打开已有文书')
     expect(mockRouter.push).toHaveBeenCalledWith({
       name: 'CaseAssistantDocument',
       params: { encounterNo: 'ENC_001', documentId: 'DOC_SUMMARY' }
@@ -186,10 +189,112 @@ describe('EncounterDocuments 待归档补建出院小结', () => {
     await flushPromises()
 
     expect(ElMessage.warning).toHaveBeenCalledWith(
-      '该住院周期已有出院小结，不能重复创建。请关闭弹窗并在文书列表或分页中打开已有出院小结'
+      '该住院记录已有出院小结，不能重复创建。请关闭弹窗并在文书列表或分页中打开已有出院小结'
     )
     expect(ElMessage.error).not.toHaveBeenCalled()
     expect(wrapper.find('.test-dialog').exists()).toBe(true)
+  })
+})
+
+describe('EncounterDocuments AI 生成任务与来源保留', () => {
+  const readyTask = {
+    task_id: 'TASK_GEN_1',
+    encounter_no: 'ENC_001',
+    doc_type: 'DAILY_PROGRESS_NOTE',
+    status: 'READY',
+    result_document_id: 'DOC_RESULT_1',
+    result_version_id: 'VER_RESULT_1',
+    document_id: 'DOC_LEGACY_IGNORED'
+  }
+
+  async function submitGenerationTask(task) {
+    api.createDocumentGenerationTask.mockResolvedValue({ task })
+    const wrapper = mountComponent('IN_HOSPITAL')
+    await flushPromises()
+    await findButton(wrapper, 'AI 生成文书草稿').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.find('.test-dialog')
+    await findButton(dialog, '创建生成任务').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('READY 任务展示中文状态并使用 result_document_id 打开生成结果文书', async () => {
+    const wrapper = await submitGenerationTask(readyTask)
+
+    expect(wrapper.text()).toContain('已生成')
+    expect(wrapper.text()).toContain('生成完成后仍需医生核对内容再提交、签署')
+    expect(wrapper.text()).not.toContain('READY')
+    expect(wrapper.text()).toContain('VER_RESULT_1')
+
+    const openButton = findButton(wrapper, '打开生成结果文书')
+    expect(openButton).toBeTruthy()
+    await openButton.trigger('click')
+    await flushPromises()
+
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'DOC_RESULT_1' }
+    })
+  })
+
+  it('READY 任务缺少结果文书编号时不显示打开按钮', async () => {
+    const wrapper = await submitGenerationTask({
+      task_id: 'TASK_GEN_2',
+      encounter_no: 'ENC_001',
+      doc_type: 'DAILY_PROGRESS_NOTE',
+      status: 'READY',
+      result_document_id: '',
+      result_version_id: '',
+      document_id: ''
+    })
+
+    expect(wrapper.text()).toContain('生成完成后仍需医生核对内容再提交、签署')
+    expect(findButton(wrapper, '打开生成结果文书')).toBeFalsy()
+  })
+
+  it('从归档检索等入口进入住院工作台时，打开文书保留 from 来源参数', async () => {
+    mockRoute.query = { tab: 'documents', from: 'archives' }
+    const dischargeSummaryWithModel = {
+      ...dischargeSummary,
+      current: { source_type: 'AI', model_name: 'MedicalModel-Pro' }
+    }
+    const wrapper = mountComponent('DISCHARGED', [dischargeSummaryWithModel])
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('模型：MedicalModel-Pro')
+
+    const openButton = findButton(wrapper, '打开')
+    expect(openButton).toBeTruthy()
+    await openButton.trigger('click')
+    await flushPromises()
+
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'DOC_SUMMARY' },
+      query: { from: 'archives' }
+    })
+  })
+
+  it('新建文书模板章节使用中文临床标题', async () => {
+    const wrapper = mountComponent('IN_HOSPITAL', [], [
+      {
+        template_id: 'TPL_1',
+        doc_type: 'ADMISSION_RECORD',
+        name: '入院记录模板',
+        version: 1,
+        due_minutes: 1440,
+        published: true,
+        sections: ['chief_complaint', 'present_illness', 'physical_exam']
+      }
+    ])
+    await flushPromises()
+    await findButton(wrapper, '新建人工文书草稿').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('.test-dialog')
+    expect(dialog.text()).toContain('章节：主诉、现病史、体格检查')
+    expect(dialog.text()).not.toContain('chief_complaint')
   })
 })
 

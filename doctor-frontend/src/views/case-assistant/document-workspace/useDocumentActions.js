@@ -84,6 +84,19 @@ export function useDocumentActions({
   }
 
   function openSignDialog() {
+    if (!document.value) return
+    if (editor.versionConflict.value) {
+      ElMessage.warning('文书版本已变化，请先刷新最新版本信息并确认后再签署')
+      return
+    }
+    if (editor.editorStale.value) {
+      ElMessage.warning('编辑区内容基于旧版本，请先载入最新版本内容后再签署')
+      return
+    }
+    if (editor.dirty.value) {
+      ElMessage.warning('当前有未保存的修改，请先保存为新草稿版本后再签署')
+      return
+    }
     signStatement.value = DEFAULT_SIGN_STATEMENT
     signVisible.value = true
   }
@@ -144,7 +157,7 @@ export function useDocumentActions({
       const data = await reviseDocument(documentId, { expected_version: signedVersion, reason })
       if (isDisposed() || props.documentId !== documentId) return
       const updated = data?.document
-      if (!updated) throw new Error('服务端未返回修订后的文书')
+      if (!updated) throw new Error('未获取到修订后的文书，请稍后重试')
       revisionVisible.value = false
       if (document.value?.current_version > updated.current_version) return
 

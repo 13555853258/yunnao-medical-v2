@@ -271,7 +271,8 @@ describe('中文性别病案办理入院/转床', () => {
     })
     expect(mockRouter.push).toHaveBeenCalledWith({
       name: 'CaseAssistantEncounter',
-      params: { encounterNo: 'ENC_NEW' }
+      params: { encounterNo: 'ENC_NEW' },
+      query: { from: 'admissions' }
     })
     mockRoute.query = {}
   }, 30000)

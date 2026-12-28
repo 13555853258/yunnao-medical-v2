@@ -20,13 +20,12 @@
           <p>
             {{ labelOf(DOC_TYPE_LABELS, document.doc_type) }}
             · 当前版本 v{{ document.current_version }}
-            · 文书 <span class="ca-mono">{{ document.document_id }}</span>
-            · 住院 <span class="ca-mono">{{ document.encounter_no }}</span>
+            · 住院号 {{ encounterNo }}
           </p>
         </div>
         <div class="ca-page-actions">
           <el-button :loading="loading" @click="refreshDocument">刷新</el-button>
-          <el-button plain @click="openRevisionDialog">发起修订</el-button>
+          <el-button v-if="canRevise" plain @click="openRevisionDialog">发起修订</el-button>
         </div>
       </div>
 
@@ -40,7 +39,7 @@
         <el-button size="small" plain :loading="loading" @click="resetEditorFromCurrent">放弃我的修改并载入最新版本内容</el-button>
       </div>
       <div v-if="editorStale" class="ca-hint" role="alert">
-        服务端已有新版本 v{{ staleVersion }}，当前编辑区仍基于旧版本内容。为避免覆盖他人或 AI 的修改，保存已暂停。
+        系统已有新版本 v{{ staleVersion }}，当前编辑区仍基于旧版本内容。为避免覆盖他人或 AI 的修改，保存已暂停。
         请先点击
         <el-button size="small" text type="primary" :disabled="loading" @click="resetEditorFromCurrent">载入最新版本内容</el-button>
         （会覆盖编辑区当前内容），再重新编辑或保存。
@@ -71,6 +70,7 @@
             :quality-polling="qualityPolling"
             :defects="defects"
             :defects-loading="defectsLoading"
+            :archived="isArchived"
             @refresh-defects="handleDefectsUpdated"
             @start-quality="startDocumentQuality"
             @refresh-quality="refreshQualityRun"
@@ -143,10 +143,10 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listDocumentVersions } from '@/api/caseAssistant'
+import { getEncounter, listDocumentVersions } from '@/api/caseAssistant'
 import {
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_STATUS_TONES,
@@ -169,31 +169,63 @@ const props = defineProps({
   documentId: { type: String, required: true }
 })
 
+const route = useRoute()
 const router = useRouter()
 const document = ref(null)
 const versions = ref([])
 const loading = ref(false)
 const versionsLoading = ref(false)
 const fatalError = ref('')
+const encounterArchived = ref(false)
 let disposed = false
+let versionsSeq = 0
+let encounterStateSeq = 0
+
+const isArchived = computed(() =>
+  encounterArchived.value || document.value?.status === 'ARCHIVED'
+)
 
 function goBack() {
+  const query = { tab: 'documents' }
+  if (route.query?.from) query.from = route.query.from
   router.push({
     name: 'CaseAssistantEncounter',
     params: { encounterNo: props.encounterNo },
-    query: { tab: 'documents' }
+    query
   })
 }
 
 async function loadVersions() {
+  const documentId = props.documentId
+  const seq = ++versionsSeq
   versionsLoading.value = true
   try {
-    const data = await listDocumentVersions(props.documentId, { limit: 100, offset: 0 })
+    const data = await listDocumentVersions(documentId, { limit: 100, offset: 0 })
+    if (seq !== versionsSeq || props.documentId !== documentId) return
     versions.value = Array.isArray(data?.versions) ? data.versions : []
   } catch (failure) {
+    if (seq !== versionsSeq || props.documentId !== documentId) return
     ElMessage.error(failure?.message || '加载版本历史失败')
   } finally {
-    versionsLoading.value = false
+    if (seq === versionsSeq) versionsLoading.value = false
+  }
+}
+
+// 住院病案归档后质控缺陷只读；getEncounter 失败或未返回状态时静默按未归档处理。
+async function loadEncounterArchiveState() {
+  const encounterNo = props.encounterNo
+  const seq = ++encounterStateSeq
+  if (!encounterNo) {
+    encounterArchived.value = false
+    return
+  }
+  try {
+    const data = await getEncounter(encounterNo)
+    if (seq !== encounterStateSeq || props.encounterNo !== encounterNo) return
+    encounterArchived.value = data?.encounter?.status === 'ARCHIVED'
+  } catch {
+    if (seq !== encounterStateSeq || props.encounterNo !== encounterNo) return
+    encounterArchived.value = false
   }
 }
 
@@ -309,6 +341,8 @@ const {
 watch(
   [() => props.encounterNo, () => props.documentId],
   () => {
+    versionsSeq += 1
+    versionsLoading.value = false
     actions.resetForDocument()
     quality.stopQualityPolling()
     generation.stopGenerationPolling()
@@ -317,6 +351,8 @@ watch(
     editor.resetForDocument()
     quality.resetForDocument()
     generation.resetForDocument()
+    encounterArchived.value = false
+    loadEncounterArchiveState()
     loadAll()
   }
 )
@@ -347,6 +383,7 @@ function handleBeforeUnload(event) {
 }
 
 onMounted(() => {
+  loadEncounterArchiveState()
   loadAll()
   window.addEventListener('beforeunload', handleBeforeUnload)
 })

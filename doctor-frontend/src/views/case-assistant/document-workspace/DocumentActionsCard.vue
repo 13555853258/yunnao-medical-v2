@@ -18,8 +18,12 @@
         v-if="document.status === 'SUBMITTED'"
         type="primary"
         style="width: 100%"
+        :disabled="dirty || editorStale || versionConflict"
         @click="emit('sign')"
       >医生签署</el-button>
+      <span v-if="document.status === 'SUBMITTED' && (dirty || editorStale || versionConflict)" class="ca-meta">
+        当前有未保存的修改或版本冲突，请先保存或载入最新版本后再签署。
+      </span>
       <el-button
         v-if="canRevise"
         plain
@@ -45,20 +49,11 @@
     <div class="ca-section-title">当前版本信息</div>
     <div class="side-info">
       <div><span>版本</span><b>v{{ document.current_version }}</b></div>
-      <div><span>版本 ID</span><b class="ca-mono">{{ document.current?.version_id || '—' }}</b></div>
       <div><span>来源</span><b>{{ labelOf(DOCUMENT_SOURCE_LABELS, document.current?.source_type) }}</b></div>
-      <div v-if="document.current?.author_id"><span>作者</span><b class="ca-mono">{{ document.current.author_id }}</b></div>
-      <template v-if="document.current?.model_provider">
-        <div><span>模型提供方</span><b>{{ document.current.model_provider }}</b></div>
-        <div v-if="document.current?.model_name"><span>模型</span><b>{{ document.current.model_name }}</b></div>
-      </template>
-      <div v-if="document.current?.prompt_version"><span>Prompt 版本</span><b>{{ document.current.prompt_version }}</b></div>
-      <div v-if="document.current?.generation_task_id"><span>生成任务</span><b class="ca-mono">{{ document.current.generation_task_id }}</b></div>
+      <div v-if="document.current?.author_id"><span>作者</span><b>工号 {{ document.current.author_id }}</b></div>
       <div v-if="document.current?.revision_of_version"><span>修订自</span><b>v{{ document.current.revision_of_version }}</b></div>
       <div v-if="document.current?.reason"><span>原因</span><b>{{ document.current.reason }}</b></div>
       <div><span>创建时间</span><b>{{ formatDateTime(document.current?.created_at_ms) }}</b></div>
-      <div><span>模板</span><b class="ca-mono">{{ document.template_id || '—' }}</b></div>
-      <div v-if="document.template_version"><span>模板版本</span><b>v{{ document.template_version }}</b></div>
       <div><span>发生时间</span><b>{{ formatDateTime(document.occurred_at_ms) }}</b></div>
       <div v-if="document.sequence_no"><span>同类序号</span><b>#{{ document.sequence_no }}</b></div>
     </div>
@@ -66,30 +61,54 @@
     <template v-if="document.current?.signature">
       <div class="ca-section-title">签署信息</div>
       <div class="side-info">
-        <div><span>签署人</span><b class="ca-mono">{{ document.current.signature.signer_id || '—' }}</b></div>
+        <div>
+          <span>签署人</span>
+          <b>{{ document.current.signature.signer_id ? `工号 ${document.current.signature.signer_id}` : '—' }}</b>
+        </div>
         <div><span>签署时间</span><b>{{ formatDateTime(document.current.signature.signed_at_ms) }}</b></div>
         <div><span>签署声明</span><b>{{ document.current.signature.statement || '—' }}</b></div>
-        <div><span>内容哈希</span><b class="ca-mono">{{ document.current.signature.content_hash || '—' }}</b></div>
       </div>
     </template>
 
-    <template v-if="document.current?.citations && document.current.citations.length > 0">
-      <div class="ca-section-title">引用来源（{{ document.current.citations.length }}）</div>
-      <div v-for="(citation, index) in document.current.citations" :key="index" class="citation-item">
-        <div class="ca-meta">
-          <span class="ca-chip ca-mono">{{ citation.field || '—' }}</span>
-          <span class="ca-mono" style="margin-left: 6px">{{ citation.evidence_id || '—' }}</span>
-        </div>
+    <template v-if="citations.length > 0">
+      <div class="ca-section-title">引用来源（{{ citations.length }}）</div>
+      <div v-for="(citation, index) in citations" :key="index" class="citation-item">
+        <div class="ca-meta">{{ documentSectionLabel(citation.field) }}</div>
         <div class="ca-pre" style="font-size: 13px">{{ citation.quote || '—' }}</div>
       </div>
     </template>
+
+    <details class="ca-tech-details">
+      <summary>技术信息（仅供核对）</summary>
+      <div class="side-info tech-info">
+        <div><span>文书编号</span><b class="ca-mono">{{ document.document_id || '—' }}</b></div>
+        <div><span>版本编号</span><b class="ca-mono">{{ document.current?.version_id || '—' }}</b></div>
+        <div v-if="document.current?.author_id"><span>作者工号</span><b class="ca-mono">{{ document.current.author_id }}</b></div>
+        <div v-if="document.current?.model_provider"><span>模型提供方</span><b>{{ document.current.model_provider }}</b></div>
+        <div v-if="document.current?.model_name"><span>模型名称</span><b>{{ document.current.model_name }}</b></div>
+        <div v-if="document.current?.prompt_version"><span>Prompt 版本</span><b>{{ document.current.prompt_version }}</b></div>
+        <div v-if="document.current?.generation_task_id"><span>生成任务</span><b class="ca-mono">{{ document.current.generation_task_id }}</b></div>
+        <div><span>模板</span><b class="ca-mono">{{ document.template_id || '—' }}</b></div>
+        <div v-if="document.template_version"><span>模板版本</span><b>v{{ document.template_version }}</b></div>
+        <template v-if="document.current?.signature">
+          <div><span>签署人工号</span><b class="ca-mono">{{ document.current.signature.signer_id || '—' }}</b></div>
+          <div><span>内容哈希</span><b class="ca-mono">{{ document.current.signature.content_hash || '—' }}</b></div>
+        </template>
+        <div v-for="(citation, index) in citations" :key="`tech-citation-${index}`">
+          <span>引用 {{ index + 1 }}</span>
+          <b class="ca-mono">{{ citation.field || '—' }} · {{ citation.evidence_id || '—' }}</b>
+        </div>
+      </div>
+    </details>
   </div>
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { DOCUMENT_SOURCE_LABELS, formatDateTime, labelOf } from '@/utils/caseAssistant'
+import { documentSectionLabel } from '@/utils/documentLabels'
 
-defineProps({
+const props = defineProps({
   document: { type: Object, required: true },
   canEdit: { type: Boolean, default: false },
   canSubmit: { type: Boolean, default: false },
@@ -102,6 +121,11 @@ defineProps({
 })
 
 const emit = defineEmits(['submit', 'sign', 'revision', 'generate'])
+
+const citations = computed(() => {
+  const list = props.document?.current?.citations
+  return Array.isArray(list) ? list : []
+})
 </script>
 
 <style scoped>
@@ -112,4 +136,7 @@ const emit = defineEmits(['submit', 'sign', 'revision', 'generate'])
 .side-info span { color: #68716b; }
 .side-info b { color: #242724; font-weight: 400; word-break: break-word; }
 .citation-item { margin-bottom: 8px; padding: 6px 8px; border-left: 2px solid #cbd3ce; background: #fafcfa; }
+.ca-tech-details { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e1e7e2; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #35553d; font-size: 12px; cursor: pointer; }
+.ca-tech-details .tech-info { margin-top: 8px; }
 </style>
