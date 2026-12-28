@@ -38,7 +38,7 @@ export const signVisit = (id, data, requestId) =>
   gateway(visitPath(id) + '/sign', { method: 'POST', data, requestId })
 
 export async function findDrugs(names) {
-  const result = await gateway('/doctor/drugs/specs?names=' + encodeURIComponent(names.join(',')))
+  const result = await gateway('/doctor/drugs/specs?match=fuzzy&names=' + encodeURIComponent(names.join(',')))
   return result.drugs || []
 }
 
