@@ -469,8 +469,6 @@ describe('M12 入院/出院冲突恢复', () => {
       beds: [{ bed_id: 'BED_1', ward_id: 'WARD_1', room_no: 'A', bed_no: '01', status: 'AVAILABLE', allowed_gender: 'ANY', version: 1 }]
     })
     api.getEncounter.mockResolvedValue({ encounter: encounterData })
-    api.admitEncounter.mockResolvedValue({ encounter: { encounter_no: 'ENC_NEW' } })
-    api.dischargeEncounter.mockResolvedValue({ encounter: { ...encounterData, status: 'DISCHARGED', version: 2 } })
     api.listCases.mockResolvedValue({ cases: [] })
   })
 
@@ -480,98 +478,116 @@ describe('M12 入院/出院冲突恢复', () => {
     expect(message).toContain('床位')
   })
 
-  it('CaseDetail 存在在院周期时阻止重复办理入院并给出明确提示', async () => {
+  it('CaseDetail 存在在院周期时阻止重复办理入院；无在院周期时跳转预入院登记', async () => {
     api.listEncounters.mockResolvedValue({ encounters: [{ ...encounterData, status: 'IN_HOSPITAL' }] })
-    const wrapper = mountCaseDetail()
+    const activeWrapper = mountCaseDetail()
     await flushPromises()
-    expect(wrapper.text()).toContain('当前存在在院/有效住院周期')
+    expect(activeWrapper.text()).toContain('当前存在在院/有效住院周期')
 
-    await findButton(wrapper, '办理入院').trigger('click')
+    await findButton(activeWrapper, '办理入院').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('不能重复办理入院')
-    expect(wrapper.text()).toContain('确认入院')
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalled()
 
-    await findButton(wrapper, '确认入院').trigger('click')
+    api.listEncounters.mockResolvedValue({ encounters: [] })
+    const idleWrapper = mountCaseDetail()
     await flushPromises()
-    expect(api.admitEncounter).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('不能重复办理入院')
+    await findButton(idleWrapper, '办理入院').trigger('click')
+    await flushPromises()
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'CaseAssistantAdmissions',
+      query: { case_no: 'CASE_1', patient_id: 'P10001' }
+    })
   })
 
-  it('CaseDetail 入院返回 40901 冲突时刷新住院周期与床位，并阻止原地重复提交', async () => {
-    let active = false
-    const activeEncounter = { ...encounterData, encounter_no: 'ENC_ACTIVE', status: 'IN_HOSPITAL' }
-    api.listEncounters.mockImplementation(async () => ({ encounters: active ? [activeEncounter] : [] }))
-    api.admitEncounter.mockImplementation(async () => {
-      active = true
-      throw Object.assign(new Error('bed or active encounter conflict'), {
-        code: 40901,
-        rawMessage: 'bed or active encounter conflict'
+  it('CaseDetail 并发冲突后点击“刷新最新病案”重新请求病案并更新版本、清除冲突提示', async () => {
+    api.getCase
+      .mockResolvedValueOnce({ inpatient_case: { ...baseCase, version: 1 } })
+      .mockResolvedValueOnce({
+        inpatient_case: {
+          ...baseCase,
+          version: 2,
+          profile: { ...baseCase.profile, contact: '222' }
+        }
       })
+    api.updateCase.mockRejectedValueOnce(Object.assign(new Error('病案版本已变化'), { code: 40901 }))
+    const wrapper = mountWithElement(CaseDetail, {
+      props: { caseNo: 'CASE_1' },
+      stubs: {
+        CaseProfilePanel: true,
+        CaseImportPanel: true,
+        WardBedDialog: true,
+        CaPager: true
+      }
     })
-
-    const wrapper = mountCaseDetail()
     await flushPromises()
-    await findButton(wrapper, '办理入院').trigger('click')
-    await flushPromises()
+    expect(wrapper.text()).toContain('当前版本 v1')
 
-    const selects = wrapper.findAll('.test-dialog select')
-    await selects[0].setValue('WARD_1')
+    await findButton(wrapper, '编辑病案资料').trigger('click')
     await flushPromises()
-    await wrapper.findAll('.test-dialog select')[1].setValue('BED_1')
-    const inputs = wrapper.findAll('.test-dialog input.test-input')
-    const chiefComplaint = inputs.find((input) => input.attributes('placeholder') === '例如 发热 2 天')
-    const diagnosis = inputs.find((input) => input.attributes('placeholder') === '例如 发热待查')
-    await chiefComplaint.setValue('发热 2 天')
-    await diagnosis.setValue('发热待查')
-
-    const bedsCallsBefore = api.listBeds.mock.calls.length
-    await findButton(wrapper, '确认入院').trigger('click')
+    const dialog = wrapper.find('.el-dialog')
+    const nameItem = dialog.findAll('.el-form-item').find((item) => {
+      const label = item.find('.el-form-item__label')
+      return label.exists() && label.text().trim() === '姓名'
+    })
+    await nameItem.find('input').setValue('张明改')
+    await findButton(wrapper, '保存病案资料').trigger('click')
     await flushPromises()
 
-    expect(api.admitEncounter).toHaveBeenCalledTimes(1)
-    expect(api.listBeds.mock.calls.length).toBeGreaterThan(bedsCallsBefore)
-    expect(wrapper.text()).toContain('已刷新住院周期与床位')
-    expect(wrapper.text()).toContain('不能重复办理入院')
+    expect(wrapper.text()).toContain('病案版本已变化')
+    expect(findButton(wrapper, '刷新最新病案')).toBeTruthy()
+    expect(api.getCase).toHaveBeenCalledTimes(1)
 
-    await findButton(wrapper, '确认入院').trigger('click')
+    await findButton(wrapper, '刷新最新病案').trigger('click')
     await flushPromises()
-    expect(api.admitEncounter).toHaveBeenCalledTimes(1)
+
+    expect(api.getCase).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('当前版本 v2')
+    expect(wrapper.text()).toContain('已加载最新病案版本 v2')
+    expect(wrapper.text()).not.toContain('你的输入已保留，没有覆盖任何数据')
+    wrapper.unmount()
   })
 
-  it('EncounterWorkspace 出院遇 40901 不关闭弹窗、保留原因并刷新最新状态', async () => {
-    const updatedEncounter = { ...encounterData, version: 2, updated_at_ms: 1700000001000 }
-    api.getEncounter
-      .mockResolvedValueOnce({ encounter: encounterData })
-      .mockResolvedValueOnce({ encounter: updatedEncounter })
-    api.dischargeEncounter
-      .mockRejectedValueOnce(Object.assign(new Error('encounter version conflict'), { code: 40901 }))
-      .mockResolvedValueOnce({ encounter: { ...updatedEncounter, status: 'DISCHARGED', version: 3 } })
-
-    const wrapper = mountEncounterWorkspace()
-    await flushPromises()
-    await findButton(wrapper, '办理出院').trigger('click')
-    await flushPromises()
-    const reasonInput = wrapper.find('.test-dialog input.test-input')
-    await reasonInput.setValue('患者病情稳定，准予出院')
-
-    await findButton(wrapper, '确认出院').trigger('click')
-    await flushPromises()
-
-    expect(api.dischargeEncounter).toHaveBeenCalledTimes(1)
-    expect(api.getEncounter).toHaveBeenCalledTimes(2)
-    expect(wrapper.find('.test-dialog').exists()).toBe(true)
-    expect(wrapper.find('.test-dialog input.test-input').element.value).toBe('患者病情稳定，准予出院')
-    expect(wrapper.text()).toContain('已刷新最新状态')
-    expect(wrapper.text()).toContain('你的输入已保留')
-
-    await findButton(wrapper, '确认出院').trigger('click')
-    await flushPromises()
-    expect(api.dischargeEncounter).toHaveBeenCalledTimes(2)
-    expect(api.dischargeEncounter.mock.calls[1][1]).toMatchObject({
-      reason: '患者病情稳定，准予出院',
-      expected_version: 2
+  it('CaseDetail 办理入院前按有效状态补查分页外住院周期，发现有效周期时阻止跳转', async () => {
+    api.listEncounters.mockImplementation(async (params = {}) => {
+      if (params.status === 'IN_HOSPITAL') {
+        return { encounters: [{ ...encounterData, status: 'IN_HOSPITAL' }] }
+      }
+      return { encounters: [] }
     })
-    expect(wrapper.find('.test-dialog').exists()).toBe(false)
+    const wrapper = mountCaseDetail()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('当前存在在院/有效住院周期')
+
+    await findButton(wrapper, '办理入院').trigger('click')
+    await flushPromises()
+    expect(api.listEncounters).toHaveBeenCalledWith(
+      expect.objectContaining({ case_no: 'CASE_1', status: 'IN_HOSPITAL' })
+    )
+    expect(mockRouter.push).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith(expect.stringContaining('在院/有效住院周期'))
+    wrapper.unmount()
+  })
+
+  it('终末状态（死亡/转院/自动离院）也视为已关闭住院周期', async () => {
+    for (const status of ['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']) {
+      api.getEncounter.mockResolvedValue({ encounter: { ...encounterData, status } })
+      const wrapper = mountEncounterWorkspace()
+      await flushPromises()
+      const buttons = wrapper.findAll('button')
+      const edit = buttons.find((item) => item.text().trim() === '编辑住院信息')
+      const transfer = buttons.find((item) => item.text().trim() === '转床')
+      const discharge = buttons.find((item) => item.text().trim() === '办理出院')
+      expect(edit.attributes('disabled')).toBeDefined()
+      expect(transfer.attributes('disabled')).toBeDefined()
+      expect(discharge.attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).toContain({
+        DECEASED: '已死亡',
+        TRANSFERRED: '已转院',
+        LEFT_AGAINST_ADVICE: '自动离院'
+      }[status])
+      wrapper.unmount()
+    }
   })
 
   it('EncounterWorkspace 加载住院周期时旧响应不会覆盖新住院状态', async () => {

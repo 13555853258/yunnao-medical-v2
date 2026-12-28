@@ -164,11 +164,13 @@ import {
   prettyJsonText,
   shortHash
 } from '@/utils/caseAssistant'
+import { useCaseAssistantStore } from '@/stores/caseAssistant'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
 })
 const emit = defineEmits(['status-changed'])
+const store = useCaseAssistantStore()
 
 const archive = ref(null)
 const archiveLoading = ref(false)
@@ -187,6 +189,77 @@ const downloadingId = ref('')
 const timers = new Map()
 const attempts = new Map()
 let disposed = false
+
+const EXPORT_PERSIST_FIELDS = [
+  'task_id', 'archive_id', 'export_kind', 'status', 'error_code', 'file_name',
+  'content_type', 'content_size', 'content_hash', 'created_at_ms', 'completed_at_ms'
+]
+
+function exportStorageKey() {
+  if (!store.doctorId || !props.encounter?.encounter_no) return ''
+  return `case_assistant_export_tasks_v1:${store.doctorId}:${props.encounter.encounter_no}`
+}
+
+function persistExportTasks() {
+  const key = exportStorageKey()
+  if (!key) return
+  try {
+    const items = exportTasks.value
+      .filter((task) => task?.task_id)
+      .map((task) => {
+        const item = {}
+        EXPORT_PERSIST_FIELDS.forEach((field) => {
+          if (task[field] !== undefined && task[field] !== null) item[field] = task[field]
+        })
+        return item
+      })
+    if (items.length) localStorage.setItem(key, JSON.stringify(items))
+    else localStorage.removeItem(key)
+  } catch {
+    // 本地存储不可用时仅保留当前会话任务
+  }
+}
+
+function restoreExportTasks() {
+  const key = exportStorageKey()
+  if (!key) return []
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item) => item && typeof item.task_id === 'string' && item.task_id)
+  } catch {
+    return []
+  }
+}
+
+function resumePersistedPolls() {
+  for (const task of exportTasks.value) {
+    if (['PENDING', 'PROCESSING'].includes(task.status)) {
+      attempts.set(task.task_id, 0)
+      scheduleExportPoll(task.task_id)
+    }
+  }
+}
+
+function stopAllExportPolling() {
+  timers.forEach((timer) => clearTimeout(timer))
+  timers.clear()
+  attempts.clear()
+}
+
+let identityEpoch = 0
+
+function restoreExportTasksForDoctor() {
+  identityEpoch += 1
+  stopAllExportPolling()
+  exportTasks.value = []
+  if (!store.doctorId) return
+  exportTasks.value = restoreExportTasks()
+  if (exportTasks.value.length === 0) persistExportTasks()
+  resumePersistedPolls()
+}
 
 function formatSize(size) {
   const num = Number(size)
@@ -229,6 +302,7 @@ function updateExportTask(task) {
   } else {
     exportTasks.value = [task, ...exportTasks.value]
   }
+  persistExportTasks()
 }
 
 function stopExportPoll(taskId) {
@@ -246,11 +320,12 @@ function scheduleExportPoll(taskId) {
     return
   }
   attempts.set(taskId, count + 1)
+  const epoch = identityEpoch
   const timer = setTimeout(async () => {
     timers.delete(taskId)
     try {
       const data = await getExportTask(taskId)
-      if (disposed) return
+      if (disposed || epoch !== identityEpoch) return
       const task = data?.task
       updateExportTask(task)
       if (task && ['PENDING', 'PROCESSING'].includes(task.status)) {
@@ -259,7 +334,7 @@ function scheduleExportPoll(taskId) {
         stopExportPoll(taskId)
       }
     } catch (failure) {
-      if (disposed) return
+      if (disposed || epoch !== identityEpoch) return
       stopExportPoll(taskId)
       ElMessage.error(failure?.message || '查询导出任务失败')
     }
@@ -268,9 +343,10 @@ function scheduleExportPoll(taskId) {
 }
 
 async function refreshExport(taskId) {
+  const epoch = identityEpoch
   try {
     const data = await getExportTask(taskId)
-    if (disposed) return
+    if (disposed || epoch !== identityEpoch) return
     updateExportTask(data?.task)
     if (data?.task && ['PENDING', 'PROCESSING'].includes(data.task.status)) {
       attempts.set(taskId, 0)
@@ -279,7 +355,7 @@ async function refreshExport(taskId) {
       stopExportPoll(taskId)
     }
   } catch (failure) {
-    if (disposed) return
+    if (disposed || epoch !== identityEpoch) return
     ElMessage.error(failure?.message || '刷新导出任务失败')
   }
 }
@@ -288,11 +364,13 @@ async function createExport() {
   if (exportCreating.value || !archive.value) return
   exportCreating.value = true
   exportError.value = ''
+  const epoch = identityEpoch
   try {
     const data = await createExportTask({
       archive_id: archive.value.archive_id,
       export_kind: exportKind.value
     })
+    if (disposed || epoch !== identityEpoch) return
     const task = data?.task
     if (!task?.task_id) throw new Error('服务端未返回导出任务编号')
     updateExportTask(task)
@@ -375,26 +453,33 @@ watch(
   () => props.encounter?.encounter_no,
   () => {
     archiveSeq += 1
-    timers.forEach((timer) => clearTimeout(timer))
-    timers.clear()
-    attempts.clear()
     archive.value = null
     archiveError.value = ''
     archiveFormError.value = ''
     archiveDialogVisible.value = false
-    exportTasks.value = []
     exportError.value = ''
     exportCreating.value = false
     downloadingId.value = ''
+    restoreExportTasksForDoctor()
     loadArchive()
   }
 )
 
-onMounted(loadArchive)
+watch(
+  () => store.doctorId,
+  () => {
+    restoreExportTasksForDoctor()
+  }
+)
+
+onMounted(() => {
+  restoreExportTasksForDoctor()
+  loadArchive()
+})
 onBeforeUnmount(() => {
   disposed = true
-  timers.forEach((timer) => clearTimeout(timer))
-  timers.clear()
+  identityEpoch += 1
+  stopAllExportPolling()
 })
 </script>
 

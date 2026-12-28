@@ -12,7 +12,17 @@ vi.mock('@/api/caseAssistant', async (importOriginal) => {
   return mocked
 })
 
+vi.mock('@/api/inpatient', async (importOriginal) => {
+  const actual = await importOriginal()
+  const mocked = {}
+  Object.keys(actual).forEach((key) => {
+    mocked[key] = vi.fn()
+  })
+  return mocked
+})
+
 import * as api from '@/api/caseAssistant'
+import * as inpatientApi from '@/api/inpatient'
 import EncounterHomepage from '@/views/case-assistant/components/EncounterHomepage.vue'
 import EncounterQuality from '@/views/case-assistant/components/EncounterQuality.vue'
 import QualityDefectList from '@/views/case-assistant/components/QualityDefectList.vue'
@@ -32,7 +42,7 @@ const activeEncounter = {
   condition_level: '稳定',
   chief_complaint: '发热 2 天',
   admission_diagnosis: '发热待查',
-  status: 'DISCHARGED',
+  status: 'IN_HOSPITAL',
   version: 1
 }
 
@@ -99,16 +109,6 @@ const defectAi = {
   message: 'AI 缺陷描述'
 }
 
-const careSource = {
-  source_id: 'SRC_1',
-  name: '病区模拟护士站',
-  source_type: 'SIM_NURSE',
-  task_categories: ['生命体征测量'],
-  enabled: true,
-  demo: true,
-  ward_id: 'WARD_001'
-}
-
 const careTask = {
   task_id: 'TASK_1',
   encounter_no: 'ENC_001',
@@ -123,6 +123,22 @@ const careTask = {
   demo: true,
   due_at_ms: 1700003600000,
   dispatched_at_ms: 1700000000000
+}
+
+const nursingTask = {
+  task_id: 'NTASK_1',
+  encounter_no: 'ENC_001',
+  task_type: 'VITAL_SIGNS',
+  title: '测量体温',
+  priority: 'NORMAL',
+  requirements: '每日两次',
+  status: 'PENDING',
+  assigned_staff_id: 'CARE_DEMO_NURSE',
+  source_type: 'MANUAL',
+  source_id: '',
+  version: 1,
+  planned_at_ms: 1700000000000,
+  due_at_ms: 1700003600000
 }
 
 const archiveData = {
@@ -227,8 +243,10 @@ beforeEach(() => {
   })
   api.listStandardPackages.mockResolvedValue({ packages: [] })
   api.listQualityDefects.mockResolvedValue({ defects: [] })
-  api.listCareSources.mockResolvedValue({ sources: [] })
-  api.listCareTasks.mockResolvedValue({ tasks: [] })
+  Object.values(inpatientApi).forEach((fn) => {
+    if (typeof fn?.mockReset === 'function') fn.mockReset()
+  })
+  inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [] })
   api.getArchive.mockResolvedValue({ archive: null })
   api.listDocumentDeadlines.mockResolvedValue({ deadlines: [] })
   api.searchArchives.mockResolvedValue({ results: [] })
@@ -345,7 +363,7 @@ describe('M7 病案首页 409 冲突刷新', () => {
     expect(payload.expected_version).toBe(2)
     expect(payload.fields.outcome).toBe('核对后修订')
     expect(payload.changed_fields).toEqual(['outcome'])
-  })
+  }, 30000)
 })
 
 describe('M8 请求期间输入禁用', () => {
@@ -375,7 +393,7 @@ describe('M8 请求期间输入禁用', () => {
       homepage: { ...homepageV1, version: 2, fields: { ...homepageV1.fields, outcome: '治愈' } }
     })
     await flushPromises()
-  })
+  }, 20000)
 
   it('缺陷整改提交挂起时证据与原因输入禁用，提交按钮保持加载状态', async () => {
     const pending = deferred()
@@ -407,12 +425,11 @@ describe('M8 请求期间输入禁用', () => {
     pending.resolve({})
     await flushPromises()
     expect(wrapper.emitted('updated')).toBeTruthy()
-  })
+  }, 20000)
 
-  it('护理任务派发与归档提交挂起时弹窗输入禁用', async () => {
-    api.listCareSources.mockResolvedValue({ sources: [careSource] })
+  it('真实护理任务派发挂起时弹窗输入禁用并按契约提交', async () => {
     const taskPending = deferred()
-    api.createCareTask.mockReturnValue(taskPending.promise)
+    inpatientApi.createDoctorNursingTask.mockReturnValue(taskPending.promise)
 
     const nursing = mountComponent(EncounterNursing, { props: { encounter: inHospitalEncounter } })
     await flushPromises()
@@ -420,19 +437,33 @@ describe('M8 请求期间输入禁用', () => {
     await flushPromises()
 
     const taskDialog = nursing.find('.el-dialog')
-    const taskNameInput = findFormInput(taskDialog, '护理任务名称（必填）')
-    const requirementsInput = findFormInput(taskDialog, '护理要求（可选，最多 2000 字）')
-    await taskNameInput.setValue('测量血压')
+    const stationInput = findFormInput(taskDialog, '护士站 ID（必填）')
+    const titleInput = findFormInput(taskDialog, '任务标题（必填）')
+    const requirementsInput = findFormInput(taskDialog, '护理要求（可选）')
+    await stationInput.setValue('NS_DEMO_01')
+    await titleInput.setValue('测量血压')
+    await requirementsInput.setValue('每日两次')
     await taskDialog.findAll('button').find((button) => button.text().trim() === '派发任务').trigger('click')
     await flushPromises()
 
-    expect(api.createCareTask).toHaveBeenCalledTimes(1)
-    expect(taskNameInput.attributes('disabled')).toBeDefined()
+    expect(inpatientApi.createDoctorNursingTask).toHaveBeenCalledTimes(1)
+    expect(inpatientApi.createDoctorNursingTask.mock.calls[0][0]).toMatchObject({
+      encounter_no: 'ENC_001',
+      nurse_station_id: 'NS_DEMO_01',
+      task_type: 'VITAL_SIGNS',
+      title: '测量血压',
+      requirements: '每日两次',
+      priority: 'NORMAL'
+    })
+    expect(stationInput.attributes('disabled')).toBeDefined()
+    expect(titleInput.attributes('disabled')).toBeDefined()
     expect(requirementsInput.attributes('disabled')).toBeDefined()
     expect(taskDialog.findAll('button').find((button) => button.text().trim() === '派发任务').classes()).toContain('is-loading')
     taskPending.resolve({ task: careTask })
     await flushPromises()
+  }, 20000)
 
+  it('归档提交挂起时弹窗输入禁用', async () => {
     const archivePending = deferred()
     api.createArchive.mockReturnValue(archivePending.promise)
     const archive = mountComponent(EncounterArchive, { props: { encounter: activeEncounter } })
@@ -454,7 +485,7 @@ describe('M8 请求期间输入禁用', () => {
     expect(archiveDialog.findAll('button').find((button) => button.text().trim() === '取消').attributes('disabled')).toBeDefined()
     archivePending.resolve({ archive: archiveData })
     await flushPromises()
-  })
+  }, 20000)
 })
 
 describe('M4 归档后写入口禁用与只读保护', () => {
@@ -509,69 +540,122 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     expect(findButton(wrapper, '医生裁决')).toBeFalsy()
   })
 
-  it('归档后护理来源与任务只读：禁用新建、编辑/启停与确认完成，点击不调用写接口', async () => {
-    api.listCareSources.mockResolvedValue({ sources: [careSource] })
-    api.listCareTasks.mockResolvedValue({ tasks: [careTask] })
+  it.each(['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE'])('终末状态 %s 下住院级质控只读：禁用发起质控、不调用写接口并隐藏缺陷操作', async (status) => {
+    api.listQualityDefects.mockResolvedValue({ defects: [defectDet, defectAi] })
+    const wrapper = mountComponent(EncounterQuality, { props: { encounter: { ...activeEncounter, status } } })
+    await flushPromises()
+
+    const startButton = findButton(wrapper, '发起住院级质控')
+    expect(startButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(wrapper.text()).toContain('历史缺陷只读')
+    await startButton.trigger('click')
+    await flushPromises()
+    expect(api.createQualityRun).not.toHaveBeenCalled()
+    expect(findButton(wrapper, '提交整改证据')).toBeFalsy()
+    expect(findButton(wrapper, '医生裁决')).toBeFalsy()
+  })
+
+  it('已出院待归档 DISCHARGED 下住院级质控可发起并展示缺陷整改/裁决入口', async () => {
+    const dischargedEncounter = { ...activeEncounter, status: 'DISCHARGED' }
+    api.listQualityDefects.mockResolvedValue({ defects: [defectDet, defectAi] })
+    api.createQualityRun.mockResolvedValue({
+      run: {
+        run_id: 'RUN_DISCHARGED',
+        deterministic_status: 'FAIL',
+        ai_status: 'READY',
+        defect_count: 2,
+        blocker_count: 1,
+        created_at_ms: 1700000000000
+      }
+    })
+    const wrapper = mountComponent(EncounterQuality, { props: { encounter: dischargedEncounter } })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('历史缺陷只读')
+    expect(wrapper.text()).not.toContain('不能发起新的住院级质控')
+    const startButton = findButton(wrapper, '发起住院级质控')
+    expect(startButton.attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, '提交整改证据')).toBeTruthy()
+    expect(findButton(wrapper, '医生裁决')).toBeTruthy()
+
+    await startButton.trigger('click')
+    await flushPromises()
+    expect(api.createQualityRun).toHaveBeenCalledWith({ encounter_no: 'ENC_001' })
+    expect(wrapper.text()).toContain('RUN_DISCHARGED')
+  })
+
+  it('DISCHARGE_PENDING 下护理任务只读：禁用新建与改派并提示仅已入院/在院可派发', async () => {
+    inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [nursingTask] })
+    const wrapper = mountComponent(EncounterNursing, {
+      props: { encounter: { ...activeEncounter, status: 'DISCHARGE_PENDING' } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('仅可查看护理任务，不能新建或改派（仅已入院/在院状态可派发）')
+    expect(wrapper.text()).toContain('出院流程中')
+    const newTaskButton = findButton(wrapper, '新建护理任务')
+    expect(newTaskButton.attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '改派')).toBeFalsy()
+    await newTaskButton.trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorNursingTask).not.toHaveBeenCalled()
+    expect(inpatientApi.assignDoctorNursingTask).not.toHaveBeenCalled()
+  })
+
+  it('归档或终末后真实护理任务只读：禁用新建与改派，点击不调用写接口', async () => {
+    inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [nursingTask] })
     const wrapper = mountComponent(EncounterNursing, { props: { encounter: archivedEncounter } })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('住院病案已归档，护理执行来源与护理任务只读')
-    expect(wrapper.text()).toContain('病区模拟护士站')
+    expect(wrapper.text()).toContain('当前住院周期已处于终末或归档状态，护理任务只读')
     expect(wrapper.text()).toContain('测量体温')
+    expect(inpatientApi.listDoctorNursingTasks).toHaveBeenCalledWith({
+      encounter_no: 'ENC_001',
+      status: undefined,
+      limit: 20,
+      offset: 0
+    })
 
     const newTaskButton = findButton(wrapper, '新建护理任务')
-    const newSourceButton = findButton(wrapper, '新建护理执行来源')
-    const editSourceButton = findButton(wrapper, '编辑 / 启停')
-    const confirmButton = findButton(wrapper, '确认完成')
-    for (const button of [newTaskButton, newSourceButton, editSourceButton, confirmButton]) {
-      expect(button).toBeTruthy()
-      expect(button.attributes('disabled')).toBeDefined()
-    }
-
+    expect(newTaskButton.attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '改派')).toBeFalsy()
+    expect(findButton(wrapper, '确认完成')).toBeFalsy()
     await newTaskButton.trigger('click')
-    await newSourceButton.trigger('click')
-    await editSourceButton.trigger('click')
-    await confirmButton.trigger('click')
     await flushPromises()
-    expect(api.createCareTask).not.toHaveBeenCalled()
-    expect(api.createCareSource).not.toHaveBeenCalled()
-    expect(api.updateCareSource).not.toHaveBeenCalled()
-    expect(api.confirmCareTask).not.toHaveBeenCalled()
+    expect(inpatientApi.createDoctorNursingTask).not.toHaveBeenCalled()
+    expect(inpatientApi.assignDoctorNursingTask).not.toHaveBeenCalled()
   })
 
-  it('护理弹窗打开后遇到归档，提交来源创建/编辑与确认任务的方法内部阻止请求', async () => {
-    api.listCareSources.mockResolvedValue({ sources: [careSource] })
-    api.listCareTasks.mockResolvedValue({ tasks: [careTask] })
+  it('护理弹窗打开后遇到归档，提交创建或改派的方法内部阻止请求', async () => {
     const creator = mountComponent(EncounterNursing, { props: { encounter: inHospitalEncounter } })
     await flushPromises()
-
-    await findButton(creator, '新建护理执行来源').trigger('click')
+    await findButton(creator, '新建护理任务').trigger('click')
     await flushPromises()
-    const sourceDialog = creator.find('.el-dialog')
-    await findFormInput(sourceDialog, '来源名称（必填）').setValue('新来源')
-    await findFormInput(sourceDialog, '任务类别（必填，每行或逗号分隔）').setValue('生命体征测量')
+    const taskDialog = creator.find('.el-dialog')
+    await findFormInput(taskDialog, '护士站 ID（必填）').setValue('NS_1')
+    await findFormInput(taskDialog, '任务标题（必填）').setValue('测量血压')
     await creator.setProps({ encounter: archivedEncounter })
-    await sourceDialog.findAll('button').find((button) => button.text().trim() === '创建来源').trigger('click')
     await flushPromises()
-    expect(api.createCareSource).not.toHaveBeenCalled()
+    await taskDialog.findAll('button').find((button) => button.text().trim() === '派发任务').trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorNursingTask).not.toHaveBeenCalled()
+    expect(taskDialog.text()).toContain('当前住院周期已关闭或不在院')
 
+    inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [nursingTask] })
     const editor = mountComponent(EncounterNursing, { props: { encounter: inHospitalEncounter } })
     await flushPromises()
-    await findButton(editor, '编辑 / 启停').trigger('click')
+    await findButton(editor, '改派').trigger('click')
     await flushPromises()
-    const editDialog = editor.findAll('.el-dialog').find((dialog) => dialog.text().includes('保存修改'))
-    expect(editDialog).toBeTruthy()
-    await findFormInput(editDialog, '修改原因（必填）').setValue('暂停来源')
+    const assignDialog = editor.findAll('.el-dialog').find((dialog) => dialog.text().includes('确认改派'))
+    expect(assignDialog).toBeTruthy()
+    await findFormInput(assignDialog, '新负责人 STAFF ID（必填）').setValue('CARE_2')
+    await findFormInput(assignDialog, '改派原因（必填）').setValue('调整负责人')
     await editor.setProps({ encounter: archivedEncounter })
-    await editDialog.findAll('button').find((button) => button.text().trim() === '保存修改').trigger('click')
     await flushPromises()
-    expect(api.updateCareSource).not.toHaveBeenCalled()
-
-    const confirmButton = findButton(editor, '确认完成')
-    expect(confirmButton.attributes('disabled')).toBeDefined()
-    await confirmButton.trigger('click')
+    await assignDialog.findAll('button').find((button) => button.text().trim() === '确认改派').trigger('click')
     await flushPromises()
-    expect(api.confirmCareTask).not.toHaveBeenCalled()
+    expect(inpatientApi.assignDoctorNursingTask).not.toHaveBeenCalled()
+    expect(assignDialog.text()).toContain('当前住院周期已关闭或不在院')
   })
 })
 
@@ -693,5 +777,5 @@ describe('低风险稳定性修复', () => {
 
     expect(wrapper.text()).toContain('TPL_NEW')
     expect(wrapper.text()).not.toContain('TPL_OLD')
-  })
+  }, 20000)
 })

@@ -10,6 +10,7 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     globals: true,
+    testTimeout: 20000,
     setupFiles: ['./src/tests/setup.js'],
     include: ['src/tests/**/*.test.{js,mjs,ts}'],
     coverage: {

@@ -31,7 +31,7 @@
           <el-button :loading="loading" @click="loadEncounter">刷新</el-button>
           <el-button plain :disabled="isClosed" @click="openEditDialog">编辑住院信息</el-button>
           <el-button plain :disabled="isClosed" @click="openTransferDialog">转床</el-button>
-          <el-button type="primary" plain :disabled="isClosed" @click="openDischargeDialog">办理出院</el-button>
+          <el-button type="primary" plain :disabled="isClosed" :title="dischargeTitle" @click="openDischargeDialog">办理出院</el-button>
         </div>
       </div>
 
@@ -68,7 +68,7 @@
           </div>
           <div class="ca-kv">
             <span class="ca-kv-label">护理级别</span>
-            <div class="ca-kv-value">{{ encounter.nursing_level || '—' }}</div>
+            <div class="ca-kv-value">{{ labelOf(NURSING_LEVEL_LABELS, encounter.nursing_level) }}</div>
           </div>
           <div class="ca-kv">
             <span class="ca-kv-label">病情等级</span>
@@ -98,6 +98,9 @@
           <el-tab-pane label="医疗文书" name="documents" lazy>
             <EncounterDocuments :key="encounter.encounter_no" :encounter="encounter" />
           </el-tab-pane>
+          <el-tab-pane label="住院临床" name="clinical" lazy>
+            <EncounterClinical :key="`clinical-${encounter.encounter_no}`" :encounter="encounter" @refresh-encounter="loadEncounter" />
+          </el-tab-pane>
           <el-tab-pane label="文书时限" name="deadlines" lazy>
             <EncounterDeadlines :key="encounter.encounter_no" :encounter="encounter" />
           </el-tab-pane>
@@ -121,7 +124,9 @@
 
       <!-- 编辑住院信息 -->
       <el-dialog v-model="editVisible" title="编辑住院信息" width="640px" :close-on-click-modal="false">
-        <div class="ca-dialog-tip">保存会按版本更新住院周期；医护分工、护理级别和病情变化必须填写原因。</div>
+        <div class="ca-dialog-tip">
+          保存会按版本更新住院周期；医护分工和病情变化必须填写原因。护理等级变更必须使用版本化护理等级流程，请前往「住院临床 → 护理等级 / 交接 / 终末」页签处理。
+        </div>
         <div v-if="editConflict" class="ca-dialog-warn" role="alert">
           住院信息已被其他操作更新，已刷新最新住院信息。为避免覆盖他人修改，请关闭本窗口后重新打开并核对最新信息。
         </div>
@@ -131,10 +136,11 @@
             <el-form-item label="责任护理资源（可选）">
               <el-input v-model="editForm.responsible_nursing_resource" maxlength="128" />
             </el-form-item>
-            <el-form-item label="护理级别（必填）" required>
-              <el-select v-model="editForm.nursing_level" filterable allow-create default-first-option style="width: 100%">
-                <el-option v-for="item in NURSING_LEVEL_OPTIONS" :key="item" :label="item" :value="item" />
-              </el-select>
+            <el-form-item label="护理级别（只读）">
+              <div class="ca-kv-value">{{ labelOf(NURSING_LEVEL_LABELS, encounter?.nursing_level) }}</div>
+              <div class="ca-meta" style="margin-top: 4px">
+                护理等级变更请前往「住院临床 → 护理等级 / 交接 / 终末」页签，通过版本化流程切换。
+              </div>
             </el-form-item>
             <el-form-item label="病情等级（必填）" required>
               <el-select v-model="editForm.condition_level" filterable allow-create default-first-option style="width: 100%">
@@ -148,7 +154,7 @@
               <el-input v-model="editForm.admission_diagnosis" maxlength="500" />
             </el-form-item>
             <el-form-item label="修改原因（必填）" required class="enc-grid-full">
-              <el-input v-model="editForm.reason" maxlength="500" placeholder="例如 患者病情变化，调整为一级护理" />
+              <el-input v-model="editForm.reason" maxlength="500" placeholder="例如 患者病情变化，更新主诉与入院诊断" />
             </el-form-item>
           </div>
         </el-form>
@@ -197,34 +203,14 @@
         </template>
       </el-dialog>
 
-      <!-- 出院 -->
-      <el-dialog v-model="dischargeVisible" title="办理出院" width="520px" :close-on-click-modal="false">
-        <div class="ca-dialog-tip">
-          出院会释放当前床位并更新住院状态为“已出院（待归档）”。出院后请继续完成必需文书签署、病案首页确认、质控和归档。
-        </div>
-        <div v-if="dischargeConflict" class="ca-dialog-warn" role="alert">
-          住院信息已被其他操作更新，已刷新最新住院状态。你的输入已保留，未提交；请核对最新状态后再次确认办理出院。
-        </div>
-        <div v-if="dischargeError" class="ca-dialog-error" role="alert">{{ dischargeError }}</div>
-        <el-form class="ca-dialog-form" label-position="top">
-          <el-form-item label="出院生效时间（可选，默认服务器时间）">
-            <el-date-picker v-model="dischargeForm.effective_discharged_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="discharging" />
-          </el-form-item>
-          <el-form-item label="出院原因（必填）" required>
-            <el-input v-model="dischargeForm.reason" maxlength="500" placeholder="例如 患者病情稳定，准予出院" :disabled="discharging" />
-          </el-form-item>
-        </el-form>
-        <template #footer>
-          <el-button :disabled="discharging" @click="dischargeVisible = false">取消</el-button>
-          <el-button
-            type="primary"
-            :loading="discharging"
-            :disabled="discharging || (dischargeConflict && isClosed)"
-            @click="submitDischarge"
-          >确认出院</el-button>
-        </template>
-      </el-dialog>
     </template>
+
+    <EncounterDischargeDialog
+      v-model="dischargeVisible"
+      :encounter="encounter"
+      @discharged="handleDischarged"
+      @refresh-encounter="loadEncounter"
+    />
   </div>
 </template>
 
@@ -235,20 +221,23 @@ import { ElMessage } from 'element-plus'
 import { getEncounter, listBeds, listWards } from '@/api/caseAssistant'
 import {
   CONDITION_LEVEL_OPTIONS,
+  CLOSED_ENCOUNTER_STATUSES,
   ENCOUNTER_STATUS_LABELS,
   ENCOUNTER_STATUS_TONES,
   GENDER_LABELS_MAP,
-  NURSING_LEVEL_OPTIONS,
+  NURSING_LEVEL_LABELS,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
 import EncounterDocuments from './components/EncounterDocuments.vue'
+import EncounterClinical from './components/EncounterClinical.vue'
 import EncounterDeadlines from './components/EncounterDeadlines.vue'
 import EncounterQuality from './components/EncounterQuality.vue'
 import EncounterHomepage from './components/EncounterHomepage.vue'
 import EncounterNursing from './components/EncounterNursing.vue'
 import EncounterArchive from './components/EncounterArchive.vue'
 import EncounterTimeline from './components/EncounterTimeline.vue'
+import EncounterDischargeDialog from './components/EncounterDischargeDialog.vue'
 import { useEncounterActions } from './useEncounterActions'
 
 const props = defineProps({
@@ -258,7 +247,7 @@ const props = defineProps({
 const route = useRoute()
 const router = useRouter()
 
-const TABS = ['documents', 'deadlines', 'quality', 'homepage', 'nursing', 'archive', 'timeline']
+const TABS = ['documents', 'clinical', 'deadlines', 'quality', 'homepage', 'nursing', 'archive', 'timeline']
 const activeTab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'documents')
 
 watch(
@@ -275,7 +264,9 @@ const fatalError = ref('')
 const facility = reactive({ wards: {}, beds: {} })
 
 const isArchived = computed(() => encounter.value?.status === 'ARCHIVED')
-const isClosed = computed(() => ['DISCHARGED', 'ARCHIVED'].includes(encounter.value?.status))
+const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(encounter.value?.status))
+const dischargeTitle = computed(() => (encounter.value?.status === 'ARCHIVED' ? '住院病案已归档' : ''))
+const dischargeVisible = ref(false)
 
 function onTabChange(name) {
   router.replace({ query: { ...route.query, tab: name } })
@@ -347,24 +338,36 @@ const {
   openTransferDialog,
   loadTransferBeds,
   reloadTransfer,
-  submitTransfer,
-  dischargeVisible,
-  discharging,
-  dischargeConflict,
-  dischargeError,
-  dischargeForm,
-  openDischargeDialog,
-  submitDischarge
+  submitTransfer
 } = useEncounterActions({
-  route,
-  router,
   encounter,
-  activeTab,
   isArchived,
   isClosed,
   loadEncounter,
   loadFacility
 })
+
+function openDischargeDialog() {
+  if (!encounter.value) return
+  if (isClosed.value) {
+    ElMessage.warning(
+      encounter.value.status === 'ARCHIVED'
+        ? '住院病案已归档，不能办理出院'
+        : '该住院周期已处于终末状态，不能重复办理出院'
+    )
+    return
+  }
+  dischargeVisible.value = true
+}
+
+async function handleDischarged() {
+  await loadEncounter()
+  if (isClosed.value) {
+    activeTab.value = 'archive'
+    router.replace({ query: { ...route.query, tab: 'archive' } })
+  }
+  await loadFacility()
+}
 
 watch(
   () => props.encounterNo,

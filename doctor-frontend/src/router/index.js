@@ -11,6 +11,12 @@ const caseAssistantChildren = [
     meta: { title: '住院病案' }
   },
   {
+    path: 'admissions',
+    name: 'CaseAssistantAdmissions',
+    component: () => import('../views/case-assistant/PreAdmissionView.vue'),
+    meta: { title: '预入院与床位' }
+  },
+  {
     path: 'cases/:caseNo',
     name: 'CaseAssistantCaseDetail',
     component: () => import('../views/case-assistant/CaseDetail.vue'),
@@ -30,6 +36,18 @@ const caseAssistantChildren = [
     component: () => import('../views/case-assistant/DocumentWorkspace.vue'),
     props: true,
     meta: { title: '医疗文书' }
+  },
+  {
+    path: 'agent-tasks',
+    name: 'CaseAssistantAgentTasks',
+    component: () => import('../views/case-assistant/AssistantTasksView.vue'),
+    meta: { title: '病历助手智能体' }
+  },
+  {
+    path: 'notifications',
+    name: 'CaseAssistantNotifications',
+    component: () => import('../views/case-assistant/DoctorNotificationsView.vue'),
+    meta: { title: '医生通知' }
   },
   {
     path: 'archives',

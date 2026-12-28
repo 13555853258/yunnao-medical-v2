@@ -1,17 +1,20 @@
 <template>
   <div>
     <div class="ca-toolbar">
-      <el-button type="primary" :loading="creating" :disabled="isArchived" @click="startEncounterQuality">发起住院级质控</el-button>
+      <el-button type="primary" :loading="creating" :disabled="isReadOnly" @click="startEncounterQuality">发起住院级质控</el-button>
       <el-button :loading="defectsLoading" @click="loadDefects">刷新缺陷</el-button>
       <span class="ca-toolbar-label">缺陷状态</span>
-      <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 200px" @change="loadDefects">
+      <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 200px" @change="searchDefects">
         <el-option v-for="(label, value) in DEFECT_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
       <span class="ca-meta">住院级质控省略文书 ID，检查出院完整性、时限、签署与病案首页规则；当前版本质控需在文书页发起。</span>
     </div>
-    <div v-if="isArchived" class="ca-warn">住院病案已归档，不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。</div>
+    <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}</div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
+    <div class="ca-meta" style="margin-top: 8px">
+      质控运行编号与状态按当前医生和住院周期保存在本机，刷新页面后自动恢复；文书正文不会被保存。
+    </div>
     <div v-if="runs.length > 0" class="ca-section-title">本次会话发起的质控运行</div>
     <div v-for="run in runs" :key="run.run_id" class="run-card">
       <div class="run-head">
@@ -50,16 +53,20 @@
 
     <div class="ca-section-title">质控缺陷{{ statusFilter ? `（${labelOf(DEFECT_STATUS_LABELS, statusFilter)}）` : '' }}</div>
     <div v-if="defectsLoading" class="ca-empty">正在加载缺陷…</div>
-    <QualityDefectList v-else :defects="defects" :archived="isArchived" @updated="loadDefects" />
+    <QualityDefectList v-else :defects="defects" :archived="isReadOnly" @updated="loadDefects" />
 
-    <div v-if="!defectsLoading && defects.length >= limit" class="ca-pager">
-      <span>当前显示前 {{ limit }} 条缺陷；如数量更多请按状态筛选。</span>
-    </div>
+    <CaPager
+      v-model:page="defectsPage"
+      v-model:limit="defectsLimit"
+      :count="defects.length"
+      :loading="defectsLoading"
+      may-have-more
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   createQualityRun,
@@ -70,24 +77,36 @@ import {
   AI_STATUS_LABELS,
   AI_STATUS_TONES,
   DEFECT_STATUS_LABELS,
+  ENCOUNTER_STATUS_LABELS,
   QUALITY_DETERMINISTIC_LABELS,
+  TERMINAL_ENCOUNTER_STATUSES,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
 import QualityDefectList from './QualityDefectList.vue'
+import CaPager from './CaPager.vue'
+import { useCaseAssistantStore } from '@/stores/caseAssistant'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
 })
 
+const store = useCaseAssistantStore()
 const runs = ref([])
 const creating = ref(false)
 const defects = ref([])
 const defectsLoading = ref(false)
 const error = ref('')
-const isArchived = computed(() => props.encounter?.status === 'ARCHIVED')
+// DISCHARGED 仍需完成住院级质控与缺陷整改后才能归档，只有归档或终末状态（死亡/转院/自动离院）只读。
+const isReadOnly = computed(() =>
+  props.encounter?.status === 'ARCHIVED' || TERMINAL_ENCOUNTER_STATUSES.includes(props.encounter?.status)
+)
+const readOnlyMessage = computed(() => props.encounter?.status === 'ARCHIVED'
+  ? '住院病案已归档，不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。'
+  : `住院周期已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。`)
 const statusFilter = ref('')
-const limit = 100
+const defectsPage = ref(1)
+const defectsLimit = ref(20)
 const pollingIds = ref(new Set())
 const timers = new Map()
 const pollAttempts = new Map()
@@ -104,6 +123,52 @@ function updateRun(run) {
   } else {
     runs.value = [run, ...runs.value]
   }
+  persistRuns()
+}
+
+const PERSISTED_RUN_FIELDS = [
+  'run_id', 'encounter_no', 'document_id', 'document_version', 'ai_task_id',
+  'deterministic_status', 'ai_status', 'blocker_count', 'defect_count',
+  'created_at_ms', 'completed_at_ms'
+]
+
+function storageKey() {
+  if (!store.doctorId || !props.encounter?.encounter_no) return ''
+  return `case_assistant_quality_runs_v1:${store.doctorId}:${props.encounter.encounter_no}`
+}
+
+function persistRuns() {
+  const key = storageKey()
+  if (!key) return
+  try {
+    const items = runs.value
+      .filter((run) => run?.run_id)
+      .map((run) => {
+        const item = {}
+        PERSISTED_RUN_FIELDS.forEach((field) => {
+          if (run[field] !== undefined && run[field] !== null) item[field] = run[field]
+        })
+        return item
+      })
+    if (items.length) localStorage.setItem(key, JSON.stringify(items))
+    else localStorage.removeItem(key)
+  } catch {
+    // 本地存储不可用时仍可在当前会话查看
+  }
+}
+
+function restoreRuns() {
+  const key = storageKey()
+  if (!key) return []
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item) => item && typeof item.run_id === 'string' && item.run_id)
+  } catch {
+    return []
+  }
 }
 
 function stopPolling(runId) {
@@ -113,6 +178,30 @@ function stopPolling(runId) {
   const nextSet = new Set(pollingIds.value)
   nextSet.delete(runId)
   pollingIds.value = nextSet
+}
+
+function stopAllPolling() {
+  timers.forEach((timer) => clearTimeout(timer))
+  timers.clear()
+  pollingIds.value = new Set()
+  pollAttempts.clear()
+}
+
+let identityEpoch = 0
+
+function restoreRunsForDoctor() {
+  identityEpoch += 1
+  stopAllPolling()
+  runs.value = []
+  if (!store.doctorId) return
+  runs.value = restoreRuns()
+  if (runs.value.length === 0) persistRuns()
+  for (const run of runs.value) {
+    if (['PENDING', 'PROCESSING'].includes(run.ai_status)) {
+      pollAttempts.set(run.run_id, 0)
+      schedulePoll(run.run_id)
+    }
+  }
 }
 
 function schedulePoll(runId) {
@@ -127,11 +216,12 @@ function schedulePoll(runId) {
   const nextSet = new Set(pollingIds.value)
   nextSet.add(runId)
   pollingIds.value = nextSet
+  const epoch = identityEpoch
   const timer = setTimeout(async () => {
     timers.delete(runId)
     try {
       const data = await getQualityRun(runId)
-      if (disposed) return
+      if (disposed || epoch !== identityEpoch) return
       updateRun(data?.run)
       const latest = data?.run
       if (latest && ['PENDING', 'PROCESSING'].includes(latest.ai_status)) {
@@ -141,7 +231,7 @@ function schedulePoll(runId) {
         await loadDefects()
       }
     } catch (failure) {
-      if (disposed) return
+      if (disposed || epoch !== identityEpoch) return
       stopPolling(runId)
       ElMessage.error(failure?.message || '查询质控运行状态失败')
     }
@@ -150,9 +240,10 @@ function schedulePoll(runId) {
 }
 
 async function refreshRun(runId) {
+  const epoch = identityEpoch
   try {
     const data = await getQualityRun(runId)
-    if (disposed) return
+    if (disposed || epoch !== identityEpoch) return
     updateRun(data?.run)
     if (data?.run && ['PENDING', 'PROCESSING'].includes(data.run.ai_status)) {
       pollAttempts.set(runId, 0)
@@ -162,22 +253,25 @@ async function refreshRun(runId) {
       await loadDefects()
     }
   } catch (failure) {
-    if (disposed) return
+    if (disposed || epoch !== identityEpoch) return
     ElMessage.error(failure?.message || '刷新质控状态失败')
   }
 }
 
 async function startEncounterQuality() {
   if (creating.value) return
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能发起新的质控')
+  if (isReadOnly.value) {
+    ElMessage.warning(props.encounter?.status === 'ARCHIVED'
+      ? '住院病案已归档，不能发起新的质控'
+      : '住院周期已关闭，不能发起新的质控')
     return
   }
   creating.value = true
   error.value = ''
+  const epoch = identityEpoch
   try {
     const data = await createQualityRun({ encounter_no: props.encounter.encounter_no })
-    if (disposed) return
+    if (disposed || epoch !== identityEpoch) return
     const run = data?.run
     if (!run) throw new Error('服务端未返回质控运行结果')
     updateRun(run)
@@ -188,7 +282,7 @@ async function startEncounterQuality() {
     }
     await loadDefects()
   } catch (failure) {
-    if (disposed) return
+    if (disposed || epoch !== identityEpoch) return
     error.value = failure?.message || '发起质控失败'
     ElMessage.error(error.value)
   } finally {
@@ -205,8 +299,8 @@ async function loadDefects() {
     const data = await listQualityDefects({
       encounter_no: props.encounter.encounter_no,
       status: statusFilter.value || undefined,
-      limit,
-      offset: 0
+      limit: defectsLimit.value,
+      offset: (defectsPage.value - 1) * defectsLimit.value
     })
     if (disposed || seq !== defectsSeq) return
     defects.value = Array.isArray(data?.defects) ? data.defects : []
@@ -218,12 +312,33 @@ async function loadDefects() {
   }
 }
 
-onMounted(loadDefects)
+function searchDefects() {
+  if (defectsPage.value === 1) loadDefects()
+  else defectsPage.value = 1
+}
+
+watch(defectsPage, () => loadDefects())
+watch(defectsLimit, () => {
+  if (defectsPage.value === 1) loadDefects()
+  else defectsPage.value = 1
+})
+
+watch(
+  () => store.doctorId,
+  () => {
+    restoreRunsForDoctor()
+  }
+)
+
+onMounted(() => {
+  restoreRunsForDoctor()
+  loadDefects()
+})
 onBeforeUnmount(() => {
   disposed = true
+  identityEpoch += 1
   defectsSeq += 1
-  timers.forEach((timer) => clearTimeout(timer))
-  timers.clear()
+  stopAllPolling()
 })
 </script>
 

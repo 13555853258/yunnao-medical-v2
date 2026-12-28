@@ -1,7 +1,6 @@
 import { reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
-  dischargeEncounter,
   getCase,
   listBeds,
   listWards,
@@ -12,16 +11,11 @@ import {
 import {
   ENCOUNTER_STATUS_LABELS,
   labelOf,
-  normalizePatientGender,
-  toEpochMs,
-  translateCaseAssistantMessage
+  normalizePatientGender
 } from '@/utils/caseAssistant'
 
 export function useEncounterActions({
-  route,
-  router,
   encounter,
-  activeTab,
   isArchived,
   isClosed,
   loadEncounter,
@@ -33,7 +27,6 @@ export function useEncounterActions({
   const editConflict = ref(false)
   const editForm = reactive({
     responsible_nursing_resource: '',
-    nursing_level: '',
     condition_level: '',
     chief_complaint: '',
     admission_diagnosis: '',
@@ -51,12 +44,6 @@ export function useEncounterActions({
   const transferCase = ref(null)
   const transferForm = reactive({ ward_id: '', bed_id: '', reason: '' })
 
-  const dischargeVisible = ref(false)
-  const discharging = ref(false)
-  const dischargeConflict = ref(false)
-  const dischargeError = ref('')
-  const dischargeForm = reactive({ effective_discharged_at: null, reason: '' })
-
   function openEditDialog() {
     if (!encounter.value) return
     if (isClosed.value) {
@@ -64,7 +51,6 @@ export function useEncounterActions({
       return
     }
     editForm.responsible_nursing_resource = encounter.value.responsible_nursing_resource || ''
-    editForm.nursing_level = encounter.value.nursing_level || ''
     editForm.condition_level = encounter.value.condition_level || ''
     editForm.chief_complaint = encounter.value.chief_complaint || ''
     editForm.admission_diagnosis = encounter.value.admission_diagnosis || ''
@@ -82,10 +68,6 @@ export function useEncounterActions({
     }
     if (editConflict.value) {
       ElMessage.warning('住院信息已被其他操作更新，请关闭本窗口后重新打开并核对最新信息')
-      return
-    }
-    if (!editForm.nursing_level.trim()) {
-      editError.value = '请填写护理级别'
       return
     }
     if (!editForm.condition_level.trim()) {
@@ -110,7 +92,8 @@ export function useEncounterActions({
       const data = await updateEncounter(encounter.value.encounter_no, {
         expected_version: encounter.value.version,
         responsible_nursing_resource: editForm.responsible_nursing_resource.trim() || undefined,
-        nursing_level: editForm.nursing_level.trim(),
+        // 界面只读展示护理级别，但必须回传当前值，避免后端把空值写入并清空住院周期护理级别。
+        nursing_level: encounter.value.nursing_level || '',
         condition_level: editForm.condition_level.trim(),
         chief_complaint: editForm.chief_complaint.trim(),
         admission_diagnosis: editForm.admission_diagnosis.trim(),
@@ -154,18 +137,26 @@ export function useEncounterActions({
     return ['MALE', 'FEMALE'].includes(gender) && allowed === gender
   }
 
+  let transferBedsSeq = 0
   async function loadTransferBeds() {
+    const seq = ++transferBedsSeq
+    const wardId = transferForm.ward_id
     transferForm.bed_id = ''
     transferBeds.value = []
-    if (!transferForm.ward_id) return
+    if (!wardId) {
+      transferBedsLoading.value = false
+      return
+    }
     transferBedsLoading.value = true
     try {
-      const data = await listBeds({ ward_id: transferForm.ward_id, status: 'AVAILABLE', limit: 100 })
+      const data = await listBeds({ ward_id: wardId, status: 'AVAILABLE', limit: 100 })
+      if (seq !== transferBedsSeq || transferForm.ward_id !== wardId) return
       transferBeds.value = (Array.isArray(data?.beds) ? data.beds : []).filter(bedAllowedForPatient)
     } catch (failure) {
+      if (seq !== transferBedsSeq || transferForm.ward_id !== wardId) return
       transferError.value = failure?.message || '加载空闲床位失败'
     } finally {
-      transferBedsLoading.value = false
+      if (seq === transferBedsSeq) transferBedsLoading.value = false
     }
   }
 
@@ -301,73 +292,6 @@ export function useEncounterActions({
     }
   }
 
-  function openDischargeDialog() {
-    if (!encounter.value) return
-    if (isClosed.value) {
-      ElMessage.warning('已出院或已归档的住院周期不能重复办理出院')
-      return
-    }
-    dischargeForm.effective_discharged_at = null
-    dischargeForm.reason = ''
-    dischargeError.value = ''
-    dischargeConflict.value = false
-    dischargeVisible.value = true
-  }
-
-  async function submitDischarge() {
-    if (discharging.value || !encounter.value) return
-    if (isArchived.value || isClosed.value) {
-      const message = '当前住院状态已出院或归档，不能重复办理出院'
-      dischargeConflict.value = true
-      dischargeError.value = message
-      ElMessage.warning(message)
-      return
-    }
-    dischargeError.value = ''
-    if (!dischargeForm.reason.trim()) {
-      dischargeError.value = '请填写出院原因'
-      return
-    }
-    dischargeConflict.value = false
-    discharging.value = true
-    try {
-      const data = await dischargeEncounter(encounter.value.encounter_no, {
-        reason: dischargeForm.reason.trim(),
-        effective_discharged_at_ms: toEpochMs(dischargeForm.effective_discharged_at),
-        expected_version: encounter.value.version
-      })
-      encounter.value = data?.encounter || encounter.value
-      dischargeConflict.value = false
-      ElMessage.success('已办理出院，请继续完成文书签署、病案首页确认与归档')
-      dischargeVisible.value = false
-      activeTab.value = 'archive'
-      router.replace({ query: { ...route.query, tab: 'archive' } })
-      loadFacility()
-    } catch (failure) {
-      if (failure?.code === 40901) {
-        // 不关闭弹窗、不清空已填原因；刷新最新住院状态并保留输入，提示核对后再次确认。
-        const previousVersion = encounter.value?.version
-        dischargeConflict.value = true
-        dischargeError.value = '住院周期版本已变化，正在刷新最新住院信息；你的输入已保留，请核对后再次确认办理出院。'
-        await loadEncounter()
-        if (isClosed.value) {
-          dischargeError.value = '该住院周期已出院或归档，无需重复办理出院；已刷新最新状态。'
-        } else if (encounter.value && encounter.value.version !== previousVersion) {
-          dischargeError.value = `住院信息已更新为 v${encounter.value.version}（${labelOf(ENCOUNTER_STATUS_LABELS, encounter.value.status)}），已刷新最新状态。你的输入已保留，请核对后再次确认办理出院。`
-        } else {
-          dischargeError.value =
-            '住院周期版本已变化，已尝试刷新最新住院信息。你的输入已保留，未提交；请核对最新状态后再次确认办理出院。'
-        }
-      } else {
-        const rawMessage = failure?.rawMessage || failure?.message || ''
-        dischargeError.value =
-          translateCaseAssistantMessage(rawMessage, failure?.code) || failure?.message || '办理出院失败'
-      }
-    } finally {
-      discharging.value = false
-    }
-  }
-
   return {
     saving,
     editVisible,
@@ -387,13 +311,6 @@ export function useEncounterActions({
     openTransferDialog,
     loadTransferBeds,
     reloadTransfer,
-    submitTransfer,
-    dischargeVisible,
-    discharging,
-    dischargeConflict,
-    dischargeError,
-    dischargeForm,
-    openDischargeDialog,
-    submitDischarge
+    submitTransfer
   }
 }

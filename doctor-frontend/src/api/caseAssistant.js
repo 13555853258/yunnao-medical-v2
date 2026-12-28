@@ -2,7 +2,7 @@ import { gatewayRequest, buildQuery, cleanPayload } from './caseAssistantGateway
 import { needsPatientGenderNormalization, normalizePatientGender } from '@/utils/caseAssistant'
 
 const enc = encodeURIComponent
-const ROOT = '/case-assistant'
+const ROOT = '/medical-record-assistant'
 
 function withQuery(path, params) {
   return path + buildQuery(params)
@@ -143,23 +143,66 @@ export function listEncounters({ case_no, ward_id, status, limit, offset } = {})
   return gatewayRequest(withQuery(`${ROOT}/encounters`, { case_no, ward_id, status, limit, offset }))
 }
 
-export function admitEncounter({
+export function listPreAdmissions({ patient_id, ward_id, status, limit, offset } = {}) {
+  return gatewayRequest(
+    withQuery(`${ROOT}/pre-admissions`, { patient_id, ward_id, status, limit, offset })
+  )
+}
+
+export function createPreAdmission({
   case_no,
+  source,
+  department,
   ward_id,
   bed_id,
-  attending_doctor_id,
-  responsible_nursing_resource,
-  nursing_level,
-  condition_level,
-  chief_complaint,
-  admission_diagnosis,
-  effective_admitted_at_ms,
-  reason
+  admission_reason,
+  preliminary_diagnosis,
+  expected_admitted_at_ms,
+  priority,
+  attention,
+  reservation_expires_at_ms
 }) {
-  return post(`${ROOT}/encounters`, {
+  return post(`${ROOT}/pre-admissions`, {
     case_no,
+    source,
+    department,
     ward_id,
     bed_id,
+    admission_reason,
+    preliminary_diagnosis,
+    expected_admitted_at_ms,
+    priority,
+    attention,
+    reservation_expires_at_ms
+  })
+}
+
+export function getPreAdmission(preAdmissionNo) {
+  return gatewayRequest(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}`)
+}
+
+export function reservePreAdmissionBed(
+  preAdmissionNo,
+  { bed_id, expires_at_ms, expected_version, reason }
+) {
+  return post(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}/reserve-bed`, {
+    bed_id,
+    expires_at_ms,
+    expected_version,
+    reason
+  })
+}
+
+export function cancelPreAdmission(preAdmissionNo, { expected_version, reason }) {
+  return post(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}/cancel`, {
+    expected_version,
+    reason
+  })
+}
+
+export function admitPreAdmission(
+  preAdmissionNo,
+  {
     attending_doctor_id,
     responsible_nursing_resource,
     nursing_level,
@@ -167,8 +210,44 @@ export function admitEncounter({
     chief_complaint,
     admission_diagnosis,
     effective_admitted_at_ms,
+    reason,
+    expected_version
+  }
+) {
+  return post(`${ROOT}/pre-admissions/${enc(preAdmissionNo)}/admit`, {
+    attending_doctor_id,
+    responsible_nursing_resource,
+    nursing_level,
+    condition_level,
+    chief_complaint,
+    admission_diagnosis,
+    effective_admitted_at_ms,
+    reason,
+    expected_version
+  })
+}
+
+export function listBedWaitlist({ ward_id, status, limit, offset } = {}) {
+  return gatewayRequest(withQuery(`${ROOT}/bed-waitlist`, { ward_id, status, limit, offset }))
+}
+
+export function listBedCleaningTasks({ ward_id, status, limit, offset } = {}) {
+  return gatewayRequest(
+    withQuery(`${ROOT}/bed-cleaning-tasks`, { ward_id, status, limit, offset })
+  )
+}
+
+export function completeBedCleaningTask(taskId, { expected_version, reason }) {
+  return post(`${ROOT}/bed-cleaning-tasks/${enc(taskId)}/complete`, {
+    expected_version,
     reason
   })
+}
+
+export function listBedOccupancyHistory({ bed_id, encounter_no, limit, offset } = {}) {
+  return gatewayRequest(
+    withQuery(`${ROOT}/bed-occupancy-history`, { bed_id, encounter_no, limit, offset })
+  )
 }
 
 export function getEncounter(encounterNo) {
@@ -187,14 +266,19 @@ export function updateEncounter(
     reason
   }
 ) {
-  return patch(`${ROOT}/encounters/${enc(encounterNo)}`, {
+  const payload = cleanPayload({
     expected_version,
     responsible_nursing_resource,
-    nursing_level,
     condition_level,
     chief_complaint,
     admission_diagnosis,
     reason
+  })
+  // nursing_level 是防覆盖必传字段：即使为空字符串也必须回传，避免后端 UpdateEncounter 将护理级别清空。
+  payload.nursing_level = nursing_level === undefined || nursing_level === null ? '' : String(nursing_level)
+  return gatewayRequest(`${ROOT}/encounters/${enc(encounterNo)}`, {
+    method: 'PATCH',
+    data: payload
   })
 }
 
@@ -206,73 +290,10 @@ export function transferEncounterBed(encounterNo, { bed_id, reason, expected_ver
   })
 }
 
-export function dischargeEncounter(encounterNo, { reason, effective_discharged_at_ms, expected_version }) {
-  return post(`${ROOT}/encounters/${enc(encounterNo)}/discharge`, {
-    reason,
-    effective_discharged_at_ms,
-    expected_version
-  })
-}
-
 export function listEncounterEvents(encounterNo, { event_type, limit, offset } = {}) {
   return gatewayRequest(
     withQuery(`${ROOT}/encounters/${enc(encounterNo)}/events`, { event_type, limit, offset })
   )
-}
-
-// ---------------------------------------------------------------------------
-// 模拟护理执行来源与护理任务
-// ---------------------------------------------------------------------------
-
-export function listCareSources({ ward_id, include_disabled, limit, offset } = {}) {
-  return gatewayRequest(
-    withQuery(`${ROOT}/care-sources`, { ward_id, include_disabled, limit, offset })
-  )
-}
-
-export function createCareSource({
-  name,
-  source_type,
-  ward_id,
-  task_categories,
-  enabled,
-  demo
-}) {
-  return post(`${ROOT}/care-sources`, { name, source_type, ward_id, task_categories, enabled, demo })
-}
-
-export function updateCareSource(sourceId, { name, task_categories, enabled, reason }) {
-  return patch(`${ROOT}/care-sources/${enc(sourceId)}`, { name, task_categories, enabled, reason })
-}
-
-export function listCareTasks({ encounter_no, status, source_id, limit, offset } = {}) {
-  return gatewayRequest(
-    withQuery(`${ROOT}/care-tasks`, { encounter_no, status, source_id, limit, offset })
-  )
-}
-
-export function createCareTask({
-  encounter_no,
-  task_name,
-  requirements,
-  task_kind,
-  priority,
-  due_at_ms,
-  source_id
-}) {
-  return post(`${ROOT}/care-tasks`, {
-    encounter_no,
-    task_name,
-    requirements,
-    task_kind,
-    priority,
-    due_at_ms,
-    source_id
-  })
-}
-
-export function confirmCareTask(taskId) {
-  return post(`${ROOT}/care-tasks/${enc(taskId)}/confirm`)
 }
 
 // ---------------------------------------------------------------------------

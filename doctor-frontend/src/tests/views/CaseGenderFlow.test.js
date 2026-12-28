@@ -42,6 +42,7 @@ import * as api from '@/api/caseAssistant'
 import { doctorProfileKey, doctorProfileTokenKey, doctorTokenKey } from '@/api/caseAssistantGateway'
 import CaseDetail from '@/views/case-assistant/CaseDetail.vue'
 import EncounterWorkspace from '@/views/case-assistant/EncounterWorkspace.vue'
+import PreAdmissionView from '@/views/case-assistant/PreAdmissionView.vue'
 
 const caseData = {
   case_no: 'CASE_1',
@@ -114,7 +115,7 @@ const optionStub = {
 const inputStub = {
   props: ['modelValue', 'placeholder', 'disabled'],
   emits: ['update:modelValue'],
-  template: '<input class="test-input" :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+  template: '<input class="test-input" :value="modelValue" :placeholder="placeholder" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value)" />'
 }
 const buttonStub = {
   props: ['disabled', 'loading'],
@@ -175,6 +176,9 @@ describe('中文性别病案办理入院/转床', () => {
     mockRouter.replace.mockReset()
 
     api.getCase.mockResolvedValue({ inpatient_case: caseData })
+    api.listPreAdmissions.mockResolvedValue({ pre_admissions: [] })
+    api.createPreAdmission.mockResolvedValue({ pre_admission: { pre_admission_no: 'PRE_1', case_no: 'CASE_1', patient_id: 'P10001', status: 'RESERVED', version: 1 } })
+    api.admitPreAdmission.mockResolvedValue({ encounter: { encounter_no: 'ENC_NEW' }, pre_admission: { pre_admission_no: 'PRE_1', status: 'ADMITTED', version: 2 } })
     api.listEncounters.mockResolvedValue({ encounters: [] })
     api.listWards.mockResolvedValue({
       wards: [{ ward_id: 'WARD_1', name: '一病区', department: '呼吸内科', enabled: true }]
@@ -189,7 +193,6 @@ describe('中文性别病案办理入院/转床', () => {
     api.updateCase.mockResolvedValue({
       inpatient_case: { ...caseData, version: 5, profile: { ...caseData.profile, gender: 'MALE' } }
     })
-    api.admitEncounter.mockResolvedValue({ encounter: { encounter_no: 'ENC_NEW' } })
     api.transferEncounterBed.mockResolvedValue({
       encounter: { ...encounterData, bed_id: 'BED_M', version: 2 }
     })
@@ -197,53 +200,80 @@ describe('中文性别病案办理入院/转床', () => {
     api.listQualityDefects.mockResolvedValue({ defects: [] })
     api.getHomepage.mockResolvedValue({ homepage: { encounter_no: 'ENC_1', version: 1, status: 'DRAFT', fields: {}, field_states: {}, diagnoses: [] } })
     api.listDocumentDeadlines.mockResolvedValue({ deadlines: [] })
-    api.listCareSources.mockResolvedValue({ sources: [] })
-    api.listCareTasks.mockResolvedValue({ tasks: [] })
     api.getArchive.mockResolvedValue({})
     api.listEncounterEvents.mockResolvedValue({ events: [] })
     api.listStandardPackages.mockResolvedValue({ packages: [] })
   })
 
-  it('办理入院前把病案中文性别规范化为英文枚举，并按性别过滤床位', async () => {
-    const wrapper = mountWithStubs(CaseDetail, { caseNo: 'CASE_1' })
+  it('预入院预留床位前把病案中文性别规范化为英文枚举，并只允许选择符合性别的空闲床位', async () => {
+    mockRoute.query = { case_no: 'CASE_1', patient_id: 'P10001' }
+    const wrapper = mountWithStubs(PreAdmissionView, {})
     await flushPromises()
 
-    await findButton(wrapper, '办理入院').trigger('click')
+    await findButton(wrapper, '新建预入院').trigger('click')
     await flushPromises()
+    expect(wrapper.text()).toContain('登记并进入等待队列')
 
-    const wardSelect = wrapper.findAll('.test-dialog select')[0]
-    await wardSelect.setValue('WARD_1')
+    const dialog = wrapper.find('.test-dialog')
+    const selects = dialog.findAll('select')
+    await selects[1].setValue('WARD_1')
     await flushPromises()
-
-    const selects = wrapper.findAll('.test-dialog select')
-    const bedValues = selects[1].findAll('option').map((option) => option.attributes('value'))
-    expect(bedValues).toEqual(['BED_M'])
-    await selects[1].setValue('BED_M')
-
-    const inputs = wrapper.findAll('.test-dialog input.test-input')
-    await inputs[2].setValue('发热 2 天')
-    await inputs[3].setValue('发热待查')
-    await findButton(wrapper, '确认入院').trigger('click')
+    const refreshedSelects = wrapper.find('.test-dialog').findAll('select')
+    const bedOptions = refreshedSelects[3].findAll('option').map((option) => option.attributes('value'))
+    expect(bedOptions).toEqual(['BED_M'])
+    await refreshedSelects[3].setValue('BED_M')
     await flushPromises()
+    expect(wrapper.text()).toContain('登记并预留床位')
+    await wrapper.find('.test-dialog input[placeholder="例如 CASE_..."]').setValue('CASE_1')
+    await wrapper.find('.test-dialog input[placeholder="例如 胸闷气促待查"]').setValue('胸闷待查')
 
-    expect(api.updateCase).toHaveBeenCalledTimes(1)
-    const [caseNo, payload] = api.updateCase.mock.calls[0]
-    expect(caseNo).toBe('CASE_1')
-    expect(payload).toMatchObject({
-      expected_version: 4,
-      changed_fields: ['gender'],
-      field_states: { gender: 'AVAILABLE' },
-      reason: '规范化患者性别编码以校验床位'
+    api.listPreAdmissions.mockResolvedValue({
+      pre_admissions: [{ pre_admission_no: 'PRE_1', case_no: 'CASE_1', patient_id: 'P10001', status: 'RESERVED', version: 1, preferred_ward_id: 'WARD_1', preferred_bed_id: 'BED_M', reserved_bed_id: 'BED_M', admission_reason: '胸闷待查' }]
     })
-    expect(payload.profile.gender).toBe('MALE')
-    expect(api.admitEncounter).toHaveBeenCalledTimes(1)
-    expect(api.admitEncounter.mock.calls[0][0]).toMatchObject({
+    await findButton(wrapper, '登记并预留床位').trigger('click')
+    await flushPromises()
+
+    expect(api.getCase).toHaveBeenCalledWith('CASE_1')
+    expect(api.createPreAdmission).toHaveBeenCalledTimes(1)
+    expect(api.createPreAdmission.mock.calls[0][0]).toMatchObject({
       case_no: 'CASE_1',
       ward_id: 'WARD_1',
+      department: '呼吸内科',
       bed_id: 'BED_M',
-      attending_doctor_id: 'DOC_001'
+      admission_reason: '胸闷待查',
+      source: 'OUTPATIENT',
+      priority: 'NORMAL'
     })
-    expect(api.updateCase.mock.invocationCallOrder[0]).toBeLessThan(api.admitEncounter.mock.invocationCallOrder[0])
+    expect(api.updateCase.mock.calls[0][1]).toMatchObject({
+      changed_fields: ['gender'],
+      field_states: { gender: 'AVAILABLE' }
+    })
+    expect(api.updateCase.mock.invocationCallOrder[0]).toBeLessThan(
+      api.createPreAdmission.mock.invocationCallOrder[0]
+    )
+
+    api.getCase.mockResolvedValue({
+      inpatient_case: { ...caseData, version: 5, profile: { ...caseData.profile, gender: 'MALE' } }
+    })
+    await findButton(wrapper, '确认入院').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('确认正式入院')
+    await wrapper.find('input[placeholder="例如 发热 2 天"]').setValue('发热 2 天')
+    await wrapper.find('input[placeholder="例如 发热待查"]').setValue('发热待查')
+    const admitButton = wrapper.findAll('button').filter((button) => button.text().trim() === '确认入院').pop()
+    await admitButton.trigger('click')
+    await flushPromises()
+    expect(api.admitPreAdmission).toHaveBeenCalledTimes(1)
+    expect(api.admitPreAdmission.mock.calls[0][0]).toBe('PRE_1')
+    expect(api.admitPreAdmission.mock.calls[0][1]).toMatchObject({
+      attending_doctor_id: 'DOC_001',
+      expected_version: 1
+    })
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_NEW' }
+    })
+    mockRoute.query = {}
   }, 30000)
 
   it('办理转床前把病案中文性别规范化为英文枚举，并按性别过滤床位', async () => {
@@ -275,5 +305,38 @@ describe('中文性别病案办理入院/转床', () => {
     expect(api.updateCase.mock.invocationCallOrder[0]).toBeLessThan(
       api.transferEncounterBed.mock.invocationCallOrder[0]
     )
+  }, 30000)
+
+  it('预入院预留床位按目标预入院的病案性别过滤可选床位', async () => {
+    mockRoute.query = {}
+    api.listPreAdmissions.mockResolvedValue({
+      pre_admissions: [
+        {
+          pre_admission_no: 'PRE_WAIT',
+          case_no: 'CASE_1',
+          patient_id: 'P10001',
+          status: 'WAITING',
+          version: 1,
+          preferred_ward_id: 'WARD_1',
+          admission_reason: '待入院'
+        }
+      ]
+    })
+    const wrapper = mountWithStubs(PreAdmissionView, {})
+    await flushPromises()
+
+    await findButton(wrapper, '预留床位').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('预留床位')
+    const dialog = wrapper.find('.test-dialog')
+    const bedSelect = dialog.findAll('select').find((select) =>
+      select.findAll('option').some((option) => option.attributes('value') === 'BED_M')
+    )
+    expect(bedSelect).toBeTruthy()
+    const bedOptions = bedSelect.findAll('option').map((option) => option.attributes('value'))
+    expect(bedOptions).toEqual(['BED_M'])
+    expect(bedOptions).not.toContain('BED_F')
+    expect(api.getCase).toHaveBeenCalledWith('CASE_1')
+    wrapper.unmount()
   }, 30000)
 })

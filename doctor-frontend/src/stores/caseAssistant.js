@@ -32,6 +32,28 @@ function removeStorage(key) {
   }
 }
 
+const CASE_ASSISTANT_PERSIST_PREFIXES = [
+  'case_assistant_quality_runs_v1:',
+  'case_assistant_export_tasks_v1:',
+  'case_assistant_nurse_station_id'
+]
+
+function clearCaseAssistantPersistedData() {
+  try {
+    if (typeof localStorage === 'undefined') return
+    const keys = []
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (key && CASE_ASSISTANT_PERSIST_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        keys.push(key)
+      }
+    }
+    keys.forEach((key) => localStorage.removeItem(key))
+  } catch {
+    // 忽略本地存储不可用
+  }
+}
+
 function parseDoctor(raw) {
   if (!raw) return null
   try {
@@ -122,6 +144,7 @@ export const useCaseAssistantStore = defineStore('caseAssistant', () => {
     removeStorage(doctorTokenKey)
     removeStorage(doctorProfileKey)
     removeStorage(doctorProfileTokenKey)
+    clearCaseAssistantPersistedData()
     token.value = ''
     doctor.value = null
   }

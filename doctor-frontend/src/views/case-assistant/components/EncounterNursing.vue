@@ -1,259 +1,176 @@
 <template>
   <div>
     <div class="ca-hint">
-      护理任务创建后直接为“已派遣”，确认后直接为“已完成”，没有接单或执行中的中间状态。
-      来源与任务上的“演示数据”标记必须保留展示：演示来源不代表真实人员或设备已经执行。
+      护理任务由医生创建后进入真实护士站执行队列，执行、完成、核对与异常结果由院内工作人员端（STAFF）记录；
+      医生端可以创建、查询和改派任务，不能代替护士直接“确认完成”。
     </div>
 
     <div class="ca-toolbar">
-      <el-button type="primary" :disabled="!canCreateTask" @click="openTaskDialog">新建护理任务</el-button>
-      <el-button plain :disabled="isArchived || sourceCreating" @click="openSourceDialog">新建护理执行来源</el-button>
-      <el-button :loading="tasksLoading" @click="refreshAll">刷新</el-button>
+      <el-button type="primary" :disabled="!canOperate" @click="openCreate">新建护理任务</el-button>
+      <el-button :loading="tasksLoading" @click="loadTasks">刷新</el-button>
       <span class="ca-toolbar-label">任务状态</span>
-      <el-select v-model="taskStatus" clearable placeholder="全部状态" style="width: 150px" @change="searchTasks">
-        <el-option v-for="(label, value) in CARE_TASK_STATUS_LABELS" :key="value" :label="label" :value="value" />
+      <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 160px" @change="searchTasks">
+        <el-option v-for="(label, value) in NURSING_TASK_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
-    </div>
-    <div v-if="isArchived" class="ca-warn">
-      住院病案已归档，护理执行来源与护理任务只读，不能新建或编辑来源，也不能确认任务完成。
-    </div>
-    <div v-else-if="!canCreateTask" class="ca-warn">
-      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，不能再派发新的护理任务；已有任务仍可查看。
-    </div>
-    <div v-if="sourceError" class="ca-error" role="alert">{{ sourceError }}</div>
-
-    <div class="ca-section-title">护理执行来源（{{ sources.length }}）</div>
-    <div v-if="sources.length === 0" class="ca-meta" style="margin-bottom: 12px">该病区暂无护理执行来源；新建任务前需要先创建来源。</div>
-    <div v-else class="source-list">
-      <div v-for="source in sources" :key="source.source_id" class="source-item">
-        <strong>{{ source.name }}</strong>
-        <span class="ca-chip">{{ labelOf(CARE_SOURCE_TYPE_LABELS, source.source_type) }}</span>
-        <span v-if="source.demo" class="ca-demo">演示数据</span>
-        <span :class="source.enabled ? 'ca-meta' : 'ca-chip'">{{ source.enabled ? '已启用' : '已停用' }}</span>
-        <span class="ca-meta">任务类别：{{ (source.task_categories || []).map((item) => labelOf(CARE_TASK_KIND_LABELS, item)).join('、') || '—' }}</span>
-        <span class="ca-mono ca-meta">{{ source.source_id }}</span>
-        <el-button size="small" text type="primary" style="margin-left: auto" :disabled="isArchived" @click="openSourceEdit(source)">编辑 / 启停</el-button>
-      </div>
+      <span class="ca-meta">当前显示 {{ tasks.length }} 条；任务由服务端排序与分页。</span>
     </div>
 
-    <div class="ca-section-title">护理任务</div>
-    <div v-if="taskError" class="ca-error" role="alert">{{ taskError }}</div>
-    <el-table v-loading="tasksLoading" :data="tasks" empty-text="暂无护理任务">
-      <el-table-column label="任务名称" min-width="170">
+    <div v-if="isClosed" class="ca-warn">
+      当前住院周期已处于终末或归档状态，护理任务只读，不能新建或改派。
+    </div>
+    <div v-else-if="!canOperate" class="ca-warn">
+      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，仅可查看护理任务，不能新建或改派（仅已入院/在院状态可派发）。
+    </div>
+    <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
+
+    <el-table v-loading="tasksLoading" :data="tasks" empty-text="暂无真实护理任务">
+      <el-table-column label="任务" min-width="200">
         <template #default="{ row }">
-          <div>{{ row.task_name }}</div>
-          <div class="ca-meta ca-mono">{{ row.task_id }}</div>
-        </template>
-      </el-table-column>
-      <el-table-column label="类型 / 优先级" min-width="120">
-        <template #default="{ row }">
-          <div>{{ labelOf(CARE_TASK_KIND_LABELS, row.task_kind) || '—' }}</div>
-          <el-tag size="small" effect="plain" :type="CARE_PRIORITY_TONES[row.priority] || 'info'" style="margin-top: 3px">
-            {{ labelOf(CARE_PRIORITY_LABELS, row.priority) }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="要求" min-width="170">
-        <template #default="{ row }"><span class="ca-pre">{{ row.requirements || '—' }}</span></template>
-      </el-table-column>
-      <el-table-column label="执行来源" min-width="160">
-        <template #default="{ row }">
-          <div>{{ row.source_name || '—' }}</div>
+          <div>{{ row.title }}</div>
           <div class="ca-meta">
-            {{ labelOf(CARE_SOURCE_TYPE_LABELS, row.source_type) }}
+            <span class="ca-mono">{{ row.task_id }}</span> ·
+            {{ labelOf(DOCTOR_TASK_TYPE_LABELS, row.task_type) }}
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态 / 优先级" min-width="130">
+        <template #default="{ row }">
+          <el-tag size="small" effect="plain" :type="NURSING_TASK_STATUS_TONES[row.status] || 'info'">
+            {{ labelOf(NURSING_TASK_STATUS_LABELS, row.status) }}
+          </el-tag>
+          <div class="ca-meta" style="margin-top: 4px">
+            {{ labelOf(PRIORITY_LABELS, row.priority) }} · v{{ row.version }}
             <span v-if="row.demo" class="ca-demo" style="margin-left: 4px">演示数据</span>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="状态" min-width="95">
+      <el-table-column label="要求 / 来源" min-width="190">
         <template #default="{ row }">
-          <el-tag size="small" effect="plain" :type="row.status === 'COMPLETED' ? 'success' : 'warning'">
-            {{ labelOf(CARE_TASK_STATUS_LABELS, row.status) }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="期限 / 完成" min-width="160">
-        <template #default="{ row }">
-          <div>期限 {{ formatDateTime(row.due_at_ms) }}</div>
-          <div v-if="row.status === 'COMPLETED'" class="ca-meta">
-            完成 {{ formatDateTime(row.completed_at_ms) }} · {{ row.completed_by || '—' }}
+          <div class="ca-pre">{{ row.requirements || '—' }}</div>
+          <div class="ca-meta">
+            来源 {{ row.source_type || '手工创建' }}
+            <template v-if="row.source_id"> · <span class="ca-mono">{{ row.source_id }}</span></template>
           </div>
-          <div v-else class="ca-meta">派遣 {{ formatDateTime(row.dispatched_at_ms) }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="120" fixed="right">
+      <el-table-column label="执行人员" min-width="160">
+        <template #default="{ row }">
+          <div>负责人：<span class="ca-mono">{{ row.assigned_staff_id || '待分派' }}</span></div>
+          <div v-if="row.primary_staff_id || row.checker_staff_id" class="ca-meta">
+            执行 <span class="ca-mono">{{ row.primary_staff_id || '—' }}</span>
+            · 核对 <span class="ca-mono">{{ row.checker_staff_id || '—' }}</span>
+          </div>
+          <div v-if="row.double_check_required" class="ca-meta">需要双人核对</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="计划 / 期限" min-width="175">
+        <template #default="{ row }">
+          <div>计划 {{ formatDateTime(row.planned_at_ms) }}</div>
+          <div class="ca-meta">期限 {{ formatDateTime(row.due_at_ms) }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="执行结果" min-width="190">
+        <template #default="{ row }">
+          <template v-if="row.completed_at_ms || row.result_json">
+            <div>{{ formatDateTime(row.completed_at_ms) }}</div>
+            <div class="ca-meta">
+              {{ resultSummary(row) }}
+              <el-tag v-if="row.abnormal" size="small" type="danger" effect="plain" style="margin-left: 4px">异常</el-tag>
+            </div>
+          </template>
+          <span v-else class="ca-meta">尚未执行完成</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="95" fixed="right">
         <template #default="{ row }">
           <el-button
-            v-if="row.status === 'DISPATCHED'"
+            v-if="canOperate && ['PENDING', 'IN_PROGRESS'].includes(row.status)"
             size="small"
             type="primary"
-            :loading="confirmingId === row.task_id"
-            :disabled="isArchived || (!!confirmingId && confirmingId !== row.task_id)"
-            @click="confirmTask(row)"
-          >确认完成</el-button>
-          <span v-else class="ca-meta">已完成</span>
+            link
+            @click="openAssign(row)"
+          >改派</el-button>
+          <span v-else class="ca-meta">—</span>
         </template>
       </el-table-column>
     </el-table>
-    <CaPager v-model:page="page" v-model:limit="limit" :count="tasks.length" :loading="tasksLoading" />
 
-    <el-dialog v-model="sourceVisible" title="新建护理执行来源" width="540px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">来源隶属于当前病区。若为演示用途，请勾选“标记为演示数据”。</div>
-      <el-form class="ca-dialog-form" label-position="top">
-        <el-form-item label="来源名称（必填）" required>
-          <el-input v-model="sourceForm.name" maxlength="128" placeholder="例如 病区模拟护士站" :disabled="sourceCreating" />
-        </el-form-item>
-        <el-form-item label="来源类型（必填）" required>
-          <el-select v-model="sourceForm.source_type" style="width: 100%" :disabled="sourceCreating">
-            <el-option v-for="(label, value) in CARE_SOURCE_TYPE_LABELS" :key="value" :label="label" :value="value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="任务类别（必填，每行或逗号分隔）" required>
-          <el-input v-model="sourceForm.task_categories" type="textarea" :rows="2" placeholder="例如 生命体征测量、用药护理；演示来源可使用 VITAL_SIGNS、NURSING_OBSERVATION 等类别" :disabled="sourceCreating" />
-        </el-form-item>
-        <el-form-item>
-          <el-checkbox v-model="sourceForm.enabled" :disabled="sourceCreating">启用该来源</el-checkbox>
-          <el-checkbox v-model="sourceForm.demo" style="margin-left: 16px" :disabled="sourceCreating">标记为演示数据（demo）</el-checkbox>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button :disabled="sourceCreating" @click="sourceVisible = false">取消</el-button>
-        <el-button type="primary" :loading="sourceCreating" @click="submitSource">创建来源</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="sourceEditVisible" title="编辑护理执行来源" width="520px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">可以修改来源名称、任务类别或启停状态；来源上的演示数据标记不可修改。</div>
-      <el-form class="ca-dialog-form" label-position="top">
-        <el-form-item label="来源名称（必填）" required>
-          <el-input v-model="sourceEditForm.name" maxlength="128" :disabled="sourceEditing" />
-        </el-form-item>
-        <el-form-item label="任务类别（必填，每行或逗号分隔）" required>
-          <el-input v-model="sourceEditForm.task_categories" type="textarea" :rows="2" :disabled="sourceEditing" />
-        </el-form-item>
-        <el-form-item>
-          <el-checkbox v-model="sourceEditForm.enabled" :disabled="sourceEditing">启用该来源</el-checkbox>
-        </el-form-item>
-        <el-form-item label="修改原因（必填）" required>
-          <el-input v-model="sourceEditForm.reason" maxlength="500" placeholder="例如 暂停该模拟来源" :disabled="sourceEditing" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button :disabled="sourceEditing" @click="sourceEditVisible = false">取消</el-button>
-        <el-button type="primary" :loading="sourceEditing" @click="submitSourceEdit">保存修改</el-button>
-      </template>
-    </el-dialog>
+    <CaPager v-model:page="page" v-model:limit="limit" :count="tasks.length" :loading="tasksLoading" may-have-more />
 
     <EncounterNursingTaskDialog
       v-model="taskVisible"
       :encounter="encounter"
-      :sources="sources"
+      :disabled="isClosed || !canOperate"
       @created="loadTasks"
-      @error="taskError = $event"
+    />
+    <EncounterNursingAssignDialog
+      v-model="assignVisible"
+      :task="assignTarget"
+      :disabled="isClosed || !canOperate"
+      @updated="onAssigned"
     />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { listDoctorNursingTasks } from '@/api/inpatient'
 import {
-  confirmCareTask,
-  createCareSource,
-  listCareSources,
-  listCareTasks,
-  updateCareSource
-} from '@/api/caseAssistant'
-import {
-  ACTIVE_ENCOUNTER_STATUSES,
-  CARE_PRIORITY_LABELS,
-  CARE_PRIORITY_TONES,
-  CARE_SOURCE_TYPE_LABELS,
-  CARE_TASK_KIND_LABELS,
-  CARE_TASK_STATUS_LABELS,
+  CLOSED_ENCOUNTER_STATUSES,
+  DOCTOR_TASK_TYPE_LABELS,
   ENCOUNTER_STATUS_LABELS,
+  NURSING_TASK_STATUS_LABELS,
+  NURSING_TASK_STATUS_TONES,
+  PRIORITY_LABELS,
   formatDateTime,
-  joinListInput,
   labelOf,
-  splitListInput
+  parseJsonObject
 } from '@/utils/caseAssistant'
 import CaPager from './CaPager.vue'
 import EncounterNursingTaskDialog from './EncounterNursingTaskDialog.vue'
+import EncounterNursingAssignDialog from './EncounterNursingAssignDialog.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
 })
 
-const sources = ref([])
 const tasks = ref([])
 const tasksLoading = ref(false)
-const sourceError = ref('')
-const taskError = ref('')
-const taskStatus = ref('')
+const error = ref('')
+const statusFilter = ref('')
 const page = ref(1)
 const limit = ref(20)
-const confirmingId = ref('')
-
-const sourceVisible = ref(false)
-const sourceCreating = ref(false)
-const sourceForm = reactive({ name: '', source_type: 'SIM_NURSE', task_categories: '', enabled: true, demo: false })
-
-const sourceEditVisible = ref(false)
-const sourceEditing = ref(false)
-const sourceEditTarget = ref(null)
-const sourceEditForm = reactive({ name: '', task_categories: '', enabled: true, reason: '' })
-
 const taskVisible = ref(false)
+const assignVisible = ref(false)
+const assignTarget = ref(null)
 
-const isArchived = computed(() => props.encounter?.status === 'ARCHIVED')
-const canCreateTask = computed(() => ACTIVE_ENCOUNTER_STATUSES.includes(props.encounter?.status))
-
-let sourcesSeq = 0
-async function loadSources() {
-  const seq = ++sourcesSeq
-  try {
-    const data = await listCareSources({
-      ward_id: props.encounter.ward_id,
-      include_disabled: true,
-      limit: 100,
-      offset: 0
-    })
-    if (seq !== sourcesSeq) return
-    sources.value = Array.isArray(data?.sources) ? data.sources : []
-    sourceError.value = ''
-  } catch (failure) {
-    if (seq !== sourcesSeq) return
-    sourceError.value = failure?.message || '加载护理执行来源失败'
-  }
-}
+const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
+// 后端 CreateNursingTask 仅允许 IN_HOSPITAL / ADMITTED；DISCHARGE_PENDING 等状态只读。
+const canOperate = computed(() => ['ADMITTED', 'IN_HOSPITAL'].includes(props.encounter?.status))
 
 let tasksSeq = 0
 async function loadTasks() {
   const seq = ++tasksSeq
   const encounterNo = props.encounter.encounter_no
-  const limitValue = limit.value
-  const offset = (page.value - 1) * limitValue
   tasksLoading.value = true
-  taskError.value = ''
+  error.value = ''
   try {
-    const data = await listCareTasks({
+    const data = await listDoctorNursingTasks({
       encounter_no: encounterNo,
-      status: taskStatus.value || undefined,
-      limit: limitValue,
-      offset
+      status: statusFilter.value || undefined,
+      limit: limit.value,
+      offset: (page.value - 1) * limit.value
     })
     if (seq !== tasksSeq) return
     tasks.value = Array.isArray(data?.tasks) ? data.tasks : []
   } catch (failure) {
     if (seq !== tasksSeq) return
-    taskError.value = failure?.message || '加载护理任务失败'
+    tasks.value = []
+    error.value = failure?.message || '加载护理任务失败'
   } finally {
     if (seq === tasksSeq) tasksLoading.value = false
   }
-}
-
-async function refreshAll() {
-  await Promise.all([loadSources(), loadTasks()])
 }
 
 function searchTasks() {
@@ -261,178 +178,47 @@ function searchTasks() {
   else page.value = 1
 }
 
-function openSourceDialog() {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能新建护理执行来源')
+function openCreate() {
+  if (isClosed.value) {
+    ElMessage.warning('住院病案已归档或终止，不能派发新的护理任务')
     return
   }
-  sourceForm.name = ''
-  sourceForm.source_type = 'SIM_NURSE'
-  sourceForm.task_categories = ''
-  sourceForm.enabled = true
-  sourceForm.demo = false
-  sourceVisible.value = true
-}
-
-async function submitSource() {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能新建护理执行来源')
-    return
-  }
-  if (sourceCreating.value) return
-  const name = sourceForm.name.trim()
-  const categories = splitListInput(sourceForm.task_categories)
-  if (!name) {
-    ElMessage.warning('请填写来源名称')
-    return
-  }
-  if (categories.length === 0) {
-    ElMessage.warning('请至少填写一个任务类别')
-    return
-  }
-  sourceCreating.value = true
-  try {
-    await createCareSource({
-      name,
-      source_type: sourceForm.source_type,
-      ward_id: props.encounter.ward_id,
-      task_categories: categories,
-      enabled: sourceForm.enabled,
-      demo: sourceForm.demo
-    })
-    ElMessage.success('护理执行来源已创建')
-    sourceVisible.value = false
-    await loadSources()
-  } catch (failure) {
-    ElMessage.error(failure?.message || '创建护理执行来源失败')
-  } finally {
-    sourceCreating.value = false
-  }
-}
-
-function openSourceEdit(source) {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能编辑或启停护理执行来源')
-    return
-  }
-  sourceEditTarget.value = source
-  sourceEditForm.name = source.name || ''
-  sourceEditForm.task_categories = joinListInput(source.task_categories || [])
-  sourceEditForm.enabled = source.enabled !== false
-  sourceEditForm.reason = ''
-  sourceEditVisible.value = true
-}
-
-async function submitSourceEdit() {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能编辑或启停护理执行来源')
-    return
-  }
-  if (sourceEditing.value || !sourceEditTarget.value) return
-  const name = sourceEditForm.name.trim()
-  const categories = splitListInput(sourceEditForm.task_categories)
-  if (!name) {
-    ElMessage.warning('请填写来源名称')
-    return
-  }
-  if (categories.length === 0) {
-    ElMessage.warning('请至少填写一个任务类别')
-    return
-  }
-  if (!sourceEditForm.reason.trim()) {
-    ElMessage.warning('请填写修改原因')
-    return
-  }
-  sourceEditing.value = true
-  try {
-    const data = await updateCareSource(sourceEditTarget.value.source_id, {
-      name,
-      task_categories: categories,
-      enabled: sourceEditForm.enabled,
-      reason: sourceEditForm.reason.trim()
-    })
-    const updated = data?.source
-    if (updated) {
-      sources.value = sources.value.map((item) =>
-        item.source_id === updated.source_id ? { ...item, ...updated } : item
-      )
-    } else {
-      await loadSources()
-    }
-    sourceEditVisible.value = false
-    ElMessage.success('护理执行来源已更新')
-  } catch (failure) {
-    ElMessage.error(failure?.message || '更新护理执行来源失败')
-    if (failure?.code === 40901) await loadSources()
-  } finally {
-    sourceEditing.value = false
-  }
-}
-
-function openTaskDialog() {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能派发新的护理任务')
-    return
-  }
-  if (!canCreateTask.value) {
+  if (!canOperate.value) {
     ElMessage.warning('当前住院状态不能派发新的护理任务')
     return
   }
   taskVisible.value = true
 }
 
-async function confirmTask(task) {
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能确认护理任务完成')
+function openAssign(task) {
+  if (!canOperate.value) {
+    ElMessage.warning('当前住院状态不能改派护理任务')
     return
   }
-  if (confirmingId.value) return
-  try {
-    await ElMessageBox.confirm(
-      `确认护理任务“${task.task_name}”已完成吗？确认后状态将变为已完成。`,
-      '确认护理任务完成',
-      {
-        type: 'warning',
-        confirmButtonText: '确认完成',
-        cancelButtonText: '取消',
-        customClass: 'pumch-workbench-overlay ca-overlay'
-      }
+  assignTarget.value = task
+  assignVisible.value = true
+}
+
+async function onAssigned(updated) {
+  if (updated?.task_id) {
+    tasks.value = tasks.value.map((item) =>
+      item.task_id === updated.task_id ? { ...item, ...updated } : item
     )
-  } catch {
-    return
   }
-  if (isArchived.value) {
-    ElMessage.warning('住院病案已归档，不能确认护理任务完成')
-    return
-  }
-  if (confirmingId.value) return
-  confirmingId.value = task.task_id
-  try {
-    const data = await confirmCareTask(task.task_id)
-    const updated = data?.task
-    if (updated) {
-      tasks.value = tasks.value.map((item) => item.task_id === updated.task_id ? { ...item, ...updated } : item)
-    } else {
-      await loadTasks()
-    }
-    ElMessage.success('护理任务已完成')
-  } catch (failure) {
-    ElMessage.error(failure?.message || '确认护理任务完成失败')
-  } finally {
-    confirmingId.value = ''
-  }
+  await loadTasks()
+}
+
+function resultSummary(row) {
+  const data = parseJsonObject(row.result_json, {})
+  const parts = []
+  if (data.summary) parts.push(String(data.summary))
+  if (data.outcome) parts.push(`结果 ${data.outcome}`)
+  if (data.notes) parts.push(String(data.notes))
+  return parts.join(' · ') || (row.result_json ? '已记录执行结果' : '—')
 }
 
 watch(page, () => loadTasks())
-watch(limit, () => {
-  if (page.value === 1) loadTasks()
-  else page.value = 1
-})
+watch(limit, () => (page.value === 1 ? loadTasks() : (page.value = 1)))
 
-onMounted(refreshAll)
+onMounted(loadTasks)
 </script>
-
-<style scoped>
-.source-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.source-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 13px; }
-</style>

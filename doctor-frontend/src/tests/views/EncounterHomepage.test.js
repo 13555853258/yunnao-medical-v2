@@ -27,7 +27,7 @@ const encounter = {
   condition_level: '稳定',
   chief_complaint: '发热 2 天',
   admission_diagnosis: '发热待查',
-  status: 'DISCHARGED',
+  status: 'IN_HOSPITAL',
   version: 3
 }
 
@@ -76,6 +76,17 @@ function mountHomepage(encounterData = encounter) {
 
 function findButton(wrapper, text) {
   return wrapper.findAll('button').find((button) => button.text().trim() === text)
+}
+
+function findFormInput(root, label) {
+  const item = root.findAll('.el-form-item').find((formItem) => {
+    const labelEl = formItem.find('.el-form-item__label')
+    return labelEl.exists() && labelEl.text().trim() === label
+  })
+  if (!item) throw new Error(`找不到表单项：${label}`)
+  const field = item.find('input, textarea')
+  if (!field.exists()) throw new Error(`表单项没有输入控件：${label}`)
+  return field
 }
 
 describe('病案首页：未生成时生成与刷新', () => {
@@ -129,4 +140,99 @@ describe('病案首页：未生成时生成与刷新', () => {
     expect(findButton(wrapper, '从已确认住院数据刷新首页').attributes('disabled')).toBeDefined()
     expect(findButton(wrapper, '生成编码建议').attributes('disabled')).toBeDefined()
   })
+
+  it.each(['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE'])('终末状态 %s 下首页只读：禁用编辑/确认/刷新且不调用写接口', async (status) => {
+    api.getHomepage.mockResolvedValue({ homepage })
+    const wrapper = mountHomepage({ ...encounter, status })
+    await flushPromises()
+    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(wrapper.text()).toContain('病案首页只读')
+    const editButton = findButton(wrapper, '编辑首页字段')
+    const confirmButton = findButton(wrapper, '确认主要诊断与出院诊断')
+    const refreshButton = findButton(wrapper, '从已确认住院数据刷新首页')
+    expect(editButton.attributes('disabled')).toBeDefined()
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+    expect(refreshButton.attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '生成编码建议').attributes('disabled')).toBeDefined()
+    await editButton.trigger('click')
+    await confirmButton.trigger('click')
+    await refreshButton.trigger('click')
+    await flushPromises()
+    expect(api.updateHomepage).not.toHaveBeenCalled()
+    expect(api.confirmHomepage).not.toHaveBeenCalled()
+    expect(api.refreshHomepage).not.toHaveBeenCalled()
+  })
+
+  it('终末状态且尚未生成首页时禁用生成按钮并显示关闭只读警示', async () => {
+    api.getHomepage.mockRejectedValueOnce(
+      Object.assign(new Error('未找到对应记录，或当前账号无权访问'), { code: 40401 })
+    )
+    const wrapper = mountHomepage({ ...encounter, status: 'DECEASED' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('尚未生成病案首页')
+    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(findButton(wrapper, '从已确认住院数据生成病案首页').attributes('disabled')).toBeDefined()
+  })
+
+  it('已出院待归档 DISCHARGED 下首页编辑、确认与刷新按钮可用并调用对应接口', async () => {
+    const updatedHomepage = {
+      ...homepage,
+      version: 2,
+      fields: { ...homepage.fields, outcome: '治愈' }
+    }
+    const confirmedHomepage = {
+      ...updatedHomepage,
+      version: 3,
+      status: 'CONFIRMED',
+      primary_diagnosis: '社区获得性肺炎',
+      diagnoses: ['社区获得性肺炎']
+    }
+    const refreshedHomepage = { ...confirmedHomepage, version: 4 }
+    api.getHomepage.mockResolvedValue({ homepage })
+    api.updateHomepage.mockResolvedValue({ homepage: updatedHomepage })
+    api.confirmHomepage.mockResolvedValue({ homepage: confirmedHomepage })
+    api.refreshHomepage.mockResolvedValue({ homepage: refreshedHomepage })
+
+    const wrapper = mountHomepage({ ...encounter, status: 'DISCHARGED' })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('病案首页只读')
+    const editButton = findButton(wrapper, '编辑首页字段')
+    const confirmButton = findButton(wrapper, '确认主要诊断与出院诊断')
+    const refreshButton = findButton(wrapper, '从已确认住院数据刷新首页')
+    expect(editButton.attributes('disabled')).toBeUndefined()
+    expect(confirmButton.attributes('disabled')).toBeUndefined()
+    expect(refreshButton.attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, '生成编码建议').attributes('disabled')).toBeUndefined()
+
+    await editButton.trigger('click')
+    await flushPromises()
+    await findFormInput(wrapper, '转归').setValue('治愈')
+    await findButton(wrapper, '保存首页修订').trigger('click')
+    await flushPromises()
+    expect(api.updateHomepage).toHaveBeenCalledWith('ENC_001', expect.objectContaining({
+      expected_version: 1,
+      fields: { outcome: '治愈' },
+      changed_fields: ['outcome']
+    }))
+
+    await findButton(wrapper, '确认主要诊断与出院诊断').trigger('click')
+    await flushPromises()
+    await findFormInput(wrapper, '主要诊断（必填）').setValue('社区获得性肺炎')
+    await findFormInput(wrapper, '诊断列表（必填，每行一条，最多 100 条）').setValue('社区获得性肺炎')
+    await findButton(wrapper, '确认诊断').trigger('click')
+    await flushPromises()
+    expect(api.confirmHomepage).toHaveBeenCalledWith('ENC_001', expect.objectContaining({
+      expected_version: 2,
+      primary_diagnosis: '社区获得性肺炎',
+      diagnoses: ['社区获得性肺炎']
+    }))
+
+    await findButton(wrapper, '从已确认住院数据刷新首页').trigger('click')
+    await flushPromises()
+    await findFormInput(wrapper, '刷新原因（必填）').setValue('出院后补充出院时间')
+    await findButton(wrapper, '确认刷新').trigger('click')
+    await flushPromises()
+    expect(api.refreshHomepage).toHaveBeenCalledWith('ENC_001', { reason: '出院后补充出院时间' })
+    wrapper.unmount()
+  }, 30000)
 })
