@@ -6,7 +6,7 @@
       患者可在患者端确认知情同意后，此处才会出现可选记录。
     </div>
     <div class="ca-toolbar">
-      <el-button size="small" type="primary" :disabled="disabled || surgeries.length === 0" @click="openCreate">登记安全核查</el-button>
+      <el-button size="small" type="primary" :disabled="disabled || selectableSurgeries.length === 0" @click="openCreate">登记安全核查</el-button>
       <el-button size="small" :loading="checksLoading || consentsLoading" @click="reload">刷新</el-button>
       <span class="ca-meta">已确认手术知情同意 {{ surgeryConsents.length }} 份 · 核查记录 {{ visibleChecks.length }} 条</span>
     </div>
@@ -182,6 +182,11 @@ const createError = ref('')
 const createForm = reactive({ surgery_record_id: '', note: '' })
 
 function openCreate() {
+  if (props.disabled) return
+  if (selectableSurgeries.value.length === 0) {
+    ElMessage.warning('当前没有可用的手术申请（已取消或已关闭的手术不可绑定安全核查）')
+    return
+  }
   createForm.surgery_record_id = selectableSurgeries.value[0]?.record_id || ''
   createForm.note = ''
   createError.value = ''

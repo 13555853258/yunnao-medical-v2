@@ -217,6 +217,10 @@ async function loadCase() {
   }
 }
 
+async function refreshCaseForConflict() {
+  await loadCase()
+}
+
 let encountersSeq = 0
 async function loadEncounters() {
   if (!props.caseNo) return

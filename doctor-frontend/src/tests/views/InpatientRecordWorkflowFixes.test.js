@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import ElementPlus, { ElDatePicker, ElMessage, ElOption, ElSelect } from 'element-plus'
 
 vi.mock('@/api/inpatient', async (importOriginal) => {
@@ -335,27 +335,28 @@ describe('通用临床记录与专科流程边界修复', () => {
     const items = JSON.parse(templatePayload.items_json)
     expect(items[0]).toMatchObject({ resource_type: 'ORDER', priority: 'URGENT' })
 
-    // 套餐内临床申请类别仅允许 LAB/IMAGING，且必须显式选择合法类别
+    // 套餐条目类型仅支持 ORDER / MEDICATION_ORDER，不再提供 CLINICAL_REQUEST
     templateDialog.unmount()
     const templateDialog2 = mountComponent(ClinicalOrderSetTemplateDialog, { modelValue: false })
     await templateDialog2.setProps({ modelValue: true })
     await flushPromises()
+    const typeFormItem = findFormItem(templateDialog2, '条目类型（必填）')
+    const typeOptions = templateDialog2
+      .findAllComponents(ElOption)
+      .map((option) => option.props('value'))
+      .filter((value) => ['ORDER', 'MEDICATION_ORDER', 'CLINICAL_REQUEST'].includes(value))
+    expect(typeOptions).toEqual(['ORDER', 'MEDICATION_ORDER'])
+    expect(typeOptions).not.toContain('CLINICAL_REQUEST')
+    expect(templateDialog2.text()).toContain('暂不支持临床申请（CLINICAL_REQUEST）条目')
     await findFormInput(templateDialog2, '套餐名称（必填）').setValue('检查套餐')
-    const typeSelect = findFormItem(templateDialog2, '条目类型（必填）').findComponent(ElSelect)
+    const typeSelect = typeFormItem.findComponent(ElSelect)
+    // 防御性校验：即使旧数据或非法赋值强制设为 CLINICAL_REQUEST，也必须拒绝提交
     typeSelect.vm.$emit('update:modelValue', 'CLINICAL_REQUEST')
-    await flushPromises()
-    const requestKindSelect = findFormItem(templateDialog2, '申请类别（必填）').findComponent(ElSelect)
-    const requestKindOptions = requestKindSelect.findAllComponents(ElOption).map((option) => option.props('value'))
-    expect(requestKindOptions).toEqual(['LAB', 'IMAGING'])
-    expect(requestKindOptions).not.toContain('SURGERY')
-    expect(requestKindOptions).not.toContain('TRANSFUSION')
-    requestKindSelect.vm.$emit('update:modelValue', 'SURGERY')
-    await findFormInput(templateDialog2, '申请内容摘要（必填）').setValue('不合法的手术申请')
     await flushPromises()
     await findButton(templateDialog2, '发布套餐模板').trigger('click')
     await flushPromises()
     expect(api.createDoctorOrderSetTemplate).toHaveBeenCalledTimes(1)
-    expect(templateDialog2.text()).toContain('仅支持检验')
+    expect(templateDialog2.text()).toContain('暂不支持临床申请条目')
     templateDialog2.unmount()
   })
 
@@ -457,7 +458,7 @@ describe('通用临床记录与专科流程边界修复', () => {
     expect(flow.actionNeedsSecondary(app, 'CANCEL')).toBe(false)
   })
 
-  it('终末/关闭住院周期下临床记录转换按钮禁用，openTransition/submitTransition 均阻止请求', async () => {
+  it('终末/关闭住院周期下临床记录转换按钮禁用，openTransition/submitTransition 均阻止请求（兼容对象与 getter）', async () => {
     const order = record({
       record_id: 'IREC_ORD',
       resource_type: 'ORDER',
@@ -467,6 +468,7 @@ describe('通用临床记录与专科流程边界修复', () => {
     api.listDoctorRecords.mockResolvedValue({ records: [order] })
     api.transitionDoctorRecord.mockResolvedValue({ record: { ...order, status: 'EXECUTING', version: 2 } })
 
+    // 兼容旧调用：直接传对象，变更同一对象字段时也能拦截
     const mutableEncounter = { ...encounter, status: 'IN_HOSPITAL' }
     const flow = useClinicalRecords({ encounter: mutableEncounter })
     await flow.loadRecords()
@@ -478,7 +480,34 @@ describe('通用临床记录与专科流程边界修复', () => {
     expect(api.transitionDoctorRecord).not.toHaveBeenCalled()
     expect(flow.transitionError.value).toContain('住院周期已关闭')
 
-    const closedFlow = useClinicalRecords({ encounter: { ...encounter, status: 'TRANSFERRED' } })
+    // 模拟父组件刷新：encounter 是 reactive ref 代理，父组件替换为新对象后仍读取最新值
+    const encounterRef = ref({ ...encounter, status: 'IN_HOSPITAL' })
+    const getterFlow = useClinicalRecords({ encounter: () => encounterRef.value })
+    await getterFlow.loadRecords()
+    getterFlow.openTransition(getterFlow.records.value[0])
+    expect(getterFlow.transitionVisible.value).toBe(true)
+    getterFlow.transitionForm.reason = '开始执行'
+    encounterRef.value = { ...encounterRef.value, status: 'DECEASED' }
+    await getterFlow.submitTransition()
+    expect(api.transitionDoctorRecord).not.toHaveBeenCalled()
+    expect(getterFlow.transitionError.value).toContain('住院周期已关闭')
+
+    // 真实组件：父组件替换 encounter 对象（而不是原地修改）后，已打开弹窗也不能提交
+    const panel = mountComponent(ClinicalRecordsPanel, { encounter: { ...encounter, status: 'IN_HOSPITAL' } })
+    await flushPromises()
+    await findButton(panel, '状态转换').trigger('click')
+    await flushPromises()
+    const transitionDialog = findDialog(panel, '临床记录状态转换')
+    await findFormInput(transitionDialog, '操作原因（必填）').setValue('开始执行')
+    await panel.setProps({ encounter: { ...encounter, status: 'DECEASED' } })
+    await flushPromises()
+    await findButton(transitionDialog, '确认执行').trigger('click')
+    await flushPromises()
+    expect(api.transitionDoctorRecord).not.toHaveBeenCalled()
+    expect(transitionDialog.text()).toContain('住院周期已关闭')
+    panel.unmount()
+
+    const closedFlow = useClinicalRecords({ encounter: () => ({ ...encounter, status: 'TRANSFERRED' }) })
     await closedFlow.loadRecords()
     closedFlow.openTransition(closedFlow.records.value[0])
     expect(closedFlow.transitionVisible.value).toBe(false)
@@ -515,5 +544,13 @@ describe('通用临床记录与专科流程边界修复', () => {
     expect(translateCaseAssistantMessage('surgery stage action does not match the clinical request')).toContain('不适用')
     expect(translateCaseAssistantMessage('transfusion action does not match the clinical request')).toContain('不适用')
     expect(translateCaseAssistantMessage('consent data must be a JSON object')).toBe('知情同意数据必须是 JSON 对象')
+    expect(translateCaseAssistantMessage('medication safety block: allergy,duplicate'))
+      .toBe('用药安全拦截：allergy,duplicate')
+    expect(translateCaseAssistantMessage('attending change version conflict')).toContain('主管医生交接版本已变化')
+    expect(translateCaseAssistantMessage('only target doctor can accept pending change')).toContain('目标医生本人')
+    expect(translateCaseAssistantMessage('order-set items must contain 1-50 JSON objects')).toContain('1–50')
+    expect(translateCaseAssistantMessage('order-set application request payload mismatch')).toContain('不一致')
+    expect(translateCaseAssistantMessage('candidate already accepted')).toBe('导入候选已被接受')
+    expect(translateCaseAssistantMessage('archived encounter cannot accept new results')).toContain('不能发布新的临床结果')
   })
 })

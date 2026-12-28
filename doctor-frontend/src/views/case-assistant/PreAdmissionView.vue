@@ -235,8 +235,8 @@ const {
   openCancel,
   submitCancel
 } = usePreAdmission({
-  initialCaseNo: initialCaseNo.value,
-  initialPatientId: initialPatientId.value,
+  initialCaseNo: () => initialCaseNo.value,
+  initialPatientId: () => initialPatientId.value,
   onAdmitted: (encounter) => {
     router.push({ name: 'CaseAssistantEncounter', params: { encounterNo: encounter.encounter_no } })
   }
@@ -266,17 +266,30 @@ function goEncounter(encounterNo) {
   router.push({ name: 'CaseAssistantEncounter', params: { encounterNo } })
 }
 
-let facilityLoadPromise = null
+let facilitySeq = 0
+function isSelectableCreateBed(bed) {
+  return (
+    bed &&
+    bed.ward_id === createForm.ward_id &&
+    bed.status === 'AVAILABLE' &&
+    bedAllowedForPatient(bed, createPatientGender.value)
+  )
+}
 async function loadFacility() {
+  const seq = ++facilitySeq
   try {
     const [wardData, bedData] = await Promise.all([
       listWards({ include_disabled: true, limit: 100 }),
       listBeds({ limit: 100 })
     ])
+    if (seq !== facilitySeq) return
     wards.value = Array.isArray(wardData?.wards) ? wardData.wards : []
     beds.value = Array.isArray(bedData?.beds) ? bedData.beds : []
+    if (createForm.bed_id && !beds.value.some((bed) => bed.bed_id === createForm.bed_id && isSelectableCreateBed(bed))) {
+      createForm.bed_id = ''
+    }
   } catch {
-    // 病区与床位仅用于展示与可选列表，失败时仍可查询预入院。
+    // 病区与床位仅用于展示与可选列表，失败时不覆盖已加载的新结果，仍可查询预入院。
   }
 }
 
@@ -291,8 +304,9 @@ function onTopTabChange(name) {
 
 async function handleCreate() {
   const item = await submitCreate()
-  if (!item) return
+  // 无论创建成功或冲突失败都刷新病区/床位；冲突后页面需展示最新设施并清理已不可用的预选床位。
   await loadFacility()
+  if (!item) return
   if (initialCaseNo.value) {
     router.replace({ name: 'CaseAssistantAdmissions', query: { patient_id: item.patient_id || initialPatientId.value } })
   }
@@ -316,8 +330,7 @@ async function handleCancel() {
 }
 
 onMounted(async () => {
-  if (!facilityLoadPromise) facilityLoadPromise = loadFacility()
-  await Promise.all([facilityLoadPromise, loadPreAdmissions()])
+  await Promise.all([loadFacility(), loadPreAdmissions()])
 })
 </script>
 

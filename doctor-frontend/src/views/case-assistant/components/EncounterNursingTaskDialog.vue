@@ -9,7 +9,7 @@
       <div class="task-grid">
         <el-form-item label="护士站 ID（必填）" required>
           <el-input v-model="taskForm.nurse_station_id" maxlength="64" placeholder="例如 NS_DEMO_01" :disabled="taskCreating" />
-          <div class="ca-meta" style="margin-top: 4px">医生端不能枚举护士站；请填写管理员配置的护士站编号，本机会记住上次输入。</div>
+          <div class="ca-meta" style="margin-top: 4px">医生端不能枚举护士站；请填写管理员配置的护士站编号，本机会按当前医生分别记住上次输入。</div>
         </el-form-item>
         <el-form-item label="任务类型（必填）" required>
           <el-select
@@ -71,6 +71,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createDoctorNursingTask } from '@/api/inpatient'
+import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import {
   DOCTOR_NURSING_TASK_TYPE_SUGGESTIONS,
   DOCTOR_TASK_TYPE_LABELS,
@@ -80,7 +81,13 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 
-const STATION_STORAGE_KEY = 'case_assistant_nurse_station_id'
+const STATION_STORAGE_PREFIX = 'case_assistant_nurse_station_id'
+const store = useCaseAssistantStore()
+
+function stationStorageKey() {
+  const doctorId = store.doctorId || ''
+  return doctorId ? `${STATION_STORAGE_PREFIX}:${doctorId}` : ''
+}
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -110,8 +117,10 @@ const visible = computed({
 })
 
 function readRememberedStation() {
+  const key = stationStorageKey()
+  if (!key) return ''
   try {
-    return localStorage.getItem(STATION_STORAGE_KEY) || ''
+    return localStorage.getItem(key) || ''
   } catch {
     return ''
   }
@@ -177,10 +186,13 @@ async function submitTask() {
       double_check_required: taskForm.double_check_required,
       demo: taskForm.demo
     })
-    try {
-      localStorage.setItem(STATION_STORAGE_KEY, station)
-    } catch {
-      // 忽略本地存储不可用
+    const storageKey = stationStorageKey()
+    if (storageKey) {
+      try {
+        localStorage.setItem(storageKey, station)
+      } catch {
+        // 忽略本地存储不可用
+      }
     }
     ElMessage.success('真实护理任务已派发到护士站')
     visible.value = false

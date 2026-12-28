@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElDatePicker } from 'element-plus'
+import ElementPlus, { ElDatePicker, ElOption } from 'element-plus'
 
 vi.mock('@/api/inpatient', async (importOriginal) => {
   const actual = await importOriginal()
@@ -13,6 +13,8 @@ vi.mock('@/api/inpatient', async (importOriginal) => {
 })
 
 import * as api from '@/api/inpatient'
+import { doctorProfileKey, doctorProfileTokenKey, doctorTokenKey } from '@/api/caseAssistantGateway'
+import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import ClinicalVerbalOrderPanel from '@/views/case-assistant/components/ClinicalVerbalOrderPanel.vue'
 import ClinicalMedReconPanel from '@/views/case-assistant/components/ClinicalMedReconPanel.vue'
 import ClinicalOrderSetPanel from '@/views/case-assistant/components/ClinicalOrderSetPanel.vue'
@@ -35,10 +37,20 @@ const encounter = {
 function mountComponent(component, props = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  useCaseAssistantStore().restoreDoctor()
   return mount(component, {
     props,
     global: { plugins: [pinia, ElementPlus] }
   })
+}
+
+function findFormItem(root, label) {
+  const item = root.findAll('.el-form-item').find((formItem) => {
+    const labelEl = formItem.find('.el-form-item__label')
+    return labelEl.exists() && labelEl.text().trim() === label
+  })
+  if (!item) throw new Error(`找不到表单项：${label}`)
+  return item
 }
 
 function findButton(root, text) {
@@ -101,6 +113,12 @@ describe('便捷医嘱：口头医嘱、用药重整与医嘱套餐', () => {
   beforeEach(() => {
     Object.values(api).forEach((fn) => fn?.mockReset?.())
     sessionStorage.clear()
+    sessionStorage.setItem(doctorTokenKey, 'doctor-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-token')
+    sessionStorage.setItem(
+      doctorProfileKey,
+      JSON.stringify({ doctor_id: 'DOC_001', name: '张文远', department: '呼吸内科' })
+    )
   })
 
   afterEach(() => {
@@ -307,6 +325,12 @@ describe('便捷医嘱：口头医嘱、用药重整与医嘱套餐', () => {
     await findButton(wrapper, '创建医嘱套餐模板').trigger('click')
     await flushPromises()
     const templateDialog = findDialog(wrapper, '创建医嘱套餐模板')
+    const itemTypeOptions = wrapper
+      .findAllComponents(ElOption)
+      .map((option) => option.props('value'))
+      .filter((value) => ['ORDER', 'MEDICATION_ORDER', 'CLINICAL_REQUEST'].includes(value))
+    expect(itemTypeOptions).toEqual(['ORDER', 'MEDICATION_ORDER'])
+    expect(itemTypeOptions).not.toContain('CLINICAL_REQUEST')
     await findFormInput(templateDialog, '套餐名称（必填）').setValue('社区获得性肺炎套餐')
     await findFormInput(templateDialog, '医嘱内容（必填）').setValue('监测体温 q4h')
     await findButton(templateDialog, '发布套餐模板').trigger('click')
@@ -337,6 +361,106 @@ describe('便捷医嘱：口头医嘱、用药重整与医嘱套餐', () => {
     expect(wrapper.text()).toContain('社区获得性肺炎套餐')
     expect(wrapper.text()).toContain('本住院周期已展开的套餐（1）')
     wrapper.unmount()
+  })
+
+  it('含临床申请的旧套餐模板在列表显示警示，展开被阻止且不调用 applyDoctorOrderSet', async () => {
+    const oldTemplate = record({
+      record_id: 'IREC_OLD_TPL',
+      resource_type: 'ORDER_SET',
+      business_no: 'OSET_OLD',
+      encounter_no: '',
+      status: 'PUBLISHED',
+      version: 1,
+      source_type: 'CONFIG',
+      source_id: 'order_set_template',
+      data_json: JSON.stringify({
+        template_only: true,
+        name: '旧检查套餐',
+        items: [
+          {
+            resource_type: ' clinical_request ',
+            priority: 'NORMAL',
+            order_data: { request_kind: 'LAB', items: ['血常规'], summary: '血常规检查' }
+          }
+        ]
+      })
+    })
+    api.listDoctorRecords.mockResolvedValue({ records: [] })
+    // 模拟旧版本已发布在本会话中的模板（新建弹窗本身已禁止构造 CLINICAL_REQUEST 条目）
+    api.createDoctorOrderSetTemplate.mockResolvedValue({ template: oldTemplate })
+
+    const wrapper = mountComponent(ClinicalOrderSetPanel, { encounter })
+    await flushPromises()
+    await findButton(wrapper, '创建医嘱套餐模板').trigger('click')
+    await flushPromises()
+    const templateDialog = findDialog(wrapper, '创建医嘱套餐模板')
+    await findFormInput(templateDialog, '套餐名称（必填）').setValue('旧检查套餐')
+    await findFormInput(templateDialog, '医嘱内容（必填）').setValue('监测体温 q4h')
+    await findButton(templateDialog, '发布套餐模板').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('IREC_OLD_TPL')
+    expect(wrapper.text()).toContain('含临床申请（CLINICAL_REQUEST）旧模板，禁止展开')
+
+    await findButton(wrapper, '用于本次展开').trigger('click')
+    await flushPromises()
+    const applyDialog = findDialog(wrapper, '展开医嘱套餐')
+    expect(applyDialog.text()).toContain('CLINICAL_REQUEST')
+    await findButton(applyDialog, '确认展开').trigger('click')
+    await flushPromises()
+    expect(api.applyDoctorOrderSet).not.toHaveBeenCalled()
+    expect(applyDialog.text()).toContain('该模板包含临床申请（CLINICAL_REQUEST）子记录')
+    wrapper.unmount()
+  })
+
+  it('口头医嘱仅下达医生本人可见确认按钮，非本人显示提示，缺失下达医生字段时兼容展示', async () => {
+    const mine = record({
+      record_id: 'IREC_V_MINE',
+      business_no: 'VERBAL_MINE',
+      status: 'PENDING_CONFIRMATION',
+      data_json: JSON.stringify({
+        verbal_order: true,
+        drug_name: '阿莫西林胶囊',
+        ordered_by_doctor_id: 'DOC_001'
+      })
+    })
+    const other = record({
+      record_id: 'IREC_V_OTHER',
+      business_no: 'VERBAL_OTHER',
+      status: 'PENDING_CONFIRMATION',
+      data_json: JSON.stringify({
+        verbal_order: true,
+        drug_name: '头孢呋辛酯片',
+        ordered_by_doctor_id: 'DOC_002'
+      })
+    })
+    const legacy = record({
+      record_id: 'IREC_V_LEGACY',
+      business_no: 'VERBAL_LEGACY',
+      status: 'PENDING_CONFIRMATION',
+      data_json: JSON.stringify({ verbal_order: true, drug_name: '左氧氟沙星片' })
+    })
+    api.listDoctorRecords.mockResolvedValue({ records: [mine, other, legacy] })
+
+    const wrapper = mountComponent(ClinicalVerbalOrderPanel, { encounter })
+    await flushPromises()
+    const rows = wrapper.findAll('.el-table__row')
+    expect(rows).toHaveLength(3)
+    expect(rows[0].text()).toContain('确认口头医嘱')
+    expect(rows[1].text()).toContain('仅下达医生本人可确认')
+    expect(rows[1].text()).not.toContain('确认口头医嘱')
+    expect(rows[2].text()).toContain('确认口头医嘱')
+    expect(wrapper.findAll('button').filter((button) => button.text().trim() === '确认口头医嘱')).toHaveLength(2)
+    wrapper.unmount()
+
+    sessionStorage.setItem(doctorTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_002', name: '李医生' }))
+    api.listDoctorRecords.mockResolvedValue({ records: [mine] })
+    const otherDoctorWrapper = mountComponent(ClinicalVerbalOrderPanel, { encounter })
+    await flushPromises()
+    expect(otherDoctorWrapper.text()).toContain('仅下达医生本人可确认')
+    expect(findButton(otherDoctorWrapper, '确认口头医嘱')).toBeFalsy()
+    otherDoctorWrapper.unmount()
   })
 
   it('便捷医嘱容器显示三个子页签', async () => {

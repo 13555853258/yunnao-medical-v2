@@ -17,6 +17,7 @@ import { doctorProfileKey, doctorProfileTokenKey, doctorTokenKey } from '@/api/c
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import EncounterQuality from '@/views/case-assistant/components/EncounterQuality.vue'
 import EncounterArchive from '@/views/case-assistant/components/EncounterArchive.vue'
+import EncounterNursingTaskDialog from '@/views/case-assistant/components/EncounterNursingTaskDialog.vue'
 
 const encounter = {
   encounter_no: 'ENC_1',
@@ -439,5 +440,67 @@ describe('质控与导出任务刷新后恢复', () => {
     expect(localStorage.getItem(qualityAnon)).toBeNull()
     expect(localStorage.getItem(exportAnon)).toBeNull()
     expect(localStorage.getItem('other_application_key')).toBe('keep')
+  })
+
+  it('clearSession 清理护士站旧无后缀键与按医生分键记忆，保留无关键', async () => {
+    localStorage.clear()
+    localStorage.setItem('case_assistant_nurse_station_id', 'NS_OLD')
+    localStorage.setItem('case_assistant_nurse_station_id:DOC_001', 'NS_A')
+    localStorage.setItem('case_assistant_nurse_station_id:DOC_002', 'NS_B')
+    localStorage.setItem('other_application_key', 'keep')
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useCaseAssistantStore()
+    store.clearSession()
+    expect(localStorage.getItem('case_assistant_nurse_station_id')).toBeNull()
+    expect(localStorage.getItem('case_assistant_nurse_station_id:DOC_001')).toBeNull()
+    expect(localStorage.getItem('case_assistant_nurse_station_id:DOC_002')).toBeNull()
+    expect(localStorage.getItem('other_application_key')).toBe('keep')
+  })
+
+  it('护士站 ID 按当前医生分键预填：切换医生不残留上一位，旧无后缀键不再读取', async () => {
+    localStorage.clear()
+    localStorage.setItem('case_assistant_nurse_station_id', 'NS_OLD')
+    localStorage.setItem('case_assistant_nurse_station_id:DOC_001', 'NS_DOC_001')
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useCaseAssistantStore()
+    await store.restoreDoctor()
+    const wrapper = mount(EncounterNursingTaskDialog, {
+      props: { modelValue: false, encounter, disabled: false },
+      global: { plugins: [pinia, ElementPlus] }
+    })
+    wrappers.push(wrapper)
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    const stationInput = () => wrapper.find('input[placeholder="例如 NS_DEMO_01"]')
+    expect(stationInput().element.value).toBe('NS_DOC_001')
+    expect(stationInput().element.value).not.toBe('NS_OLD')
+
+    await wrapper.setProps({ modelValue: false })
+    await flushPromises()
+    sessionStorage.setItem(doctorTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileTokenKey, 'doctor-b-token')
+    sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_002', name: '医生乙' }))
+    await store.restoreDoctor()
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    expect(stationInput().element.value).toBe('')
+    wrapper.unmount()
+
+    // 无医生身份时不读取旧无后缀键
+    sessionStorage.clear()
+    const anonPinia = createPinia()
+    setActivePinia(anonPinia)
+    useCaseAssistantStore()
+    const anonWrapper = mount(EncounterNursingTaskDialog, {
+      props: { modelValue: false, encounter, disabled: false },
+      global: { plugins: [anonPinia, ElementPlus] }
+    })
+    wrappers.push(anonWrapper)
+    await anonWrapper.setProps({ modelValue: true })
+    await flushPromises()
+    expect(anonWrapper.find('input[placeholder="例如 NS_DEMO_01"]').element.value).toBe('')
+    anonWrapper.unmount()
   })
 })

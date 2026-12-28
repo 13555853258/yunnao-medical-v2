@@ -63,9 +63,10 @@ export const CLINICAL_RESOURCE_FILTERS = [
 
 export function useClinicalRecords({ encounter }) {
   const store = useCaseAssistantStore()
+  const currentEncounter = () => (typeof encounter === 'function' ? encounter() : encounter)
 
   function isEncounterClosed() {
-    return CLOSED_ENCOUNTER_STATUSES.includes(encounter?.status)
+    return CLOSED_ENCOUNTER_STATUSES.includes(currentEncounter()?.status)
   }
 
   const records = ref([])
@@ -83,7 +84,7 @@ export function useClinicalRecords({ encounter }) {
     error.value = ''
     try {
       const data = await listDoctorRecords({
-        encounter_no: encounter.encounter_no,
+        encounter_no: currentEncounter()?.encounter_no || '',
         resource_type: resourceFilter.value || undefined,
         status: statusFilter.value.trim() || undefined,
         limit: limit.value,
@@ -362,7 +363,7 @@ export function useClinicalRecords({ encounter }) {
       const data = await createDoctorRecord({
         resource_type: createType.value,
         business_no: businessNo(built.prefix),
-        encounter_no: encounter.encounter_no,
+        encounter_no: currentEncounter()?.encounter_no || '',
         priority: built.priority || 'NORMAL',
         effective_at_ms: toEpochMs(createForm.effective_at) || 0,
         data_json: JSON.stringify(built.data)

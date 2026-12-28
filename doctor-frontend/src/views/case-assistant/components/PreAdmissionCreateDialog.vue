@@ -30,14 +30,14 @@
             @update:model-value="$emit('ward-change', $event)"
           >
             <el-option
-              v-for="ward in wards"
+              v-for="ward in enabledWards"
               :key="ward.ward_id"
               :label="`${ward.name}（${ward.department}）${ward.demo ? ' · 演示' : ''}`"
               :value="ward.ward_id"
             />
           </el-select>
-          <div v-if="wards.length === 0" class="ca-meta" style="margin-top: 4px">
-            暂无可选病区，请先在病案详情的“病区与床位管理”中创建病区。
+          <div v-if="enabledWards.length === 0" class="ca-meta" style="margin-top: 4px">
+            暂无可选启用病区，请先在病案详情的“病区与床位管理”中创建或启用病区。
           </div>
         </el-form-item>
         <el-form-item label="科室（必填）" required>
@@ -120,6 +120,8 @@ const props = defineProps({
 })
 
 defineEmits(['update:modelValue', 'submit', 'ward-change'])
+
+const enabledWards = computed(() => props.wards.filter((ward) => ward.enabled !== false))
 
 const wardBeds = computed(() =>
   props.beds.filter(

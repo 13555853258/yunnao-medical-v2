@@ -122,6 +122,8 @@ export const PATIENT_GENDER_LABELS = PATIENT_GENDER_OPTIONS.reduce((map, item) =
 
 export const ACTIVE_ENCOUNTER_STATUSES = ['ADMITTED', 'IN_HOSPITAL', 'DISCHARGE_PENDING']
 export const CLOSED_ENCOUNTER_STATUSES = ['DISCHARGED', 'ARCHIVED', 'DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']
+// 终末离院状态（不含 DISCHARGED）：病案首页与住院级质控在 DISCHARGED 后仍可整改直至归档。
+export const TERMINAL_ENCOUNTER_STATUSES = ['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']
 
 export const GENERATION_STATUS_LABELS = {
   PENDING: '排队中',
@@ -676,8 +678,7 @@ export const NOTIFICATION_STATUS_TONES = {
 
 export const ORDER_SET_ITEM_TYPES = [
   { value: 'ORDER', label: '医嘱' },
-  { value: 'MEDICATION_ORDER', label: '药品医嘱' },
-  { value: 'CLINICAL_REQUEST', label: '临床申请' }
+  { value: 'MEDICATION_ORDER', label: '药品医嘱' }
 ]
 
 export const OBSERVATION_CATEGORY_LABELS = {
@@ -1673,6 +1674,15 @@ const BACKEND_MESSAGE_MAP = {
   'invalid nursing level request': '护理等级请求参数有误',
   'unsupported care level': '不支持的护理等级',
   'invalid attending doctor change': '主管医生交接参数有误',
+  'attending change version conflict': '主管医生交接版本已变化，请刷新后重新确认',
+  'only target doctor can accept pending change': '只有目标医生本人可以确认待处理的主管医生交接',
+  'attending doctor changed concurrently': '主管医生已被其他操作变更，请刷新后重新确认',
+  'attending change already applied': '主管医生交接已生效，无需重复提交',
+  'encounter already has a pending attending change': '当前住院周期已存在待确认的主管医生交接，请勿重复发起',
+  'doctor is already attending': '该医生已是当前主管医生',
+  'medication safety block': '用药安全拦截：存在用药安全风险，请核对过敏、重复用药或相互作用',
+  'order-set items must contain 1-50 json objects': '医嘱套餐条目必须为 1–50 个 JSON 对象',
+  'order-set application request payload mismatch': '医嘱套餐展开请求与原请求不一致，请重新发起展开',
 
   // 住院临床工作流
   'invalid inpatient record': '住院临床记录参数有误',
@@ -1854,6 +1864,10 @@ const BACKEND_MESSAGE_PREFIXES = [
   {
     prefix: 'required signed document is missing:',
     render: (rest) => `缺少必需签署文书：${DOC_TYPE_LABELS[rest.trim()] || rest.trim() || '未知类型'}`
+  },
+  {
+    prefix: 'medication safety block',
+    render: (rest) => `用药安全拦截：${rest.replace(/^\s*[:：]\s*/, '').trim() || '存在用药安全风险'}`
   }
 ]
 

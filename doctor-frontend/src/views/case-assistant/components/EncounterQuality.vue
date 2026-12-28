@@ -76,10 +76,10 @@ import {
 import {
   AI_STATUS_LABELS,
   AI_STATUS_TONES,
-  CLOSED_ENCOUNTER_STATUSES,
   DEFECT_STATUS_LABELS,
   ENCOUNTER_STATUS_LABELS,
   QUALITY_DETERMINISTIC_LABELS,
+  TERMINAL_ENCOUNTER_STATUSES,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
@@ -97,7 +97,10 @@ const creating = ref(false)
 const defects = ref([])
 const defectsLoading = ref(false)
 const error = ref('')
-const isReadOnly = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
+// DISCHARGED 仍需完成住院级质控与缺陷整改后才能归档，只有归档或终末状态（死亡/转院/自动离院）只读。
+const isReadOnly = computed(() =>
+  props.encounter?.status === 'ARCHIVED' || TERMINAL_ENCOUNTER_STATUSES.includes(props.encounter?.status)
+)
 const readOnlyMessage = computed(() => props.encounter?.status === 'ARCHIVED'
   ? '住院病案已归档，不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。'
   : `住院周期已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。`)

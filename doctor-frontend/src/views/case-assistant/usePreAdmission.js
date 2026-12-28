@@ -18,12 +18,19 @@ import {
 export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onAdmitted } = {}) {
   const store = useCaseAssistantStore()
 
+  // 兼容字符串、Vue ref 与 getter；路由 query 变化时每次读取最新值。
+  function resolveOption(option) {
+    if (typeof option === 'function') return option()
+    if (option && typeof option === 'object' && 'value' in option) return option.value
+    return option
+  }
+
   const preAdmissions = ref([])
   const loading = ref(false)
   const error = ref('')
   const statusFilter = ref('')
   const wardFilter = ref('')
-  const patientFilter = ref(initialPatientId || '')
+  const patientFilter = ref(String(resolveOption(initialPatientId) || ''))
   const page = ref(1)
   const limit = ref(20)
 
@@ -166,7 +173,7 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
   }
 
   function openCreate() {
-    createForm.case_no = initialCaseNo || ''
+    createForm.case_no = String(resolveOption(initialCaseNo) || '')
     createForm.source = 'OUTPATIENT'
     createForm.ward_id = ''
     createForm.department = ''

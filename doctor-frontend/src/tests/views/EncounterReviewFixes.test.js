@@ -556,6 +556,52 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     expect(findButton(wrapper, '医生裁决')).toBeFalsy()
   })
 
+  it('已出院待归档 DISCHARGED 下住院级质控可发起并展示缺陷整改/裁决入口', async () => {
+    const dischargedEncounter = { ...activeEncounter, status: 'DISCHARGED' }
+    api.listQualityDefects.mockResolvedValue({ defects: [defectDet, defectAi] })
+    api.createQualityRun.mockResolvedValue({
+      run: {
+        run_id: 'RUN_DISCHARGED',
+        deterministic_status: 'FAIL',
+        ai_status: 'READY',
+        defect_count: 2,
+        blocker_count: 1,
+        created_at_ms: 1700000000000
+      }
+    })
+    const wrapper = mountComponent(EncounterQuality, { props: { encounter: dischargedEncounter } })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('历史缺陷只读')
+    expect(wrapper.text()).not.toContain('不能发起新的住院级质控')
+    const startButton = findButton(wrapper, '发起住院级质控')
+    expect(startButton.attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, '提交整改证据')).toBeTruthy()
+    expect(findButton(wrapper, '医生裁决')).toBeTruthy()
+
+    await startButton.trigger('click')
+    await flushPromises()
+    expect(api.createQualityRun).toHaveBeenCalledWith({ encounter_no: 'ENC_001' })
+    expect(wrapper.text()).toContain('RUN_DISCHARGED')
+  })
+
+  it('DISCHARGE_PENDING 下护理任务只读：禁用新建与改派并提示仅已入院/在院可派发', async () => {
+    inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [nursingTask] })
+    const wrapper = mountComponent(EncounterNursing, {
+      props: { encounter: { ...activeEncounter, status: 'DISCHARGE_PENDING' } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('仅可查看护理任务，不能新建或改派（仅已入院/在院状态可派发）')
+    expect(wrapper.text()).toContain('出院流程中')
+    const newTaskButton = findButton(wrapper, '新建护理任务')
+    expect(newTaskButton.attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '改派')).toBeFalsy()
+    await newTaskButton.trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorNursingTask).not.toHaveBeenCalled()
+    expect(inpatientApi.assignDoctorNursingTask).not.toHaveBeenCalled()
+  })
+
   it('归档或终末后真实护理任务只读：禁用新建与改派，点击不调用写接口', async () => {
     inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [nursingTask] })
     const wrapper = mountComponent(EncounterNursing, { props: { encounter: archivedEncounter } })

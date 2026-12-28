@@ -33,6 +33,7 @@ import {
   signDocument,
   submitDocument,
   updateDocumentVersion,
+  updateEncounter,
   updateHomepage,
   doctorLogin
 } from '@/api/caseAssistant'
@@ -56,6 +57,29 @@ describe('caseAssistant API 层路径与参数', () => {
   it('本人资料接口使用 /doctor/me', async () => {
     await getDoctorMe()
     expect(gatewayRequest).toHaveBeenCalledWith('/doctor/me')
+  })
+
+  it('编辑住院信息即使 nursing_level 为空字符串也保留在 PATCH 载荷中防后端清空', async () => {
+    await updateEncounter('ENC_1', {
+      expected_version: 3,
+      responsible_nursing_resource: '',
+      nursing_level: '',
+      condition_level: '稳定',
+      chief_complaint: '发热',
+      admission_diagnosis: '肺炎',
+      reason: '补充主诉'
+    })
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/encounters/ENC_1', {
+      method: 'PATCH',
+      data: {
+        expected_version: 3,
+        nursing_level: '',
+        condition_level: '稳定',
+        chief_complaint: '发热',
+        admission_diagnosis: '肺炎',
+        reason: '补充主诉'
+      }
+    })
   })
 
   it('查询病案列表把筛选条件放入查询串', async () => {

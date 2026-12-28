@@ -92,6 +92,8 @@ export function useEncounterActions({
       const data = await updateEncounter(encounter.value.encounter_no, {
         expected_version: encounter.value.version,
         responsible_nursing_resource: editForm.responsible_nursing_resource.trim() || undefined,
+        // 界面只读展示护理级别，但必须回传当前值，避免后端把空值写入并清空住院周期护理级别。
+        nursing_level: encounter.value.nursing_level || '',
         condition_level: editForm.condition_level.trim(),
         chief_complaint: editForm.chief_complaint.trim(),
         admission_diagnosis: editForm.admission_diagnosis.trim(),
@@ -135,18 +137,26 @@ export function useEncounterActions({
     return ['MALE', 'FEMALE'].includes(gender) && allowed === gender
   }
 
+  let transferBedsSeq = 0
   async function loadTransferBeds() {
+    const seq = ++transferBedsSeq
+    const wardId = transferForm.ward_id
     transferForm.bed_id = ''
     transferBeds.value = []
-    if (!transferForm.ward_id) return
+    if (!wardId) {
+      transferBedsLoading.value = false
+      return
+    }
     transferBedsLoading.value = true
     try {
-      const data = await listBeds({ ward_id: transferForm.ward_id, status: 'AVAILABLE', limit: 100 })
+      const data = await listBeds({ ward_id: wardId, status: 'AVAILABLE', limit: 100 })
+      if (seq !== transferBedsSeq || transferForm.ward_id !== wardId) return
       transferBeds.value = (Array.isArray(data?.beds) ? data.beds : []).filter(bedAllowedForPatient)
     } catch (failure) {
+      if (seq !== transferBedsSeq || transferForm.ward_id !== wardId) return
       transferError.value = failure?.message || '加载空闲床位失败'
     } finally {
-      transferBedsLoading.value = false
+      if (seq === transferBedsSeq) transferBedsLoading.value = false
     }
   }
 

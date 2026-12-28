@@ -22,10 +22,9 @@
               <div class="ca-meta">至 {{ row.effective_until_ms ? formatDateTime(row.effective_until_ms) : '当前' }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="下达 / 原因" min-width="180">
+          <el-table-column label="下达医生" min-width="180">
             <template #default="{ row }">
-              <div class="ca-mono">{{ row.ordered_by || '—' }}</div>
-              <div class="ca-meta">{{ row.reason || '—' }}</div>
+              <span class="ca-mono">{{ row.ordered_by || '—' }}</span>
             </template>
           </el-table-column>
         </el-table>
@@ -37,7 +36,7 @@
         </div>
         <div class="ca-toolbar">
           <el-button type="primary" :disabled="isClosed" @click="openChange">发起主管医生交接</el-button>
-          <el-button plain @click="openAccept">确认交接（目标医生）</el-button>
+          <el-button plain :disabled="isClosed" @click="openAccept">确认交接（目标医生）</el-button>
           <span class="ca-meta">当前主管医生 <span class="ca-mono">{{ encounter.attending_doctor_id || '—' }}</span></span>
         </div>
         <div v-if="changeResult" class="ca-card" style="padding: 12px 14px; margin-bottom: 12px">
@@ -341,6 +340,10 @@ const acceptError = ref('')
 const acceptForm = reactive({ change_id: '', expected_version: 1 })
 
 function openAccept() {
+  if (isClosed.value) {
+    ElMessage.warning('住院周期已关闭，不能确认主管医生交接')
+    return
+  }
   acceptForm.change_id = changeResult.value?.change_id || ''
   acceptForm.expected_version = changeResult.value?.version || 1
   acceptError.value = ''
@@ -349,6 +352,11 @@ function openAccept() {
 
 async function submitAccept() {
   if (saving.value) return
+  if (isClosed.value) {
+    acceptError.value = '住院周期已关闭，不能确认主管医生交接'
+    ElMessage.warning(acceptError.value)
+    return
+  }
   acceptError.value = ''
   if (!acceptForm.change_id.trim()) {
     acceptError.value = '请填写交接单编号'

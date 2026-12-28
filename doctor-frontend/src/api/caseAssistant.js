@@ -266,14 +266,19 @@ export function updateEncounter(
     reason
   }
 ) {
-  return patch(`${ROOT}/encounters/${enc(encounterNo)}`, {
+  const payload = cleanPayload({
     expected_version,
     responsible_nursing_resource,
-    nursing_level,
     condition_level,
     chief_complaint,
     admission_diagnosis,
     reason
+  })
+  // nursing_level 是防覆盖必传字段：即使为空字符串也必须回传，避免后端 UpdateEncounter 将护理级别清空。
+  payload.nursing_level = nursing_level === undefined || nursing_level === null ? '' : String(nursing_level)
+  return gatewayRequest(`${ROOT}/encounters/${enc(encounterNo)}`, {
+    method: 'PATCH',
+    data: payload
   })
 }
 

@@ -34,7 +34,8 @@ function removeStorage(key) {
 
 const CASE_ASSISTANT_PERSIST_PREFIXES = [
   'case_assistant_quality_runs_v1:',
-  'case_assistant_export_tasks_v1:'
+  'case_assistant_export_tasks_v1:',
+  'case_assistant_nurse_station_id'
 ]
 
 function clearCaseAssistantPersistedData() {

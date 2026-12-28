@@ -59,13 +59,14 @@
       <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
           <el-button
-            v-if="row.status === 'PENDING_CONFIRMATION'"
+            v-if="row.status === 'PENDING_CONFIRMATION' && canConfirm(row)"
             size="small"
             type="primary"
             link
             :disabled="isClosed"
             @click="openConfirm(row)"
           >确认口头医嘱</el-button>
+          <span v-else-if="row.status === 'PENDING_CONFIRMATION'" class="ca-meta">仅下达医生本人可确认</span>
           <span v-else class="ca-meta">无待确认操作</span>
         </template>
       </el-table-column>
@@ -176,6 +177,12 @@ const {
 
 function dataOf(row) {
   return recordDataOf(row)
+}
+
+function canConfirm(row) {
+  const orderedDoctorId = String(dataOf(row).ordered_by_doctor_id || '').trim()
+  if (!orderedDoctorId) return true
+  return Boolean(store.doctorId) && orderedDoctorId === store.doctorId
 }
 
 function prettyJson(raw) {
@@ -289,6 +296,10 @@ const confirmTarget = ref(null)
 const confirmReason = ref('')
 
 function openConfirm(row) {
+  if (!canConfirm(row)) {
+    ElMessage.warning('仅下达医生本人可确认该口头医嘱')
+    return
+  }
   confirmTarget.value = row
   confirmReason.value = ''
   confirmError.value = ''
@@ -298,6 +309,10 @@ function openConfirm(row) {
 async function submitConfirm() {
   if (confirming.value || !confirmTarget.value) return null
   confirmError.value = ''
+  if (!canConfirm(confirmTarget.value)) {
+    confirmError.value = '仅下达医生本人可确认该口头医嘱'
+    return null
+  }
   if (!confirmReason.value.trim()) {
     confirmError.value = '请填写确认原因'
     return null

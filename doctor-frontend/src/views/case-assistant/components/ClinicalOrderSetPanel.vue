@@ -2,7 +2,8 @@
   <div>
     <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），不能展开新套餐。</div>
     <div class="ca-hint">
-      医嘱套餐模板通过专用接口发布（状态 PUBLISHED），展开时由服务端在单个事务中生成套餐父记录与全部医嘱/申请子记录（状态 SUBMITTED）。
+      医嘱套餐模板通过专用接口发布（状态 PUBLISHED），当前仅支持 ORDER / MEDICATION_ORDER 条目；展开时由服务端在单个事务中生成套餐父记录与全部子记录。
+      请勿使用包含临床申请（CLINICAL_REQUEST）的旧模板：后端会将其初始化为 SUBMITTED 且无法推进、会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。
       当前后端未提供模板列表接口，本页仅在本会话内记住刚创建的模板，也可直接输入已有模板记录编号展开。
     </div>
     <div class="ca-toolbar">
@@ -19,12 +20,15 @@
       <el-table-column label="模板记录编号" min-width="200">
         <template #default="{ row }"><span class="ca-mono">{{ row.record_id }}</span></template>
       </el-table-column>
-      <el-table-column label="条目数 / 状态" min-width="140">
+      <el-table-column label="条目数 / 状态" min-width="190">
         <template #default="{ row }">
           {{ itemCountOf(row) }} 条 ·
           <el-tag size="small" effect="plain" :type="INPATIENT_RECORD_STATUS_TONES[row.status] || 'info'">
             {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, row.status) }}
           </el-tag>
+          <div v-if="hasClinicalRequestItems(row)" class="ca-warn-text" role="alert" style="margin-top: 4px">
+            含临床申请（CLINICAL_REQUEST）旧模板，禁止展开
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="150" fixed="right">
@@ -85,6 +89,9 @@
         <div v-if="matchedTemplate" class="ca-meta">
           已匹配本会话模板：{{ dataOf(matchedTemplate).name }}（{{ itemCountOf(matchedTemplate) }} 条）
         </div>
+        <div v-if="matchedTemplate && hasClinicalRequestItems(matchedTemplate)" class="ca-dialog-error" role="alert">
+          该模板包含临床申请（CLINICAL_REQUEST）子记录：后端会将其初始化为 SUBMITTED 且无法推进、会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。
+        </div>
       </el-form>
       <template #footer>
         <el-button :disabled="applying" @click="applyVisible = false">取消</el-button>
@@ -144,6 +151,13 @@ function itemCountOf(row) {
   return Array.isArray(items) ? items.length : 0
 }
 
+function hasClinicalRequestItems(row) {
+  const items = dataOf(row).items
+  return Array.isArray(items) && items.some(
+    (item) => String(item?.resource_type || '').trim().toUpperCase() === 'CLINICAL_REQUEST'
+  )
+}
+
 function prettyJson(raw) {
   return prettyJsonText(raw || '{}')
 }
@@ -170,6 +184,10 @@ async function submitApply() {
   const templateId = applyForm.template_record_id.trim()
   if (!templateId) {
     applyError.value = '请填写医嘱套餐模板记录编号'
+    return null
+  }
+  if (matchedTemplate.value && hasClinicalRequestItems(matchedTemplate.value)) {
+    applyError.value = '该模板包含临床申请（CLINICAL_REQUEST）子记录：后端会将其初始化为 SUBMITTED 且无法推进、会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板'
     return null
   }
   applying.value = true

@@ -398,4 +398,66 @@ describe('住院临床工作台增强', () => {
     expect(evidence).toHaveProperty('patient_or_family_notified', false)
     expect(evidence).toHaveProperty('recorded_at_ms', expect.any(Number))
   })
+
+  it('护理等级历史只展示 basis 与下达医生，不渲染后端不存在的 reason 字段', async () => {
+    api.listInpatientNursingLevels.mockResolvedValue({
+      levels: [
+        {
+          level_order_id: 'LVL_1',
+          nursing_level: 'LEVEL_2',
+          basis: '病情稳定，生活部分自理',
+          ordered_by: 'DOC_001',
+          reason: '后端不存在的旧原因字段',
+          effective_from_ms: 1700000000000,
+          version: 1
+        }
+      ]
+    })
+    const wrapper = mountComponent(ClinicalGovernancePanel, { encounter })
+    await flushPromises()
+    expect(wrapper.text()).toContain('下达医生')
+    expect(wrapper.text()).not.toContain('下达 / 原因')
+    expect(wrapper.text()).toContain('病情稳定，生活部分自理')
+    expect(wrapper.text()).toContain('DOC_001')
+    expect(wrapper.text()).not.toContain('后端不存在的旧原因字段')
+    wrapper.unmount()
+  })
+
+  it('关闭住院周期时禁用确认交接且弹窗打开后仍拦截提交；在院时可正常确认交接', async () => {
+    api.listInpatientNursingLevels.mockResolvedValue({ levels: [] })
+    for (const status of ['DISCHARGED', 'DECEASED']) {
+      const closedWrapper = mountComponent(ClinicalGovernancePanel, { encounter: { ...encounter, status } })
+      await flushPromises()
+      const acceptButton = findButton(closedWrapper, '确认交接（目标医生）')
+      expect(acceptButton.attributes('disabled')).toBeDefined()
+      await acceptButton.trigger('click')
+      await flushPromises()
+      expect(closedWrapper.findAll('.el-dialog').some((dialog) => dialog.text().includes('确认主管医生交接'))).toBe(false)
+      closedWrapper.unmount()
+    }
+
+    api.acceptAttendingDoctorChange.mockResolvedValue({
+      change: { change_id: 'ATCHG_1', status: 'COMPLETED', version: 2 }
+    })
+    const wrapper = mountComponent(ClinicalGovernancePanel, { encounter })
+    await flushPromises()
+    await findButton(wrapper, '确认交接（目标医生）').trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, '确认主管医生交接')
+    await findFormInput(dialog, '交接单编号（必填）').setValue('ATCHG_1')
+    await wrapper.setProps({ encounter: { ...encounter, status: 'DISCHARGED' } })
+    await flushPromises()
+    await findButton(dialog, '确认接受').trigger('click')
+    await flushPromises()
+    expect(api.acceptAttendingDoctorChange).not.toHaveBeenCalled()
+    expect(dialog.text()).toContain('住院周期已关闭，不能确认主管医生交接')
+    expect(ElMessage.warning).toHaveBeenCalledWith('住院周期已关闭，不能确认主管医生交接')
+
+    await wrapper.setProps({ encounter })
+    await flushPromises()
+    await findButton(dialog, '确认接受').trigger('click')
+    await flushPromises()
+    expect(api.acceptAttendingDoctorChange).toHaveBeenCalledWith('ATCHG_1', { expected_version: 1 })
+    wrapper.unmount()
+  })
 })

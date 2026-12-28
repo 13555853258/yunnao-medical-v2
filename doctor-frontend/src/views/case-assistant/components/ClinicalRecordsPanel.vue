@@ -195,7 +195,7 @@ const {
   actionNeedsSecondary,
   submitTransition,
   summary
-} = useClinicalRecords({ encounter: props.encounter })
+} = useClinicalRecords({ encounter: () => props.encounter })
 
 onMounted(loadRecords)
 

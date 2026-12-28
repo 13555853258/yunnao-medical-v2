@@ -177,7 +177,7 @@ describe('住院风险量表评估', () => {
     wrapper.unmount()
   })
 
-  it('非整数条目分值不会提交', async () => {
+  it('非整数或负数条目分值不会提交；0 与非负整数可提交', async () => {
     const wrapper = mountComponent(ClinicalRiskScalePanel, { encounter })
     await flushPromises()
     const row = wrapper.findAll('.rs-answer-row')[0]
@@ -186,8 +186,20 @@ describe('住院风险量表评估', () => {
     await inputs[1].setValue('2.5')
     await findButton(wrapper, '提交量表评估').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('必须为整数')
+    expect(wrapper.text()).toContain('必须为非负整数')
     expect(api.calculateDoctorRiskScale).not.toHaveBeenCalled()
+
+    await inputs[1].setValue('-1')
+    await findButton(wrapper, '提交量表评估').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('必须为非负整数')
+    expect(api.calculateDoctorRiskScale).not.toHaveBeenCalled()
+
+    await inputs[1].setValue('0')
+    await findButton(wrapper, '提交量表评估').trigger('click')
+    await flushPromises()
+    expect(api.calculateDoctorRiskScale).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(api.calculateDoctorRiskScale.mock.calls[0][0].answers_json)).toEqual({ score: 0 })
     wrapper.unmount()
   })
 })

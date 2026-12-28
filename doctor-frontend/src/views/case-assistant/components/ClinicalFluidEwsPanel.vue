@@ -114,16 +114,20 @@ const ewsRows = computed(() => {
   }))
 })
 
+let fluidSeq = 0
 async function loadFluid() {
+  const seq = ++fluidSeq
   fluidError.value = ''
   const range = Array.isArray(fluidRange.value) ? fluidRange.value : []
   const from = range[0] instanceof Date ? range[0].getTime() : 0
   const to = range[1] instanceof Date ? range[1].getTime() : 0
   if (!from || !to) {
+    fluidLoading.value = false
     fluidError.value = '请选择出入量汇总的开始和结束时间'
     return null
   }
   if (from > to) {
+    fluidLoading.value = false
     fluidError.value = '开始时间不能晚于结束时间'
     return null
   }
@@ -134,14 +138,16 @@ async function loadFluid() {
       from_ms: from,
       to_ms: to
     })
+    if (seq !== fluidSeq) return null
     fluid.value = data || null
     return data
   } catch (failure) {
+    if (seq !== fluidSeq) return null
     fluid.value = null
     fluidError.value = failure?.message || '查询出入量失败'
     return null
   } finally {
-    fluidLoading.value = false
+    if (seq === fluidSeq) fluidLoading.value = false
   }
 }
 

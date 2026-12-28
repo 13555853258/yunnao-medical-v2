@@ -134,13 +134,13 @@ import {
   refreshHomepage
 } from '@/api/caseAssistant'
 import {
-  CLOSED_ENCOUNTER_STATUSES,
   ENCOUNTER_STATUS_LABELS,
   HOMEPAGE_EDITABLE_FIELDS,
   HOMEPAGE_FIELD_LABELS,
   HOMEPAGE_FIELD_STATE_TONES,
   HOMEPAGE_STATUS_LABELS,
   HOMEPAGE_STATUS_TONES,
+  TERMINAL_ENCOUNTER_STATUSES,
   formatDateTime,
   genderDisplayText,
   homepageFieldState,
@@ -173,10 +173,16 @@ const refreshVisible = ref(false)
 const refreshError = ref('')
 const refreshReason = ref('')
 
-const isReadOnly = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
+// DISCHARGED 仍需维护并确认病案首页后才能归档；只有归档或终末状态（死亡/转院/自动离院）只读。
+const isReadOnly = computed(() =>
+  props.encounter?.status === 'ARCHIVED' || TERMINAL_ENCOUNTER_STATUSES.includes(props.encounter?.status)
+)
 const readOnlyMessage = computed(() => {
   if (props.encounter?.status === 'ARCHIVED') return '住院病案已归档，病案首页只读'
-  return `住院周期已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），病案首页只读`
+  if (TERMINAL_ENCOUNTER_STATUSES.includes(props.encounter?.status)) {
+    return `住院周期已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），病案首页只读`
+  }
+  return '病案首页只读'
 })
 
 function displayFieldValue(field) {

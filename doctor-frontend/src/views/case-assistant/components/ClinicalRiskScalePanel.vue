@@ -25,14 +25,14 @@
         </div>
         <div class="rs-answers">
           <div class="rs-answers-head">
-            <strong>量表条目与分值（至少一项，分值为整数）</strong>
+            <strong>量表条目与分值（至少一项，分值为非负整数）</strong>
             <el-button size="small" plain :disabled="submitting" @click="addAnswer">添加条目</el-button>
           </div>
           <div v-for="(item, index) in form.answers" :key="index" class="rs-answer-row">
             <el-form-item label="条目键（必填）" required>
               <el-input v-model="item.key" maxlength="64" placeholder="例如 score / sensory_perception" :disabled="submitting" />
             </el-form-item>
-            <el-form-item label="条目分值（必填，整数）" required>
+            <el-form-item label="条目分值（必填，非负整数）" required>
               <el-input v-model="item.value" placeholder="例如 3" :disabled="submitting" />
             </el-form-item>
             <el-button
@@ -214,8 +214,8 @@ async function submitCreate() {
       return null
     }
     const rawValue = String(item.value ?? '').trim()
-    if (!/^-?\d+$/.test(rawValue)) {
-      createError.value = `第 ${index + 1} 项条目分值必须为整数`
+    if (!/^\d+$/.test(rawValue)) {
+      createError.value = `第 ${index + 1} 项条目分值必须为非负整数`
       return null
     }
     answers[key] = Number(rawValue)
@@ -247,8 +247,10 @@ async function submitCreate() {
 const history = ref([])
 const loading = ref(false)
 const historyError = ref('')
+let historySeq = 0
 
 async function loadHistory() {
+  const seq = ++historySeq
   loading.value = true
   historyError.value = ''
   try {
@@ -258,16 +260,18 @@ async function loadHistory() {
       limit: 100,
       offset: 0
     })
+    if (seq !== historySeq) return
     const items = Array.isArray(data?.observations) ? data.observations : []
     history.value = items.filter((item) => {
       const scale = String(parseJsonObject(item.data_json, {}).scale_type || '').toUpperCase()
       return Boolean(scale) || String(item.code || '').toUpperCase().startsWith('RISK:')
     })
   } catch (failure) {
+    if (seq !== historySeq) return
     history.value = []
     historyError.value = failure?.message || '加载风险量表记录失败'
   } finally {
-    loading.value = false
+    if (seq === historySeq) loading.value = false
   }
 }
 

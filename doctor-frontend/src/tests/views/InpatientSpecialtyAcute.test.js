@@ -232,6 +232,33 @@ describe('住院专科流程：手术、输血与抢救', () => {
     wrapper.unmount()
   })
 
+  it('所有手术均为 CANCELLED/CLOSED 时禁用登记安全核查按钮且不打开空弹窗', async () => {
+    const cancelled = record({
+      record_id: 'IREC_SURG_CANCEL',
+      status: 'CANCELLED',
+      data_json: JSON.stringify({ request_kind: 'SURGERY', procedure_name: '已取消手术' })
+    })
+    const closed = record({
+      record_id: 'IREC_SURG_CLOSED',
+      status: 'CLOSED',
+      data_json: JSON.stringify({ request_kind: 'SURGERY', procedure_name: '已关闭手术' })
+    })
+    api.listDoctorRecords.mockResolvedValue({ records: [] })
+    const wrapper = mountComponent(ClinicalSurgerySafetyPanel, {
+      encounter,
+      surgeries: [cancelled, closed],
+      disabled: false
+    })
+    await flushPromises()
+    const createButton = findButton(wrapper, '登记安全核查')
+    expect(createButton).toBeTruthy()
+    expect(createButton.attributes('disabled')).toBeDefined()
+    await createButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.el-dialog').some((dialog) => dialog.text().includes('登记手术安全核查'))).toBe(false)
+    wrapper.unmount()
+  })
+
   it('手术安全核查无已确认知情同意时提示阻断', async () => {
     const surgery = record({ record_id: 'IREC_SURG', status: 'PREPARED', data_json: '{"request_kind":"SURGERY","procedure_name":"手术"}' })
     const check = record({

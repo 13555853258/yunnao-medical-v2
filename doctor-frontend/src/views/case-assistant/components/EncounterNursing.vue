@@ -19,7 +19,7 @@
       当前住院周期已处于终末或归档状态，护理任务只读，不能新建或改派。
     </div>
     <div v-else-if="!canOperate" class="ca-warn">
-      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，不能派发新的护理任务。
+      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，仅可查看护理任务，不能新建或改派（仅已入院/在院状态可派发）。
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
@@ -117,7 +117,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listDoctorNursingTasks } from '@/api/inpatient'
 import {
-  ACTIVE_ENCOUNTER_STATUSES,
   CLOSED_ENCOUNTER_STATUSES,
   DOCTOR_TASK_TYPE_LABELS,
   ENCOUNTER_STATUS_LABELS,
@@ -147,7 +146,8 @@ const assignVisible = ref(false)
 const assignTarget = ref(null)
 
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
-const canOperate = computed(() => ACTIVE_ENCOUNTER_STATUSES.includes(props.encounter?.status))
+// 后端 CreateNursingTask 仅允许 IN_HOSPITAL / ADMITTED；DISCHARGE_PENDING 等状态只读。
+const canOperate = computed(() => ['ADMITTED', 'IN_HOSPITAL'].includes(props.encounter?.status))
 
 let tasksSeq = 0
 async function loadTasks() {

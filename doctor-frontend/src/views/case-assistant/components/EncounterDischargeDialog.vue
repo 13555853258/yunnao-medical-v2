@@ -13,6 +13,9 @@
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter?.status) }}”，不能新建、取消或确认出院申请，仅可查看历史记录。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
+    <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
+    <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
+    <div v-if="cancelError" class="ca-dialog-error" role="alert">{{ cancelError }}</div>
 
     <div class="ca-section-title" style="display: flex; align-items: center; gap: 8px">
       <span>出院申请记录</span>
@@ -49,7 +52,6 @@
           待确认申请 <span class="ca-mono">{{ activeApplication.record_id }}</span>（v{{ activeApplication.version }}）。
           第二执行者必须是另一位具备本病区权限的医生，不能与当前登录医生相同。
         </div>
-        <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
         <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitConfirm">
           <div class="dis-grid">
             <el-form-item label="第二执行者医生 ID（必填）" required>
@@ -81,7 +83,6 @@
         </el-form>
 
         <div class="ca-section-title">取消本次出院申请</div>
-        <div v-if="cancelError" class="ca-dialog-error" role="alert">{{ cancelError }}</div>
         <div class="dis-cancel-row">
           <el-input v-model="cancelForm.reason" maxlength="500" placeholder="取消原因，例如 患者要求继续治疗" :disabled="busy" />
           <el-button plain :loading="busy" @click="submitCancel">取消出院申请</el-button>
@@ -90,7 +91,6 @@
 
       <template v-else>
         <div class="ca-section-title">新建出院申请</div>
-        <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
         <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
           <div class="dis-grid">
             <el-form-item label="计划出院时间（可选）">

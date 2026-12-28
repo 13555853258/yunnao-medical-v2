@@ -500,6 +500,54 @@ describe('M12 入院/出院冲突恢复', () => {
     })
   })
 
+  it('CaseDetail 并发冲突后点击“刷新最新病案”重新请求病案并更新版本、清除冲突提示', async () => {
+    api.getCase
+      .mockResolvedValueOnce({ inpatient_case: { ...baseCase, version: 1 } })
+      .mockResolvedValueOnce({
+        inpatient_case: {
+          ...baseCase,
+          version: 2,
+          profile: { ...baseCase.profile, contact: '222' }
+        }
+      })
+    api.updateCase.mockRejectedValueOnce(Object.assign(new Error('病案版本已变化'), { code: 40901 }))
+    const wrapper = mountWithElement(CaseDetail, {
+      props: { caseNo: 'CASE_1' },
+      stubs: {
+        CaseProfilePanel: true,
+        CaseImportPanel: true,
+        WardBedDialog: true,
+        CaPager: true
+      }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前版本 v1')
+
+    await findButton(wrapper, '编辑病案资料').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.find('.el-dialog')
+    const nameItem = dialog.findAll('.el-form-item').find((item) => {
+      const label = item.find('.el-form-item__label')
+      return label.exists() && label.text().trim() === '姓名'
+    })
+    await nameItem.find('input').setValue('张明改')
+    await findButton(wrapper, '保存病案资料').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('病案版本已变化')
+    expect(findButton(wrapper, '刷新最新病案')).toBeTruthy()
+    expect(api.getCase).toHaveBeenCalledTimes(1)
+
+    await findButton(wrapper, '刷新最新病案').trigger('click')
+    await flushPromises()
+
+    expect(api.getCase).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('当前版本 v2')
+    expect(wrapper.text()).toContain('已加载最新病案版本 v2')
+    expect(wrapper.text()).not.toContain('你的输入已保留，没有覆盖任何数据')
+    wrapper.unmount()
+  })
+
   it('CaseDetail 办理入院前按有效状态补查分页外住院周期，发现有效周期时阻止跳转', async () => {
     api.listEncounters.mockImplementation(async (params = {}) => {
       if (params.status === 'IN_HOSPITAL') {

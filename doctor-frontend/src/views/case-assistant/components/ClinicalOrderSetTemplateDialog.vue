@@ -7,8 +7,9 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      模板发布后状态为 PUBLISHED，可包含 1–50 条医嘱（ORDER / MEDICATION_ORDER）或通用临床申请（CLINICAL_REQUEST，仅检验/影像）。
-      展开套餐时服务端会在单个事务中创建套餐父记录与全部子记录，子记录状态为 SUBMITTED。
+      模板发布后状态为 PUBLISHED，可包含 1–50 条医嘱（ORDER）或药品医嘱（MEDICATION_ORDER）。
+      展开套餐时服务端会在单个事务中创建套餐父记录与全部子记录。暂不支持临床申请（CLINICAL_REQUEST）条目：
+      后端展开会将其初始化为 SUBMITTED 且无法继续流转、会阻断出院，请改用临床记录页签单独创建检验/影像申请。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
@@ -69,19 +70,6 @@
             </el-form-item>
           </template>
 
-          <template v-else-if="item.resource_type === 'CLINICAL_REQUEST'">
-            <el-form-item label="申请类别（必填）" required>
-              <el-select v-model="item.request_kind" style="width: 100%" :disabled="submitting">
-                <el-option v-for="kind in GENERAL_CLINICAL_REQUEST_KINDS" :key="kind.value" :label="kind.label" :value="kind.value" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="申请项目（可选，逗号或换行分隔）">
-              <el-input v-model="item.items" maxlength="500" placeholder="例如 血常规、C 反应蛋白" :disabled="submitting" />
-            </el-form-item>
-            <el-form-item label="申请内容摘要（必填）" required class="sp-grid-full">
-              <el-input v-model="item.summary" maxlength="2000" :disabled="submitting" />
-            </el-form-item>
-          </template>
         </div>
       </div>
       <el-button plain size="small" :disabled="submitting || form.items.length >= 50" @click="addItem">添加套餐条目</el-button>
@@ -98,12 +86,9 @@ import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createDoctorOrderSetTemplate } from '@/api/inpatient'
 import {
-  GENERAL_CLINICAL_REQUEST_KINDS,
-  GENERAL_CLINICAL_REQUEST_KIND_VALUES,
   INPATIENT_PRIORITY_OPTIONS,
   ORDER_SET_ITEM_TYPES,
-  PRIORITY_LABELS,
-  splitListInput
+  PRIORITY_LABELS
 } from '@/utils/caseAssistant'
 
 const props = defineProps({
@@ -126,10 +111,7 @@ function blankItem() {
     dose: '',
     route: 'PO',
     frequency: '',
-    boxes: 1,
-    request_kind: 'LAB',
-    items: '',
-    summary: ''
+    boxes: 1
   }
 }
 
@@ -175,17 +157,11 @@ function buildItems() {
         boxes
       }
     } else if (type === 'CLINICAL_REQUEST') {
-      if (!GENERAL_CLINICAL_REQUEST_KIND_VALUES.includes(item.request_kind)) {
-        return { error: `第 ${index + 1} 条临床申请仅支持检验（LAB）或影像检查（IMAGING）` }
-      }
-      if (!item.summary.trim()) return { error: `第 ${index + 1} 条临床申请必须填写申请内容摘要` }
-      orderData = {
-        request_kind: item.request_kind,
-        items: splitListInput(item.items),
-        summary: item.summary.trim()
+      return {
+        error: `第 ${index + 1} 条为临床申请条目：医嘱套餐暂不支持临床申请条目（后端状态机限制），请改用临床记录页签单独创建检验/影像申请`
       }
     } else {
-      return { error: `第 ${index + 1} 条类型不受支持` }
+      return { error: `第 ${index + 1} 条类型不受支持（仅支持 ORDER / MEDICATION_ORDER）` }
     }
     built.push({ resource_type: type, priority: item.priority, order_data: orderData })
   }
@@ -200,7 +176,7 @@ async function submit() {
     return null
   }
   if (form.items.length === 0) {
-    error.value = '套餐至少需要一条医嘱或临床申请'
+    error.value = '套餐至少需要一条医嘱'
     return null
   }
   const built = buildItems()
