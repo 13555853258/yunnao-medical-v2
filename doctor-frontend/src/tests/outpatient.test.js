@@ -484,3 +484,172 @@ it('creates a follow-up only on explicitly selected signature, never on draft', 
   expect(gateway.mock.calls.at(-1)[1].data.follow_up).toBe(true)
   expect(wrapper.text()).toContain('随访时间')
 })
+
+function noteStream(...events) {
+  const bytes = new TextEncoder().encode([...events, { done: true }].map(row => JSON.stringify(row) + '\n').join(''))
+  return new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += 7) controller.enqueue(bytes.slice(i, i + 7))
+      controller.close()
+    },
+  })
+}
+
+it('授权后才预填，分包候选不写入草稿，支持逐项采纳、撤销和忽略', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel').mockResolvedValue('confirm')
+  gateway.mockResolvedValueOnce(encounter).mockResolvedValueOnce(chart)
+    .mockResolvedValueOnce(noteStream(
+      { field: 'chief_complaint', text: '干咳3天', source: 'triage', quote: '干咳3天' },
+      { field: 'past_history', text: '过敏史：青霉素', source: 'profile', quote: '青霉素' },
+      { field: 'diagnosis', text: '不能采纳', source: 'triage', quote: '干咳' },
+    ))
+  await render(Visit)
+  const toggle = wrapper.get('[role=switch]')
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(gateway).toHaveBeenCalledTimes(2)
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(gateway).toHaveBeenLastCalledWith(path + '/completions', expect.objectContaining({
+    method: 'POST', stream: true, data: expect.objectContaining({ version: 0 }),
+  }))
+  expect(wrapper.findAll('.ghost')).toHaveLength(2)
+  expect(wrapper.text()).not.toContain('有未保存的修改')
+  const chief = wrapper.get('[name=chief_complaint]')
+  expect(chief.element.value).toBe('')
+  await chief.setValue('干')
+  await chief.trigger('keydown', { key: 'Tab' })
+  expect(chief.element.value).toBe('干咳3天')
+  expect(wrapper.get('[name=past_history]').element.value).toBe('')
+  await wrapper.get('[name=past_history]').trigger('keydown', { key: 'Escape' })
+  expect(wrapper.find('.ghost').exists()).toBe(false)
+  await chief.trigger('keydown', { key: 'z', ctrlKey: true })
+  expect(chief.element.value).toBe('干')
+  await toggle.trigger('click')
+  expect(toggle.attributes('aria-checked')).toBe('false')
+})
+
+it('编辑后丢弃迟到的流，时长矛盾必须点击核对替换，Tab 不覆盖原文', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  let finish
+  gateway.mockResolvedValueOnce({ ...encounter, chief_complaint: '干咳3天', present_illness: '患者干咳3天。' })
+    .mockResolvedValueOnce(chart).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  await render(Visit)
+  await wrapper.get('[role=switch]').trigger('click')
+  await flushPromises()
+  await wrapper.get('[name=chief_complaint]').setValue('干咳天')
+  await wrapper.get('[name=chief_complaint]').setValue('干咳5天')
+  finish(noteStream({ field: 'present_illness', text: '过时建议', source: 'triage', quote: '旧记录' }))
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('过时建议')
+  const note = wrapper.get('[name=present_illness]')
+  await note.trigger('keydown', { key: 'Tab' })
+  expect(note.element.value).toBe('患者干咳3天。')
+  await wrapper.get('.hint button').trigger('click')
+  expect(note.element.value).toBe('患者干咳5天。')
+})
+
+it('报告阅毕后刷新候选，版本过期会清空所有建议并关闭自动请求', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  gateway.mockResolvedValueOnce(encounter).mockResolvedValueOnce(chart)
+    .mockResolvedValueOnce(noteStream())
+    .mockResolvedValueOnce(noteStream({ field: 'present_illness', source: 'report_0', quote: '示例结果', text: '已阅示例结果' }))
+    .mockResolvedValueOnce(noteStream({ error: 'stale' }))
+  await render(Visit)
+  const toggle = wrapper.get('[role=switch]')
+  await toggle.trigger('click')
+  await flushPromises()
+  vi.useFakeTimers()
+  try {
+    wrapper.findComponent({ name: 'OutpatientExams' }).vm.$emit('reviewed', 'EX_1')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(wrapper.text()).toContain('本次已阅报告')
+    await wrapper.get('.pilot-tools button:last-child').trigger('click')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(wrapper.find('.ghost').exists()).toBe(false)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.text()).toContain('版本已变更')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('中文输入法选字期间不接管 Tab，关闭补全后不再自动请求', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  gateway.mockResolvedValueOnce(encounter).mockResolvedValueOnce(chart)
+    .mockResolvedValueOnce(noteStream({ field: 'chief_complaint', text: '干咳3天', source: 'triage', quote: '干咳' }))
+  await render(Visit)
+  const toggle = wrapper.get('[role=switch]')
+  await toggle.trigger('click')
+  await flushPromises()
+  const editor = wrapper.get('[name=chief_complaint]')
+  await editor.trigger('compositionstart')
+  await editor.trigger('keydown', { key: 'Tab' })
+  expect(editor.element.value).toBe('')
+  await editor.trigger('compositionend')
+  await toggle.trigger('click')
+  vi.useFakeTimers()
+  try {
+    await editor.setValue('新的主诉')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(gateway).toHaveBeenCalledTimes(3)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('先采纳原始主诉时，后续现病史仍能从同一条流到达', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  let writer
+  const stream = new ReadableStream({ start(c) { writer = c } })
+  const send = event => writer.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\n'))
+  gateway.mockResolvedValueOnce(encounter).mockResolvedValueOnce(chart).mockResolvedValueOnce(stream)
+  await render(Visit)
+  await wrapper.get('[role=switch]').trigger('click')
+  send({ field: 'chief_complaint', text: '测试主诉', quote: '测试主诉', source: 'triage' })
+  await flushPromises()
+  await wrapper.get('[name=chief_complaint]').trigger('keydown', { key: 'Tab' })
+  send({ field: 'present_illness', text: '示例病史', quote: '示例', source: 'triage' })
+  send({ done: true })
+  await flushPromises()
+  expect(wrapper.get('[name=chief_complaint]').element.value).toBe('测试主诉')
+  expect(wrapper.get('.ghost').text()).toBe('示例病史')
+  expect(gateway).toHaveBeenCalledTimes(3)
+})
+
+it('诊断变化触发医嘱建议，批量采纳病史不会写入医嘱', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  gateway.mockResolvedValueOnce(encounter).mockResolvedValueOnce(chart).mockResolvedValueOnce(noteStream())
+    .mockResolvedValueOnce(noteStream(
+      { field: 'chief_complaint', text: '测试主诉', source: 'triage', quote: '测试主诉' },
+      { field: 'past_history', text: '测试病史', source: 'profile', quote: '测试病史' },
+      { field: 'treatment', kind: 'education', text: '记录症状变化。', source: 'diagnosis', quote: '测试诊断' },
+    ))
+  await render(Visit)
+  await wrapper.get('[role=switch]').trigger('click')
+  await flushPromises()
+  vi.useFakeTimers()
+  try {
+    const diagnosis = wrapper.get('[name=diagnosis]')
+    const treatment = wrapper.get('[name=treatment]')
+    await treatment.trigger('focus')
+    expect(wrapper.text()).toContain('填写诊断后可生成医嘱建议')
+    await diagnosis.setValue('测试诊断')
+    await treatment.trigger('focus')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(gateway).toHaveBeenLastCalledWith(path + '/completions', expect.objectContaining({
+      data: expect.objectContaining({ active_field: 'treatment', fields: expect.objectContaining({
+        diagnosis: '测试诊断', treatment: '', physical_examination: '',
+      }) }),
+    }))
+    expect(wrapper.text()).toContain('医嘱建议，待核对')
+    await wrapper.get('.pilot-tools button').trigger('click')
+    expect(treatment.element.value).toBe('')
+    await treatment.trigger('keydown', { key: 'Tab' })
+    expect(treatment.element.value).toBe('记录症状变化。')
+    await treatment.trigger('keydown', { key: 'z', ctrlKey: true })
+    expect(treatment.element.value).toBe('')
+  } finally {
+    vi.useRealTimers()
+  }
+})

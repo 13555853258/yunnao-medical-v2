@@ -1,7 +1,7 @@
 export const unified = import.meta.env.VITE_DOCTOR_API_MODE === 'unified'
 export const tokenKey = 'yunnao_online_doctor'
 
-export async function gateway(path, { method = 'GET', data, requestId, image = false } = {}) {
+export async function gateway(path, { method = 'GET', data, requestId, image = false, stream = false, signal } = {}) {
   const headers = {}
   const token = sessionStorage.getItem(tokenKey)
   if (token && path !== '/auth/doctor/login') headers.Authorization = 'Bearer ' + token
@@ -11,8 +11,10 @@ export async function gateway(path, { method = 'GET', data, requestId, image = f
     method,
     headers,
     body: JSON.stringify(data),
-    signal: AbortSignal.timeout(20000),
+    signal: signal ?? AbortSignal.timeout(20000),
   })
+  if (stream && response.ok && response.headers.get('content-type')?.startsWith('application/x-ndjson'))
+    return response.body
   if (image && response.ok) return response.blob()
   const result = await response.json().catch(() => null)
   if (response.status === 401 && path === '/auth/doctor/login') {

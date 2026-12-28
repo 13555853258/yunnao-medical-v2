@@ -65,12 +65,6 @@ fieldset {
 form {
   padding: 16px;
 }
-label {
-  display: grid;
-  grid-template-columns: 84px 1fr;
-  margin-bottom: 12px;
-  text-align: right;
-}
 label.follow-up {
   display: flex;
   align-items: center;
@@ -80,26 +74,6 @@ label.follow-up {
   cursor: pointer;
 }
 .follow-up input { accent-color: var(--yn-teal-mark); }
-label span {
-  padding: 6px 12px 0 0;
-}
-.required::before {
-  content: '*';
-  color: #bf3d2d;
-  padding-right: 4px;
-}
-textarea {
-  resize: vertical;
-  min-width: 0;
-  font: inherit;
-  color: var(--yn-ink);
-  border: 1px solid #cad2cb;
-  border-radius: 2px;
-  padding: 6px 10px;
-}
-textarea:focus {
-  outline: 1px solid var(--yn-teal-mark);
-}
 footer {
   text-align: right;
 }
@@ -135,3 +109,25 @@ article + article {
     grid-row: 1;
   }
 }
+.note-title, .pilot-tools, .note-title button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pilot-tools { margin: 0 0 12px; font-size: 13px; color: var(--yn-muted); }
+.pilot-tools span { margin-right: auto; }
+.pilot-tools button, .note-title button {
+  cursor: pointer;
+  color: var(--yn-teal-text);
+  border: none;
+  background: none;
+  font-size: 13px;
+  padding: 3px 0;
+  gap: 6px;
+}
+.pilot-tools button:disabled, .note-title button:disabled { opacity: .55; cursor: default; }
+.note-title i { width: 26px; border-radius: 8px; padding: 2px; background: #98a5a0; }
+.note-title i::before { display: block; content: ''; width: 12px; height: 12px; background: white; border-radius: 50%; }
+.note-title [aria-checked=true] i { background: var(--yn-teal-mark); }
+.note-title [aria-checked=true] i::before { transform: translateX(10px); }
