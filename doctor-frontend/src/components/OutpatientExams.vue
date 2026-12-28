@@ -15,7 +15,7 @@ const props = defineProps({
   readonly: Boolean,
   disabled: Boolean,
 })
-const emit = defineEmits(['blocked'])
+const emit = defineEmits(['blocked', 'reviewed'])
 const items = ref([])
 const exams = ref([])
 const code = ref('')
@@ -44,6 +44,7 @@ async function load() {
     } while (true)
     exams.value = results
     emit('blocked', pending.value.length > 0)
+    emit('reviewed', results.filter(row => row.status === 'REVIEWED').map(row => row.exam_id).sort().join(','))
     if (!props.readonly && !items.value.length) {
       const result = await catalog()
       if (generation === revision) items.value = result.items
