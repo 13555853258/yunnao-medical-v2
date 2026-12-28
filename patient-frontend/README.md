@@ -51,8 +51,9 @@
 联合模式下个人中心新增「住院服务」「归档病案」入口，统一进入 `pages/inpatient/index`：
 
 - **住院门户**：读取 `GET /v1/patient/inpatient/portal`，展示当前在院周期、预入院登记、住院历史、护理等级、最近生命体征/观察、临床结果（含危急值）与住院流程记录。
-- **待确认事项**：将服务端返回的 `PATIENT_CONFIRMATION(PUBLISHED)` 与 `INFORMED_CONSENT(PRESENTED)` 显示为待确认项，调用 `POST /v1/patient/inpatient/records/{record_id}/respond` 提交确认或拒绝及原因；写请求携带 `X-Request-ID`，失败重试复用同一编号。
+- **待确认事项**：将服务端返回的 `PATIENT_CONFIRMATION(PUBLISHED)` 与 `INFORMED_CONSENT(PRESENTED)` 显示为待确认项，调用 `POST /v1/patient/inpatient/records/{record_id}/respond` 提交确认或拒绝及原因；写请求携带 `X-Request-ID`，失败重试复用同一编号。后端在幂等判断前先校验记录状态，因此服务端已生效但响应丢失时，同编号重试可能返回 `not found` 或版本冲突；前端对“超时/网络”等不确定失败后的同内容重试识别该情况，按“可能已处理”刷新门户并提示核对，并在刷新失败期间本地隐藏已处理项。
 - **服务请求**：可提交入院资料补充、投诉/建议或满意度反馈（`POST /v1/patient/inpatient/requests`），支持关联本人在院住院周期，`data_json` 保存详细说明。
-- **住院费用**：读取 `GET /v1/patient/inpatient/billing`，只读展示有效费用合计、结算单与待支付金额；实际支付/退款以医院结算流程为准。
+- **住院费用**：读取 `GET /v1/patient/inpatient/billing`，只读展示有效费用合计、结算单与待支付金额；实际支付/退款以医院结算流程为准。分页按唯一键去重（费用 `charge_id`、调整 `adjustment_id`、结算 `settlement_id + version`、支付订单 `order_no`）；达到 50 页上限（约 5000 条）时提示汇总仅包含最近记录，请以医院结算为准。
 - **归档病案**：读取 `GET /v1/patient/medical-record-assistant/archives`，只读展示本人已归档病案快照版本、SHA-256 与归档清单，支持分页加载。
+- **超时**：住院门户、费用、归档病案以及确认/拒绝、服务请求写请求统一使用 15 秒超时和住院专用超时提示；挂号请求仍保留默认超时文案。
 - 未登录时仅显示登录引导，不调用住院接口；接口返回 401 时回到登录状态。

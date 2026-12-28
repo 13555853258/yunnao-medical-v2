@@ -102,6 +102,7 @@
       </view>
       <text v-if="billingError" class="error" role="alert">{{ billingError }}</text>
       <template v-else-if="billing">
+        <text v-if="billingTruncated" class="warning" role="alert">费用记录超过 5000 条，当前汇总仅包含最近 5000 条，请以医院结算为准</text>
         <view class="billing-summary">
           <view class="billing-cell"><text class="k">有效费用合计</text><text class="amount">{{ inpatientMoney(activeChargeTotal) }}</text></view>
           <view class="billing-cell"><text class="k">已支付</text><text class="amount">{{ inpatientMoney(settledPaid) }}</text></view>
@@ -154,6 +155,7 @@ const props = defineProps<{
   billing?: PatientInpatientBilling | null
   billingLoading?: boolean
   billingError?: string
+  billingTruncated?: boolean
 }>()
 
 const activeEncounter = computed(() => props.portal.active_encounter || null)
@@ -268,4 +270,5 @@ function summaryOf(item: { resource_type?: string; data_json?: string }) { retur
 .billing-cell { flex: 1; padding: 14rpx 10rpx; border: 1rpx solid var(--yn-line); border-radius: 6rpx; background: var(--yn-hover); text-align: center; }
 .amount { display: block; margin-top: 6rpx; font-size: 30rpx; font-weight: 750; color: var(--yn-teal-mark); }
 .error { display: block; color: #9b3a2c; font-size: 24rpx; line-height: 1.55; }
+.warning { display: block; margin-bottom: 10rpx; padding: 12rpx 14rpx; border: 1rpx solid #e6b8b0; border-radius: 6rpx; background: #fdeceb; color: #9b3a2c; font-size: 24rpx; line-height: 1.55; }
 </style>

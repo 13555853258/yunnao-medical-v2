@@ -29,6 +29,7 @@ vi.mock('@/api/gateway-inpatient', async (importOriginal) => {
 import * as api from '@/api/gateway-inpatient'
 import Page from '@/pages/inpatient/index.vue'
 import InpatientArchivePanel from '@/pages/inpatient/components/InpatientArchivePanel.vue'
+import InpatientPortalPanel from '@/pages/inpatient/components/InpatientPortalPanel.vue'
 
 const now = 1766800000000
 
@@ -265,6 +266,119 @@ describe('患者住院服务页面', () => {
     expect(api.getInpatientPortal).toHaveBeenCalledTimes(2)
   })
 
+  it('确认响应丢失后同内容重试遇 not found 按可能已处理刷新并本地标记', async () => {
+    vi.mocked(api.respondPatientInpatientRecord)
+      .mockRejectedValueOnce(Object.assign(new Error('请求超时，请稍后重试'), { code: 50401 }))
+      .mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 40401 }))
+    const wrapper = await mountPage()
+
+    const buttons = wrapper.findAll('button').filter(item => item.text().trim() === '查看并确认 / 拒绝')
+    expect(buttons).toHaveLength(2)
+    await buttons[0].trigger('tap')
+    await flushPromises()
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    expect(wrapper.text()).toContain('请求超时，请稍后重试')
+    expect(wrapper.text()).not.toContain('该事项可能已处理')
+
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    expect(api.respondPatientInpatientRecord).toHaveBeenCalledTimes(2)
+    const first = vi.mocked(api.respondPatientInpatientRecord).mock.calls[0][1]
+    const second = vi.mocked(api.respondPatientInpatientRecord).mock.calls[1][1]
+    expect(second.requestId).toBe(first.requestId)
+    const text = wrapper.text()
+    expect(text).not.toContain('未找到对应住院记录')
+    expect(text).toContain('该事项可能已处理，已刷新最新状态，请核对')
+    expect(api.getInpatientPortal).toHaveBeenCalledTimes(2)
+    expect(api.getPatientInpatientBilling).toHaveBeenCalledTimes(2)
+    const pendingCards = wrapper.findAll('.pending-card').map(card => card.text())
+    expect(pendingCards).toHaveLength(1)
+    expect(pendingCards[0]).toContain('手术知情同意')
+    expect(text).toContain('共 1 项')
+    expect(wrapper.findAll('button').filter(item => item.text().trim() === '查看并确认 / 拒绝')).toHaveLength(1)
+  })
+
+  it('确认首次即返回 not found 时正常报错，重试仍不触发可能已处理兜底', async () => {
+    vi.mocked(api.respondPatientInpatientRecord)
+      .mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 40401 }))
+      .mockRejectedValueOnce(Object.assign(new Error('not found'), { code: 40401 }))
+    const wrapper = await mountPage()
+
+    const buttons = wrapper.findAll('button').filter(item => item.text().trim() === '查看并确认 / 拒绝')
+    expect(buttons).toHaveLength(2)
+    await buttons[0].trigger('tap')
+    await flushPromises()
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    expect(wrapper.text()).toContain('未找到对应住院记录')
+    expect(wrapper.text()).not.toContain('该事项可能已处理')
+    expect(api.getInpatientPortal).toHaveBeenCalledTimes(1)
+
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    expect(api.respondPatientInpatientRecord).toHaveBeenCalledTimes(2)
+    const first = vi.mocked(api.respondPatientInpatientRecord).mock.calls[0][1]
+    const second = vi.mocked(api.respondPatientInpatientRecord).mock.calls[1][1]
+    expect(second.requestId).toBe(first.requestId)
+    expect(wrapper.text()).toContain('未找到对应住院记录')
+    expect(wrapper.text()).not.toContain('该事项可能已处理')
+    expect(api.getInpatientPortal).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAll('.pending-card')).toHaveLength(2)
+    expect(uni.showToast).not.toHaveBeenCalled()
+  })
+
+  it('确认响应丢失后同内容重试遇版本冲突时同样按可能已处理刷新', async () => {
+    vi.mocked(api.respondPatientInpatientRecord)
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(Object.assign(new Error('record version conflict'), { code: 40901 }))
+    const wrapper = await mountPage()
+    const buttons = wrapper.findAll('button').filter(item => item.text().trim() === '查看并确认 / 拒绝')
+    await buttons[0].trigger('tap')
+    await flushPromises()
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    expect(wrapper.text()).toContain('网络异常')
+    await findButton(wrapper, '确认提交').trigger('tap')
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).not.toContain('记录已被更新')
+    expect(text).toContain('该事项可能已处理，已刷新最新状态，请核对')
+    expect(api.getInpatientPortal).toHaveBeenCalledTimes(2)
+    expect(wrapper.findAll('.pending-card')).toHaveLength(1)
+  })
+
+  it('住院流程记录中的投诉状态显示已受理和已升级处理中文标签', async () => {
+    const base = portalData().portal
+    vi.mocked(api.getInpatientPortal).mockResolvedValue({
+      portal: {
+        ...base,
+        records: [
+          {
+            record_id: 'IREC_COMPLAINT_ACK',
+            resource_type: 'COMPLAINT',
+            status: 'ACKNOWLEDGED',
+            data_json: JSON.stringify({ title: '投诉已受理测试' }),
+            updated_at_ms: now - 1000,
+          },
+          {
+            record_id: 'IREC_COMPLAINT_ESC',
+            resource_type: 'COMPLAINT',
+            status: 'ESCALATED',
+            data_json: JSON.stringify({ title: '投诉升级测试' }),
+            updated_at_ms: now - 2000,
+          },
+        ],
+      },
+    } as never)
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).toContain('投诉已受理测试')
+    expect(text).toContain('已受理')
+    expect(text).toContain('投诉升级测试')
+    expect(text).toContain('已升级处理')
+  })
+
   it('提交患者请求时构造 data_json 并刷新门户', async () => {
     const wrapper = await mountPage()
     const titleInput = wrapper.find('input[placeholder="例如 对病区服务的建议"]')
@@ -372,6 +486,184 @@ describe('患者住院服务页面', () => {
       { encounter_no: 'ENC_1', limit: 100, offset: 100 },
     ])
     expect(wrapper.text()).toContain('¥125.00')
+  })
+
+  it('费用分页跨页按唯一键去重后汇总，并继续请求到短页停止', async () => {
+    const billingCalls: Array<{ encounter_no?: string; limit?: number; offset?: number } | undefined> = []
+    vi.mocked(api.getPatientInpatientBilling).mockImplementation(async (params) => {
+      billingCalls.push(params)
+      const offset = params?.offset || 0
+      if (offset === 0) {
+        return {
+          charges: Array.from({ length: 100 }, (_, index) => ({
+            charge_id: `CHG_${index}`,
+            encounter_no: 'ENC_1',
+            item_code: '床位费',
+            quantity: 1,
+            amount_cents: 100,
+            status: 'ACTIVE',
+          })),
+          adjustments: [
+            { adjustment_id: 'ADJ_1', encounter_no: 'ENC_1', charge_id: 'CHG_0', adjustment_cents: -1000, status: 'APPLIED' },
+          ],
+          settlements: [
+            { settlement_id: 'STL_1', encounter_no: 'ENC_1', version: 1, status: 'PRE_SETTLED', total_charge_cents: 10000, paid_cents: 1000, refunded_cents: 0, net_due_cents: 9000 },
+          ],
+          orders: [
+            { order_no: 'ORD_1', total_amount_cents: 10000, status: 'PAID' },
+          ],
+        } as never
+      }
+      if (offset === 100) {
+        return {
+          charges: [
+            {
+              charge_id: 'CHG_99',
+              encounter_no: 'ENC_1',
+              item_code: '床位费',
+              quantity: 1,
+              amount_cents: 100,
+              status: 'ACTIVE',
+            },
+            {
+              charge_id: 'CHG_100',
+              encounter_no: 'ENC_1',
+              item_code: '护理费',
+              quantity: 1,
+              amount_cents: 100,
+              status: 'ACTIVE',
+            },
+          ],
+          adjustments: [
+            { adjustment_id: 'ADJ_1', encounter_no: 'ENC_1', charge_id: 'CHG_0', adjustment_cents: -1000, status: 'APPLIED' },
+          ],
+          settlements: [
+            { settlement_id: 'STL_1', encounter_no: 'ENC_1', version: 1, status: 'PRE_SETTLED', total_charge_cents: 10000, paid_cents: 1000, refunded_cents: 0, net_due_cents: 9000 },
+            { settlement_id: 'STL_1', encounter_no: 'ENC_1', version: 2, status: 'SETTLED', total_charge_cents: 10100, paid_cents: 10100, refunded_cents: 0, net_due_cents: 0 },
+          ],
+          orders: [
+            { order_no: 'ORD_1', total_amount_cents: 10000, status: 'PAID' },
+            { order_no: 'ORD_2', total_amount_cents: 100, status: 'PAID' },
+          ],
+        } as never
+      }
+      throw new Error(`非法 offset ${offset}`)
+    })
+    const wrapper = await mountPage()
+    expect(billingCalls).toEqual([
+      { encounter_no: 'ENC_1', limit: 100, offset: 0 },
+      { encounter_no: 'ENC_1', limit: 100, offset: 100 },
+    ])
+    // 101 条费用 × 100 分 - 一次 1000 分调整 = 9100 分（¥91.00）。
+    // 若重复计入则为 ¥82.00（均重复）、¥81.00（仅费用去重）或 ¥92.00（仅调整去重）。
+    const text = wrapper.text()
+    expect(text).toContain('¥91.00')
+    expect(text).not.toContain('¥82.00')
+    expect(text).not.toContain('¥81.00')
+    expect(text).not.toContain('¥92.00')
+    expect(text).not.toContain('费用记录超过 5000 条')
+    const billingProp = wrapper.findComponent(InpatientPortalPanel).props('billing') as {
+      charges?: Array<{ charge_id: string }>
+      settlements?: Array<{ settlement_id: string; version?: number }>
+      adjustments?: Array<{ adjustment_id: string }>
+      orders?: Array<{ order_no: string }>
+    }
+    expect(billingProp.charges).toHaveLength(101)
+    expect(billingProp.charges?.map(item => item.charge_id)).toEqual(
+      expect.arrayContaining(['CHG_0', 'CHG_99', 'CHG_100']),
+    )
+    expect(billingProp.adjustments).toHaveLength(1)
+    expect(billingProp.settlements).toHaveLength(2)
+    expect(billingProp.orders).toHaveLength(2)
+  })
+
+  it('费用分页去重后仍按原始页长度继续翻页，不会因重复记录提前停止', async () => {
+    const offsets: number[] = []
+    vi.mocked(api.getPatientInpatientBilling).mockImplementation(async (params) => {
+      const offset = params?.offset || 0
+      offsets.push(offset)
+      if (offset === 0) {
+        return {
+          charges: Array.from({ length: 100 }, (_, index) => ({
+            charge_id: `CHG_${index}`,
+            encounter_no: 'ENC_1',
+            amount_cents: 100,
+            status: 'ACTIVE',
+          })),
+          settlements: [],
+          adjustments: [],
+          orders: [],
+        } as never
+      }
+      if (offset === 100) {
+        return {
+          charges: Array.from({ length: 100 }, (_, index) => ({
+            charge_id: `CHG_${index}`,
+            encounter_no: 'ENC_1',
+            amount_cents: 100,
+            status: 'ACTIVE',
+          })),
+          settlements: [],
+          adjustments: [],
+          orders: [],
+        } as never
+      }
+      if (offset === 200) {
+        return {
+          charges: [
+            { charge_id: 'CHG_NEW', encounter_no: 'ENC_1', amount_cents: 100, status: 'ACTIVE' },
+          ],
+          settlements: [],
+          adjustments: [],
+          orders: [],
+        } as never
+      }
+      throw new Error(`非法 offset ${offset}`)
+    })
+    const wrapper = await mountPage()
+    expect(offsets).toEqual([0, 100, 200])
+    expect(wrapper.text()).toContain('¥101.00')
+    expect(wrapper.text()).not.toContain('¥201.00')
+    expect(wrapper.text()).not.toContain('¥100.00')
+  })
+
+  it('费用分页达到 50 页上限时提示截断，重新加载后清除提示', async () => {
+    const offsets: number[] = []
+    vi.mocked(api.getPatientInpatientBilling).mockImplementation(async (params) => {
+      const offset = params?.offset || 0
+      offsets.push(offset)
+      return {
+        charges: Array.from({ length: 100 }, (_, index) => ({
+          charge_id: `CHG_${offset + index}`,
+          encounter_no: 'ENC_1',
+          item_code: '床位费',
+          quantity: 1,
+          amount_cents: 100,
+          status: 'ACTIVE',
+        })),
+        settlements: [],
+        adjustments: [],
+        orders: [],
+      } as never
+    })
+    const wrapper = await mountPage()
+    expect(offsets).toHaveLength(50)
+    expect(offsets[49]).toBe(4900)
+    expect(wrapper.text()).toContain('费用记录超过 5000 条，当前汇总仅包含最近 5000 条，请以医院结算为准')
+    expect(wrapper.text()).toContain('¥5000.00')
+
+    vi.mocked(api.getPatientInpatientBilling).mockResolvedValue({
+      charges: [
+        { charge_id: 'CHG_1', encounter_no: 'ENC_1', item_code: '床位费', quantity: 1, amount_cents: 12345, status: 'ACTIVE' },
+      ],
+      settlements: [],
+      adjustments: [],
+      orders: [],
+    } as never)
+    await findButton(wrapper, '刷新').trigger('tap')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('费用记录超过 5000 条')
+    expect(wrapper.text()).toContain('¥123.45')
   })
 
   it('费用分页中途失败时展示错误且不渲染截断汇总', async () => {

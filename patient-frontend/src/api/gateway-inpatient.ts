@@ -216,6 +216,8 @@ export function respondPatientInpatientRecord(
     method: 'POST',
     requestId: payload.requestId || newBookingRequestId(),
     data: { action: payload.action, reason: payload.reason },
+    timeout: 15000,
+    timeoutMessage: INPATIENT_TIMEOUT_MESSAGE,
   })
 }
 
@@ -236,6 +238,8 @@ export function submitPatientInpatientRequest(payload: {
       title: payload.title,
       data_json: payload.data_json,
     },
+    timeout: 15000,
+    timeoutMessage: INPATIENT_TIMEOUT_MESSAGE,
   })
 }
 
@@ -260,6 +264,8 @@ export function listPatientMedicalRecordArchives(params: { limit?: number; offse
   return requestGateway<{ archives: PatientArchive[] }>({
     url: `${ARCHIVE_ROOT}/archives`,
     data: params as Record<string, unknown>,
+    timeout: 15000,
+    timeoutMessage: INPATIENT_TIMEOUT_MESSAGE,
   })
 }
 

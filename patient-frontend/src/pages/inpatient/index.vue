@@ -43,6 +43,7 @@
             :billing="billing"
             :billing-loading="billingLoading"
             :billing-error="billingError"
+            :billing-truncated="billingTruncated"
           />
           <InpatientResponseList
             :records="portal.records || []"
@@ -78,7 +79,11 @@ import {
   getInpatientPortal,
   getPatientInpatientBilling,
   patientInpatientErrorMessage,
+  type InpatientBillingOrder,
+  type InpatientCharge,
+  type InpatientChargeAdjustment,
   type InpatientPortal,
+  type InpatientSettlement,
   type PatientInpatientBilling,
 } from '@/api/gateway-inpatient'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
@@ -97,6 +102,7 @@ const loading = ref(false)
 const billingLoading = ref(false)
 const error = ref('')
 const billingError = ref('')
+const billingTruncated = ref(false)
 const sessionNotice = ref('')
 const authToken = ref('')
 const archiveKey = ref(0)
@@ -120,6 +126,7 @@ function resetData() {
   billing.value = null
   error.value = ''
   billingError.value = ''
+  billingTruncated.value = false
   loading.value = false
   billingLoading.value = false
   portalSeq++
@@ -169,11 +176,22 @@ async function loadPortal() {
   }
 }
 
+function fallbackBillingKey(prefix: string, offset: number, index: number, item: unknown) {
+  let serialized: string
+  try {
+    serialized = JSON.stringify(item ?? null)
+  } catch {
+    serialized = String(item)
+  }
+  return `${prefix}:fallback:${offset + index}:${serialized}`
+}
+
 async function loadBilling() {
   const token = readToken()
   if (!token) return
   const seq = ++billingSeq
   billingError.value = ''
+  billingTruncated.value = false
   const encounterNo = currentInpatientEncounterNo(portal.value)
   if (!encounterNo) {
     billing.value = null
@@ -181,12 +199,13 @@ async function loadBilling() {
     return
   }
   billingLoading.value = true
-  const charges: NonNullable<PatientInpatientBilling['charges']> = []
-  const settlements: NonNullable<PatientInpatientBilling['settlements']> = []
-  const adjustments: NonNullable<PatientInpatientBilling['adjustments']> = []
-  const orders: NonNullable<PatientInpatientBilling['orders']> = []
+  const chargeMap = new Map<string, InpatientCharge>()
+  const settlementMap = new Map<string, InpatientSettlement>()
+  const adjustmentMap = new Map<string, InpatientChargeAdjustment>()
+  const orderMap = new Map<string, InpatientBillingOrder>()
   try {
     let offset = 0
+    let truncated = true
     for (let pageNo = 0; pageNo < BILLING_MAX_PAGES; pageNo++) {
       const page = await getPatientInpatientBilling({
         encounter_no: encounterNo,
@@ -198,29 +217,58 @@ async function loadBilling() {
       const pageSettlements = Array.isArray(page?.settlements) ? page.settlements : []
       const pageAdjustments = Array.isArray(page?.adjustments) ? page.adjustments : []
       const pageOrders = Array.isArray(page?.orders) ? page.orders : []
-      charges.push(...pageCharges)
-      settlements.push(...pageSettlements)
-      adjustments.push(...pageAdjustments)
-      orders.push(...pageOrders)
+      pageCharges.forEach((item, index) => {
+        const key = item.charge_id
+          ? `charge:${item.charge_id}`
+          : fallbackBillingKey('charge', offset, index, item)
+        if (!chargeMap.has(key)) chargeMap.set(key, item)
+      })
+      pageSettlements.forEach((item, index) => {
+        const key = item.settlement_id
+          ? `settlement:${item.settlement_id}:${item.version ?? 0}`
+          : fallbackBillingKey('settlement', offset, index, item)
+        if (!settlementMap.has(key)) settlementMap.set(key, item)
+      })
+      pageAdjustments.forEach((item, index) => {
+        const key = item.adjustment_id
+          ? `adjustment:${item.adjustment_id}`
+          : fallbackBillingKey('adjustment', offset, index, item)
+        if (!adjustmentMap.has(key)) adjustmentMap.set(key, item)
+      })
+      pageOrders.forEach((item, index) => {
+        const key = item.order_no
+          ? `order:${item.order_no}`
+          : fallbackBillingKey('order', offset, index, item)
+        if (!orderMap.has(key)) orderMap.set(key, item)
+      })
       if (pageCharges.length < BILLING_PAGE_LIMIT &&
         pageSettlements.length < BILLING_PAGE_LIMIT &&
         pageAdjustments.length < BILLING_PAGE_LIMIT &&
         pageOrders.length < BILLING_PAGE_LIMIT) {
+        truncated = false
         break
       }
       offset += BILLING_PAGE_LIMIT
     }
     if (seq !== billingSeq || readToken() !== token) return
-    billing.value = { charges, settlements, adjustments, orders }
+    billing.value = {
+      charges: [...chargeMap.values()],
+      settlements: [...settlementMap.values()],
+      adjustments: [...adjustmentMap.values()],
+      orders: [...orderMap.values()],
+    }
+    billingTruncated.value = truncated
   } catch (failure) {
     if (seq !== billingSeq) return
     if (isUnauthorizedError(failure) || !readToken()) {
       billing.value = null
+      billingTruncated.value = false
       handleUnauthorized()
       return
     }
     if (readToken() !== token) return
     billing.value = null
+    billingTruncated.value = false
     billingError.value = patientInpatientErrorMessage(failure)
   } finally {
     if (seq === billingSeq) billingLoading.value = false

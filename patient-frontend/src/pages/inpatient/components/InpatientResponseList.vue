@@ -4,6 +4,7 @@
       <text class="section-title">待确认事项</text>
       <text class="muted">共 {{ actionable.length }} 项</text>
     </view>
+    <text v-if="notice" class="notice" role="status">{{ notice }}</text>
     <text v-if="!actionable.length" class="muted">暂无待确认的知情同意或患者确认项。</text>
 
     <view v-for="item in actionable" :key="item.record_id" class="pending-card">
@@ -57,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   patientInpatientErrorMessage,
   respondPatientInpatientRecord,
@@ -82,13 +83,58 @@ const target = ref<InpatientRecord | null>(null)
 const action = ref<'CONFIRM' | 'REFUSE'>('CONFIRM')
 const reason = ref('')
 const error = ref('')
+const notice = ref('')
 const busy = ref(false)
+const locallyResolvedIds = ref<Set<string>>(new Set())
 const retryRequestId = createRetryableRequestId()
+let lastAttemptUncertain = false
+let lastAttemptFingerprint = ''
 
 const actionable = computed(() => props.records.filter(record =>
-  (record.resource_type === 'PATIENT_CONFIRMATION' && record.status === 'PUBLISHED')
-  || (record.resource_type === 'INFORMED_CONSENT' && record.status === 'PRESENTED')
+  !locallyResolvedIds.value.has(record.record_id) &&
+  ((record.resource_type === 'PATIENT_CONFIRMATION' && record.status === 'PUBLISHED')
+  || (record.resource_type === 'INFORMED_CONSENT' && record.status === 'PRESENTED'))
 ))
+
+watch(() => props.records, records => {
+  if (!locallyResolvedIds.value.size) return
+  const presentIds = new Set(records.map(record => record.record_id))
+  for (const id of [...locallyResolvedIds.value]) {
+    if (!presentIds.has(id)) locallyResolvedIds.value.delete(id)
+  }
+})
+
+function resetRetryState() {
+  lastAttemptUncertain = false
+  lastAttemptFingerprint = ''
+  retryRequestId.reset()
+}
+
+function errorMessageText(failure: unknown) {
+  return (failure instanceof Error ? failure.message : String(failure || '')).toLowerCase()
+}
+
+function errorCode(failure: unknown) {
+  return Number((failure as { code?: number } | null)?.code)
+}
+
+function isUncertainFailure(failure: unknown) {
+  const code = errorCode(failure)
+  if (code === 50401 || code === 50001 || code === 50301) return true
+  if (Number.isFinite(code) && code !== 0) return false
+  const message = errorMessageText(failure)
+  if (message.includes('not found')) return false
+  return message.includes('超时') || message.includes('timeout') ||
+    message.includes('无法连接') || message.includes('网络') || message.includes('网关')
+}
+
+function isReplayResolvedFailure(failure: unknown) {
+  const code = errorCode(failure)
+  const message = errorMessageText(failure)
+  if (code === 40401 || message.includes('not found')) return true
+  if (message.includes('record version conflict') || message.includes('记录已被更新')) return true
+  return code === 40901 && (message.includes('version conflict') || message.includes('版本冲突'))
+}
 
 function typeLabel(type?: string) {
   return IN_RECORD_TYPE_LABELS[type || ''] || '患者确认'
@@ -108,7 +154,8 @@ function begin(record: InpatientRecord, next: 'CONFIRM' | 'REFUSE') {
   action.value = next
   reason.value = next === 'CONFIRM' ? '本人已阅读并确认' : ''
   error.value = ''
-  retryRequestId.reset()
+  notice.value = ''
+  resetRetryState()
 }
 
 function chooseAction(next: 'CONFIRM' | 'REFUSE') {
@@ -121,36 +168,43 @@ function chooseAction(next: 'CONFIRM' | 'REFUSE') {
     reason.value = ''
   }
   error.value = ''
+  notice.value = ''
 }
 
 function cancel() {
   if (busy.value) return
   target.value = null
   error.value = ''
-  retryRequestId.reset()
+  notice.value = ''
+  resetRetryState()
 }
 
 async function submit() {
   if (busy.value || !target.value) return
   error.value = ''
+  notice.value = ''
+  const recordId = target.value.record_id
   const text = reason.value.trim()
   if (!text) {
     error.value = '请填写确认或拒绝的原因'
     return
   }
-  const fingerprint = JSON.stringify([target.value.record_id, action.value, text])
+  const fingerprint = JSON.stringify([recordId, action.value, text])
+  const replayAfterUncertain = lastAttemptUncertain && lastAttemptFingerprint === fingerprint
   const requestId = retryRequestId.idFor(fingerprint)
   const tokenAtRequest = readPatientToken()
   busy.value = true
   try {
-    await respondPatientInpatientRecord(target.value.record_id, {
+    await respondPatientInpatientRecord(recordId, {
       action: action.value,
       reason: text,
       requestId,
     })
     uni.showToast({ title: action.value === 'CONFIRM' ? '已确认' : '已拒绝', icon: 'none' })
+    locallyResolvedIds.value.add(recordId)
     target.value = null
-    retryRequestId.reset()
+    reason.value = ''
+    resetRetryState()
     emit('updated')
   } catch (failure) {
     const currentToken = readPatientToken()
@@ -158,11 +212,25 @@ async function submit() {
       (!currentToken || currentToken === tokenAtRequest)) {
       target.value = null
       reason.value = ''
-      retryRequestId.reset()
+      error.value = ''
+      notice.value = ''
+      resetRetryState()
       emit('unauthorized')
       return
     }
+    if (replayAfterUncertain && isReplayResolvedFailure(failure)) {
+      locallyResolvedIds.value.add(recordId)
+      target.value = null
+      reason.value = ''
+      error.value = ''
+      notice.value = '该事项可能已处理，已刷新最新状态，请核对'
+      resetRetryState()
+      emit('updated')
+      return
+    }
     error.value = patientInpatientErrorMessage(failure)
+    lastAttemptUncertain = isUncertainFailure(failure)
+    lastAttemptFingerprint = fingerprint
   } finally {
     busy.value = false
   }
@@ -174,6 +242,7 @@ async function submit() {
 .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12rpx; }
 .section-title { font-size: 30rpx; font-weight: 750; color: var(--yn-ink); }
 .muted { color: var(--yn-muted); font-size: 24rpx; line-height: 1.6; }
+.notice { display: block; margin-bottom: 12rpx; padding: 12rpx 16rpx; border: 1rpx solid var(--yn-teal-border); border-radius: 6rpx; background: var(--yn-teal-light); color: var(--yn-teal-mark); font-size: 24rpx; line-height: 1.55; }
 .pending-card { margin-top: 14rpx; padding: 18rpx; border: 1rpx solid var(--yn-line); border-left: 6rpx solid var(--yn-teal-mark); border-radius: 8rpx; background: var(--yn-hover); }
 .pending-head { display: flex; justify-content: space-between; align-items: center; }
 .badge { padding: 4rpx 10rpx; border-radius: 4rpx; background: var(--yn-teal-light); color: var(--yn-teal-mark); font-size: 22rpx; }

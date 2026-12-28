@@ -48,6 +48,8 @@ describe('患者住院门户 API', () => {
     expect(requestGateway).toHaveBeenLastCalledWith({
       url: '/v1/patient/medical-record-assistant/archives',
       data: { limit: 10, offset: 20 },
+      timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     })
   })
 
@@ -80,6 +82,8 @@ describe('患者住院门户 API', () => {
       method: 'POST',
       requestId: 'resp-req-1',
       data: { action: 'CONFIRM', reason: '本人已阅读并确认' },
+      timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     })
 
     await respondPatientInpatientRecord('IREC_2', {
@@ -91,6 +95,8 @@ describe('患者住院门户 API', () => {
     expect(requestGateway).toHaveBeenLastCalledWith(expect.objectContaining({
       url: '/v1/patient/inpatient/records/IREC_2/respond',
       data: { action: 'REFUSE', reason: '暂不接受' },
+      timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     }))
   })
 
@@ -112,6 +118,8 @@ describe('患者住院门户 API', () => {
         title: '病区噪音问题',
         data_json: '{"detail":"夜间走廊噪音较大"}',
       },
+      timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     })
 
     await submitPatientInpatientRequest({
@@ -122,6 +130,8 @@ describe('患者住院门户 API', () => {
     })
     expect(requestGateway).toHaveBeenLastCalledWith(expect.objectContaining({
       data: { request_type: 'SATISFACTION', title: '满意', data_json: '{"detail":"服务很好"}' },
+      timeout: 15000,
+      timeoutMessage: '查询住院信息超时，请稍后重试',
     }))
   })
 
