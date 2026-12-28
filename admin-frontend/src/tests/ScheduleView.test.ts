@@ -102,7 +102,7 @@ describe('combined scheduling workbench', () => {
       expect(wrapper.get('tbody').text()).toContain('修改')
       expect(button('统一发布全院排班').element.disabled).toBe(false)
 
-      await button('12-28 周一').trigger('click')
+      await button(`${weekStart.slice(5)} 周一`).trigger('click')
       await flushPromises()
       expect(wrapper.get('table').classes()).toContain('day-view-table')
       expect(wrapper.get('table').text()).toContain('时段总号数')
