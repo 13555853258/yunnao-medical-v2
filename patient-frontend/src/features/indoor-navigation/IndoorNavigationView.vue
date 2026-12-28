@@ -153,6 +153,7 @@
         <text class="source-text">地图说明</text><view class="source-toggle-state" aria-hidden="true"><text class="source-text">{{ sourceExpanded ? '收起' : '展开' }}</text><image class="source-chevron" :src="sourceExpanded ? '/static/icons/nav/chevron-up.svg' : '/static/icons/nav/chevron-down.svg'" mode="aspectFit" /></view>
       </button>
       <view v-if="sourceExpanded" class="source-details">
+        <text class="source-text">红点仅表示路线演示进度，不是真实位置，不作为报到条件。地图失败时仍可独立扫码。</text>
         <text class="source-text">浅棕色短线为门洞，蓝色标记为换层点。功能分区与房间标注用于演示，以现场标识为准。</text>
         <text class="source-text">West Riverside Hospital IFC Models，由 W. Solihin 提供，收录于奥克兰大学 OpenIFC Model Repository。本项目作了楼层裁切与导航标注。</text>
         <text class="source-text" selectable>模型来源：https://openifcmodel.cs.auckland.ac.nz/</text>
@@ -268,7 +269,7 @@ const frame = computed(() => {
 watch(() => props.examPosition, position => { if (props.embedded && position) floor.value = position.floor })
 const simulationTitle = computed(() => {
   if (props.embedded && !props.simulationStarted) return '点击开始模拟'
-  if (props.embedded) return displayProgress.value >= 1 ? '已到达路线终点' : '模拟患者位置 · ' + Math.round(displayProgress.value * 100) + '%'
+  if (props.embedded) return displayProgress.value >= 1 ? '已到达路线终点' : '模拟患者位置 ' + Math.round(displayProgress.value * 100) + '%'
   if (progress.value >= 1) return '路线演示结束，请确认实际位置'
   const step = frame.value?.step
   if (!step) return '步行约 ' + Math.round(route.value?.walking ?? 0) + ' 米'

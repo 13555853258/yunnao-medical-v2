@@ -33,7 +33,7 @@ const results = computed(() => {
 })
 </script>
 <style scoped>
-.location-picker{margin:12px 0;padding:14px;border:1px solid #dce7e1;border-radius:12px;background:#f7faf8}
+.location-picker{margin:12px 0;padding:14px;border:1px solid #dce7e1;border-radius:var(--yn-radius-card,8px);background:#f7faf8}
 .picker-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;font-weight:600;color:#283e32}
 .close-picker{margin:0;padding:4px 0 4px 12px;background:transparent;color:#527563;font-size:13px;line-height:1.5}.close-picker::after{border:0}
 .picker-hint{display:block;margin:8px 0;color:#74847a;font-size:12px;line-height:1.6}

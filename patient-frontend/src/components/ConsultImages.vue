@@ -3,7 +3,7 @@
     <button v-if="editable && ids.length < 3" class="add" :disabled="disabled" @tap="select">
       {{ ids.length ? '继续添加' : '添加图片' }}
     </button>
-    <text v-if="editable" class="hint">{{ ids.length }}/3　单张不超过 5 MB</text>
+    <text v-if="editable" class="hint">{{ ids.length }}/3</text>
     <text v-else class="hint">图片附件 {{ ids.length }} 张</text>
     <view v-if="ids.length" class="photos">
       <view v-for="(id, index) in ids" :key="id" class="photo">

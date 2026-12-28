@@ -45,7 +45,7 @@ onUnmounted(stop)
 
 <style scoped>
 .line { display: flex; align-items: center; gap: 12rpx; justify-content: space-between; }
-.alerts { padding: 18rpx 20rpx; margin-bottom: 20rpx; border: 1rpx solid var(--yn-teal-border); background: var(--yn-teal-light); color: var(--yn-ink); font-size: 26rpx; }
+.alerts { padding: 18rpx 20rpx; margin-bottom: 20rpx; border-radius: var(--radius-lg); border: 1rpx solid var(--yn-teal-border); background: var(--yn-teal-light); color: var(--yn-ink); font-size: 26rpx; }
 .link { display: flex; align-items: center; gap: 6rpx; color: var(--yn-teal-mark); flex: none; }
 .care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 </style>

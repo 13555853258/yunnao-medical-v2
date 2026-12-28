@@ -25,21 +25,19 @@
           <view class="section-heading"><view class="html-h2">核心服务</view></view>
           <view class="core-grid">
             <button class="core-card mint" @tap="openFeature('在线就诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">专业医生在线服务</text><image class="icon-svg round-arrow" src="/static/icons/portal/arrow-up-right.svg" mode="aspectFit" aria-hidden="true" /></view><view class="html-h3">在线就诊</view><view class="html-p">在线咨询医生</view><view class="card-bottom-link">立即咨询<image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view></button>
-            <button class="core-card peach" @tap="openFeature('AI 导诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">智能分诊与就医建议</text><image class="icon-svg round-arrow" src="/static/icons/portal/arrow-up-right.svg" mode="aspectFit" aria-hidden="true" /></view><view class="html-h3">AI 导诊</view><view class="html-p">描述症状，获取就诊建议</view><view class="card-bottom-link">开始导诊<image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view></button>
+            <button class="core-card aqua" @tap="openFeature('AI 导诊')"><view class="core-content"><view class="core-card-top"><text class="core-label">智能分诊与就医建议</text><image class="icon-svg round-arrow" src="/static/icons/portal/arrow-up-right.svg" mode="aspectFit" aria-hidden="true" /></view><view class="html-h3">AI 导诊</view><view class="html-p">描述症状，获取就诊建议</view><view class="card-bottom-link">开始导诊<image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view></view></button>
           </view>
         </view>
         <view class="quick-section"><view class="section-heading"><view class="html-h2">便捷服务</view></view><view class="quick-grid">
           <button v-for="service in quickServices" :key="service.name" class="quick-item" @tap="openFeature(service.name)">
-            <view class="quick-icon" :class="service.tone" aria-hidden="true">
+            <view class="quick-icon" aria-hidden="true">
               <image v-if="service.icon" class="icon-svg" :src="service.icon" mode="aspectFit" />
             </view>
             <view class="html-strong">{{ service.name }}</view>
-            <text class="html-small">{{ service.desc }}</text>
           </button>
           <button class="quick-item" @tap="openPostVisitFeedback">
-            <view class="quick-icon mint" aria-hidden="true"><image class="icon-svg" src="/static/icons/portal/feedback.svg" mode="aspectFit" /></view>
+            <view class="quick-icon" aria-hidden="true"><image class="icon-svg" src="/static/icons/portal/feedback.svg" mode="aspectFit" /></view>
             <view class="html-strong">就诊后反馈</view>
-            <text class="html-small">{{ feedbackCandidates.length ? '待提交反馈' : '完成后评价' }}</text>
           </button>
         </view></view>
         <view v-if="feedbackExpanded" class="post-visit-feedback">

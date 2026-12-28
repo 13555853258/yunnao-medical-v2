@@ -55,7 +55,7 @@ onUnmounted(stop)
 </script>
 
 <style scoped>
-.consult-inbox { margin-bottom: 20rpx; border: 1rpx solid var(--yn-teal-border); background: var(--yn-teal-light); }
+.consult-inbox { margin-bottom: 20rpx; border-radius: var(--radius-lg); border: 1rpx solid var(--yn-teal-border); background: var(--yn-teal-light); }
 .notice { display: flex; gap: 12rpx; justify-content: space-between; align-items: center; padding: 18rpx; color: var(--yn-ink); font-size: 26rpx; }
 .notice-action { display: flex; align-items: center; gap: 6rpx; flex: none; color: var(--yn-teal-mark); }
 .care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }

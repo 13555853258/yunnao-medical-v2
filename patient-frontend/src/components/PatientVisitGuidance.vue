@@ -7,8 +7,8 @@
         </view>
         <text class="guide-kicker">本次就诊</text>
       </view>
-      <view class="guide-status" :class="{ pending: primaryUrgent, called: queue?.queue_status === 'CALLED' }">
-        <view class="status-dot" aria-hidden="true"></view>
+      <view class="guide-status" :class="{ attention: needsAttention }">
+        <view v-if="needsAttention" class="status-dot" aria-hidden="true"></view>
         <text>{{ statusLabel }}</text>
       </view>
     </view>
@@ -64,8 +64,10 @@
         :url="appointmentDetailUrl(appointment.appointment_id)"
         hover-class="guide-action-hover"
       >
-        <text>{{ primaryUrgent ? '前往报到' : '挂号详情' }}</text>
-        <view class="detail-chevron" aria-hidden="true"></view>
+        <view class="guide-detail-content">
+          <text>{{ primaryUrgent ? '前往报到' : '挂号详情' }}</text>
+          <view class="detail-chevron" aria-hidden="true"></view>
+        </view>
       </navigator>
     </view>
   </view>
@@ -76,6 +78,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
 import { appointmentDetailUrl } from '@/api/patient-visit-guidance'
 import { useVisitGuidance } from '@/features/visit-guidance/useVisitGuidance'
@@ -95,14 +98,18 @@ const {
   error,
   refreshAll,
 } = useVisitGuidance()
+
+const needsAttention = computed(() =>
+  primaryUrgent.value || queue.value?.queue_status === 'CALLED' || queue.value?.queue_status === 'SKIPPED'
+)
 </script>
 
 <style scoped>
 .visit-guide {
-  margin: 20rpx 0 14rpx;
-  padding: 22rpx 24rpx 18rpx;
+  margin: var(--home-inset) 0 14rpx;
+  padding: 24rpx 24rpx 18rpx;
   border: 1rpx solid #DCE7DF;
-  border-radius: 24rpx;
+  border-radius: var(--radius-lg);
   background: #fff;
   color: #202621;
   box-shadow: 0 5rpx 20rpx rgba(34, 72, 54, .06);
@@ -111,7 +118,7 @@ const {
   display: flex;
   align-items: center;
 }
-.guide-header { justify-content: space-between; gap: 14rpx; }
+.guide-header { align-items: flex-start; justify-content: space-between; gap: 14rpx; }
 .guide-heading { flex: 1; min-width: 0; gap: 12rpx; }
 .guide-icon {
   display: flex;
@@ -119,7 +126,7 @@ const {
   justify-content: center;
   flex: 0 0 48rpx;
   height: 48rpx;
-  border-radius: 14rpx;
+  border-radius: var(--radius-lg);
   background: #EAF3ED;
 }
 .guide-icon image { width: 28rpx; height: 28rpx; }
@@ -145,7 +152,7 @@ const {
   line-height: 1.5;
 }
 .status-dot { width: 9rpx; height: 9rpx; flex: none; border-radius: 50%; background: currentColor; }
-.guide-status.pending, .guide-status.called { background: #FBF0E2; color: #875016; }
+.guide-status.attention { background: #FBF0E2; color: #875016; }
 .guide-summary { margin: 17rpx 0; }
 .guide-meta { flex-wrap: wrap; justify-content: space-between; gap: 8rpx 20rpx; margin-top: 10rpx; }
 .guide-clinician { flex-wrap: wrap; min-width: 0; gap: 4rpx 12rpx; font-size: 24rpx; line-height: 1.5; overflow-wrap: anywhere; }
@@ -191,7 +198,8 @@ const {
   box-sizing: border-box;
 }
 .guide-detail-link.is-primary { min-width: 176rpx; border-radius: 12rpx; background: #477F6B; color: #fff; }
-.detail-chevron { width: 9rpx; height: 9rpx; border-top: 2rpx solid currentColor; border-right: 2rpx solid currentColor; transform: rotate(45deg); }
+.guide-detail-content { display: flex; align-items: center; gap: 10rpx; white-space: nowrap; }
+.detail-chevron { flex: none; width: 9rpx; height: 9rpx; border-top: 2rpx solid currentColor; border-right: 2rpx solid currentColor; transform: rotate(45deg); }
 .guide-error { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; color: #4D5751; font-size: 24rpx; }
 .guide-error button { flex: none; margin: 0; background: #477F6B; color: #fff; }
 </style>

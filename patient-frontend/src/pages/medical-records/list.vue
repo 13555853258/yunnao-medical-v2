@@ -3,22 +3,15 @@
     <view class="hero">
       <text class="tag">MEDICAL RECORD</text>
       <text class="title">电子病历</text>
-      <text class="sub">选择一条记录，查看就诊详情。</text>
     </view>
 
-    <view v-if="USE_UNIFIED_GATEWAY" class="record-types">
-      <button size="mini" :class="{ selected: recordType === 'outpatient' }" :disabled="loading" @tap="switchType('outpatient')">门诊病历</button>
-      <button size="mini" :class="{ selected: recordType === 'consult' }" :disabled="loading" @tap="switchType('consult')">在线问诊</button>
-    </view>
-    <view class="summary">
-      <view v-if="!USE_UNIFIED_GATEWAY">
-        <text class="summary-count">{{ total }}</text>
-        <text class="summary-label">病历总数</text>
+    <view class="record-toolbar">
+      <view v-if="USE_UNIFIED_GATEWAY" class="record-types">
+        <button size="mini" :class="{ selected: recordType === 'outpatient' }" :disabled="loading" @tap="switchType('outpatient')">门诊病历</button>
+        <button size="mini" :class="{ selected: recordType === 'consult' }" :disabled="loading" @tap="switchType('consult')">在线问诊</button>
       </view>
-      <view>
-        <text class="summary-count">{{ records.length }}</text>
-        <text class="summary-label">当前显示</text>
-      </view>
+      <text v-else>共 {{ total }} 条病历</text>
+      <text>当前显示 {{ records.length }} 条</text>
     </view>
 
     <view v-for="item in records" :key="item.id" class="record-entry">
@@ -27,13 +20,21 @@
         class="record-card"
         hover-class="record-pressed"
       >
-        <view class="record-title">
-          <text class="record-name">{{ item.title }}</text>
-          <text class="record-meta">{{ item.doctorName }}　{{ item.date }}</text>
-          <text v-if="item.appointmentId" class="record-meta">预约编号 {{ item.appointmentId }}</text>
+        <view class="record-row">
+          <view class="record-title">
+            <text class="record-name">{{ item.title }}</text>
+            <view class="record-meta">
+              <text>{{ item.doctorName }}</text>
+              <text>{{ item.date }}</text>
+            </view>
+          </view>
+          <text class="status" :class="{ demo: item.demo }">{{ item.status }}</text>
+          <image class="detail-arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
         </view>
-        <text class="status" :class="{ demo: item.demo }">{{ item.status }}</text>
-        <text class="detail-arrow" aria-hidden="true">›</text>
+        <view v-if="item.appointmentId" class="appointment">
+          <text>预约编号</text>
+          <text class="appointment-id">{{ item.appointmentId }}</text>
+        </view>
       </navigator>
       <navigator v-if="item.resume" :url="item.resume" class="resume-link">继续问诊 ›</navigator>
     </view>
@@ -144,32 +145,57 @@ onMounted(loadData)
 </script>
 
 <style scoped>
-.resume-link { background: var(--yn-paper); border: 1rpx solid var(--yn-line); border-top: 0; padding: 14rpx 22rpx; color: var(--yn-teal-text); text-align: right; font-size: 26rpx; }
-.record-types { display: flex; gap: 16rpx; margin: 0 0 18rpx; }
-.record-types button { margin: 0; background: #fff; color: var(--yn-ink); border: 1rpx solid var(--yn-line); }
-.record-types .selected { background: var(--yn-accent); color: #fff; }
-</style>
-<style scoped>
-.page { height: 100vh; box-sizing: border-box; padding: 22rpx 24rpx; background: var(--yn-hover); color: var(--yn-ink); }
-.hero { padding: 0 0 20rpx; border-bottom: 2rpx solid var(--yn-line); }
-.tag, .title, .sub { display: block; }
+.page {
+  height: calc(100vh - var(--window-top, 0px));
+  box-sizing: border-box;
+  padding: 24rpx;
+  background: var(--yn-hover);
+  color: var(--yn-ink);
+}
+.tag, .title { display: block; }
 .tag { color: var(--yn-muted); font-size: 18rpx; letter-spacing: 2rpx; }
-.title { margin: 8rpx 0; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 38rpx; font-weight: 750; }
-.sub { color: var(--yn-muted); font-size: 24rpx; line-height: 1.55; }
-.summary, .record-card, .empty { border: 1rpx solid var(--yn-line); border-radius: 10rpx; background: var(--yn-paper); }
-.summary { display: flex; margin: 16rpx 0; padding: 20rpx 0; }
-.summary view { position: relative; flex: 1; text-align: center; }
-.summary view + view::before { position: absolute; top: 8rpx; bottom: 8rpx; left: 0; width: 1rpx; background: var(--yn-line); content: ''; }
-.summary-count { display: block; color: var(--yn-teal-mark); font-size: 32rpx; font-weight: 750; line-height: 1.2; }
-.summary-label { display: block; margin-top: 8rpx; color: var(--yn-muted); font-size: 22rpx; }
-.record-card { display: flex; align-items: center; gap: 14rpx; margin-top: 14rpx; padding: 22rpx; }
+.title { margin-top: 8rpx; padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); font-size: 38rpx; font-weight: 750; }
+.record-toolbar, .record-types, .record-row { display: flex; align-items: center; gap: 16rpx; }
+.record-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 24rpx 0;
+  font-size: 24rpx;
+  color: var(--yn-muted);
+}
+.record-types button {
+  margin: 0;
+  padding: 0 24rpx;
+  line-height: 64rpx;
+  font-size: 26rpx;
+  border: 1px solid var(--yn-line);
+  border-radius: 6px;
+  color: var(--yn-ink);
+  background: var(--yn-paper);
+}
+.record-types button::after { border: none; }
+.record-types .selected { background: var(--yn-accent); border-color: var(--yn-accent); color: #fff; }
+.record-entry, .empty { border: 1px solid var(--yn-line); border-radius: 8px; background: var(--yn-paper); overflow: hidden; }
+.record-entry + .record-entry { margin-top: 18rpx; }
+.record-card { display: block; padding: 24rpx; }
 .record-pressed { background: var(--yn-hover); }
 .record-title { flex: 1; min-width: 0; }
-.record-name { display: block; overflow: hidden; font-size: 32rpx; font-weight: 750; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-.record-meta { display: block; overflow-wrap: anywhere; margin-top: 6rpx; color: var(--yn-muted); font-size: 24rpx; line-height: 1.4; }
-.status { flex: none; padding: 6rpx 11rpx; border-radius: 4rpx; background: var(--yn-teal-light); color: var(--yn-teal-mark); font-size: 22rpx; font-weight: 650; }
+.record-name { display: block; font-size: 32rpx; font-weight: 750; line-height: 1.4; overflow-wrap: anywhere; }
+.record-meta, .appointment {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4rpx 20rpx;
+  margin-top: 10rpx;
+  color: var(--yn-muted);
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+.appointment { gap: 4rpx 12rpx; font-size: 22rpx; }
+.appointment-id { overflow-wrap: anywhere; }
+.status { flex: none; padding: 6rpx 12rpx; border-radius: 6rpx; background: var(--yn-teal-light); color: var(--yn-teal-mark); font-size: 22rpx; font-weight: 650; }
 .status.demo { color: #825813; background: #FFF4DC; }
-.detail-arrow { flex: none; color: var(--yn-teal-mark); font-size: 36rpx; line-height: 1; }
+.detail-arrow { flex: none; width: 24rpx; height: 24rpx; }
+.resume-link { display: block; border-top: 1px solid var(--yn-rail); padding: 16rpx 24rpx; color: var(--yn-teal-text); text-align: right; font-size: 26rpx; }
 .empty { margin-top: 18rpx; padding: 42rpx 24rpx; color: var(--yn-muted); text-align: center; font-size: 23rpx; line-height: 1.65; }
 .empty-title { display: block; margin-bottom: 8rpx; color: var(--yn-ink); font-size: 28rpx; font-weight: 700; }
 .load-more { margin: 20rpx 0 0; border-radius: 8rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-weight: 700; }

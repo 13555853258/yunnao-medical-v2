@@ -61,6 +61,22 @@ it('shows the online directory and sends the selected doctor, then enables repli
   page.unmount()
 })
 
+it('only offers refresh in the expanded picker and keeps the list open on refresh', async () => {
+  request.mockResolvedValueOnce(directory).mockResolvedValueOnce(directory)
+  const page = render()
+  await flushPromises()
+  expect(page.find('.refresh').exists()).toBe(false)
+  await page.get('.manual').trigger('tap')
+  await page.get('.refresh').trigger('tap')
+  await flushPromises()
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(page.get('.option .avatar').text()).toBe('')
+  expect(page.find('.option .avatar image').exists()).toBe(true)
+  await page.get('.toggle').trigger('tap')
+  expect(page.find('.refresh').exists()).toBe(false)
+  page.unmount()
+})
+
 it('keeps the complaint when the online list is refreshed and never starts without a doctor online', async () => {
   request.mockResolvedValueOnce({ doctors: [] }).mockResolvedValueOnce(directory).mockResolvedValueOnce(waiting)
   const page = render()

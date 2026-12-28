@@ -78,13 +78,14 @@ body .uni-modal__btn::after {
 }
 
 body .uni-modal__btn_primary {
-  background: var(--yn-accent);
-  color: #FFFFFF;
+  background: #CC4D00;
+  /* uni.showModal injects an inline text color on H5. */
+  color: #FFFFFF !important;
   font-weight: 650;
 }
 
 body .uni-modal__btn_primary:active {
-  background: var(--yn-accent-hover);
+  background: #AD4000;
 }
 
 body .uni-modal__textarea {

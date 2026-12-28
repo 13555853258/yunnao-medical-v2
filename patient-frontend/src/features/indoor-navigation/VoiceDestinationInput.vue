@@ -5,7 +5,7 @@
       @touchstart.stop="begin" @touchmove.stop.prevent="move" @touchend.stop="finish" @touchcancel.stop="cancelTouch">
       {{ transcribing ? '正在识别…' : cancelling ? '松开取消' : recording ? '正在听，松开发送' : preparing ? '正在开启麦克风…' : expectingOrigin ? '按住说出您当前的位置' : '按住说出起点和目的地' }}
     </button>
-    <text class="voice-hint">{{ recording || preparing ? '上滑取消 · 最长录音30秒' : expectingOrigin ? '例如：我在一楼采血处 · 松开发送，上滑取消' : '例如：我在采血处，想去做彩超 · 松开发送，上滑取消' }}</text>
+    <text class="voice-hint">{{ recording || preparing ? '上滑取消，最长录音 30 秒' : expectingOrigin ? '例如：我在一楼采血处。松开发送，上滑取消' : '例如：我在采血处，想去做彩超。松开发送，上滑取消' }}</text>
     <text v-if="context === 'exam'" class="voice-hint">检查目的地由检查安排确定，只需说当前位置；说出要去的地点将使用常规导航。</text>
     <text v-if="transcript" class="voice-transcript">您说：{{ transcript }}</text>
     <text v-if="notice" class="voice-notice" role="status">{{ notice }}</text>
@@ -265,11 +265,11 @@ onUnmounted(cancelPending)
 </script>
 
 <style scoped>
-.voice-destination{margin:-4px 0 18px;padding:14px;border:1px solid #d8e3dc;border-radius:14px;background:#fff;color:#233d35}
-.voice-button{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:100%;min-height:60px;margin:0;padding:14px 12px;border-radius:10px;background:#477f6b;color:#fff;font-size:18px;font-weight:600;line-height:1.6;user-select:none;touch-action:none}.voice-confirm::after,.voice-button::after,.voice-candidate::after,.voice-actions .voice-manual::after{border:0}
+.voice-destination{margin:-4px 0 18px;padding:14px;border:1px solid #d8e3dc;border-radius:var(--yn-radius-card,8px);background:#fff;color:#233d35}
+.voice-button{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:100%;min-height:60px;margin:0;padding:14px 12px;border-radius:var(--yn-radius-card,8px);background:#477f6b;color:#fff;font-size:18px;font-weight:600;line-height:1.6;user-select:none;touch-action:none}.voice-confirm::after,.voice-button::after,.voice-candidate::after,.voice-actions .voice-manual::after{border:0}
 .voice-button.recording{background:#315e4c}.voice-button.cancelling{background:#a74736}.voice-button.is-disabled{background:#e5ebe7;color:#607469}
 .voice-hint,.voice-transcript,.voice-notice{display:block;margin-top:10px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}.voice-hint{color:#60746a}.voice-notice{font-size:16px}
 .voice-candidates{margin-top:12px;border:1px solid #dce7e1;border-radius:8px;overflow:hidden}.voice-candidate{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;margin:0;padding:12px;background:#f7faf8;color:#233d35;border-radius:0;font-size:17px;text-align:left;line-height:1.6}.voice-candidate+.voice-candidate{border-top:1px solid #dce7e1}.voice-candidate-floor{flex-shrink:0;color:#60746a;font-size:15px}
 .voice-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;color:#60746a;font-size:14px}.voice-actions .voice-manual{margin:0;padding:8px 14px;border:1px solid #d8e3dc;border-radius:8px;background:#fff;color:#315e4c;font-size:16px;line-height:1.6}
-.voice-summary{margin-top:12px;padding:12px;border:1px solid #dce7e1;border-radius:10px;background:#f7faf8}.voice-summary-line{display:block;margin-bottom:8px;font-size:17px;line-height:1.6}.voice-confirm{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin:12px 0 0;padding:10px;background:#477f6b;color:#fff;border-radius:8px;font-size:18px;line-height:1.6}
+.voice-summary{margin-top:12px;padding:12px;border:1px solid #dce7e1;border-radius:var(--yn-radius-card,8px);background:#f7faf8}.voice-summary-line{display:block;margin-bottom:8px;font-size:17px;line-height:1.6}.voice-confirm{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;margin:12px 0 0;padding:10px;background:#477f6b;color:#fff;border-radius:8px;font-size:18px;line-height:1.6}
 </style>
