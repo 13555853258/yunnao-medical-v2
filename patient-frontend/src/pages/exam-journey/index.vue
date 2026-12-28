@@ -4,9 +4,11 @@
       <button class="header-action" @tap="home"><image class="header-icon" src="/static/teammate/icons/line-icon-014.svg" mode="aspectFit" /><text>返回首页</text></button>
       <button class="header-action" :disabled="busy || !loggedIn" @tap="refreshCurrent">{{ navigationMode === 'exam' ? '刷新进度' : '刷新地点' }}</button>
     </view>
-    <view class="navigation-tabs">
-      <button class="nav-pill" :class="{ 'current-navigation': navigationMode === 'exam' }" @tap="setNavigationMode('exam')">检查导航</button>
-      <button class="nav-pill" :class="{ 'current-navigation': navigationMode === 'normal' }" @tap="setNavigationMode('normal')">常规导航</button>
+    <view class="navigation-tabs" :class="{ 'normal-active': navigationMode === 'normal' }">
+      <button class="navigation-tab" :aria-pressed="navigationMode === 'exam'"
+        :class="{ 'current-navigation': navigationMode === 'exam' }" @tap="setNavigationMode('exam')">检查导航</button>
+      <button class="navigation-tab" :aria-pressed="navigationMode === 'normal'"
+        :class="{ 'current-navigation': navigationMode === 'normal' }" @tap="setNavigationMode('normal')">常规导航</button>
     </view>
     <text v-if="demoMode" class="hint demo-mode-note" role="status">演示模式：报到与下一站导航仅在当前页面模拟，不会写入后端候检队列。</text>
     <!-- #ifdef MP-WEIXIN -->
@@ -51,7 +53,7 @@
           <text v-if="examInProgress" class="hint">科室已受理，请按现场工作人员指引完成检查。</text>
           <template v-else-if="!journey.current_task.arrived_at_ms">
             <text role="status">{{ simulationEnded ? '路线演示已结束，如已实际到达检查区域，请扫码报到。' : '请前往当前检查区域，扫描现场地点码报到；无需先播放路线。' }}</text>
-            <button :disabled="busy" @tap="originPickerOpen = !originPickerOpen">前往当前检查 · 选择或确认起点</button>
+            <button :disabled="busy" @tap="originPickerOpen = !originPickerOpen">选择或确认检查路线起点</button>
             <button v-if="!selectedLocation && locations.some(location => location.id === journey?.current_location)" class="header-action" :disabled="busy" @tap="applyExamOrigin(journey.current_location)">确认从{{ journey.current_location_name || '上次记录地点' }}出发</button>
             <text v-if="!demoMode && !checkWindow.allowed" class="hint">{{ checkWindow.message }}</text>
             <!-- #ifdef MP-WEIXIN -->
@@ -78,7 +80,6 @@
     </view>
     <view id="journey-navigation-map" class="map-panel">
       <IndoorNavigation ref="navigationView" @selection-change="ordinarySelection = $event" :embedded="mapEmbedded" :exam-route="mapRoute" :exam-position="patientPosition" :exam-progress="progress" :simulation-started="simulationStarted" :simulation-disabled="busy || scanPromptOpen" :overlay-open="scanPromptOpen" :exam-start="mapStartId" :exam-target="mapTargetId" :exam-locations="mapLocations" :exam-start-name="mapStartName" :exam-target-name="mapTargetName" @restart-simulation="restartSimulation" />
-      <text class="map-note">红点仅表示路线演示进度，不是真实位置，不作为报到条件。地图失败时仍可独立扫码。</text>
     </view>
     <view v-if="navigationMode === 'exam' && journey?.can_restart && journey.plan?.exam_sequence.length && !hasFormalTasks && !showReturnToClinic" class="restart-row"><button class="restart-link" :disabled="busy" @tap="confirmRestart">重新开始</button></view>
   </view>

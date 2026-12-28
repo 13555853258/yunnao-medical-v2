@@ -19,7 +19,7 @@
 
     <PrevisitForm v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs != null"
       :key="item.id" :appointment-id="String(item.id)" />
-    <view class="visit-time">
+    <view v-if="item.checkedInAtMs == null" class="visit-time">
       <view class="time-icon"><image class="icon-svg" src="/static/icons/portal/visit.svg" mode="aspectFit" aria-hidden="true" /></view>
       <view class="time-content">
         <text class="time-label">就诊时间</text>
@@ -27,7 +27,8 @@
       </view>
     </view>
 
-    <view class="card">
+    <view class="card" :class="{ 'visit-summary': item.checkedInAtMs != null }">
+      <view v-if="item.checkedInAtMs != null"><text>就诊时间</text><b>{{ item.registrationDate }} {{ item.timeSlot }}</b></view>
       <view><text>就诊科室</text><b>{{ item.departmentName }}</b></view>
       <view><text>接诊医生</text><b>{{ item.doctorName }}</b></view>
       <view v-if="item.patientName"><text>患者姓名</text><b>{{ item.patientName }}</b></view>
@@ -38,7 +39,7 @@
     <navigator v-if="item.encounterId" class="home-button" :url="examListUrl(item.encounterId)">本次检查缴费与报告</navigator>
     <navigator v-if="item.signedRecordId" class="finish-button" :url="recordDetailUrl(item.signedRecordId, 'outpatient')">查看本次门诊病历</navigator>
     <navigator
-      :class="item.signedRecordId || (USE_UNIFIED_GATEWAY && canCheckIn(item)) ? 'home-button' : 'finish-button'"
+      :class="homeButtonClass"
       url="/pages/index/index"
       open-type="reLaunch"
       hover-class="finish-button-hover"
@@ -81,6 +82,12 @@ const clock = ref(Date.now())
 const checkWindow = computed(() => item.value
   ? outpatientCheckInWindow(item.value.registrationDate, item.value.rawTimeSlot ?? item.value.timeSlot, clock.value)
   : { allowed: false, message: '' })
+const homeButtonClass = computed(() => {
+  const booking = item.value
+  if (booking?.checkedInAtMs != null) return 'return-link'
+  const canReport = USE_UNIFIED_GATEWAY && booking?.status === '待就诊' && checkWindow.value.allowed
+  return booking?.signedRecordId || canReport ? 'home-button' : 'finish-button'
+})
 let visible = false
 let pageEpoch = 0
 let requestId = ''
@@ -335,6 +342,7 @@ function cancel() {
   border-radius: var(--card-radius);
   background: var(--yn-paper);
 }
+.page :deep(.queue-card:not(.called):not(.skipped)) { border-left: 1rpx solid var(--yn-line); }
 .visit-time { display: flex; align-items: center; gap: 20rpx; margin-bottom: 20rpx; padding: 24rpx; }
 .time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; flex: none; }
 .time-icon .icon-svg { width: 40rpx; height: 40rpx; }
@@ -348,6 +356,23 @@ function cancel() {
 .card text { flex: none; white-space: nowrap; color: var(--yn-muted); }
 .card b { min-width: 0; overflow-wrap: anywhere; font-weight: 650; text-align: right; }
 .card .appointment-id { font-size: 22rpx; font-weight: 500; }
+.card.visit-summary {
+  margin: 24rpx 0 12rpx;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--yn-muted);
+}
+.visit-summary view { padding: 7rpx 0; border: none; font-size: 24rpx; }
+.visit-summary text { color: var(--yn-subtle); }
+.visit-summary b { font-weight: 400; }
+.return-link {
+  display: block;
+  text-align: center;
+  padding: 22rpx 0;
+  color: var(--yn-teal-text);
+  font-size: 26rpx;
+}
 .finish-button, .home-button, .cancel-button {
   display: flex;
   align-items: center;
