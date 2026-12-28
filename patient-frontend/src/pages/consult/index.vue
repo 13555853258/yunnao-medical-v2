@@ -19,7 +19,6 @@
     <view class="panel">
       <view class="section-head">
         <text class="section-title">问诊方式</text>
-        <button class="link" :disabled="busy" @tap="loadDoctors">刷新名单</button>
       </view>
       <button class="choice ai" :disabled="busy" @tap="chooseAI">
         <view class="radio" :class="{ checked: ai }" />
@@ -33,19 +32,26 @@
             <text class="sub">根据症状和医生专长为您匹配</text>
           </view>
         </button>
-        <button class="choice manual" :disabled="busy" :aria-expanded="showDoctors" @tap="showDoctors = !showDoctors">
-          <view class="radio" :class="{ checked: !!doctor }" />
-          <view class="copy">
-            <text class="name">{{ doctor ? doctor.name : '指定医生' }}</text>
-            <text class="sub">{{ doctor ? doctor.departmentName + '　' + doctor.title : '从在线医生中选择' }}</text>
-          </view>
-          <text class="change">{{ showDoctors ? '收起' : doctor ? '更换' : '选择' }}</text>
-          <image class="arrow" :src="showDoctors ? '/static/icons/care/chevron-up.svg' : '/static/icons/care/chevron-down.svg'" mode="aspectFit" aria-hidden="true" />
-        </button>
+        <view class="doctor-picker">
+          <button class="choice manual" :disabled="busy" :aria-expanded="showDoctors" @tap="showDoctors = !showDoctors">
+            <view class="radio" :class="{ checked: !!doctor }" />
+            <view class="copy">
+              <text class="name">{{ doctor ? doctor.name : '指定医生' }}</text>
+              <text class="sub">{{ doctor ? doctor.departmentName + '　' + doctor.title : '从在线医生中选择' }}</text>
+            </view>
+          </button>
+          <button v-if="showDoctors" class="link refresh" :disabled="busy" @tap="loadDoctors">刷新名单</button>
+          <button class="link toggle" :disabled="busy" :aria-expanded="showDoctors" @tap="showDoctors = !showDoctors">
+            <text>{{ showDoctors ? '收起' : doctor ? '更换' : '选择' }}</text>
+            <image class="arrow" :src="showDoctors ? '/static/icons/care/chevron-up.svg' : '/static/icons/care/chevron-down.svg'" mode="aspectFit" aria-hidden="true" />
+          </button>
+        </view>
         <scroll-view v-if="showDoctors" class="directory" scroll-y>
           <button v-for="item in doctors" :key="item.id" class="choice option"
             :class="{ selected: item.id === doctor?.id }" :disabled="busy" @tap="chooseDoctor(item.id)">
-            <view class="avatar">{{ item.name.slice(0, 1) }}</view>
+            <view class="avatar">
+              <image src="/static/teammate/icons/line-icon-020.svg" mode="aspectFit" aria-hidden="true" />
+            </view>
             <view class="copy">
               <text class="name">{{ item.name }}</text><text class="rank">{{ item.title }}</text>
               <text class="sub">{{ item.departmentName }}</text>
@@ -55,7 +61,10 @@
         </scroll-view>
         <text v-else-if="doctor?.specialty" class="specialty">擅长　{{ doctor.specialty }}</text>
       </template>
-      <text v-else class="notice">{{ loadingDoctors ? '正在加载医生名单…' : error ? '医生名单加载失败，请刷新重试。' : '暂无医生在线，请稍后刷新名单。' }}</text>
+      <view v-else class="notice empty-directory">
+        <text>{{ loadingDoctors ? '正在加载医生名单…' : error ? '医生名单加载失败。' : '暂无医生在线。' }}</text>
+        <button v-if="!loadingDoctors" class="link" :disabled="busy" @tap="loadDoctors">重试</button>
+      </view>
     </view>
 
     <view class="panel">
@@ -401,11 +410,11 @@ function reply() {
 }
 
 async function loadDoctors() {
-  showDoctors.value = false
   await run(async () => {
     loadingDoctors.value = true
     try {
       doctors.value = await listGatewayDoctors(true)
+      if (!doctors.value.length) showDoctors.value = false
       if (selectedId.value && !doctor.value) {
         selectedId.value = undefined
         showDoctors.value = doctors.value.length > 0

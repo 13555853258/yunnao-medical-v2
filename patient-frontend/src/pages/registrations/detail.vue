@@ -2,10 +2,10 @@
   <view v-if="item" class="page">
     <view class="state">
       <text class="status">{{ bookingStatus(item) }}</text>
-      <text v-if="item.status === '待就诊'" class="status-tip">{{ item.checkedInAtMs != null ? '请在预约科室候诊，等待医生接诊。' : '请按预约时间提前到院报到。' }}</text>
+      <text v-if="item.status === '待就诊' && item.checkedInAtMs != null" class="status-tip">请在预约科室候诊，等待医生接诊。</text>
+      <text v-else-if="item.status === '待就诊'" class="status-tip">{{ USE_UNIFIED_GATEWAY ? checkWindow.message : '请按预约时间提前到院报到。' }}</text>
       <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '就诊中'" class="status-tip">医生签署后，您可以在这里查看本次门诊病历。</text>
       <text v-else-if="USE_UNIFIED_GATEWAY && item.status === '已就诊' && !item.signedRecordId" class="status-tip">本次就诊暂无门诊病历。</text>
-      <text v-if="USE_UNIFIED_GATEWAY && item.status === '待就诊' && item.checkedInAtMs == null" class="status-tip">{{ checkWindow.message }}</text>
       <text v-if="errorText" class="sync-error">{{ errorText }}</text>
       <button v-if="tracking" class="refresh" size="mini" :disabled="loading" @tap="refreshProgress">刷新进度</button>
     </view>
@@ -23,9 +23,8 @@
       <view class="time-icon"><image class="icon-svg" src="/static/icons/portal/visit.svg" mode="aspectFit" aria-hidden="true" /></view>
       <view class="time-content">
         <text class="time-label">就诊时间</text>
-        <text class="time-date">{{ item.registrationDate }}</text>
+        <text class="time-date">{{ item.registrationDate }} {{ item.timeSlot }}</text>
       </view>
-      <view class="period">{{ item.timeSlot }}</view>
     </view>
 
     <view class="card">
@@ -317,40 +316,53 @@ function cancel() {
 </script>
 
 <style scoped>
-.page { min-height: 100vh; padding: 24rpx 24rpx 48rpx; background: var(--yn-canvas); color: var(--yn-ink); }
-.state { padding: 32rpx 20rpx 26rpx; text-align: center; }
+.page {
+  --card-radius: 8px;
+  box-sizing: border-box;
+  min-height: calc(100vh - var(--window-top, 0px));
+  padding: 24rpx 28rpx calc(48rpx + env(safe-area-inset-bottom));
+  background: var(--yn-hover);
+  color: var(--yn-ink);
+}
+.state { padding: 24rpx 0 32rpx; text-align: center; }
 .state text { display: block; }
-.status { margin: 17rpx 0 8rpx; color: var(--yn-ink); font-size: 34rpx; font-weight: 700; }
-.status-tip { color: var(--yn-muted); font-size: 24rpx; }
-.sync-error { color: #B7413A; font-size: 24rpx; }
-.refresh { margin-top: 18rpx; background: #fff; color: #477F6B; }
-.visit-time { display: flex; align-items: center; margin-bottom: 18rpx; padding: 24rpx; border: 1rpx solid var(--yn-line); border-left: 6rpx solid var(--yn-teal-mark); background: var(--yn-paper); color: var(--yn-ink); }
-.time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; flex: none; margin-right: 19rpx; border-radius: 50%; background: #EAF3ED; }
-.time-icon .icon-svg { width: 32rpx; height: 32rpx; }
+.status { font-size: 34rpx; font-weight: 700; line-height: 1.4; }
+.status-tip, .sync-error { margin-top: 10rpx; color: var(--yn-muted); font-size: 24rpx; line-height: 1.6; }
+.sync-error { color: #B7413A; }
+.refresh { margin-top: 18rpx; background: var(--yn-paper); color: var(--yn-teal-mark); }
+.visit-time, .card, .refresh, .time-icon {
+  border: 1px solid var(--yn-line);
+  border-radius: var(--card-radius);
+  background: var(--yn-paper);
+}
+.visit-time { display: flex; align-items: center; gap: 20rpx; margin-bottom: 20rpx; padding: 24rpx; }
+.time-icon { display: flex; align-items: center; justify-content: center; width: 68rpx; height: 68rpx; flex: none; }
+.time-icon .icon-svg { width: 40rpx; height: 40rpx; }
 .time-content { flex: 1; }
 .time-content text { display: block; }
-.time-label { margin-bottom: 7rpx; color: var(--yn-muted); font-size: 22rpx; }
+.time-label { margin-bottom: 6rpx; color: var(--yn-muted); font-size: 22rpx; }
 .time-date { color: var(--yn-ink); font-size: 33rpx; font-weight: 700; }
-.period { min-width: 94rpx; padding: 12rpx 17rpx; background: var(--yn-teal-mark); color: #fff; text-align: center; font-size: 28rpx; font-weight: 700; }
-.card { padding: 8rpx 24rpx; border: 1rpx solid var(--yn-line); background: var(--yn-paper); }
-.card view { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; padding: 24rpx 0; border-bottom: 1rpx solid var(--yn-line); font-size: 24rpx; }
+.card { padding: 0 24rpx; margin-bottom: 28rpx; }
+.card view { display: flex; align-items: baseline; justify-content: space-between; gap: 20rpx; padding: 22rpx 0; border-bottom: 1px solid var(--yn-rail); font-size: 26rpx; line-height: 1.5; }
 .card view:last-child { border: 0; }
-.card text { color: var(--yn-muted); }
-.card b { color: var(--yn-ink); font-weight: 650; text-align: right; }
-.appointment-id { overflow-wrap: anywhere; }
-.finish-button { display: flex; align-items: center; justify-content: center; height: 78rpx; margin-top: 28rpx; background: var(--yn-accent); color: var(--yn-accent-ink); font-size: 27rpx; font-weight: 700; }
-.finish-button-hover { opacity: .82; transform: scale(.99); }
-.home-button { text-align: center; padding: 24rpx 0; color: #477F6B; font-size: 26rpx; }
-.cancel-button { margin-top: 16rpx; border: 1rpx solid #D8A7A4; border-radius: 4rpx; background: var(--yn-paper); color: #B7413A; font-size: 24rpx; }
-/* PUMCH visual treatment */
-.page { background: #F7F8F7; color: #202621; }
-.status, .time-date, .card b { color: #202621; }
-.status-tip, .time-label, .card text { color: #4D5751; }
-.visit-time, .card { border-color: #D5DAD6; background: #fff; }
-.visit-time { border-left-color: #477F6B; }
-.time-icon { background: #E6F0EA; color: #477F6B; }
-.period { background: #477F6B; }
-.card view { border-bottom-color: #D5DAD6; }
-.finish-button { border-radius: 8rpx; background: #477F6B; }
-.cancel-button { border-radius: 8rpx; }
+.card text { flex: none; white-space: nowrap; color: var(--yn-muted); }
+.card b { min-width: 0; overflow-wrap: anywhere; font-weight: 650; text-align: right; }
+.card .appointment-id { font-size: 22rpx; font-weight: 500; }
+.finish-button, .home-button, .cancel-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 80rpx;
+  margin: 18rpx 0 0;
+  border-radius: var(--card-radius);
+  font-size: 27rpx;
+  font-weight: 650;
+}
+.page button::after { border: none; }
+.finish-button { background: var(--yn-accent); color: var(--yn-accent-ink); }
+.finish-button[disabled] { background: var(--yn-hover); color: var(--yn-subtle); border: 1px solid var(--yn-line); }
+.finish-button-hover { opacity: .82; }
+.home-button { border: 1px solid var(--yn-teal-mark); color: var(--yn-teal-mark); }
+.cancel-button { border: 1px solid #D8A7A4; background: var(--yn-paper); color: #B7413A; }
 </style>

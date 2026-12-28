@@ -36,14 +36,15 @@
 .section-head, .waiting { justify-content: space-between; }
 .section-head { min-height: 88rpx; border-bottom: 1rpx solid var(--yn-rail); }
 .section-title { display: block; border-left: 6rpx solid var(--yn-teal-mark); padding-left: 12rpx; font-weight: 700; font-size: 30rpx; line-height: 1.15; }
-.link, .change, .record-link, .arrow, .status { color: var(--yn-teal-mark); font-size: 25rpx; }
+.link, .record-link, .arrow, .status { color: var(--yn-teal-mark); font-size: 25rpx; }
 .link { background: transparent; margin: 0; padding: 10rpx 0; line-height: 1.6; flex: none; }
 .page button::after { border: none; }
 .directory { max-height: 510rpx; border-top: 1rpx solid var(--yn-line); }
 .option { border-bottom: 1rpx solid var(--yn-rail); }
 .option:last-child { border: none; }
 .choice.option.selected { background: var(--yn-teal-light); }
-.option .avatar { flex: none; width: 68rpx; height: 68rpx; line-height: 68rpx; font-size: 29rpx; }
+.option .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 68rpx; height: 68rpx; }
+.option .avatar image { width: 40rpx; height: 40rpx; }
 .rank { margin-left: 14rpx; font-size: 24rpx; color: var(--yn-muted); }
 .expanded { transform: rotate(90deg); }
 .choice { width: 100%; padding: 22rpx 0; text-align: left; margin: 0; line-height: 1.5; font-size: inherit; border-radius: 0; }
@@ -53,7 +54,11 @@
 .copy { flex: 1; min-width: 0; }
 .name { font-size: 30rpx; font-weight: 650; }
 .sub { margin-top: 4rpx; }
-.choice.manual, .choice.manual-auto { border-top: 1rpx solid var(--yn-rail); }
+.doctor-picker, .toggle, .empty-directory { display: flex; align-items: center; gap: 16rpx; }
+.empty-directory { justify-content: space-between; }
+.choice.manual { flex: 1; min-width: 0; }
+.refresh { padding: 12rpx 8rpx; }
+.doctor-picker, .choice.manual-auto { border-top: 1rpx solid var(--yn-rail); }
 .arrow { width: 28rpx; height: 28rpx; flex: none; display: block; }
 .care-chevron { width: 22rpx; height: 22rpx; flex: none; display: block; }
 .specialty { padding: 0 0 22rpx 48rpx; }

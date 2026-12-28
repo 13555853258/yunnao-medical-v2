@@ -1,11 +1,16 @@
 <template>
   <view class="page">
-    <view class="intro">
-      <view>
-        <text class="heading">AI 导诊</text>
-        <text class="subheading">描述症状，查询出诊医生，选择时段后确认预约。</text>
+    <button v-if="collapsed" class="new-triage" aria-label="新导诊" :disabled="busy" @tap="reset">
+      <image src="/static/icons/care/new-chat.svg" mode="aspectFit" aria-hidden="true" />
+    </button>
+    <view class="intro-wrap" :class="{ collapsed }" :aria-hidden="collapsed">
+      <view class="intro">
+        <view>
+          <text class="heading">AI 导诊</text>
+          <text class="subheading">描述症状，查询出诊医生，选择时段后确认预约。</text>
+        </view>
+        <button class="secondary" :disabled="busy || collapsed" @tap="reset">新导诊</button>
       </view>
-      <button class="secondary" :disabled="busy" @tap="reset">新导诊</button>
     </view>
 
     <view v-for="(message, index) in history" :key="index" class="bubble" :class="message.role">
@@ -14,7 +19,12 @@
       <text v-else selectable class="message">{{ message.text }}</text>
     </view>
 
-    <view v-if="reply?.department && !reply.booking" class="options">
+    <view v-if="thinking" class="bubble agent thinking" role="status" aria-live="polite">
+      <image src="/static/icons/reasoning.svg" class="reasoning-icon" mode="aspectFit" aria-hidden="true" />
+      <text>正在思考...</text>
+    </view>
+
+    <view v-else-if="reply?.department && !reply.booking" class="options">
       <text class="section-title">{{ reply.department.name }}可预约时段</text>
       <text v-if="!reply.slots.length" class="muted">当前没有可预约时段。可以补充其他就诊日期。</text>
       <view v-for="slot in reply.slots" :key="slot.slotId" class="slot" :class="{ selected: selected === slot.slotId }"
@@ -62,33 +72,36 @@
     </view>
 
     <view v-if="errorText" role="alert" class="error">{{ errorText }}</view>
-    <text v-if="busy" class="working">导诊助手正在处理，请稍候…</text>
+    <text v-if="busy && pendingConfirmation" class="working" role="status">正在确认预约…</text>
 
-    <view v-if="!reply?.booking && reply?.state !== 'URGENT' && !pendingConfirmation" class="composer">
-      <textarea v-if="!voiceMode" v-model="draft" auto-height :maxlength="800" :disabled="busy"
-        placeholder="例如，咳嗽三天，今天开始有点发热" />
-      <button v-else class="voice-hold" :class="{ recording }" hover-class="none"
-        :disabled="busy || transcribing" @touchstart.stop.prevent="beginVoice"
-        @touchend.stop.prevent="finishVoice" @touchcancel.stop.prevent="discardVoice">
-        {{ transcribing ? '正在转写…' : recording ? '松手转成文字' : '按住说话' }}
-      </button>
-      <text v-if="voiceError" class="muted" role="alert">{{ voiceError }}</text>
-      <text v-else-if="voiceNotice" class="muted" role="status">{{ voiceNotice }}</text>
-      <view class="composer-actions">
-        <!-- #ifdef MP-WEIXIN -->
-        <button v-if="voiceAvailable" class="secondary" :disabled="busy || recording || transcribing"
-          @tap="switchInputMode">{{ voiceMode ? '切换到文字' : '语音输入' }}</button>
-        <!-- #endif -->
-        <button v-if="!voiceMode" class="primary" :disabled="busy || !draft.trim()" @tap="send">发送</button>
+    <view v-if="reply?.state !== 'URGENT'" class="triage-footer">
+      <view v-if="!reply?.booking && !pendingConfirmation" class="composer">
+        <textarea v-if="!voiceMode" v-model="draft" auto-height :maxlength="800" :disabled="busy"
+          :placeholder="inputPlaceholder" />
+        <button v-else class="voice-hold" :class="{ recording }" hover-class="none"
+          :disabled="busy || transcribing" @touchstart.stop.prevent="beginVoice"
+          @touchend.stop.prevent="finishVoice" @touchcancel.stop.prevent="discardVoice">
+          {{ transcribing ? '正在转写…' : recording ? '松手转成文字' : '按住说话' }}
+        </button>
+        <text v-if="voiceError" class="muted" role="alert">{{ voiceError }}</text>
+        <text v-else-if="voiceNotice" class="muted" role="status">{{ voiceNotice }}</text>
+        <view class="composer-actions">
+          <!-- #ifdef MP-WEIXIN -->
+          <button v-if="voiceAvailable" class="secondary" :disabled="busy || recording || transcribing"
+            @tap="switchInputMode">{{ voiceMode ? '切换到文字' : '语音输入' }}</button>
+          <!-- #endif -->
+          <button v-if="!voiceMode" class="primary" :disabled="busy || !draft.trim()" @tap="send">发送</button>
+        </view>
       </view>
+      <button class="manual" @tap="manualBooking">手动挂号</button>
     </view>
-    <button v-if="reply?.state !== 'URGENT'" class="manual" @tap="manualBooking">手动挂号</button>
+    <view id="triage-tail" aria-hidden="true" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { onHide } from '@dcloudio/uni-app'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import {
   appointmentDetailUrl, confirmGatewayTriage, sendGatewayTriageMessage, transcribeGatewayTriageAudio,
 } from '@/api/gateway-triage'
@@ -106,6 +119,7 @@ const reply = ref<BookingReply>()
 const draft = ref('')
 const busy = ref(false)
 const pendingConfirmation = ref(false)
+const thinking = computed(() => busy.value && !pendingConfirmation.value)
 const confirmationOpen = ref(false)
 const selected = ref<number | string>()
 const errorText = ref('')
@@ -118,6 +132,18 @@ const voiceError = ref('')
 const voiceNotice = ref('')
 let capture: ReturnType<typeof startTriageRecording> | undefined
 let voiceAttempt = 0
+
+const collapsed = computed(() => history.value.length > 1)
+const inputPlaceholder = computed(() => {
+  if (!collapsed.value) return '例如，咳嗽三天，今天开始有点发热'
+  if (reply.value?.state === 'NO_SLOTS') return '请换个就诊日期，例如明天或下周一'
+  if (reply.value?.state === 'SELECT_SLOT') return '想换个时间？请输入其他就诊日期'
+  return '请回答上面的问题，或补充其他信息'
+})
+
+watch(busy, sending => {
+  uni.pageScrollTo({ selector: '#triage-tail', duration: sending ? 0 : 160 })
+}, { flush: 'post' })
 
 function receive(result: BookingReply, text = result.text) {
   const recommendationId = result.recommendationId
@@ -193,25 +219,27 @@ onHide(cancelVoice)
 onUnmounted(cancelVoice)
 
 async function send() {
-  const text = draft.value.trim()
+  const original = draft.value
+  const text = original.trim()
   if (!text || busy.value || pendingConfirmation.value) return
   if (!canUseTriage()) return
   busy.value = true
   errorText.value = ''
   voiceNotice.value = ''
+  history.value.push({ role: 'patient', text })
+  draft.value = ''
   try {
     const sessionId = reply.value?.sessionId
     if (USE_UNIFIED_GATEWAY) {
       const result = await sendGatewayTriageMessage(text, sessionId)
-      history.value.push({ role: 'patient', text })
       receive(result)
     } else {
       const result = await sendTriageMessage(text, sessionId)
-      history.value.push({ role: 'patient', text })
       receive(result, triageDisplayText(result))
     }
-    draft.value = ''
   } catch (error) {
+    history.value.pop()
+    draft.value = original
     errorText.value = error instanceof Error ? error.message : '发送失败，请重试'
   } finally {
     busy.value = false
@@ -264,6 +292,7 @@ function reset() {
   voiceNotice.value = ''
   reply.value = undefined
   history.value = [first]
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 })
   draft.value = ''
   errorText.value = ''
   selected.value = undefined
