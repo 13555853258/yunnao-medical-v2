@@ -32,6 +32,7 @@ vi.mock('@/api/inpatientAdmin', () => ({
 }))
 
 import * as api from '@/api/inpatientAdmin'
+import type { WardStandardImpactDTO } from '@/api/inpatientAdmin'
 import InpatientStandardTab from '@/views/inpatient-admin/InpatientStandardTab.vue'
 import InpatientShiftTab from '@/views/inpatient-admin/InpatientShiftTab.vue'
 import InpatientMergeTab from '@/views/inpatient-admin/InpatientMergeTab.vue'
@@ -72,6 +73,16 @@ async function setLastDatePicker(wrapper: VueWrapper, date: Date) {
   if (pickers.length === 0) throw new Error('找不到日期时间选择器')
   pickers[pickers.length - 1].vm.$emit('update:modelValue', date)
   await flushPromises()
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
 describe('住院运营与合规审计', () => {
@@ -293,7 +304,9 @@ describe('住院运营与合规审计', () => {
       global: { plugins: [ElementPlus] }
     })
     await flushPromises()
-    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', { limit: 21, offset: 0 })
+    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', {
+      limit: 21, offset: 0, from_ms: 0, to_ms: expect.any(Number)
+    })
     expect(wrapper.text()).toContain('INPATIENT_RECORD_CREATE')
     expect(wrapper.text()).toContain('DOC_001')
 
@@ -326,7 +339,9 @@ describe('住院运营与合规审计', () => {
     const auditTab = wrapper.findAll('.el-tabs__item').find((item) => item.text().trim() === '审计与病案修订')
     await auditTab!.trigger('click')
     await flushPromises()
-    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', { limit: 21, offset: 0 })
+    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', {
+      limit: 21, offset: 0, from_ms: 0, to_ms: expect.any(Number)
+    })
     wrapper.unmount()
   })
 
@@ -482,16 +497,24 @@ describe('住院运营与合规审计', () => {
       global: { plugins: [ElementPlus] }
     })
     await flushPromises()
-    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', expect.objectContaining({ limit: 21, offset: 0 }))
+    expect(api.listInpatientAudit).toHaveBeenCalledWith('ops-secret', expect.objectContaining({
+      limit: 21, offset: 0, from_ms: 0, to_ms: expect.any(Number)
+    }))
     expect(wrapper.text()).toContain('EVENT_OLD')
+    const initialAuditTo = api.listInpatientAudit.mock.calls[0][1].to_ms as number
+    expect(initialAuditTo).toBeGreaterThan(0)
 
-    // 审计：修改动作输入未查询，翻页仍用旧筛选（action undefined）
+    // 审计：修改动作输入未查询，翻页仍用旧筛选（action undefined）并沿用首次查询冻结的默认截止时间
     const actionInput = findControlByPlaceholder(wrapper, '动作，例如 INPATIENT_RECORD_CREATE')
     await actionInput.setValue('ACTION_UNQUERIED')
     const nextButtons = () => wrapper.findAll('button').filter((item) => item.text().trim() === '下一页')
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(initialAuditTo + 60000)
     await nextButtons()[0].trigger('click')
     await flushPromises()
-    expect(api.listInpatientAudit.mock.calls[1][1]).toMatchObject({ limit: 21, offset: 20 })
+    nowSpy.mockRestore()
+    expect(api.listInpatientAudit.mock.calls[1][1]).toMatchObject({
+      limit: 21, offset: 20, from_ms: 0, to_ms: initialAuditTo
+    })
     expect(api.listInpatientAudit.mock.calls[1][1].action).toBeUndefined()
 
     // 审计：结束时间早于开始时间 -> 清空旧 events 并提示，不再请求接口
@@ -502,7 +525,7 @@ describe('住院运营与合规审计', () => {
     await findButton(wrapper, '查询审计').trigger('click')
     await flushPromises()
     expect(api.listInpatientAudit).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('结束时间必须晚于开始时间')
+    expect(wrapper.text()).toContain('结束时间必须晚于开始时间（未填写结束时间时默认查询至当前时间）')
     expect(wrapper.text()).not.toContain('EVENT_OLD')
 
     // 清除时间后按新动作查询：使用新快照并回到第 1 页
@@ -512,8 +535,9 @@ describe('住院运营与合规审计', () => {
     await findButton(wrapper, '查询审计').trigger('click')
     await flushPromises()
     expect(api.listInpatientAudit.mock.calls[2][1]).toMatchObject({
-      limit: 21, offset: 0, action: 'ACTION_UNQUERIED'
+      limit: 21, offset: 0, action: 'ACTION_UNQUERIED', from_ms: 0, to_ms: expect.any(Number)
     })
+    expect(api.listInpatientAudit.mock.calls[2][1].to_ms).toBeGreaterThan(0)
 
     // 修订历史：查询 CASE_1 后修改输入但未查询，翻页仍用 CASE_1；查询后使用 CASE_2 并回到第 1 页
     const caseInput = findControlByPlaceholder(wrapper, '病案号（必填），例如 CASE_0001')
@@ -528,6 +552,157 @@ describe('住院运营与合规审计', () => {
     await findButton(wrapper, '查询修订历史').trigger('click')
     await flushPromises()
     expect(api.listCaseRevisions).toHaveBeenLastCalledWith('ops-secret', 'CASE_2', { limit: 21, offset: 0 })
+    wrapper.unmount()
+  })
+
+  it('合规查询：审计始终显式传 from_ms/to_ms，仅填开始/未来开始/仅填结束/填反时间校验', async () => {
+    const eventA = {
+      audit_id: 'AUD_A', actor_id: 'DOC_001', action: 'EVENT_A', resource_type: 'inpatient_record',
+      resource_id: 'IREC_A', request_id: 'req-a', details_json: '{}', created_at_ms: 1700000000000
+    }
+    vi.mocked(api.listInpatientAudit).mockResolvedValue({ events: [eventA] })
+    const beforeDefault = Date.now()
+    const wrapper = mount(InpatientComplianceTab, {
+      props: { token: 'ops-secret' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+
+    // 都不填：显式 from_ms=0、to_ms≈当前时间
+    expect(api.listInpatientAudit).toHaveBeenCalledTimes(1)
+    const defaultParams = api.listInpatientAudit.mock.calls[0][1]
+    const afterDefault = Date.now()
+    expect(defaultParams).toMatchObject({ limit: 21, offset: 0, from_ms: 0 })
+    expect(defaultParams.to_ms).toBeGreaterThanOrEqual(beforeDefault)
+    expect(defaultParams.to_ms).toBeLessThanOrEqual(afterDefault)
+    expect(wrapper.text()).toContain('EVENT_A')
+
+    const pickers = wrapper.findAllComponents(ElDatePicker)
+
+    // 只填开始时间（过去）：默认补 to_ms≈当前时间并成功请求
+    const pastFrom = Date.now() - 3600000
+    pickers[0].vm.$emit('update:modelValue', new Date(pastFrom))
+    pickers[1].vm.$emit('update:modelValue', null)
+    await flushPromises()
+    const beforePast = Date.now()
+    await findButton(wrapper, '查询审计').trigger('click')
+    await flushPromises()
+    const afterPast = Date.now()
+    expect(api.listInpatientAudit).toHaveBeenCalledTimes(2)
+    const pastParams = api.listInpatientAudit.mock.calls[1][1]
+    expect(pastParams).toMatchObject({ limit: 21, offset: 0, from_ms: pastFrom })
+    expect(pastParams.to_ms).toBeGreaterThanOrEqual(beforePast)
+    expect(pastParams.to_ms).toBeLessThanOrEqual(afterPast)
+    expect(wrapper.text()).toContain('EVENT_A')
+
+    // 只填开始时间（未来）：to_ms 默认当前时间必然早于开始时间，报错且不发请求、清空旧结果
+    const futureFrom = Date.now() + 86400000
+    pickers[0].vm.$emit('update:modelValue', new Date(futureFrom))
+    pickers[1].vm.$emit('update:modelValue', null)
+    await flushPromises()
+    await findButton(wrapper, '查询审计').trigger('click')
+    await flushPromises()
+    expect(api.listInpatientAudit).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('结束时间必须晚于开始时间（未填写结束时间时默认查询至当前时间）')
+    expect(wrapper.text()).not.toContain('EVENT_A')
+
+    // 只填结束时间：from_ms=0
+    const onlyTo = Date.now() - 1000
+    pickers[0].vm.$emit('update:modelValue', null)
+    pickers[1].vm.$emit('update:modelValue', new Date(onlyTo))
+    await flushPromises()
+    await findButton(wrapper, '查询审计').trigger('click')
+    await flushPromises()
+    expect(api.listInpatientAudit).toHaveBeenCalledTimes(3)
+    expect(api.listInpatientAudit.mock.calls[2][1]).toMatchObject({
+      limit: 21, offset: 0, from_ms: 0, to_ms: onlyTo
+    })
+    expect(wrapper.text()).toContain('EVENT_A')
+
+    // 两者填反：清空旧结果并报错，不发请求
+    const reversedFrom = Date.now() - 1000
+    const reversedTo = Date.now() - 3600000
+    pickers[0].vm.$emit('update:modelValue', new Date(reversedFrom))
+    pickers[1].vm.$emit('update:modelValue', new Date(reversedTo))
+    await flushPromises()
+    await findButton(wrapper, '查询审计').trigger('click')
+    await flushPromises()
+    expect(api.listInpatientAudit).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).toContain('结束时间必须晚于开始时间（未填写结束时间时默认查询至当前时间）')
+    expect(wrapper.text()).not.toContain('EVENT_A')
+    wrapper.unmount()
+  })
+
+  it('病区标准影响预览：并发预览仅展示最后一次结果，刷新/筛选后清空并忽略在途旧响应', async () => {
+    const base = {
+      ward_id: 'WARD_1', standard_version: 1, ward_type: 'GENERAL', status: 'DRAFT',
+      supported_care_levels: ['SPECIAL'], config_json: '{}', effective_from_ms: 1700000000000,
+      effective_until_ms: 0, published_by: '', published_at_ms: 0, version: 1, reason: '标准',
+      updated_at_ms: 1
+    }
+    const standardA = { ...base, standard_id: 'STD_A' }
+    const standardB = { ...base, standard_id: 'STD_B' }
+    vi.mocked(api.listWardStandards).mockResolvedValue({ standards: [standardA, standardB] })
+    const first = deferred<{ impact?: WardStandardImpactDTO }>()
+    const second = deferred<{ impact?: WardStandardImpactDTO }>()
+    vi.mocked(api.previewWardStandardImpact)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    const wrapper = mount(InpatientStandardTab, {
+      props: { token: 'ops-secret' },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    const impactButtons = () => wrapper.findAll('button').filter((item) => item.text().trim() === '影响预览')
+
+    await impactButtons()[0].trigger('click')
+    await flushPromises()
+    await impactButtons()[1].trigger('click')
+    await flushPromises()
+
+    second.resolve({
+      impact: {
+        standard_id: 'STD_B', ward_id: 'WARD_1', active_encounters: 2, active_nursing_tasks: 5,
+        active_charges: 3, estimated_impact_amount_cents: 200, impact_json: '{}'
+      }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('标准影响预览（STD_B）')
+    expect(wrapper.text()).toContain('在院周期 2 个')
+    expect(wrapper.text()).toContain('¥2.00')
+
+    first.resolve({
+      impact: {
+        standard_id: 'STD_A', ward_id: 'WARD_1', active_encounters: 9, active_nursing_tasks: 9,
+        active_charges: 9, estimated_impact_amount_cents: 999, impact_json: '{}'
+      }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('标准影响预览（STD_B）')
+    expect(wrapper.text()).not.toContain('标准影响预览（STD_A）')
+    expect(wrapper.text()).not.toContain('在院周期 9 个')
+
+    // 筛选/刷新列表后旧预览清空
+    await findControlByPlaceholder(wrapper, '按病区 ID 筛选').setValue('WARD_UNQUERIED')
+    await findButton(wrapper, '查询').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('标准影响预览（')
+
+    // 预览请求在途时刷新列表：旧响应返回后不得重新展示
+    const late = deferred<{ impact?: WardStandardImpactDTO }>()
+    vi.mocked(api.previewWardStandardImpact).mockReturnValueOnce(late.promise)
+    await impactButtons()[0].trigger('click')
+    await flushPromises()
+    await findButton(wrapper, '查询').trigger('click')
+    await flushPromises()
+    late.resolve({
+      impact: {
+        standard_id: 'STD_A', ward_id: 'WARD_1', active_encounters: 7, active_nursing_tasks: 7,
+        active_charges: 7, estimated_impact_amount_cents: 700, impact_json: '{}'
+      }
+    })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('标准影响预览（')
     wrapper.unmount()
   })
 

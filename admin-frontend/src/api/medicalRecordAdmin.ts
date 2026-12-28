@@ -43,6 +43,35 @@ const MESSAGE_MAP: Record<string, string> = {
   'patient merge storage is not configured': '患者合并存储未配置',
   'ward standard does not exist': '病区标准不存在，请刷新后重试',
   'ward shift does not exist': '排班记录不存在，请刷新后重试',
+  'campus name or request already exists': '院区名称已存在或请求重复',
+  'department name or request already exists': '科室名称已存在或请求重复',
+  'staff already has an overlapping ward shift': '该人员已有时间重叠的病区排班',
+  'source patient is already merged': '源患者已完成合并',
+  'department still has enabled wards; migrate them before disabling': '该科室仍有启用病区，请先迁移再停用',
+  'ward is disabled': '病区已停用',
+  'nurse station must be enabled in the bed ward': '护士站必须在所属病区启用',
+  'nurse station must be enabled in coverage ward': '护士站必须在覆盖病区启用',
+  'target standard must be published for the encounter ward': '目标标准必须已发布且适用于该住院病区',
+  'merge patient case was not found': '未找到患者合并病案',
+  'source patient has an active encounter; resolve it before merge approval': '源患者存在有效住院周期，请先处理后再审批合并',
+  'campus is disabled': '院区已停用',
+  'nurse station already exists': '护士站已存在',
+  'campus request payload mismatch': '院区请求重复但参数不一致',
+  'department request payload mismatch': '科室请求重复但参数不一致',
+  'department version conflict': '科室版本已变化，请刷新后重试',
+  'staff credential request already applied': '人员资质请求已应用，请勿重复提交',
+  'active coverage assignment already exists': '已存在生效中的临时覆盖授权',
+  'coverage version conflict': '临时覆盖授权版本已变化，请刷新后重试',
+  'ward standard version already exists': '病区标准版本已存在',
+  'ward standard version conflict or immutable': '病区标准版本已变化或不可修改，请刷新后重试',
+  'only a published standard can be previewed for migration': '仅已发布的病区标准可用于迁移影响预览',
+  'patient merge candidate already exists': '患者合并申请已存在',
+  'patient merge candidate version conflict': '患者合并申请版本已变化，请刷新后重试',
+  'patient merge candidate request payload mismatch': '患者合并申请重复但参数不一致',
+  'shift version conflict': '排班版本已变化，请刷新后重试',
+  'cancelled shift cannot be republished': '已撤回的排班不能重新发布',
+  'encounter version conflict': '住院周期版本已变化，请刷新后重试',
+  'compliance query store is not configured': '审计查询存储未配置，请稍后重试或联系运维',
 }
 
 const CODE_MAP: Record<number, string> = {
@@ -66,6 +95,25 @@ export function translateAdminMessage(message: string, code?: number) {
     return text
   }
   return (code && CODE_MAP[code]) || '请求失败，请稍后重试'
+}
+
+function mapHttpStatusToAdminCode(status: number) {
+  if (status === 401) return 40101
+  if (status === 404) return 40401
+  if (status === 409) return 40901
+  if (status === 429) return 42901
+  if (status === 502 || status === 503) return 50301
+  if (status === 504) return 50401
+  return 50001
+}
+
+function normalizeBusinessCode(rawCode: unknown) {
+  if (typeof rawCode === 'number') return Number.isFinite(rawCode) ? rawCode : undefined
+  if (typeof rawCode === 'string' && rawCode.trim() !== '') {
+    const parsed = Number(rawCode)
+    return Number.isFinite(parsed) ? parsed : undefined
+  }
+  return undefined
 }
 
 export function newAdminRequestId() {
@@ -119,7 +167,7 @@ export async function adminRequest<T>(
   })
   const isTimeoutError = (error: unknown) => error instanceof AdminRequestError && error.code === 50401
 
-  const fetchOnce = async (): Promise<Response> => {
+  const requestOnce = async (): Promise<{ response: Response; result: any }> => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let timedOut = false
@@ -130,16 +178,19 @@ export async function adminRequest<T>(
         reject(timeoutError())
       }, effectiveTimeout)
     })
-    let request: Promise<Response>
+    const operation = (async () => {
+      const response = await fetch(path, buildInit(controller.signal))
+      let result: any = null
+      try {
+        result = await response.json()
+      } catch {
+        result = null
+      }
+      return { response, result }
+    })()
+    operation.catch(() => undefined)
     try {
-      request = Promise.resolve(fetch(path, buildInit(controller.signal)))
-      request.catch(() => undefined)
-    } catch (error) {
-      if (timer !== undefined) clearTimeout(timer)
-      throw error
-    }
-    try {
-      return await Promise.race([request, timeout])
+      return await Promise.race([operation, timeout])
     } catch (error) {
       if (timedOut || controller.signal.aborted) throw timeoutError()
       throw error
@@ -149,14 +200,19 @@ export async function adminRequest<T>(
   }
 
   let response: Response
+  let result: any = null
   try {
-    response = await fetchOnce()
+    const once = await requestOnce()
+    response = once.response
+    result = once.result
   } catch (firstError) {
     // 超时不做无意义的网络重试，直接按超时错误返回。
     if (isTimeoutError(firstError)) throw firstError
     if (isWrite && retryOnNetworkFailure) {
       try {
-        response = await fetchOnce()
+        const once = await requestOnce()
+        response = once.response
+        result = once.result
       } catch (retryError) {
         if (isTimeoutError(retryError)) throw retryError
         throw new AdminRequestError('无法连接管理网关，请确认网关服务已启动后重试', { requestId: operationId })
@@ -166,12 +222,12 @@ export async function adminRequest<T>(
     }
   }
 
-  const result = await response.json().catch(() => null)
-  const rawCode = result?.code
-  const code = typeof rawCode === 'number' ? rawCode : Number(rawCode)
-  if (!response.ok || !result || code !== 0) {
+  const businessCode = normalizeBusinessCode(result?.code)
+  if (!response.ok || !result || businessCode === undefined || businessCode !== 0) {
     const rawMessage = String(result?.msg || result?.message || '')
-    const safeCode = Number.isFinite(code) ? code : response.status === 401 ? 40101 : 50001
+    const safeCode = businessCode !== undefined && businessCode !== 0
+      ? businessCode
+      : mapHttpStatusToAdminCode(response.status)
     throw new AdminRequestError(translateAdminMessage(rawMessage, safeCode), {
       code: safeCode,
       status: response.status,

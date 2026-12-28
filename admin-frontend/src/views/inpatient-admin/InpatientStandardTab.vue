@@ -49,10 +49,7 @@
         <el-button :loading="loading" :disabled="!token" @click="reload">查询</el-button>
       </div>
       <div v-if="error" class="ipa-error" role="alert">{{ error }}</div>
-      <div v-if="impact" class="ipa-result" role="status">
-        <strong>标准影响预览（{{ impact.standard_id }}）</strong>：在院周期 {{ impact.active_encounters }} 个 · 护理任务 {{ impact.active_nursing_tasks }} 条 ·
-        活动费用 {{ impact.active_charges }} 笔 · 预估影响金额 ¥{{ (Number(impact.estimated_impact_amount_cents || 0) / 100).toFixed(2) }}
-      </div>
+      <StandardImpactPreview v-if="impact" :impact="impact" />
       <el-table v-loading="loading" :data="standards" empty-text="暂无病区标准">
         <el-table-column label="病区 / 类型" min-width="160">
           <template #default="{ row }">
@@ -147,6 +144,7 @@ import {
   type WardStandardImpactDTO
 } from '@/api/inpatientAdmin'
 import AdminListPager from './AdminListPager.vue'
+import StandardImpactPreview from './StandardImpactPreview.vue'
 import { formatTime, hasTokenValue, labelOf, normalizeJsonObject, slicePage, toMs } from './shared'
 import { useIdempotentRequest } from './useIdempotentRequest'
 
@@ -278,9 +276,15 @@ const filters = reactive({ ward_id: '', status: '' })
 const appliedFilters = reactive({ ward_id: '', status: '' })
 const impact = ref<WardStandardImpactDTO | null>(null)
 let loadSeq = 0
+let impactSeq = 0
+function clearImpact() {
+  impactSeq += 1
+  impact.value = null
+}
 
 async function loadStandards() {
   if (!hasTokenValue(props.token)) return
+  clearImpact()
   const token = props.token
   const seq = ++loadSeq
   loading.value = true
@@ -321,15 +325,16 @@ function changePage(next: number) {
 
 async function loadImpact(row: WardStandardDTO) {
   error.value = ''
-  impact.value = null
-  if (!hasTokenValue(props.token)) return
   const token = props.token
+  const seq = ++impactSeq
+  impact.value = null
+  if (!hasTokenValue(token)) return
   try {
     const data = await previewWardStandardImpact(token, row.standard_id)
-    if (token !== props.token) return
+    if (seq !== impactSeq || token !== props.token) return
     impact.value = data?.impact || null
   } catch (failure) {
-    if (token !== props.token) return
+    if (seq !== impactSeq || token !== props.token) return
     error.value = failure instanceof Error ? failure.message : '加载标准影响预览失败'
   }
 }
@@ -476,7 +481,7 @@ function resetListState() {
   page.value = 1
   Object.assign(filters, { ward_id: '', status: '' })
   Object.assign(appliedFilters, { ward_id: '', status: '' })
-  impact.value = null
+  clearImpact()
 }
 function resetAll() {
   resetCreateState()

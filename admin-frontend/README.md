@@ -72,10 +72,10 @@ API 契约和环境配置见当前后端分支的 [OpenAPI](../../backend/docs/a
 - 「病区标准与迁移」：创建标准草稿（`POST /v1/inpatient/admin/ward-standards`）、查询、影响预览（`GET .../{standard_id}/impact`）、按版本发布（`POST .../{standard_id}/publish`）以及按住院周期最新版本迁移（`POST /v1/inpatient/admin/encounters/{encounter_no}/ward-standard-migration`）。
 - 「病房排班」：查询/创建排班草稿（`GET/POST /v1/inpatient/admin/ward-shifts`）并按版本发布或撤回（`POST .../{shift_id}/publish`）。
 - 「患者合并」：查询/登记合并申请（`GET/POST /v1/inpatient/admin/patient-merge-candidates`）并填写独立第二审批人完成双人审批（`POST .../{candidate_id}/decision`）；第二审批人须先在「住院主数据」页面的「人员资质与授权校验」页签中配置 `PATIENT_MERGE_APPROVE` 权限。
-- 「审计与病案修订」：按时间区间/动作/资源查询住院审计（`GET /v1/inpatient/admin/audit`）与病案修订历史（`GET /v1/inpatient/admin/cases/{case_no}/revisions`）；审计时间校验失败（结束时间早于开始时间）会清空旧结果并提示，不保留过期数据展示。
+- 「审计与病案修订」：按时间区间/动作/资源查询住院审计（`GET /v1/inpatient/admin/audit`）与病案修订历史（`GET /v1/inpatient/admin/cases/{case_no}/revisions`）。前端始终显式传 `from_ms` 与 `to_ms`：不填写时间区间时传 `from_ms=0`、`to_ms=当前时间`（查询截至当前的全部历史审计事件）；只填开始时间时默认查询至当前时间；只填结束时间时 `from_ms=0`、`to_ms=结束时间`。点击查询时冻结默认截止时间，翻页沿用同一快照；结束时间不晚于开始时间（含只填未来开始时间）会清空旧结果并提示“结束时间必须晚于开始时间（未填写结束时间时默认查询至当前时间）”，不保留过期数据展示。
 - 列表分页与筛选快照规则同上：`limit+1` 探测下一页；修改筛选输入未点查询时翻页沿用上次已应用筛选。
 - 已知边界：住院价格发布（`POST /v1/inpatient/admin/prices`）依赖通过业务网关工作人员通道生成的双人审批 `approval_id`，当前管理端无法代为生成审批单，因此暂未提供价格发布表单。
 
 ## 管理接口请求超时
 
-`adminRequest` 默认 15 秒超时（可通过调用参数 `timeoutMs` 覆盖），超时会中止底层 fetch 并统一抛出 `AdminRequestError`（`code: 50401`、`status: 504`，中文提示“请求超时，请稍后重试”）；超时不会自动重试，页面 `busy` 会在请求结束后恢复。普通网络失败仍对写请求以同一 `X-Request-ID` 自动重试一次。
+`adminRequest` 默认 15 秒超时（可通过调用参数 `timeoutMs` 覆盖），超时计时覆盖整个请求过程（包括 fetch 与响应体 `response.json()` 读取）；超时会中止底层 fetch 并统一抛出 `AdminRequestError`（`code: 50401`、`status: 504`，中文提示“请求超时，请稍后重试”）；超时不会自动重试，页面 `busy` 会在请求结束后恢复。普通网络失败仍对写请求以同一 `X-Request-ID` 自动重试一次。非 JSON 响应或业务码缺失时按 HTTP 状态映射错误码（401→40101、404→40401、409→40901、429→42901、502/503→50301、504→50401，其余→50001），业务结果含数字 `code` 时优先使用业务码；常见管理接口英文错误文案会映射为中文提示。

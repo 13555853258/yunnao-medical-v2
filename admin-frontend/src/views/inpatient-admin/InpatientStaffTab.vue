@@ -200,6 +200,7 @@ async function readCredential() {
   credentialError.value = ''
   credentialNotice.value = ''
   credentialLoaded.value = null
+  credentialResult.value = null
   if (!hasTokenValue(props.token)) {
     credentialError.value = '请先填写管理令牌 AdminToken'
     return
@@ -291,6 +292,7 @@ async function submitCredential() {
     const data = await upsertStaffCredential(token, staffId, payload, requestId)
     if (token !== props.token) return
     credentialResult.value = data?.credential || null
+    credentialLoaded.value = null
     credentialNotice.value = ''
     credentialRequest.reset()
     ElMessage.success('人员资质已保存')

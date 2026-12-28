@@ -203,7 +203,7 @@ async function submitWard() {
     wardError.value = '失效时间必须晚于生效时间'
     return
   }
-  if (untilMs > 0 && fromMs === 0 && untilMs <= Date.now()) {
+  if (untilMs > 0 && untilMs <= Date.now()) {
     wardError.value = '失效时间必须晚于当前时间'
     return
   }

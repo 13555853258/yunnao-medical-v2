@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElMessageBox } from 'element-plus'
+import ElementPlus, { ElDatePicker, ElMessageBox } from 'element-plus'
 
 vi.mock('@/api/medicalRecordAdmin', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/medicalRecordAdmin')>()
@@ -180,6 +180,36 @@ describe('住院授权与受控运维页面', () => {
     const thirdId = vi.mocked(api.upsertDoctorPatientGrant).mock.calls[2][2]
     expect(thirdId).not.toBe(secondId)
     expect(patientSection.text()).toContain('医生-患者授权已保存')
+    wrapper.unmount()
+  }, 20000)
+
+  it('医生-病区授权：填写过去生效时间时已过去的失效时间仍被拦截，未来有效期可提交', async () => {
+    const wrapper = mount(InpatientAdminView, { global: { plugins: [ElementPlus] } })
+    await wrapper.find('.token-row input').setValue('ops-secret')
+    const wardSection = findSection(wrapper, '医生-病区授权')
+    await findFormInput(wardSection, '目标医生 ID（必填）').setValue('DOC_001')
+    await findFormInput(wardSection, '病区 ID（必填）').setValue('WARD_DEMO_01')
+    await findFormInput(wardSection, '授权原因（必填）').setValue('开通病区')
+    const pickers = wrapper.findAllComponents(ElDatePicker)
+    const now = Date.now()
+    pickers[0].vm.$emit('update:modelValue', new Date(now - 7200000))
+    pickers[1].vm.$emit('update:modelValue', new Date(now - 3600000))
+    await flushPromises()
+    await wardSection.findAll('button').find(button => button.text().trim() === '保存病区授权')!.trigger('click')
+    await flushPromises()
+    expect(api.upsertDoctorWardAssignment).not.toHaveBeenCalled()
+    expect(wardSection.text()).toContain('失效时间必须晚于当前时间')
+
+    pickers[0].vm.$emit('update:modelValue', new Date(Date.now() - 60000))
+    pickers[1].vm.$emit('update:modelValue', new Date(Date.now() + 86400000))
+    await flushPromises()
+    await wardSection.findAll('button').find(button => button.text().trim() === '保存病区授权')!.trigger('click')
+    await flushPromises()
+    expect(api.upsertDoctorWardAssignment).toHaveBeenCalledTimes(1)
+    const payload = vi.mocked(api.upsertDoctorWardAssignment).mock.calls[0][1]
+    expect(payload.valid_from_ms).toBeGreaterThan(0)
+    expect(payload.valid_until_ms).toBeGreaterThan(Date.now())
+    expect(wardSection.text()).toContain('医生-病区授权已保存')
     wrapper.unmount()
   }, 20000)
 

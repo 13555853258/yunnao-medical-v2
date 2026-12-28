@@ -2,7 +2,7 @@
   <div>
     <section class="ipa-card">
       <div class="ipa-card-title">住院审计查询</div>
-      <div class="ipa-hint">按时间区间、动作、资源类型或资源编号检索住院域审计事件；不填写时间区间时由服务端按默认范围返回。</div>
+      <div class="ipa-hint">按时间区间、动作、资源类型或资源编号检索住院域审计事件；不填写时间区间时查询截至当前的全部历史审计事件；只填写开始时间时默认查询至当前时间。</div>
       <div class="ipa-toolbar">
         <el-date-picker v-model="auditFilters.from" type="datetime" placeholder="开始时间（可选）" style="width: 190px" :disabled="auditLoading" />
         <el-date-picker v-model="auditFilters.to" type="datetime" placeholder="结束时间（可选）" style="width: 190px" :disabled="auditLoading" />
@@ -149,27 +149,30 @@ async function loadAudit() {
   if (!hasTokenValue(props.token)) return
   auditError.value = ''
   const snapshot = { ...appliedAudit }
-  if (snapshot.from_ms > 0 && snapshot.to_ms > 0 && snapshot.to_ms <= snapshot.from_ms) {
+  const fromMs = snapshot.from_ms > 0 ? snapshot.from_ms : 0
+  const toMs = snapshot.to_ms > 0 ? snapshot.to_ms : Date.now()
+  if (toMs <= 0 || (fromMs > 0 && toMs <= fromMs)) {
     auditLoadSeq += 1
     auditLoading.value = false
     events.value = []
     auditHasNext.value = false
-    auditError.value = '结束时间必须晚于开始时间'
+    auditError.value = '结束时间必须晚于开始时间（未填写结束时间时默认查询至当前时间）'
     return
   }
+  if (snapshot.to_ms <= 0) appliedAudit.to_ms = toMs
   const token = props.token
   const seq = ++auditLoadSeq
   auditLoading.value = true
   try {
     const params: Record<string, string | number | undefined> = {
+      from_ms: fromMs,
+      to_ms: toMs,
       action: snapshot.action || undefined,
       resource_type: snapshot.resource_type || undefined,
       resource_id: snapshot.resource_id || undefined,
       limit: PAGE_SIZE,
       offset: (auditPage.value - 1) * limit
     }
-    if (snapshot.from_ms > 0) params.from_ms = snapshot.from_ms
-    if (snapshot.to_ms > 0) params.to_ms = snapshot.to_ms
     const data = await listInpatientAudit(token, params)
     if (seq !== auditLoadSeq || token !== props.token) return
     const pageData = slicePage(data?.events, limit)
@@ -186,7 +189,11 @@ async function loadAudit() {
 }
 
 function reloadAudit() {
-  Object.assign(appliedAudit, captureAuditFilters())
+  const captured = captureAuditFilters()
+  Object.assign(appliedAudit, {
+    ...captured,
+    to_ms: captured.to_ms > 0 ? captured.to_ms : Date.now()
+  })
   auditPage.value = 1
   loadAudit()
 }

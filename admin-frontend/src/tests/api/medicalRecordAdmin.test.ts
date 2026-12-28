@@ -94,6 +94,114 @@ describe('住院受控管理接口', () => {
     expect(translateAdminMessage('中文错误信息', 40001)).toBe('中文错误信息')
   })
 
+  it('管理错误消息映射：重名冲突与业务约束英文文案返回中文', async () => {
+    expect(translateAdminMessage('campus name or request already exists', 40901)).toBe('院区名称已存在或请求重复')
+    expect(translateAdminMessage('department name or request already exists', 40001)).toBe('科室名称已存在或请求重复')
+    expect(translateAdminMessage('staff already has an overlapping ward shift', 40901)).toBe('该人员已有时间重叠的病区排班')
+    expect(translateAdminMessage('source patient is already merged', 40901)).toBe('源患者已完成合并')
+    expect(translateAdminMessage('department still has enabled wards; migrate them before disabling', 40901))
+      .toBe('该科室仍有启用病区，请先迁移再停用')
+    expect(translateAdminMessage('ward is disabled', 40001)).toBe('病区已停用')
+    expect(translateAdminMessage('nurse station must be enabled in the bed ward', 40001)).toBe('护士站必须在所属病区启用')
+    expect(translateAdminMessage('target standard must be published for the encounter ward', 40901))
+      .toBe('目标标准必须已发布且适用于该住院病区')
+    expect(translateAdminMessage('merge patient case was not found', 40401)).toBe('未找到患者合并病案')
+    expect(translateAdminMessage('source patient has an active encounter; resolve it before merge approval', 40001))
+      .toBe('源患者存在有效住院周期，请先处理后再审批合并')
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      code: 40901, msg: 'campus name or request already exists', request_id: 'dup-1',
+    }, 409))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses', {
+      method: 'POST', data: { name: '东院区' }, requestId: 'dup-req-1',
+    })).rejects.toMatchObject({
+      name: 'AdminRequestError', code: 40901, requestId: 'dup-1', message: '院区名称已存在或请求重复',
+    })
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      code: 40001, msg: 'department name or request already exists', request_id: 'dup-2',
+    }, 200))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/departments', {
+      method: 'POST', data: { campus_id: 'CAMPUS_1', name: '呼吸内科' }, requestId: 'dup-req-2',
+    })).rejects.toMatchObject({
+      name: 'AdminRequestError', code: 40001, requestId: 'dup-2', message: '科室名称已存在或请求重复',
+    })
+  })
+
+  it('非 JSON 响应按 HTTP 状态映射错误码与中文文案', async () => {
+    const htmlResponse = (status: number) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => {
+        throw new SyntaxError('Unexpected token < in JSON')
+      },
+    } as unknown as Response)
+
+    fetchMock.mockResolvedValueOnce(htmlResponse(404))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      name: 'AdminRequestError', code: 40401, status: 404, message: '未找到对应对象，请核对编号',
+    })
+
+    fetchMock.mockResolvedValueOnce(htmlResponse(502))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      name: 'AdminRequestError', code: 50301, status: 502, message: '管理网关暂时不可用，请稍后重试',
+    })
+
+    fetchMock.mockResolvedValueOnce(htmlResponse(504))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      name: 'AdminRequestError', code: 50401, status: 504, message: '请求超时，请稍后重试',
+    })
+
+    fetchMock.mockResolvedValueOnce(htmlResponse(409))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      code: 40901, status: 409, message: '数据已变化，请刷新后重新确认',
+    })
+
+    fetchMock.mockResolvedValueOnce(htmlResponse(401))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      code: 40101, status: 401, message: '管理令牌无效或已过期，请重新输入',
+    })
+
+    fetchMock.mockResolvedValueOnce(htmlResponse(429))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      code: 42901, status: 429, message: '操作过于频繁，请稍后重试',
+    })
+  })
+
+  it('响应体读取挂起时超时仍抛出 50401、中止底层请求且不重试', async () => {
+    vi.useFakeTimers()
+    try {
+      let capturedSignal: AbortSignal | undefined
+      fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => {
+        capturedSignal = init.signal ?? undefined
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => new Promise(() => {}),
+        } as unknown as Response)
+      })
+      const pending = adminRequest('ops-secret', '/v1/inpatient/admin/audit', {
+        method: 'POST',
+        data: { name: '东院区' },
+        requestId: 'body-timeout-id',
+      })
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: 'AdminRequestError',
+        code: 50401,
+        status: 504,
+        requestId: 'body-timeout-id',
+        message: '请求超时，请稍后重试',
+      })
+      await vi.advanceTimersByTimeAsync(DEFAULT_ADMIN_REQUEST_TIMEOUT_MS)
+      await assertion
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(capturedSignal).toBeInstanceOf(AbortSignal)
+      expect(capturedSignal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('重建归档检索索引路径与响应', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ code: 0, msg: 'ok', request_id: 'srv', data: { rebuilt_count: 5 } }))
     const data = await rebuildArchiveSearchIndex('ops-secret', 'idx-1')

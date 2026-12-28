@@ -369,6 +369,54 @@ describe('住院主数据与人员资质管理', () => {
       },
       expect.any(String)
     )
+    expect(wrapper.text()).toContain('资质已保存')
+    expect(wrapper.text()).not.toContain('已读取现有资质')
+    wrapper.unmount()
+  })
+
+  it('人员资质：读取失败或返回无资质时清除旧保存结果，重新保存后不残留旧读取提示', async () => {
+    const savedA = {
+      credential_id: 'CRED_A', staff_id: 'DOC_001', staff_kind: 'DOCTOR', job_role: '主治医师',
+      professional_title: '', nursing_level: '', status: 'ACTIVE',
+      permissions: ['INPATIENT_RECORD_VIEW'], valid_from_ms: 0, valid_until_ms: 0,
+      version: 1, reason: '首次登记', updated_at_ms: 1
+    }
+    const savedB = { ...savedA, credential_id: 'CRED_B', staff_id: 'DOC_404', version: 2, reason: '再次登记' }
+    vi.mocked(api.upsertStaffCredential)
+      .mockResolvedValueOnce({ credential: savedA })
+      .mockResolvedValueOnce({ credential: savedB })
+    vi.mocked(api.getStaffAuthorization)
+      .mockRejectedValueOnce(new AdminRequestError('未找到对应对象，请核对编号或配置', { code: 40401, status: 404 }))
+      .mockResolvedValueOnce({ allowed: false, reasons: ['credential_missing'], credential: null })
+    const wrapper = mount(InpatientStaffTab, {
+      props: { token: 'ops-secret' },
+      global: { plugins: [ElementPlus] }
+    })
+    await findFormInput(wrapper, '人员 ID（必填）').setValue('DOC_001')
+    await findFormInput(wrapper, '岗位角色（必填）').setValue('主治医师')
+    await findFormInput(wrapper, '权限标识（必填，逗号或换行分隔）').setValue('INPATIENT_RECORD_VIEW')
+    await findFormInput(wrapper, '变更原因（必填）').setValue('首次登记')
+    await findButton(wrapper, '保存人员资质').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('资质已保存')
+
+    // 读取返回 404：旧“资质已保存”结果应清除并展示未找到提示
+    await findFormInput(wrapper, '人员 ID（必填）').setValue('DOC_404')
+    await findButton(wrapper, '读取现有资质').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('未读取到该人员的现有资质')
+    expect(wrapper.text()).not.toContain('资质已保存')
+
+    // 再次保存后读取返回无资质（credential=null）：旧保存结果同样应清除
+    await findFormInput(wrapper, '变更原因（必填）').setValue('再次登记')
+    await findButton(wrapper, '保存人员资质').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('资质已保存')
+    expect(api.upsertStaffCredential).toHaveBeenCalledTimes(2)
+    await findButton(wrapper, '读取现有资质').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('未读取到该人员的现有资质')
+    expect(wrapper.text()).not.toContain('资质已保存')
     wrapper.unmount()
   })
 
