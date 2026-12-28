@@ -122,7 +122,7 @@ export function bookingStatus(record: BookingRecord) {
 
 export function canCheckIn(record: BookingRecord) {
   return record.status === '待就诊' && record.checkedInAtMs == null
-    && outpatientCheckInWindow(record.registrationDate, record.rawTimeSlot ?? record.timeSlot).allowed
+    && outpatientCheckInWindow(record.registrationDate, record.rawTimeSlot ?? record.timeSlot, undefined, record.id).allowed
 }
 
 function toBooking(appointment: GatewayAppointment): BookingRecord {

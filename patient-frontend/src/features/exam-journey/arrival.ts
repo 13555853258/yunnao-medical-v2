@@ -37,7 +37,7 @@ export async function arriveAtLocation(snapshot: Journey, content: string, reque
     throw new Error(`您扫描的是 ${scanned}，当前应先前往 ${expected}。`)
   }
   if (latest.current_task?.arrived_at_ms != null) return latest
-  const window = examCheckInWindow()
+  const window = examCheckInWindow(undefined, current.task_id)
   if (!window.allowed) throw new Error(window.message)
   if (isFormalTask(latest.current_task)) {
     const exam = await getExamOrder(current.task_id)

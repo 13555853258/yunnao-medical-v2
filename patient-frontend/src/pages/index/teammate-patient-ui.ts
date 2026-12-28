@@ -50,10 +50,9 @@ interface TeammateSlot extends ScheduleAvailabilityWithTriage {
 const quickServices = [
   { name: '检查导航', desc: '检查进度与排队导航', icon: '/static/icons/portal/route.svg' },
   { name: '预约挂号', desc: '选择医生与时段', icon: '/static/teammate/icons/line-icon-005.svg', aliases: ['门诊排班'] },
-  { name: '就诊报到', desc: '到院快速签到', icon: '/static/teammate/icons/line-icon-006.svg' },
+  { name: '就诊报到', desc: '到院快速签到', icon: '/static/teammate/icons/line-icon-006.svg', aliases: ['预约记录', '挂号记录'] },
   { name: '我的处方', desc: '查看处方与用药', icon: '/static/icons/portal/prescription.svg' },
   { name: '报告查询', desc: USE_UNIFIED_GATEWAY ? '查看检查结果' : '检验检查结果', icon: '/static/teammate/icons/line-icon-008.svg', aliases: ['检查报告'] },
-  { name: '预约记录', desc: '查看预约详情', icon: '/static/teammate/icons/line-icon-009.svg', aliases: ['挂号记录'] },
   { name: '危急值提醒', desc: '查看检验预警', icon: '/static/icons/portal/alert.svg' },
   ...(USE_UNIFIED_GATEWAY ? [{ name: '门诊缴费', desc: '药费与检查费订单', icon: '/static/teammate/icons/line-icon-007.svg', aliases: ['缴费取药', '自助缴费', '检查缴费', '取药', '支付', '退款'] }] : []),
   { name: '就医帮助', desc: '查看常见就医流程', icon: '/static/icons/portal/help.svg', aliases: USE_UNIFIED_GATEWAY ? [] : ['自助缴费', '取药'] },
@@ -76,7 +75,6 @@ const searchableServices = [
 const featureRoutes: Partial<Record<string, string>> = {
   '检查导航': '/pages/exam-journey/index?mode=exam',
   '院内导航': '/pages/exam-journey/index?mode=normal',
-  '预约记录': '/pages/registrations/list',
   '就诊报到': USE_UNIFIED_GATEWAY ? '/pages/registrations/list?checkIn=1' : '/pages/registrations/list',
   '报告查询': '/pages/reports/list',
   '我的处方': '/pages/prescriptions/list',
