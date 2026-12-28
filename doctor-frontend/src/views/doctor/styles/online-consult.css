@@ -143,16 +143,14 @@ h2 {
   font-size: var(--yn-type-section);
 }
 .desk .patient,
-.history,
-.drug {
+.history {
   display: block;
   text-align: left;
   width: 100%;
   padding: 12px 14px;
   border-bottom: 1px solid var(--yn-line);
 }
-.desk .patient:hover,
-.drug:hover {
+.desk .patient:hover {
   background: #f5f8f5;
 }
 .desk .patient[aria-current='true'] {
@@ -223,16 +221,6 @@ textarea {
 }
 .row input {
   margin: 0;
-}
-.drug {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  padding: 6px 0;
-  color: var(--yn-teal-text);
-}
-.drug span:first-child {
-  width: 100%;
 }
 @media (max-width: 1050px) {
   .desk {

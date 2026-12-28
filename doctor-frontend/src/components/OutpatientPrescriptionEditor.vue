@@ -1,38 +1,15 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { splitNames } from '../api/online'
-import { findDrugs, validBoxes } from '../api/outpatient'
+import { computed } from 'vue'
+import PrescriptionDrugSearch from './PrescriptionDrugSearch.vue'
+import { validBoxes } from '../api/outpatient'
 
 const items = defineModel({ type: Array, required: true })
 defineProps({ reissue: Boolean })
-const query = ref('')
-const results = ref()
-const loading = ref(false)
-const searchError = ref('')
 const total = computed(() =>
   items.value.every(validBoxes)
     ? items.value.reduce((sum, item) => sum + item.unit_price_cents * item.boxes, 0)
     : null,
 )
-
-async function search() {
-  if (loading.value) return
-  const names = [...new Set(splitNames(query.value))]
-  results.value = undefined
-  if (!names.length || names.length > 20) {
-    searchError.value = '请输入 1 至 20 个完整药品通用名'
-    return
-  }
-  searchError.value = ''
-  loading.value = true
-  try {
-    results.value = await findDrugs(names)
-  } catch (e) {
-    searchError.value = e.message
-  } finally {
-    loading.value = false
-  }
-}
 
 function selected(drug) {
   return items.value.some((item) => item.drug_id === drug.drug_id)
@@ -60,34 +37,7 @@ function add(drug) {
           : '药品随病历草稿保存，签署时将再次核对药价、库存与过敏史。'
       }}
     </p>
-    <div class="lookup">
-      <input
-        type="search"
-        v-model="query"
-        aria-label="药品通用名"
-        placeholder="完整药品通用名，多个名称用逗号分隔"
-        :disabled="loading"
-        @input="results = undefined"
-        @keydown.enter.prevent="search"
-      />
-      <el-button native-type="button" :loading="loading" @click="search">查药</el-button>
-    </div>
-    <p role="alert" v-if="searchError">{{ searchError }}</p>
-    <p v-if="results?.length === 0">未查到药品，请核对完整通用名。</p>
-    <div v-for="drug in results" :key="drug.drug_id" class="result">
-      <span>{{ drug.name }}　{{ drug.spec }}</span>
-      <span>￥{{ (drug.unit_price_cents / 100).toFixed(2) }}/盒</span>
-      <span>{{ drug.status ? '库存 ' + drug.stock + ' 盒' : '停售' }}</span>
-      <el-button
-        native-type="button"
-        type="primary"
-        size="small"
-        :disabled="!drug.status || !drug.stock || selected(drug) || items.length >= 20"
-        @click="add(drug)"
-      >
-        {{ selected(drug) ? '已添加' : '添加' }}
-      </el-button>
-    </div>
+    <PrescriptionDrugSearch :items="items" @add="add" />
     <div v-for="(item, index) in items" :key="item.drug_id" class="item">
       <div class="row">
         <strong>{{ item.name }}　{{ item.spec }}</strong>
@@ -126,7 +76,6 @@ function add(drug) {
   border-top: 1px solid var(--yn-line);
 }
 .rx-head,
-.lookup,
 .row {
   display: flex;
   align-items: center;
@@ -148,9 +97,6 @@ p {
 p {
   margin-top: 8px;
 }
-[role='alert'] {
-  color: #b83825;
-}
 input {
   min-width: 0;
   width: 100%;
@@ -163,27 +109,14 @@ input {
 input:focus {
   outline: 1px solid var(--yn-teal-mark);
 }
-.lookup input {
-  flex: 1;
-}
 .local-note {
   margin-bottom: 10px;
   color: #85510a;
 }
-.lookup {
-  margin-bottom: 10px;
-}
-.result,
 .fields {
   display: grid;
-  grid-template-columns: 1fr 94px 92px 72px;
-  align-items: center;
   gap: 8px;
-}
-.result {
-  padding: 8px 12px;
-  background: #f7f9f7;
-  border-bottom: 1px solid var(--yn-line);
+  grid-template-columns: 78px repeat(3, minmax(0, 1fr));
 }
 .item {
   margin-top: 12px;
@@ -197,9 +130,6 @@ input:focus {
 .row strong {
   flex: 1;
 }
-.fields {
-  grid-template-columns: 78px repeat(3, minmax(0, 1fr));
-}
 label {
   min-width: 0;
   color: var(--yn-muted);
@@ -209,13 +139,6 @@ label input {
   margin-top: 4px;
 }
 @media (max-width: 650px) {
-  .result {
-    grid-template-columns: 1fr 1fr 72px;
-    padding-inline: 6px;
-  }
-  .result > span:first-child {
-    grid-column: 1 / -1;
-  }
   .fields {
     grid-template-columns: 1fr 1fr;
   }

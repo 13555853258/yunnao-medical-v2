@@ -1,8 +1,9 @@
 <script setup>
 import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { gateway, decision, splitNames, reportText } from '../../api/online'
+import { gateway, decision, reportText } from '../../api/online'
 import { genderLabel } from '../../utils/clinical'
+import PrescriptionDrugSearch from '../../components/PrescriptionDrugSearch.vue'
 import DoctorAssist from '../../components/DoctorAssist.vue'
 import OnlineThread from '../../components/OnlineThread.vue'
 
@@ -124,15 +125,6 @@ function history(id) {
         '/sessions/' +
         encodeURIComponent(id),
     )
-  })
-}
-
-function lookup() {
-  run(async () => {
-    const names = splitNames(draft.value.names || '')
-    if (!names.length || names.length > 20) throw Error('请输入 1 至 20 个药品通用名')
-    draft.value.results =
-      (await gateway('/doctor/drugs/specs?names=' + encodeURIComponent(names.join(',')))).drugs || []
   })
 }
 
@@ -337,30 +329,12 @@ async function submit() {
               <label>诊断依据<input v-model.trim="draft.basis" /></label>
               <label>医嘱<textarea required v-model.trim="draft.advice"></textarea></label>
               <template v-if="draft.kind === 'PRESCRIBE'">
-                <div class="row">
-                  <input
-                    placeholder="药品通用名"
-                    v-model="draft.names"
-                    @keydown.enter.prevent="lookup"
-                  /><el-button @click="lookup">查药</el-button>
-                </div>
-                <p v-if="draft.results?.length === 0">未找到匹配药品</p>
-                <button
-                  class="drug"
-                  type="button"
-                  v-for="drug in draft.results"
-                  :key="drug.drug_id"
-                  :disabled="
-                    !drug.status ||
-                    !drug.stock ||
-                    draft.items.some((item) => item.drug_id === drug.drug_id)
-                  "
-                  @click="draft.items.push({ ...drug, boxes: 1 })"
-                >
-                  <span>{{ drug.name }}　{{ drug.spec }}</span
-                  ><span>￥{{ (drug.unit_price_cents / 100).toFixed(2) }} </span
-                  ><span>{{ drug.status ? '库存 ' + drug.stock + ' 盒' : '停售' }}</span>
-                </button>
+                <PrescriptionDrugSearch
+                  :key="view.session_id"
+                  v-model="draft.names"
+                  :items="draft.items"
+                  @add="draft.items.push({ ...$event, boxes: 1 })"
+                />
                 <div v-for="(item, i) in draft.items" :key="item.drug_id">
                   <div class="row">
                     <b>{{ item.name }} {{ item.spec }}</b

@@ -242,7 +242,7 @@ it('checks pharmacy availability, persists the selected medication, and signs th
     })
   await render(Visit)
   await selectDrug()
-  expect(gateway).toHaveBeenCalledWith('/doctor/drugs/specs?names=' + encodeURIComponent(drug.name))
+  expect(gateway).toHaveBeenCalledWith('/doctor/drugs/specs?match=fuzzy&names=' + encodeURIComponent(drug.name))
   expect(wrapper.findAll('.result button').every((button) => button.element.disabled)).toBe(true)
   const sign = async () => {
     await wrapper.get('footer button:last-child').trigger('click')

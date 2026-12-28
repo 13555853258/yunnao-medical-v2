@@ -16,6 +16,9 @@ it('keeps drafts separate and only accepts decisions on the doctor turn', async 
     fsm_state: 'S_WAIT_DOCTOR',
   }))
   gateway.mockImplementation(async (path) => {
+    if (path === '/doctor/drugs/specs?match=fuzzy&names=amxl') {
+      return { drugs: [{ drug_id: 1, name: '测试药', stock: 3, status: 1, unit_price_cents: 200 }] }
+    }
     if (path === '/doctor/me') return { doctor: { online_status: 1 } }
     if (path === '/doctor/sessions') return { sessions: rows }
     if (path === '/doctor/sessions/A/decide') {
@@ -40,6 +43,23 @@ it('keeps drafts separate and only accepts decisions on the doctor turn', async 
     expect(wrapper.get('tbody').text()).toContain('PB')
     await wrapper.get('input[type="search"]').setValue('')
     await select(0)
+    const action = (label) =>
+      wrapper.findAll('form .actions button').find((button) => button.text() === label).trigger('click')
+    await action('开具处方')
+    await wrapper.get('.lookup input').setValue('amxl')
+    await wrapper.get('.lookup input').trigger('keydown.enter')
+    await flushPromises()
+    await wrapper.get('.result button').trigger('click')
+    expect(wrapper.get('form b').text()).toBe('测试药')
+    await select(1)
+    await action('开具处方')
+    expect(wrapper.get('.lookup input').element.value).toBe('')
+    expect(wrapper.find('form b').exists()).toBe(false)
+    await action('追问')
+    await select(0)
+    expect(wrapper.get('.lookup input').element.value).toBe('amxl')
+    expect(wrapper.get('form b').text()).toBe('测试药')
+    await action('追问')
     await wrapper.get('textarea').setValue('A 的追问')
     await select(1)
     expect(wrapper.get('textarea').element.value).toBe('')
