@@ -324,6 +324,9 @@ const router = useRouter()
 
 const TAB_NAMES = ['pending', 'in', 'closed']
 const initialTab = TAB_NAMES.includes(route.query?.tab) ? route.query.tab : 'pending'
+const initialPatientId = computed(() =>
+  typeof route.query?.patient_id === 'string' ? route.query.patient_id : ''
+)
 const activeTab = ref(initialTab)
 const refreshing = ref(false)
 
@@ -385,6 +388,7 @@ const {
   openCancel,
   submitCancel
 } = usePreAdmission({
+  initialPatientId: () => initialPatientId.value,
   onAdmitted: (encounter) => goEncounter(encounter.encounter_no)
 })
 

@@ -9,6 +9,7 @@ import OutpatientExams from '../../components/OutpatientExams.vue'
 import PrescriptionActions from '../../components/PrescriptionActions.vue'
 import OutpatientPrescriptionEditor from '../../components/OutpatientPrescriptionEditor.vue'
 import SignedOutpatientPrescription from '../../components/SignedOutpatientPrescription.vue'
+import OutpatientTransferDialog from '../../components/OutpatientTransferDialog.vue'
 import {
   getVisit,
   getChart,
@@ -42,6 +43,7 @@ const examsBlocked = ref(false)
 const originalDrugs = ref('[]')
 const conflict = ref(false)
 const latest = ref()
+const transferVisible = ref(false)
 const completed = computed(() => visit.value?.status === 'COMPLETED')
 const draftState = computed(() =>
   dirty.value ? '有未保存的修改' : visit.value?.version ? '草稿已保存' : '',
@@ -210,9 +212,14 @@ async function submit(sign) {
     <header class="business-page-heading">
       <h1>门诊病历</h1>
       <span v-if="visit">{{ completed ? '已签署' : '接诊中' }}</span>
-      <router-link :to="completed ? '/history' : '/outpatient'">{{
-        completed ? '返回门诊历史' : '返回门诊列表'
-      }}</router-link>
+      <div class="heading-actions">
+        <router-link :to="completed ? '/history' : '/outpatient'">{{
+          completed ? '返回门诊历史' : '返回门诊列表'
+        }}</router-link>
+        <el-button v-if="completed" type="primary" @click="transferVisible = true"
+          >转住院</el-button
+        >
+      </div>
     </header>
     <el-alert v-if="error" type="error" :closable="false">
       {{ error }} <el-button link type="primary" @click="load">重试</el-button>
@@ -375,6 +382,11 @@ async function submit(sign) {
         </aside>
       </div>
     </template>
+    <OutpatientTransferDialog
+      v-if="visit && completed"
+      v-model="transferVisible"
+      :visit="visit"
+    />
   </div>
 </template>
 

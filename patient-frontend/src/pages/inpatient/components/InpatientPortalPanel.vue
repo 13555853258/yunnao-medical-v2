@@ -158,7 +158,10 @@ const props = defineProps<{
   billingTruncated?: boolean
 }>()
 
-const activeEncounter = computed(() => props.portal.active_encounter || null)
+const activeEncounter = computed(() => {
+  const item = props.portal?.active_encounter
+  return item && (item.encounter_no || item.status) ? item : null
+})
 const encounters = computed(() => props.portal.encounters || [])
 const preAdmissions = computed(() => props.portal.pre_admissions || [])
 const nursingLevels = computed(() => (props.portal.nursing_levels || []).slice(0, 6))

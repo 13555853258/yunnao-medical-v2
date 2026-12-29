@@ -231,6 +231,19 @@ describe('患者住院服务页面', () => {
     expect(text).toContain('住院费用')
   })
 
+  it('出院后 active_encounter 为空对象时不渲染空在院卡片', async () => {
+    const portal = portalData().portal
+    vi.mocked(api.getInpatientPortal).mockResolvedValue({
+      portal: { ...portal, active_encounter: {}, encounters: [] },
+    } as never)
+
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).not.toContain('当前住院')
+    expect(text).not.toContain('状态未知')
+    expect(wrapper.find('.hero-card').exists()).toBe(false)
+  })
+
   it('确认/拒绝患者事项时保留失败请求的 requestId 以便安全重试', async () => {
     vi.mocked(api.respondPatientInpatientRecord)
       .mockRejectedValueOnce(new Error('网络异常'))

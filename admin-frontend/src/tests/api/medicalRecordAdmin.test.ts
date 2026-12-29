@@ -92,6 +92,7 @@ describe('住院受控管理接口', () => {
 
     expect(translateAdminMessage('invalid doctor patient grant', 40001)).toContain('医生-患者授权参数不完整')
     expect(translateAdminMessage('invalid doctor ward assignment', 40001)).toContain('医生-病区授权参数不完整')
+    expect(translateAdminMessage('forbidden', 40301)).toContain('无权限执行该操作')
     expect(translateAdminMessage('中文错误信息', 40001)).toBe('中文错误信息')
   })
 
@@ -161,6 +162,16 @@ describe('住院受控管理接口', () => {
     fetchMock.mockResolvedValueOnce(htmlResponse(401))
     await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
       code: 40101, status: 401, message: '管理令牌无效或已过期，请重新输入',
+    })
+
+    fetchMock.mockResolvedValueOnce(htmlResponse(403))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      code: 40301, status: 403, message: expect.stringContaining('无权限执行该操作'),
+    })
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ code: 40301, msg: 'forbidden', request_id: 'forbidden-1' }, 403))
+    await expect(adminRequest('ops-secret', '/v1/inpatient/admin/campuses')).rejects.toMatchObject({
+      code: 40301, status: 403, message: expect.stringContaining('无权限执行该操作'),
     })
 
     fetchMock.mockResolvedValueOnce(htmlResponse(429))

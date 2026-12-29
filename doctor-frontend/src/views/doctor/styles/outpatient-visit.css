@@ -1,5 +1,10 @@
-.business-page-heading a {
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-left: auto;
+}
+.heading-actions a {
   color: var(--yn-teal-text);
   text-decoration: none;
 }

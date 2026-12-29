@@ -7,6 +7,8 @@ import {
   AGENT_TASK_KIND_LABELS,
   AGENT_UNAVAILABLE_REASON_LABELS,
   CONSULT_URGENCY_LABELS,
+  DOCUMENT_STATUS_LABELS,
+  DOC_TYPE_LABELS,
   OBSERVATION_CODE_LABELS,
   RECIPIENT_ROLE_LABELS,
   REQUEST_ID_PATTERN,
@@ -44,6 +46,17 @@ import {
   toDate,
   translateCaseAssistantMessage
 } from '@/utils/caseAssistant'
+
+describe('住院文书与病案首页标签', () => {
+  it('病案首页类型与已确认状态有中文标签', () => {
+    expect(DOC_TYPE_LABELS.HOMEPAGE).toBe('病案首页')
+    expect(DOCUMENT_STATUS_LABELS.CONFIRMED).toBe('已确认')
+  })
+
+  it('门诊转住院桥接错误有中文翻译', () => {
+    expect(translateCaseAssistantMessage('outpatient encounter must be signed before conversion')).toContain('门诊病历尚未签署')
+  })
+})
 
 describe('病例助手字段状态语义', () => {
   it('明确为无时显示“明确无”', () => {

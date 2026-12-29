@@ -8,8 +8,12 @@ function withQuery(path, params) {
   return path + buildQuery(params)
 }
 
-function post(path, data) {
-  return gatewayRequest(path, { method: 'POST', data: data === undefined ? undefined : cleanPayload(data) })
+function post(path, data, options = {}) {
+  return gatewayRequest(path, {
+    method: 'POST',
+    data: data === undefined ? undefined : cleanPayload(data),
+    ...(options.requestId ? { requestId: options.requestId } : {})
+  })
 }
 
 function put(path, data) {
@@ -149,22 +153,11 @@ export function listPreAdmissions({ patient_id, ward_id, status, limit, offset }
   )
 }
 
-export function createPreAdmission({
-  case_no,
-  source,
-  department,
-  ward_id,
-  bed_id,
-  admission_reason,
-  preliminary_diagnosis,
-  expected_admitted_at_ms,
-  priority,
-  attention,
-  reservation_expires_at_ms
-}) {
-  return post(`${ROOT}/pre-admissions`, {
+export function createPreAdmission(
+  {
     case_no,
     source,
+    source_encounter_id,
     department,
     ward_id,
     bed_id,
@@ -174,7 +167,27 @@ export function createPreAdmission({
     priority,
     attention,
     reservation_expires_at_ms
-  })
+  },
+  options = {}
+) {
+  return post(
+    `${ROOT}/pre-admissions`,
+    {
+      case_no,
+      source,
+      source_encounter_id,
+      department,
+      ward_id,
+      bed_id,
+      admission_reason,
+      preliminary_diagnosis,
+      expected_admitted_at_ms,
+      priority,
+      attention,
+      reservation_expires_at_ms
+    },
+    options
+  )
 }
 
 export function getPreAdmission(preAdmissionNo) {

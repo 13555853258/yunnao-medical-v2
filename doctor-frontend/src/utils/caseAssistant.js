@@ -17,7 +17,8 @@ export const DOC_TYPE_LABELS = {
   DISCHARGE_SUMMARY: '出院小结',
   NURSING_RECORD: '护理记录',
   HANDOVER_RECORD: '交接班记录',
-  RESCUE_RECORD: '抢救记录'
+  RESCUE_RECORD: '抢救记录',
+  HOMEPAGE: '病案首页'
 }
 
 export const DOCUMENT_STATUS_LABELS = {
@@ -27,6 +28,7 @@ export const DOCUMENT_STATUS_LABELS = {
   READY_TO_SUBMIT: '可提交',
   SUBMITTED: '已提交',
   SIGNED: '已签署',
+  CONFIRMED: '已确认',
   REVISED: '已修订',
   ARCHIVED: '已归档'
 }
@@ -38,6 +40,7 @@ export const DOCUMENT_STATUS_TONES = {
   READY_TO_SUBMIT: 'success',
   SUBMITTED: 'success',
   SIGNED: 'success',
+  CONFIRMED: 'success',
   REVISED: 'warning',
   ARCHIVED: 'info'
 }
@@ -1995,6 +1998,14 @@ const BACKEND_MESSAGE_MAP = {
   'formal admission requires pre-admission registration, active reservation and admission confirmation': '正式入院必须先登记预入院、预留有效床位并确认入院，不能直接办理入院',
   'formal discharge requires a discharge application and all safety, document and settlement gates': '正式出院必须先创建出院申请，并通过临床、文书、质控、首页及费用结算门禁后双人确认',
   'invalid pre-admission request': '预入院登记参数有误',
+  'outpatient conversion requires the attending doctor identity': '仅门诊接诊医生本人可以办理转住院',
+  'source_encounter_id is required for an outpatient conversion': '缺少门诊就诊编号，无法办理转住院',
+  'outpatient encounter must be signed before conversion': '门诊病历尚未签署完成，不能办理转住院',
+  'inpatient ward authorization is unavailable': '暂时无法校验病区权限，请稍后重试',
+  'inpatient authorization bridge is unavailable': '暂时无法建立患者住院授权，请稍后重试',
+  'inpatient case bridge is unavailable': '暂时无法建立住院病案，请稍后重试',
+  'inpatient case bridge returned an invalid case': '住院病案创建异常，请稍后重试',
+  "case_no does not match the patient's inpatient case": '病案号与该患者的住院病案不一致',
   'invalid pre-admission confirmation': '确认入院参数有误',
   'invalid pre-admission cancellation': '取消预入院参数有误',
   'invalid bed reservation request': '预留床位参数有误',

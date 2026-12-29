@@ -152,6 +152,34 @@ describe('caseAssistant API 层路径与参数', () => {
       }
     })
 
+    await createPreAdmission(
+      {
+        source: 'OUTPATIENT',
+        source_encounter_id: 'ENC_VISIT',
+        department: '呼吸内科',
+        ward_id: 'WARD_1',
+        admission_reason: '社区获得性肺炎',
+        preliminary_diagnosis: '社区获得性肺炎',
+        expected_admitted_at_ms: 0,
+        priority: 'NORMAL'
+      },
+      { requestId: 'req-transfer-1' }
+    )
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/pre-admissions', {
+      method: 'POST',
+      requestId: 'req-transfer-1',
+      data: {
+        source: 'OUTPATIENT',
+        source_encounter_id: 'ENC_VISIT',
+        department: '呼吸内科',
+        ward_id: 'WARD_1',
+        admission_reason: '社区获得性肺炎',
+        preliminary_diagnosis: '社区获得性肺炎',
+        expected_admitted_at_ms: 0,
+        priority: 'NORMAL'
+      }
+    })
+
     await reservePreAdmissionBed('PRE_1', {
       bed_id: 'BED_2',
       expires_at_ms: 1700003600000,

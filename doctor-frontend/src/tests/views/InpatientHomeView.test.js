@@ -166,6 +166,17 @@ describe('住院管理首页（统一住院入口）', () => {
     wrapper.unmount()
   })
 
+  it('从门诊转住院跳转进入时按患者编号筛选待入院列表', async () => {
+    route.query = { tab: 'pending', patient_id: 'P10001' }
+    const wrapper = await mountHub()
+
+    expect(api.listPreAdmissions).toHaveBeenCalledWith(
+      expect.objectContaining({ patient_id: 'P10001', status: undefined })
+    )
+    expect(wrapper.find('input[placeholder="按患者编号筛选"]').element.value).toBe('P10001')
+    wrapper.unmount()
+  })
+
   it('点击「新建住院」先建立或打开病案，再带着病案号进入预入院登记', async () => {
     const wrapper = await mountHub()
 
