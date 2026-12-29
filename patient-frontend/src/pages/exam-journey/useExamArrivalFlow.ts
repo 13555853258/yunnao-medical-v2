@@ -242,7 +242,7 @@ export function useExamArrivalFlow(options: ArrivalFlowOptions) {
       throw error
     }
     if (!current()) return
-    options.nextNavigationTask.value = nextPlannedLocation(next)
+    options.nextNavigationTask.value = undefined
     await options.apply(next)
     arrivalKey = ''
     uni.showToast({ title: '报到成功' })

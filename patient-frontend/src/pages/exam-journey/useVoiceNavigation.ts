@@ -109,7 +109,7 @@ export function useVoiceNavigation(options: VoiceNavigationOptions) {
     const sequence = ++voiceNavigationSequence.value
     const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
     await run(async () => {
-      const nextRoute = await getExamPath(id, targetId, journey.value?.plan?.navigation_cost_version ?? journey.value?.navigation_cost_version)
+      const nextRoute = await getExamPath(id, targetId, journey.value?.navigation_cost_version ?? journey.value?.plan?.navigation_cost_version)
       if (sequence !== voiceNavigationSequence.value || !pageVisible.value || navigationMode.value !== 'exam' || uni.getStorageSync(PATIENT_TOKEN_KEY) !== token || journey.value?.status !== 'ACTIVE' || journey.value.current_task?.task_id !== task.task_id || journey.value.current_task.arrived_at_ms || examInProgress.value) return
       selectOrigin(id)
       simulator.prepare(nextRoute)

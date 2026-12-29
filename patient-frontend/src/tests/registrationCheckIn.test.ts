@@ -66,7 +66,7 @@ describe('门诊到院确认和提交恢复', () => {
     expect(updateGatewayBooking).toHaveBeenCalledExactlyOnceWith('APPT_1', 'check-in', expect.any(String))
     expect(wrapper.text()).toContain('A001')
     expect(wrapper.find('navigator[url*="mode=normal&target=clinic"]').exists()).toBe(true)
-    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/exam-journey/index?mode=normal&target=clinic' })
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/exam-journey/index?mode=normal&target=clinic&appointmentId=APPT_1' })
     expect(checkIn(wrapper)).toBeUndefined()
     expect(uni.showToast).toHaveBeenCalledWith({ title: '报到成功' })
     wrapper.unmount()
@@ -125,14 +125,14 @@ describe('门诊到院确认和提交恢复', () => {
     expect(updateGatewayBooking).not.toHaveBeenCalled()
     wrapper.unmount()
   })
-  it('确认期间跨到中午仍允许预约当日报到', async () => {
+  it('确认期间跨过上午报到窗口时不提交', async () => {
     modal.mockImplementation(() => {})
     const wrapper = await open()
     await checkIn(wrapper).trigger('tap')
     vi.setSystemTime(new Date('2026-12-25T04:00:00Z'))
     modal.mock.calls[0][0].success({ confirm: true }); await flushPromises()
-    expect(updateGatewayBooking).toHaveBeenCalledExactlyOnceWith('APPT_1', 'check-in', expect.any(String))
-    expect(showError).not.toHaveBeenCalled()
+    expect(updateGatewayBooking).not.toHaveBeenCalled()
+    expect(showError).toHaveBeenCalled()
     wrapper.unmount()
   })
   it('已报到患者在闭院后继续读取候诊状态', async () => {

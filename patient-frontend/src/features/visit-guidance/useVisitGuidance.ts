@@ -130,7 +130,8 @@ export function useVisitGuidance() {
   }
 
   function hasActiveJourneyExam() {
-    return exams.value.some(exam => POLLABLE_EXAM_STATUSES.includes(exam.status))
+    return exams.value.some(exam => POLLABLE_EXAM_STATUSES.includes(exam.status)
+      && !['COMPLETED', 'CANCELLED'].includes(exam.journey_status || ''))
   }
 
   function hasUnboundUnpaidExam() {
@@ -248,7 +249,7 @@ export function useVisitGuidance() {
 
   async function refreshJourney(requestToken: string, requestRevision: number) {
     try {
-      const nextJourney = await getVisitJourney()
+      const nextJourney = await getVisitJourney(appointment.value?.appointment_id || '')
       if (isCurrent(requestToken, requestRevision)) journey.value = nextJourney
     } catch {
       // Keep the last known journey when the refresh is transient.
@@ -262,7 +263,8 @@ export function useVisitGuidance() {
     if (!encounterId || !hasPollableExam()) return false
     let items: VisitExam[]
     try {
-      items = await listEncounterExams(encounterId)
+      items = (await listEncounterExams(encounterId)).filter(exam => exam.encounter_id === encounterId
+        && exam.appointment_id === appointment.value?.appointment_id)
     } catch {
       return false
     }
@@ -327,7 +329,8 @@ export function useVisitGuidance() {
     // run one at a time instead of adding another parallel burst to the gateway.
     let nextExams: VisitExam[] = []
     try {
-      nextExams = await listEncounterExams(encounterId)
+      nextExams = (await listEncounterExams(encounterId)).filter(exam => exam.encounter_id === encounterId
+        && exam.appointment_id === item.appointment_id)
     } catch {
       nextExams = []
     }
@@ -336,7 +339,7 @@ export function useVisitGuidance() {
 
     let nextOrders: VisitBillingOrder[] = []
     try {
-      nextOrders = await listSessionBillingOrders(encounterId)
+      nextOrders = (await listSessionBillingOrders(encounterId)).filter(order => order.session_id === encounterId)
     } catch {
       nextOrders = []
     }

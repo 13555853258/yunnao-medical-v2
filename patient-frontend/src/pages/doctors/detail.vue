@@ -57,16 +57,16 @@
           >
             <view class="slot-period">
               <text class="period-name">{{ item.timeSlot }}门诊</text>
-              <text class="slot-status" :class="{ available: item.remaining > 0 }">
-                {{ item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
+              <text class="slot-status" :class="{ available: canBook(item) }">
+                {{ expired(item) ? '已结束' : item.remaining > 0 ? '剩余 ' + item.remaining + ' 个号源' : '已约满' }}
               </text>
             </view>
             <text v-if="item.registrationFeeCents != null || doctor.fee != null" class="slot-fee">{{ registrationFeeText(item.registrationFeeCents, doctor.fee) }}</text>
             <button
               class="book-button"
-              :disabled="item.remaining <= 0"
+              :disabled="!canBook(item)"
               @tap="book(item)"
-            >{{ item.remaining > 0 ? '预约' : '已约满' }}</button>
+            >{{ expired(item) ? '已结束' : item.remaining > 0 ? '预约' : '已约满' }}</button>
           </view>
           <view v-if="!selectedAvailability.length" class="empty-schedule">
             该日期暂无出诊时段，请选择其他日期。
@@ -83,7 +83,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
 import { bookingConfirmationUrl, getGatewayDoctorBooking } from '@/api/gateway-triage'
 import type { BookingAvailability } from '@/api/gateway-triage'
@@ -92,6 +92,7 @@ import { API_BASE_URL, showError } from '@/utils/request'
 import { doctorAvatarUrl } from '@/utils/doctor-avatar'
 import { registrationFeeText } from '@/utils/registration-fee'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import { bookingSlotExpired } from '@/utils/booking-hours'
 
 const doctor = ref<DirectoryDoctor>()
 const dates = ref<string[]>([])
@@ -100,6 +101,29 @@ const selectedDate = ref('')
 const loading = ref(true)
 const scheduleError = ref('')
 let selectedId = ''
+const now = ref(Date.now())
+let clockTimer: ReturnType<typeof setInterval> | undefined
+
+function expired(slot: BookingAvailability) {
+  return bookingSlotExpired(slot.date, slot.timeSlot, now.value)
+}
+
+function canBook(slot: BookingAvailability) {
+  return slot.remaining > 0 && !expired(slot)
+}
+
+function stopClock() {
+  clearInterval(clockTimer)
+  clockTimer = undefined
+}
+
+onShow(() => {
+  stopClock()
+  now.value = Date.now()
+  clockTimer = setInterval(() => { now.value = Date.now() }, 1000)
+})
+onHide(stopClock)
+onUnload(stopClock)
 
 const avatarUrl = computed(() => {
   return doctor.value ? doctorAvatarUrl(doctor.value.id, doctor.value.avatar, API_BASE_URL) : ''
@@ -116,15 +140,17 @@ function week(date: string) {
 function dateStatus(date: string) {
   const daySlots = availability.value.filter(item => item.date === date)
   if (!daySlots.length) return '无号'
-  return daySlots.some(item => item.remaining > 0) ? '有号' : '约满'
+  if (daySlots.every(expired)) return '已结束'
+  return daySlots.some(canBook) ? '有号' : '约满'
 }
 
 function hasAvailableSlot(date: string) {
-  return availability.value.some(item => item.date === date && item.remaining > 0)
+  return availability.value.some(item => item.date === date && canBook(item))
 }
 
 function book(slot: BookingAvailability) {
-  if (doctor.value && slot.remaining > 0) uni.navigateTo({ url: bookingConfirmationUrl(doctor.value.id, slot) })
+  now.value = Date.now()
+  if (doctor.value && canBook(slot)) uni.navigateTo({ url: bookingConfirmationUrl(doctor.value.id, slot) })
 }
 
 function goBack() {

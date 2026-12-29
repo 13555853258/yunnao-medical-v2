@@ -4,6 +4,8 @@
 
 ## 本机启动
 
+本轮地图交互、地点介绍与就诊卡片更新需要同步更新联合后端及数据库。旧库保留升级和全新环境启动步骤见[后端更新与数据库启动说明](https://github.com/neu-software-practice/unmanned-hospital/blob/ai-triage/docs/navigation-update-startup.md)，不要只拉取前端代码。
+
 1. 启动后端仓库 `ai-triage` 分支的联合环境。默认网关为 `http://127.0.0.1:8080`。 [后端启动与演示](https://github.com/neu-software-practice/unmanned-hospital/blob/ai-triage/docs/modules/ai-triage.md)
 2. 在本目录执行 `npm ci`，在 `.env.local` 中配置联合网关。微信开发者工具、真机或跨电脑联调时，将地址换成相应设备可以访问的网关地址。
 

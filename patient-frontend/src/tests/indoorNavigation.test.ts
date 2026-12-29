@@ -6,6 +6,7 @@ import { buildFloorModel, cameraBounds, floorFixtures, hitRoom, mapLabels } from
 import { createMapGesture, maxMapZoom } from '@/features/indoor-navigation/map-gesture'
 import { orderedStops, planRoute, searchRooms } from '@/features/indoor-navigation/mock/routing'
 import { simulationFrame } from '@/features/indoor-navigation/simulation'
+import navigationGraph from '@/features/indoor-navigation/mock/navigation-graph.json'
 
 const lobby = roomById.get('lobby')!
 const ct = roomById.get('ct')!
@@ -84,7 +85,11 @@ describe('West Riverside navigation', () => {
     }
     for (const { room } of demoConnections) {
       expect(searchRooms(room.code)).toContain(room)
-      expect(planRoute(lobby, [room], 'auto')?.points.at(-1)).toBe(room)
+      const endpointId = (navigationGraph.locations as Record<string, string>)[room.id]
+      const endpoint = navigationGraph.nodes.find(([id]) => id === endpointId)!
+      expect(planRoute(lobby, [room], 'auto')?.points.at(-1)).toMatchObject({
+        id: endpointId, floor: endpoint[1], x: endpoint[2], z: endpoint[3],
+      })
     }
   })
 
@@ -119,6 +124,7 @@ describe('West Riverside navigation', () => {
     for (const mode of ['elevator', 'stairs'] as const) {
       for (const stop of [1, 2, 3].flatMap(destinationsAt)) {
         const route = planRoute(lobby, [stop], mode)!
+        expect(route, stop.id).not.toBeNull()
         for (let i = 1; i < route.points.length; i++) {
           const a = route.points[i - 1], b = route.points[i]
           if (a.floor !== b.floor) continue
@@ -254,7 +260,7 @@ describe('West Riverside navigation', () => {
     expect(mapLabels(camera, 1, project, name => name.length * 12, [], [], []).some(label => label.selectable)).toBe(false)
   })
 
-  it('restores second-floor model room names as display-only labels without moving navigation points', () => {
+  it('opens a read-only preview for model room labels without inventing a navigation target', () => {
     const room = roomsAt(2).find(room => room.name === '临床检验室')!
     const before = { x: room.x, z: room.z, name: room.name }
     const camera = { width: 420, height: 380, angle: 0, zoom: 2.74, flat: true, full: true }
@@ -263,13 +269,25 @@ describe('West Riverside navigation', () => {
     const label = labels.find(label => label.name === '临床检验室')!
     expect(label).toBeDefined()
     expect(label.selectable).toBe(false)
-    expect(hitRoom(camera, 2, label.x, label.y, labels, [])).toBeUndefined()
+    expect(hitRoom(camera, 2, label.x, label.y, labels, [])).toMatchObject({
+      name: '临床检验室', floor: 2, navigable: false,
+    })
     expect(room).toMatchObject(before)
     for (const [index, a] of labels.entries()) {
       for (const b of labels.slice(index + 1)) {
         expect(Math.abs(a.x - b.x) >= (a.width + b.width) / 2 || Math.abs(a.y - b.y) >= (a.height + b.height) / 2).toBe(true)
       }
     }
+  })
+
+  it('allows previewing the zone labels visible in the initial overview', () => {
+    const camera = { width: 600, height: 500, angle: 0, zoom: 1, flat: true, full: true }
+    const labels = mapLabels(camera, 1, (x, z) => [300 + x * 3, 150 + z * 3], name => name.length * 12, [], [], [])
+    const zone = labels.find(label => label.name === '公共服务区')!
+    expect(zone).toBeDefined()
+    expect(hitRoom(camera, 1, zone.x, zone.y, labels, [])).toMatchObject({
+      name: '公共服务区', floor: 1, navigable: false,
+    })
   })
 
   it('picks catalog IDs by coordinates and never falls back to a static business ID', () => {

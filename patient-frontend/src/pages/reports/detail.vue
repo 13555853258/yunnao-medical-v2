@@ -3,7 +3,7 @@
     <template v-if="examId">
       <view class="hero">
         <text class="title">{{ order?.name || '门诊检查' }}</text>
-        <view class="exam-line"><text class="sub">{{ order && examStatus[order.status] }}</text>
+        <view class="exam-line"><text class="sub">{{ order && examProgress(order) }}</text>
           <button size="mini" class="refresh" :disabled="busy" @tap="refresh">刷新状态</button>
         </view>
       </view>
@@ -27,7 +27,13 @@
           <text v-if="order.billing_status" class="value-text">账单状态　{{ billingStatusLabel(order.billing_status) }}</text>
           <text v-if="order.receipt_no" class="value-text">{{ isHistoricalReceipt ? '历史缴费凭据' : '缴费凭据' }}　{{ order.receipt_no }}</text>
         </view>
-        <template v-if="order.status === 'UNPAID'">
+        <view v-if="order.journey_status === 'COMPLETED' && !['PUBLISHED', 'REVIEWED'].includes(order.status)" class="section">
+          <text class="section-title">检查行程已完成</text>
+          <text class="value-text">检验科已确认本项采样完成，已退出候检队列。此状态不代表检查报告已生成。</text>
+          <text v-if="order.journey_completed_at_ms" class="value-text">采样完成时间　{{ timestamp(order.journey_completed_at_ms) }}</text>
+          <button class="journey-button" @tap="openJourney">查看其余检查安排</button>
+        </view>
+        <template v-else-if="order.status === 'UNPAID'">
           <view class="section">
             <text v-if="isHistoricalReceipt" class="value-text">历史缴费凭据仅可查看，不支持再次支付。</text>
             <text v-else-if="isBillingRefunded" class="value-text">检查费已退款，检查申请已撤销。</text>
@@ -57,10 +63,10 @@
             <navigator class="journey-button billing-link" :url="unifiedBillingUrl">
               <text>{{ billingEntryLabel }}</text>
             </navigator>
-            <text class="sub">{{ isBillingRefunding ? '退款处理中，完成后检查申请将撤销。' : '检查费可在检验科受理前申请退款，退款后检查申请将撤销。' }}</text>
+            <text class="sub">{{ isBillingRefunding ? '退款处理中，完成后检查申请将撤销。' : '退款后检查申请将撤销；已完成采样的检查请联系工作人员。' }}</text>
           </template>
           <text v-else-if="isBillingCancelled" class="value-text">检查费账单已取消。</text>
-          <text v-else class="value-text">{{ isHistoricalReceipt ? '历史缴费记录仅可查看。' : '缴费成功，等待检验科叫号受理。' }}</text>
+          <text v-else class="value-text">{{ isHistoricalReceipt ? '历史缴费记录仅可查看。' : '缴费成功，可进入检查导航查看顺序与候检队列。' }}</text>
         </view>
         <view v-else class="section">
           {{ order.status === 'CANCELLED' ? (isBillingRefunded ? '检查费已退款，检查申请已撤销。' : isBillingRefunding ? '退款处理中，完成后检查申请将撤销。' : '检查申请已撤销，无需缴费。') : order.status === 'PERFORMED' ? '采样已完成，等待检验科发布报告。' : '检验科已受理，报告发布后可在这里查看。' }}
@@ -137,7 +143,7 @@ import { markViewed } from '@/utils/timeline-notices'
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { money } from '@/api/gateway-billing'
-import { examStatus, examJourneyUrl, examDetail, type ExamOrder } from '@/api/gateway-exams'
+import { examProgress, canNavigateExam, examJourneyUrl, examDetail, type ExamOrder } from '@/api/gateway-exams'
 import { billingOrderUrl } from '@/api/patient-visit-guidance'
 import { timestamp, isCurrent, requirePatient } from '@/pages/billing/shared'
 import { formatCareId, getExaminationDetail, parseCareId, type CareExamination } from '@/api/gateway-care'
@@ -228,7 +234,7 @@ const examId = ref('')
 const order = ref<ExamOrder>()
 const busy = ref(false)
 const error = ref('')
-const isPaidExam = computed(() => Boolean(order.value?.exam_id.startsWith('EXAM_') && ['PAID', 'ACCEPTED', 'PERFORMED'].includes(order.value.status)))
+const isPaidExam = computed(() => Boolean(order.value && canNavigateExam(order.value)))
 const isHistoricalReceipt = computed(() => Boolean(order.value?.receipt_no?.startsWith('SIM_')))
 const isBillingRefunded = computed(() => order.value?.billing_status === 'REFUNDED')
 const isBillingRefunding = computed(() => order.value?.billing_status === 'REFUNDING')
@@ -288,7 +294,7 @@ function billingStatusLabel(status?: string | null) {
 }
 
 function openJourney() {
-  uni.navigateTo({ url: examJourneyUrl })
+  uni.navigateTo({ url: examJourneyUrl + '&appointmentId=' + encodeURIComponent(order.value?.appointment_id || '') })
 }
 
 async function request() {

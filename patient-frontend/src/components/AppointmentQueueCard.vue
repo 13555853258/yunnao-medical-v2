@@ -50,13 +50,13 @@
       <navigator
         v-if="queue.location_id"
         class="queue-action"
-        :url="examJourneyUrl(queue.location_id)"
+        :url="examJourneyUrl(queue.location_id, queue.appointment_id)"
         hover-class="queue-action-hover"
       >前往科室</navigator>
       <text v-else class="queue-tip">地点信息暂不可用，请稍后刷新。</text>
     </template>
     <text v-if="error" class="queue-tip warning">刷新失败：{{ error }}，以上为上次查询结果。</text>
-    <text v-if="showWaitingDetail" class="queue-privacy">仅展示您的候诊信息，请以现场叫号为准。</text>
+    <text v-if="showWaitingDetail && !preview" class="queue-privacy">仅展示您的候诊信息，请以现场叫号为准。</text>
   </view>
   <view v-else-if="loading || error" class="queue-card queue-placeholder">
     <text>{{ loading ? '正在更新叫号信息…' : error }}</text>
@@ -71,6 +71,7 @@ import type { AppointmentQueue } from '@/api/patient-visit-guidance'
 const props = defineProps<{
   queue?: Partial<AppointmentQueue> & { queue_status: AppointmentQueue['queue_status']; my_position?: number | null; waiting_count?: number; in_service_count?: number }
   kind?: 'outpatient' | 'exam'
+  preview?: boolean
   loading?: boolean
   error?: string
 }>()
@@ -80,11 +81,12 @@ const isConsulting = computed(() => props.queue?.queue_status === 'IN_PROGRESS')
 const showWaitingDetail = computed(() => !isCompleted.value && !isConsulting.value)
 const showWaitingMetrics = computed(() => showWaitingDetail.value)
 const showQueueNumber = computed(() => showWaitingDetail.value)
-const showLocationNavigation = computed(() => props.kind !== 'exam' && showWaitingDetail.value && props.queue?.queue_status !== 'CALLED')
+const showLocationNavigation = computed(() => props.kind !== 'exam' && showWaitingDetail.value)
 
-const kicker = computed(() => showWaitingDetail.value ? '实时叫号' : '就诊状态')
+const kicker = computed(() => props.preview ? '检查室队列' : showWaitingDetail.value ? '实时叫号' : '就诊状态')
 
 const title = computed(() => {
+  if (props.preview) return '候检队列'
   switch (props.queue?.queue_status) {
     case 'CALLED': return '已叫号'
     case 'WAITING': return props.kind === 'exam' ? '候检中' : '候诊中'
@@ -96,6 +98,7 @@ const title = computed(() => {
 })
 
 const tip = computed(() => {
+  if (props.preview) return '您尚未报到，以下为该检查室当前队列情况；到达报到后加入队列。'
   switch (props.queue?.queue_status) {
     case 'WAITING': return props.kind === 'exam' ? '已登记到达，请在检查区域留意现场叫号。' : '请在候诊区留意叫号，预计时间仅供参考。'
     case 'IN_PROGRESS': return props.kind === 'exam' ? '科室已受理，请按现场工作人员指引完成检查。' : '医生正在接诊，请按现场安排完成本次就诊。'

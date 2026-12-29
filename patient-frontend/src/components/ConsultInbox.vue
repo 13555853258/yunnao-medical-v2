@@ -1,4 +1,5 @@
 <template>
+  <ExamNotices v-if="USE_UNIFIED_GATEWAY && patient && visit?.encounter_id" :patient="patient" :encounter-id="visit.encounter_id" :appointment-id="visit.appointment_id" />
   <TimelineNotices v-if="USE_UNIFIED_GATEWAY && patient" :patient="patient" />
   <view v-if="notices.length" class="consult-inbox">
     <navigator v-for="notice in notices" :key="notice.id" :url="notice.url" class="notice"
@@ -10,11 +11,15 @@
 
 <script setup lang="ts">
 import TimelineNotices from './TimelineNotices.vue'
+import ExamNotices from './ExamNotices.vue'
 import { computed, ref, onUnmounted, watch } from 'vue'
 import { getGatewayRecords } from '@/api/gateway-records'
 import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { trackResponse, unreadConsults, waitingIds } from '@/utils/consult-inbox'
 import { useAuthStore } from '@/stores/auth'
+import type { VisitAppointment } from '@/api/patient-visit-guidance'
+
+defineProps<{ visit?: VisitAppointment }>()
 
 const auth = useAuthStore()
 const patient = computed(() => auth.gatewayProfile?.patient_id)

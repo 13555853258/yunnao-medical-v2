@@ -33,14 +33,14 @@ describe('AppointmentQueueCard 状态展示', () => {
     expect(wrapper.text()).not.toContain('当前号')
   })
 
-  it('门诊已叫号时保留状态和诊室，收起前往入口', () => {
+  it('门诊已叫号时保留状态和诊室导航入口', () => {
     const wrapper = mountCard({ ...baseQueue, queue_status: 'CALLED' })
     expect(wrapper.text()).toContain('实时叫号')
     expect(wrapper.text()).toContain('已叫号')
     expect(wrapper.text()).toContain('呼吸内科诊室')
-    expect(wrapper.text()).not.toContain('前往')
+    expect(wrapper.text()).toContain('前往科室')
     expect(wrapper.text()).toContain('约 4 分钟')
-    expect(wrapper.find('navigator').exists()).toBe(false)
+    expect(wrapper.get('navigator').attributes('url')).toBe('/pages/exam-journey/index?mode=normal&target=DOC_001')
   })
 
   it('接诊中不显示更新中和无效候诊信息', () => {

@@ -48,6 +48,30 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 describe('patient journey experience', () => {
+  it('waits for laboratory completion and displays the next room queue', async () => {
+    const current = { task_id:'EXAM_1',exam_item_id:'CBC',source_system:'outpatient',room_id:'blood',room_name:'采血处',arrived_at_ms:1 }
+    const nextTask = { task_id:'EXAM_2',exam_item_id:'ct',source_system:'outpatient',room_id:'ct',room_name:'CT室',arrived_at_ms:null }
+    const active = { status:'ACTIVE' as const,current_location:'blood',current_location_name:'采血处',locations:[],plan:{plan_id:'P',revision:1,exam_sequence:[current,nextTask]},current_task:current,tasks:[{...current,status:'PENDING' as const},{...nextTask,status:'PENDING' as const}],queue:{location_id:'blood',location_name:'采血处',waiting_count:2,in_service_count:0,my_position:2,entries:[],updated_at_ms:1} }
+    vi.mocked(api.getJourney).mockResolvedValue(active)
+    vi.mocked(api.getExamPath).mockResolvedValue({points:[],steps:[],walking:0})
+    const progressed = {...active,current_task:nextTask,plan:{...active.plan,revision:2,exam_sequence:[nextTask]},tasks:[{...current,status:'COMPLETED'}, {...nextTask,status:'PENDING'}],queue:{location_id:'ct',location_name:'CT室',waiting_count:7,in_service_count:0,my_position:null,entries:[],updated_at_ms:2}}
+    vi.mocked(uni.showModal).mockImplementation(options => { options?.success?.({confirm:true,cancel:false}); return undefined as any })
+    const page = mount(Page); hooks.show?.(); await flushPromises()
+    expect(page.text()).toContain('候检')
+    expect(page.text()).not.toContain('我已做完，确认完成')
+    vi.mocked(api.getJourney).mockResolvedValue(progressed as api.Journey)
+    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    expect(api.getExamPath).toHaveBeenLastCalledWith('blood','ct',undefined)
+    expect(page.text()).not.toContain('我已做完，确认完成')
+    const queue = page.find('.queue-card')
+    expect(queue.text()).toContain('候检队列')
+    expect(queue.text()).toContain('CT室')
+    expect(queue.text()).toContain('7')
+    expect(queue.text()).toContain('您尚未报到')
+    expect(queue.text()).not.toContain('我的候检位置')
+    page.unmount()
+  })
   it('keeps map visible, bounds queue display, requires a location for arrival, and does not report arrival at simulation end', async () => {
     const current = { task_id: 'T1', exam_item_id: 'ITEM_CT', room_id: 'ct', exam_name:'后端新检查',room_name:'后端新检查室',floor:2,arrived_at_ms: null, estimated_wait_s: 300 }
     vi.mocked(api.getJourney).mockResolvedValue({ status: 'ACTIVE', current_location: 'lobby', current_location_name:'大厅', locations:[{id:'lobby',name:'大厅',floor:1,x:0,z:0},{id:'ct',name:'CT室',floor:2,x:1,z:1}], plan: { plan_id: 'P', revision: 1, navigation_cost_version: 'plan-v1', exam_sequence: [current] }, current_task: current, tasks: [{ task_id: 'T1', exam_item_id: 'ITEM_CT', exam_name:'CT检查', status: 'PENDING' }], queue: { location_id: 'ct', location_name:'CT室', waiting_count: 30, in_service_count: 1, my_position: null, entries: Array.from({ length: 30 }, (_, i) => ({ ticket: 'PRIVATE-' + i, status: 'WAITING', is_me: false })), updated_at_ms: Date.now() } })
@@ -175,10 +199,10 @@ describe('patient journey experience', () => {
     expect(page.text()).not.toContain('我已完成这项检查')
     expect(page.text()).not.toContain('重新开始')
     await vi.advanceTimersByTimeAsync(5000);await flushPromises()
-    expect(page.text()).toContain('采样已完成')
+    expect(page.text()).toContain('本次检查采样已完成')
     expect(page.text()).toContain('回诊导航')
     expect(api.getAppointmentQueue).toHaveBeenCalledWith('APPT_1')
-    expect(page.text()).toContain('请按医嘱返回诊室复诊')
+    expect(page.text()).toContain('请按医嘱安排后续就诊')
     page.unmount()
   })
 
@@ -220,7 +244,7 @@ describe('patient journey experience', () => {
     expect(page.find('.exam-call-dialog').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(5000);await flushPromises()
     expect(api.getExamOrder).toHaveBeenCalledWith('EXAM_ACCEPTED')
-    expect(page.text()).toContain('请按医嘱返回诊室复诊')
+    expect(page.text()).toContain('请按医嘱安排后续就诊')
     expect(page.text()).toContain('回诊导航')
     page.unmount()
   })
@@ -229,7 +253,7 @@ describe('patient journey experience', () => {
     vi.mocked(api.getJourney).mockResolvedValue({status:'COMPLETED',can_restart:true,current_location:'lobby',current_location_name:'大厅',return_location_id:'DOC_1',return_location_name:'呼吸内科诊室',locations:[],plan:null,current_task:null,tasks:[],queue:null})
     vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({locations:[{id:'DOC_1',name:'呼吸内科诊室',floor:1,x:1,z:1}],navigation_cost_version:'nav-v1'})
     const page=mount(Page);hooks.show?.();await flushPromises()
-    expect(page.text()).toContain('请按医嘱返回诊室复诊')
+    expect(page.text()).toContain('请按医嘱安排后续就诊')
     expect(page.text()).toContain('回诊导航')
     expect(page.text()).not.toContain('重新开始')
     await page.findAll('button').find(button => button.text() === '回诊导航')!.trigger('tap')
@@ -478,8 +502,9 @@ describe('扫码报到与路线演示分离', () => {
   it('报到成功后保留当前候检队列，并把路线切到下一项', async () => {
     const before = {
       ...state(),
+      navigation_cost_version: 'nav-v3',
       locations: [...state().locations, { id: 'us', name: '超声检查', floor: 2, x: 20, z: 0 }],
-      plan: { plan_id: 'P1', revision: 1, exam_sequence: [
+      plan: { plan_id: 'P1', revision: 1, navigation_cost_version: 'nav-v1', exam_sequence: [
         { task_id: 'T1', exam_item_id: 'CT', room_id: 'ct' },
         { task_id: 'T2', exam_item_id: 'US', room_id: 'us' },
       ] },
@@ -504,10 +529,26 @@ describe('扫码报到与路线演示分离', () => {
     expect(page.text()).not.toContain('前方人数')
     expect(page.text()).not.toContain('预计等待')
     expect(page.findComponent({ name: 'IndoorNavigation' }).props('examTarget')).toBe('us')
+    expect(api.getExamPath).toHaveBeenLastCalledWith('ct', 'us', 'nav-v3')
     page.findComponent({ name: 'IndoorNavigation' }).vm.$emit('restart-simulation')
     await flushPromises()
     expect(page.findComponent({ name: 'IndoorNavigation' }).props('simulationStarted')).toBe(true)
     expect(page.findAll('button').some(item => item.text() === '我已到达，扫码报到')).toBe(false)
+    page.unmount()
+  })
+  it('地图升级后已报到的患者保留候检位置，不再用旧计划请求同地点路线', async () => {
+    const arrived = { ...state(true), current_location: 'ct', navigation_cost_version: 'nav-v3',
+      plan: { ...state(true).plan, navigation_cost_version: 'nav-v1' } }
+    vi.mocked(api.getJourney).mockResolvedValue(arrived)
+    vi.mocked(api.getExamPath).mockRejectedValue(new Error('导航成本版本已变更'))
+    const page = await open()
+    await vi.advanceTimersByTimeAsync(5000); await flushPromises()
+    expect(api.getExamPath).not.toHaveBeenCalled()
+    expect(api.replanJourney).not.toHaveBeenCalled()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    expect(page.text()).toContain('第 4 位')
+    expect(page.text()).not.toContain('地图路线暂不可用')
+    expect(page.findComponent({ name: 'IndoorNavigation' }).props('examRoute').points).toEqual([arrived.locations[1]])
     page.unmount()
   })
   it.each(['devtools', 'windows'])('电脑端打开图片选择器后按当前地点模拟扫码报到 (%s)', async platform => {

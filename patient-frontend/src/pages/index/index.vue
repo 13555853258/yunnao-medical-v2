@@ -19,8 +19,8 @@
           </button>
         </view>
         <template v-else>
-        <PatientVisitGuidance v-if="consultInboxVisible && USE_UNIFIED_GATEWAY" />
-        <ConsultInbox v-if="consultInboxVisible" />
+        <PatientVisitGuidance v-if="consultInboxVisible && USE_UNIFIED_GATEWAY" @visit-change="currentVisit = $event" />
+        <ConsultInbox v-if="consultInboxVisible" :visit="currentVisit" />
         <view class="core-services">
           <view class="section-heading"><view class="html-h2">核心服务</view></view>
           <view class="core-grid">
@@ -245,12 +245,14 @@ import { ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import ConsultInbox from '@/components/ConsultInbox.vue'
 import PatientVisitGuidance from '@/components/PatientVisitGuidance.vue'
+import type { VisitAppointment } from '@/api/patient-visit-guidance'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { useTeammatePatientUi } from './teammate-patient-ui'
 
 const consultInboxVisible = ref(false)
+const currentVisit = ref<VisitAppointment>()
 onShow(() => { consultInboxVisible.value = true })
-onHide(() => { consultInboxVisible.value = false })
+onHide(() => { consultInboxVisible.value = false; currentVisit.value = undefined })
 
 const systemInfo = uni.getSystemInfoSync() as {
   statusBarHeight?: number

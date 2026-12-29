@@ -80,7 +80,7 @@ describe('挂号详情叫号', () => {
     expect(wrapper.text()).toContain('A021')
     expect(wrapper.text()).toContain('A020')
     expect(wrapper.text()).toContain('约 4 分钟')
-    expect(wrapper.find('navigator[url="/pages/exam-journey/index?mode=normal&target=DOC_001"]').exists()).toBe(false)
+    expect(wrapper.find('navigator[url="/pages/exam-journey/index?mode=normal&target=DOC_001&appointmentId=APPT_DETAIL_1"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('可以就诊')
 
     await vi.advanceTimersByTimeAsync(10000)

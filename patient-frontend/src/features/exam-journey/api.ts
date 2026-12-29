@@ -46,6 +46,12 @@ export interface Journey {
   tasks: { task_id: string; exam_item_id?: string; exam_name?:string; status?: string; source_system?: string | null; is_formal?: boolean | null; is_demo?: boolean | null }[]
   queue: JourneyQueue | null
 }
+let journeyAppointmentId = ''
+let journeyPatientToken = ''
+export function setJourneyAppointmentId(appointmentId: string) {
+  journeyAppointmentId = appointmentId
+  journeyPatientToken = String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
+}
 export interface ExamOrderDetail {
   status: string
   called_at_ms: number | null
@@ -109,7 +115,9 @@ export function examRequest<T>(path: string, method: 'GET' | 'POST' = 'GET', dat
   })
 }
 const prefix = '/v1/ai-triage'
-export const getJourney = () => examRequest<Journey>(prefix + '/journey/view')
+export const getJourney = () => examRequest<Journey>(prefix + '/journey/view', 'GET', {
+  appointment_id: journeyPatientToken === String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '') ? journeyAppointmentId : '',
+})
 export const getExamOrder = (examId: string) =>
   examRequest<ExamOrderDetail>(prefix + '/exam-orders/' + encodeURIComponent(examId))
 export const getAppointmentQueue = (appointmentId: string) =>

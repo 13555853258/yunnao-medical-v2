@@ -22,7 +22,7 @@
             <text class="report-meta">{{ row.department }}　{{ row.doctor_name }}</text>
             <text class="report-meta">{{ timestamp(row.created_at_ms) }}　{{ money(row.price_cents) }}</text>
           </view>
-          <text class="status" :class="{pending: row.status === 'UNPAID', done: row.published_at_ms}">{{ examStatus[row.status] }}</text>
+          <text class="status" :class="{pending: row.status === 'UNPAID', done: row.published_at_ms}">{{ examProgress(row) }}</text>
           <image class="detail-arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
         </view>
         <view v-if="row.summary" class="result-summary"><text>{{ row.summary }}</text></view>
@@ -79,7 +79,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { isCurrent, requirePatient, timestamp } from '@/pages/billing/shared'
 import { money } from '@/api/gateway-billing'
-import { examStatus, examUrl, listExamOrders, type ExamOrder } from '@/api/gateway-exams'
+import { examProgress, examUrl, listExamOrders, type ExamOrder } from '@/api/gateway-exams'
 import { billingOrderUrl } from '@/api/patient-visit-guidance'
 import { getPatientExaminations, type CareExamination } from '@/api/gateway-care'
 import { showError } from '@/utils/request'

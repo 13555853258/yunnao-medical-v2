@@ -2,7 +2,7 @@ import { requestGateway } from '@/utils/request'
 
 export const examStatus = {
   UNPAID: '待缴费',
-  PAID: '待受理',
+  PAID: '已缴费待检查',
   ACCEPTED: '检验中',
   PERFORMED: '已采样待出报告',
   PUBLISHED: '报告已发布',
@@ -11,6 +11,9 @@ export const examStatus = {
 }
 export interface ExamOrder {
   exam_id: string
+  patient_id?: string
+  journey_status?: 'PENDING' | 'WAITING' | 'COMPLETED' | 'CANCELLED' | null
+  journey_completed_at_ms?: number | null
   encounter_id: string
   appointment_id: string
   name: string
@@ -51,3 +54,17 @@ export function payExamOrder(id: string) {
 export const examUrl = (id: string) => '/pages/reports/detail?examId=' + encodeURIComponent(id)
 export const examListUrl = (id: string) => '/pages/reports/list?encounterId=' + encodeURIComponent(id)
 export const examJourneyUrl = '/pages/exam-journey/index?mode=exam'
+
+export function examProgress(order: Pick<ExamOrder, 'status' | 'journey_status' | 'billing_status'>) {
+  if (order.status === 'CANCELLED' || ['REFUNDED', 'CANCELLED'].includes(order.billing_status || '')) return '已取消'
+  if (['PUBLISHED', 'REVIEWED'].includes(order.status)) return examStatus[order.status]
+  if (order.journey_status === 'COMPLETED') return '采样已完成'
+  if (order.journey_status === 'CANCELLED') return '已取消'
+  if (order.journey_status === 'WAITING') return '已报到候检'
+  return examStatus[order.status]
+}
+export function canNavigateExam(order: Pick<ExamOrder, 'status' | 'journey_status' | 'billing_status'>) {
+  return ['PAID', 'ACCEPTED', 'PERFORMED'].includes(order.status)
+    && !['COMPLETED', 'CANCELLED'].includes(order.journey_status || '')
+    && !['REFUNDING', 'REFUNDED', 'CANCELLED'].includes(order.billing_status || '')
+}

@@ -52,7 +52,7 @@ describe('患者就诊引导接口', () => {
     await getVisitOutpatientRecord('ENC_1')
     await listPendingVisitFollowUps()
     await listVisitFollowUpPlans()
-    await getVisitJourney()
+    await getVisitJourney('APPT_1')
     await getExamOrder('EXAM&1')
 
     expect(gateway).toHaveBeenNthCalledWith(1, { url: '/v1/ai-triage/appointments', data: { limit: 10, offset: 20 } })
@@ -62,7 +62,7 @@ describe('患者就诊引导接口', () => {
     expect(gateway).toHaveBeenNthCalledWith(5, { url: '/v1/ai-triage/outpatient-records/ENC_1' })
     expect(gateway).toHaveBeenNthCalledWith(6, { url: '/v1/ai-triage/follow-ups/pending', data: { limit: 30 } })
     expect(gateway).toHaveBeenNthCalledWith(7, { url: '/v1/ai-triage/follow-ups/plans', data: { limit: 20 } })
-    expect(gateway).toHaveBeenNthCalledWith(8, { url: '/v1/ai-triage/journey/view' })
+    expect(gateway).toHaveBeenNthCalledWith(8, { url: '/v1/ai-triage/journey/view', data: { appointment_id: 'APPT_1' } })
     expect(gateway).toHaveBeenNthCalledWith(9, { url: '/v1/ai-triage/exam-orders/EXAM%261' })
   })
 

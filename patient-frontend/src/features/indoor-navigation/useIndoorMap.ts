@@ -1,4 +1,4 @@
-import { getCurrentInstance, nextTick, ref, type Ref } from 'vue'
+import { getCurrentInstance, nextTick, ref, watch, type Ref } from 'vue'
 import { clampZoom, createMapGesture, maxMapZoom } from './map-gesture'
 import { cameraBounds, drawFloor, hitRoom, planPan } from './map-view'
 import type { Camera } from './map-view'
@@ -28,11 +28,10 @@ interface IndoorMapOptions {
   catalog: Ref<Room[]>
   picker: Ref<Picker | undefined>
   pause: () => void
-  setPlaces: (kind: Picker, places: Room[]) => void
 }
 
 export function useIndoorMap(options: IndoorMapOptions) {
-  const { props, route, floor, start, stops, selected, frame, catalog, picker, pause, setPlaces } = options
+  const { props, route, floor, start, stops, selected, frame, catalog, picker, pause } = options
   const defaultAngle = 0.21
   const expanded = ref(false)
   const landscape = ref(false)
@@ -54,6 +53,7 @@ export function useIndoorMap(options: IndoorMapOptions) {
   }
 
   function changeZoom(delta: number) {
+    stopFocus()
     pause()
     if (delta > 0 && selected.value && zoom.value < maxMapZoom) {
       const [left, back, right, front] = cameraBounds(getCamera(), floor.value)
@@ -69,6 +69,7 @@ export function useIndoorMap(options: IndoorMapOptions) {
   }
 
   function resetView() {
+    stopFocus()
     gesture.cancel()
     panX.value = 0
     panY.value = 0
@@ -88,6 +89,41 @@ export function useIndoorMap(options: IndoorMapOptions) {
   let height = 0
   let active = true
   const gesture = createMapGesture()
+  let focusTimer: ReturnType<typeof setTimeout> | undefined
+
+  function stopFocus() {
+    clearTimeout(focusTimer)
+    focusTimer = undefined
+  }
+
+  function focusRoom(room: Room) {
+    if (room.floor !== floor.value || !width || !height) return
+    const [left, back, right, front] = cameraBounds(getCamera(), floor.value)
+    const from = { x: panX.value, y: panY.value, zoom: zoom.value }
+    const to = { x: room.x - (left + right) / 2, y: room.z - (back + front) / 2,
+      zoom: Math.max(zoom.value, full.value ? 3 : 1.6) }
+    let duration = 300
+    // #ifdef H5
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) duration = 0
+    // #endif
+    const began = Date.now()
+    function step() {
+      const progress = duration ? Math.min(1, (Date.now() - began) / duration) : 1
+      const eased = 1 - (1 - progress) ** 3
+      panX.value = from.x + (to.x - from.x) * eased
+      panY.value = from.y + (to.y - from.y) * eased
+      zoom.value = from.zoom + (to.zoom - from.zoom) * eased
+      if (progress < 1) focusTimer = setTimeout(step, 16)
+      else focusTimer = undefined
+    }
+    step()
+  }
+
+  watch(selected, room => {
+    stopFocus()
+    if (room) focusRoom(room)
+  }, { flush: 'post' })
+  watch([floor, flat, full, () => props.embedded], stopFocus, { flush: 'sync' })
 
   function getCamera(): Camera {
     return { width, height, angle: angle.value, zoom: zoom.value, flat: flat.value, full: full.value, panX: panX.value, panY: panY.value, tilt: tilt.value, focus: frame.value?.position }
@@ -103,6 +139,7 @@ export function useIndoorMap(options: IndoorMapOptions) {
   }
 
   function releaseMap() {
+    stopFocus()
     measuredGeneration++
     webglView?.dispose()
     webglView = undefined
@@ -201,6 +238,7 @@ export function useIndoorMap(options: IndoorMapOptions) {
   }
 
   function beginDrag(event: MapEvent) {
+    stopFocus()
     gesture.start(event.touches)
   }
 
@@ -228,11 +266,10 @@ export function useIndoorMap(options: IndoorMapOptions) {
   }
 
   function selectRoom(room: Room | undefined) {
-    if (props.embedded) return
-    room = catalog.value.find(item => item.id === room?.id)
+    room = catalog.value.find(item => item.id === room?.id) ?? (room?.navigable === false ? room : undefined)
     pause()
-    if (picker.value && room && room.navigable !== false) setPlaces(picker.value, [room])
-    else selected.value = room
+    picker.value = undefined
+    selected.value = room
   }
 
   function endMapTouch(event: MapEvent) {
@@ -303,7 +340,6 @@ export function useIndoorMap(options: IndoorMapOptions) {
   // #endif
 
   function tapMap(event: MapEvent) {
-    if (props.embedded) return
     // #ifdef H5
     if (Date.now() - lastTouchTime < 500) return
     const rect = document.getElementById('indoor-map-surface')?.getBoundingClientRect()

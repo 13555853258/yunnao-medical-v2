@@ -99,6 +99,7 @@ import ExamCallDialog from '@/components/ExamCallDialog.vue'
 import { payExamOrder } from '@/api/gateway-exams'
 import { money } from '@/api/gateway-billing'
 import { appointmentDetailUrl, examJourneyUrl, listEncounterExams } from '@/api/patient-visit-guidance'
+import type { VisitAppointment } from '@/api/patient-visit-guidance'
 import { useVisitGuidance } from '@/features/visit-guidance/useVisitGuidance'
 import { useHomeCheckIn } from '@/features/visit-guidance/useHomeCheckIn'
 import { replanJourney } from '@/features/exam-journey/api'
@@ -124,6 +125,8 @@ const {
 } = useVisitGuidance()
 const outpatientDialogOpen = ref(false)
 const { checkingIn, checkInAndNavigate } = useHomeCheckIn(appointment)
+const emit = defineEmits<{ (event: 'visit-change', visit: VisitAppointment | undefined): void }>()
+watch(appointment, visit => emit('visit-change', visit), { immediate: true })
 
 const payingExams = ref(false)
 const promptOpen = ref(false)
@@ -233,7 +236,7 @@ watch(unpaidBatchKey, async batchKey => {
     if (goToNavigation
       && patientToken === String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
       && appointment.value?.encounter_id === currentAppointment.encounter_id) {
-      uni.navigateTo({ url: examJourneyUrl() })
+      uni.navigateTo({ url: examJourneyUrl(null, currentAppointment.appointment_id) })
     }
   } finally {
     promptOpen.value = false

@@ -113,13 +113,26 @@
               @tap="playPause" :class="{ 'is-disabled': !running && !flat && modelState !== 'ready' }">{{ running ? '暂停' : progress >= 1 ? '重新模拟' : progress ? '继续' : '模拟导航' }}</button>
           </template>
         </view>
-        <view v-if="selected && !embedded" class="map-selection">
-          <button class="nav-control close-selection" aria-label="关闭" @tap="selected = undefined"><image class="icon-close" src="/static/icons/nav/close.svg" mode="aspectFit" /></button><text class="selection-name">{{ placeName(selected) }}</text>
-          <text v-if="selected.navigable === false" class="selection-zone">{{ zones[selected.zone].name }}，仅显示位置</text>
-          <template v-else>
+        <view v-if="selected" class="map-selection" aria-label="地点信息">
+          <view class="selection-heading">
+            <text class="selection-name">{{ selected.name }}</text>
+            <text class="selection-floor">{{ selected.floor }}楼</text>
+            <button class="nav-control close-selection" aria-label="关闭地点信息" @tap="selected = undefined"><image class="icon-close" src="/static/icons/nav/close.svg" mode="aspectFit" /></button>
+          </view>
+          <text class="selection-description">{{ selectedDescription }}</text>
+          <text v-if="knowledgeLoading" class="selection-zone">正在加载服务信息…</text>
+          <view v-for="article in selectedKnowledge" :key="article.id" class="selection-knowledge">
+            <text class="selection-knowledge-label">{{ article.category === 'SERVICE_HOURS' ? '服务时间' : '地点指引' }}</text>
+            <text class="selection-description">{{ article.answer }}</text>
+            <text class="selection-zone">{{ article.demo ? '演示资料 · ' : '' }}来源：{{ article.source_title }}{{ article.campus ? '（' + article.campus + '）' : '' }}</text>
+          </view>
+          <text v-if="knowledgeUnavailable" class="selection-zone">服务信息暂不可用，请以现场公示为准。</text>
+          <text v-if="embedded" class="selection-zone">检查目的地由检查安排确定。</text>
+          <text v-else-if="selected.navigable === false" class="selection-zone">{{ zones[selected.zone].name }}，仅显示位置</text>
+          <view v-else class="selection-actions">
             <button class="nav-control chip" @tap="useSelected('start')">设为起点</button>
-            <button class="nav-control chip active" @tap="useSelected('end')">设为目的地</button>
-          </template>
+            <button class="nav-control selection-destination" @tap="useSelected('end')">设为目的地</button>
+          </view>
         </view>
       </view>
 
@@ -176,6 +189,7 @@ import { getNavigationLocations, getNavigationPath } from './api'
 import type { NavigationDirectory, NavigationLocation } from './api'
 import type { Route, TravelMode } from '@/features/indoor-navigation/types'
 import { useIndoorMap } from './useIndoorMap'
+import { usePlaceKnowledge } from './usePlaceKnowledge'
 
 const sourceExpanded = ref(false)
 const props = defineProps<{ embedded?: boolean; examRoute?: Route; examPosition?: Position; examProgress?: number; simulationStarted?: boolean; overlayOpen?: boolean; simulationDisabled?: boolean; examStart?: string; examTarget?: string; examStartName?: string; examTargetName?: string; examLocations?: {id:string;name:string;floor:number;x:number;z:number}[] }>()
@@ -206,6 +220,7 @@ function updateExamMarkers() {
 }
 watch(() => [props.examRoute, props.examStart, props.examTarget, props.examStartName, props.examTargetName], updateExamMarkers, { immediate:true })
 const selected = ref<Room>()
+const { selectedDescription, selectedKnowledge, knowledgeLoading, knowledgeUnavailable } = usePlaceKnowledge(selected)
 const planning = ref(props.embedded === true)
 const notice = ref('')
 
@@ -393,7 +408,11 @@ function chooseLocation(id: string) {
 }
 
 function useSelected(kind: Picker) {
-  if (selected.value && selected.value.navigable !== false) setPlaces(kind, [selected.value])
+  if (props.embedded || !selected.value || selected.value.navigable === false) return
+  const room = selected.value
+  setPlaces(kind, [room])
+  notice.value = kind === 'start' ? '当前位置已设置，请核对目的地后规划路线。'
+    : start.value ? '目的地已设置，请点击规划路线。' : '目的地已设置，请先确认您当前的位置。'
 }
 
 function showFloor(id: number) {
@@ -423,7 +442,7 @@ const {
   switchToPlan, mountMap, beginDrag, dragMap, cancelDrag, endMapTouch, tapMap,
   fitScreen, releaseMap, deactivate, revealRouteMap,
 } = useIndoorMap({
-  props, route, floor, start, stops, selected, frame, catalog, picker, pause, setPlaces,
+  props, route, floor, start, stops, selected, frame, catalog, picker, pause,
 })
 
 watch(() => props.examRoute, () => { if (props.embedded) { rewind(); followPatient() } })
