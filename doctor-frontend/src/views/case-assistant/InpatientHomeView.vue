@@ -141,8 +141,8 @@
             <el-button :loading="encountersLoading" @click="loadEncounters">刷新</el-button>
             <span class="ca-meta">最多展示最近 100 条住院记录。</span>
           </div>
-          <div v-if="encounterError" class="ca-error" role="alert">
-            {{ encounterError }}
+          <div v-if="encountersError" class="ca-error" role="alert">
+            {{ encountersError }}
             <el-button size="small" text type="primary" @click="loadEncounters">重试</el-button>
           </div>
           <el-table v-loading="encountersLoading" :data="inHospitalRows" empty-text="当前没有在院患者">
@@ -192,8 +192,8 @@
             <el-button :loading="encountersLoading" @click="loadEncounters">刷新</el-button>
             <span class="ca-meta">已出院、归档及终末离院记录均在此查看。</span>
           </div>
-          <div v-if="encounterError" class="ca-error" role="alert">
-            {{ encounterError }}
+          <div v-if="encountersError" class="ca-error" role="alert">
+            {{ encountersError }}
             <el-button size="small" text type="primary" @click="loadEncounters">重试</el-button>
           </div>
           <el-table v-loading="encountersLoading" :data="closedRows" empty-text="暂无已出院患者">
