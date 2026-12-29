@@ -238,3 +238,28 @@ it('keeps the AI session unchanged on cancel and sends only reviewed patient tex
     vi.stubGlobal('uni', originalUni)
   }
 })
+
+it('restores a custom exam from the archived advice when the live session has expired', async () => {
+  pageQuery.sessionId = waiting.session_id
+  request.mockResolvedValueOnce({
+    ...waiting, consult_mode: 'HUMAN', final_state: 'S_WAIT_EXAM',
+    messages: [{ turn_no: 1, role: 'assistant', content: '初步判断\n血常规、院外项目\n提示' }],
+    exam_advice: { preliminary_judgment: '初步判断', suggested_exams: ['血常规', '院外项目'], advice: '提示' },
+  }).mockRejectedValueOnce(Object.assign(Error('会话不存在'), { code: 40401 }))
+    .mockResolvedValueOnce(waiting)
+  const page = render()
+  await flushPromises()
+  expect(page.get('.messages').text().match(/院外项目/g)).toHaveLength(1)
+  await page.get('.exam input').trigger('focus')
+  const option = page.findAll('.exam [role="option"]').find(item => item.text() === '院外项目')
+  expect(option).toBeDefined()
+  await option!.trigger('tap')
+  await page.get('.report').setValue('报告内容')
+  await page.get('.exam .primary').trigger('tap')
+  await flushPromises()
+  expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
+    url: '/v1/consult/sessions/SES_1/exam-results',
+    data: { exam_results: [expect.objectContaining({ exam_name: '院外项目', summary: '报告内容' })] },
+  }))
+  page.unmount()
+})

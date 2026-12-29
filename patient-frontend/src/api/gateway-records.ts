@@ -18,6 +18,12 @@ const sessionStateLabels = {
 type SessionState = keyof typeof sessionStateLabels
 type ConsultMode = 'AI' | 'HUMAN'
 
+export interface ExamAdvice {
+  preliminary_judgment: string
+  suggested_exams: string[]
+  advice: string
+}
+
 export interface ConsultStep {
   session_id: string
   consult_mode?: ConsultMode
@@ -25,6 +31,7 @@ export interface ConsultStep {
   doctor_name: string
   reply_text: string
   prescription?: OnlinePrescription
+  exam_advice?: ExamAdvice
 }
 
 export interface GatewayRecordSummary {
@@ -49,13 +56,10 @@ export interface GatewayRecordDetail {
     media_ids: string[] | null
   }[] | null
   diagnosis?: string
+  order_status?: string
   prescription?: OnlinePrescription | null
   advice?: string
-  exam_advice?: {
-    preliminary_judgment: string
-    suggested_exams: string[]
-    advice: string
-  }
+  exam_advice?: ExamAdvice
 }
 
 export function gatewayRecordStateLabel(state: SessionState) {

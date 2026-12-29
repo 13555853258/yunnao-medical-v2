@@ -104,7 +104,8 @@
     <scroll-view class="messages" scroll-y :scroll-into-view="'turn-' + (history.length - 1)">
       <view v-for="(line, index) in history" :id="'turn-' + index" :key="index" class="turn" :class="{ mine: line.from !== '接诊' }">
         <text class="speaker">{{ line.from === '接诊' ? doctorLabel : line.from }}</text>
-        <text v-if="line.text" selectable class="bubble">{{ line.text }}</text>
+        <ConsultStructuredCard v-if="line.card" :prescription="line.card.prescription" :exam-advice="line.card.examAdvice" />
+        <text v-else-if="line.text" selectable class="bubble">{{ line.text }}</text>
         <ConsultImages v-if="line.images?.length" :ids="line.images" />
       </view>
     </scroll-view>
@@ -119,10 +120,10 @@
       </view>
       <view v-else-if="session.fsm_state === 'S_WAIT_EXAM'" class="exam">
         <text class="section-title">提交检查结果</text>
-        <text class="sub">可只上传报告图片，或填写检查名称和报告结果。</text>
-        <label class="exam-row"><text>检查名称</text>
-          <input v-model="examName" :disabled="busy" placeholder="填写检查项目" placeholder-class="placeholder" />
-        </label>
+        <text class="sub">可只上传报告图片，或选择、填写检查名称和报告结果。</text>
+        <view class="exam-row"><text>检查名称</text>
+          <ExamNameCombobox v-model="examName" :suggestions="examSuggestions" :disabled="busy" />
+        </view>
         <picker mode="date" :value="examDate" :end="hospitalDate()" :disabled="busy" @change="examDate = $event.detail.value">
           <view class="exam-row"><text>报告日期</text><text>{{ examDate }}</text><image class="arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
         </picker>
@@ -145,11 +146,14 @@ import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { listGatewayDoctors } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
-import { type ConsultStep, gatewayRecordStateLabel, getGatewayRecordDetail, patientTranscript, canResumeConsult } from '@/api/gateway-records'
+import { type ConsultStep, gatewayRecordStateLabel, getGatewayRecordDetail, canResumeConsult } from '@/api/gateway-records'
 import { uploadGatewayImage } from '@/api/gateway-images'
 import ConsultImages from '@/components/ConsultImages.vue'
 import ConsultHandoff from '@/components/ConsultHandoff.vue'
+import ConsultStructuredCard from '@/components/ConsultStructuredCard.vue'
+import ExamNameCombobox from '@/components/ExamNameCombobox.vue'
 import { consultOrigin, rememberOrigin } from '@/utils/consult-links'
+import { buildConsultHistory, syncStepCard, type ConsultTurn } from '@/utils/consult-message-cards'
 import { trackResponse } from '@/utils/consult-inbox'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import { hospitalDate, newBookingRequestId } from '@/api/gateway-triage'
@@ -157,12 +161,6 @@ import { orderDetailUrl } from '@/api/gateway-billing'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import { requestGateway } from '@/utils/request'
 import { useAuthStore } from '@/stores/auth'
-
-interface Turn {
-  from: string
-  text: string
-  images?: string[] | null
-}
 
 const auth = useAuthStore()
 const doctors = ref<DirectoryDoctor[]>([])
@@ -172,7 +170,7 @@ const message = ref('')
 const session = ref<ConsultStep>()
 const busy = ref(false)
 const error = ref('')
-const history = ref<Turn[]>([])
+const history = ref<ConsultTurn[]>([])
 const ai = ref(false)
 const handoff = ref(false)
 const previousAI = ref('')
@@ -204,6 +202,7 @@ const doctor = computed(() => doctors.value.find(item => item.id === selectedId.
 const showDoctors = ref(false)
 const canReply = computed(() => session.value?.fsm_state === 'S1_CONSULTING')
 const examName = ref('')
+const examSuggestions = computed(() => session.value?.exam_advice?.suggested_exams || [])
 const examDate = ref(hospitalDate())
 const summary = ref('')
 const validExam = computed(() => !!(examName.value.trim() && summary.value.trim()) ||
@@ -219,6 +218,16 @@ onShow(() => {
     return
   }
   if (!handoff.value && session.value && canResumeConsult(session.value.fsm_state)) void refresh()
+  const rx = session.value?.prescription
+  const id = session.value?.session_id
+  if (id && rx?.pay_order_no) {
+    void getGatewayRecordDetail(id).then(detail => {
+      if (!sameAccount() || session.value?.session_id !== id || detail.session_id !== id || !detail.order_status) return
+      history.value = syncStepCard(history.value, {
+        prescription: { ...rx, pay_status: detail.order_status }, reply_text: '',
+      })
+    }).catch(() => { /* Keep the last known status while offline. */ })
+  }
   timer = setInterval(() => {
     if (!sameAccount()) { stopPolling(); clearPrivate(); return }
     if (session.value?.fsm_state === 'S_WAIT_DOCTOR' && !busy.value) void refresh()
@@ -276,7 +285,7 @@ function chooseDoctor(id?: DirectoryDoctor['id']) {
   showDoctors.value = false
 }
 
-function applyStep(step: ConsultStep) {
+function applyStep(step: ConsultStep, archived = false) {
   ensureAccount()
   if (session.value && session.value.session_id !== step.session_id) throw Error('问诊编号不匹配')
   if (step.consult_mode) ai.value = step.consult_mode === 'AI'
@@ -285,10 +294,13 @@ function applyStep(step: ConsultStep) {
   const changed = session.value?.fsm_state !== step.fsm_state || session.value?.reply_text !== step.reply_text
   session.value = step
   if (changed && waiting) uni.showToast({ title: '医生已回复', icon: 'none' })
-  if (changed && step.reply_text && step.fsm_state !== 'S_WAIT_DOCTOR') {
+  if (archived) return
+  const structured = !!(step.prescription || step.exam_advice)
+  if (changed && step.reply_text && step.fsm_state !== 'S_WAIT_DOCTOR' && !structured) {
     const last = history.value[history.value.length - 1]
     if (last?.from !== '接诊' || last.text !== step.reply_text) history.value.push({ from: '接诊', text: step.reply_text })
   }
+  history.value = syncStepCard(history.value, step)
 }
 
 async function run(task: () => Promise<void>) {
@@ -371,10 +383,15 @@ async function resume() {
     const step: ConsultStep = {
       session_id: id, doctor_name: detail.doctor_name, consult_mode: detail.consult_mode,
       fsm_state: detail.final_state, reply_text: '', prescription: detail.prescription || undefined,
+      exam_advice: detail.final_state === 'S_WAIT_EXAM' ? detail.exam_advice : undefined,
     }
+    let archived = true
     if (canResumeConsult(detail.final_state)) {
       try {
-        Object.assign(step, await live(id))
+        const current = await live(id)
+        Object.assign(step, current)
+        if (current.fsm_state !== 'S_WAIT_EXAM') step.exam_advice = undefined
+        archived = false
       } catch (e) {
         if ((e as { code?: number }).code !== 40401) throw e
         // Only exam uploads have a durable recovery snapshot on the server.
@@ -382,11 +399,8 @@ async function resume() {
       }
     }
     ensureAccount()
-    history.value = patientTranscript(detail).map(m => ({
-      from: m.role === 'assistant' ? '接诊' : m.role === 'exam_upload' ? '检查结果' : '我',
-      text: m.content, images: m.media_ids,
-    }))
-    applyStep(step)
+    history.value = buildConsultHistory(detail)
+    applyStep(step, archived)
   })
 }
 
