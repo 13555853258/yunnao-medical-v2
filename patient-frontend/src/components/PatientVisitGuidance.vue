@@ -33,7 +33,8 @@
       :loading="queueLoading"
       :error="queueError"
     />
-    <OutpatientQueueDialog :appointment-id="appointment.appointment_id" :queue="queue" />
+    <OutpatientQueueDialog :appointment-id="appointment.appointment_id" :queue="queue" @visibility-change="outpatientDialogOpen = $event" />
+    <ExamCallDialog :calls="examCalls" :blocked="outpatientDialogOpen" />
 
     <view v-if="visibleActions.length" class="guide-actions">
       <navigator
@@ -94,6 +95,7 @@
 import { computed, ref, watch } from 'vue'
 import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
 import OutpatientQueueDialog from '@/components/OutpatientQueueDialog.vue'
+import ExamCallDialog from '@/components/ExamCallDialog.vue'
 import { payExamOrder } from '@/api/gateway-exams'
 import { money } from '@/api/gateway-billing'
 import { appointmentDetailUrl, examJourneyUrl, listEncounterExams } from '@/api/patient-visit-guidance'
@@ -109,6 +111,7 @@ const {
   exams,
   actions,
   visibleActions,
+  examCalls,
   periodLabel,
   visitTitle,
   statusLabel,
@@ -119,6 +122,7 @@ const {
   error,
   refreshAll,
 } = useVisitGuidance()
+const outpatientDialogOpen = ref(false)
 const { checkingIn, checkInAndNavigate } = useHomeCheckIn(appointment)
 
 const payingExams = ref(false)

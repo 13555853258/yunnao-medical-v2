@@ -8,7 +8,6 @@ import {
   listPendingVisitFollowUps,
   listSessionBillingOrders,
   listVisitFollowUpPlans,
-  shouldNotifyExamOrderCall,
 } from '@/api/patient-visit-guidance'
 import type {
   AppointmentQueue,
@@ -26,6 +25,7 @@ import {
   beijingDate,
   buildGuidanceActions,
   chooseVisit,
+  examRoom,
 } from '@/features/visit-guidance/visit-guidance-actions'
 import {
   periodLabelOf,
@@ -246,13 +246,6 @@ export function useVisitGuidance() {
     return Boolean(detail?.performed_at_ms != null || ['PERFORMED', 'PUBLISHED', 'REVIEWED'].includes(detail?.status || ''))
   }
 
-  function notifyExamCalls(items: VisitExam[]) {
-    for (const exam of items) {
-      if (!shouldNotifyExamOrderCall(exam.exam_id, exam)) continue
-      uni.showToast?.({ title: '检验科已叫号，请前往检查室', icon: 'none', duration: 5000 })
-    }
-  }
-
   async function refreshJourney(requestToken: string, requestRevision: number) {
     try {
       const nextJourney = await getVisitJourney()
@@ -277,7 +270,6 @@ export function useVisitGuidance() {
     const previous = new Map(exams.value.map(exam => [exam.exam_id, exam]))
     const advanced = items.some(exam => !examOrderPerformed(previous.get(exam.exam_id)) && examOrderPerformed(exam))
     exams.value = items
-    notifyExamCalls(items)
     return advanced
   }
 
@@ -341,7 +333,6 @@ export function useVisitGuidance() {
     }
     if (!isCurrent(requestToken, requestRevision)) return
     exams.value = nextExams
-    notifyExamCalls(nextExams)
 
     let nextOrders: VisitBillingOrder[] = []
     try {
@@ -455,6 +446,15 @@ export function useVisitGuidance() {
     record: record.value,
   }))
   const visibleActions = computed(() => actions.value.slice(0, 5))
+  const examCalls = computed(() => exams.value.flatMap(exam => {
+    if (exam.status !== 'PAID' || exam.called_at_ms == null || exam.performed_at_ms != null) return []
+    return [{
+      examId: exam.exam_id,
+      calledAt: exam.called_at_ms,
+      name: exam.name || '检查项目',
+      location: examRoom(exam.exam_id, journey.value).name,
+    }]
+  }))
   const periodLabel = computed(() => periodLabelOf(appointment.value))
   const visitTitle = computed(() => visitTitleOf(appointment.value, queue.value, today.value))
   const statusLabel = computed(() => statusLabelOf(appointment.value, queue.value, today.value))
@@ -475,6 +475,7 @@ export function useVisitGuidance() {
     exams,
     actions,
     visibleActions,
+    examCalls,
     periodLabel,
     visitTitle,
     statusLabel,

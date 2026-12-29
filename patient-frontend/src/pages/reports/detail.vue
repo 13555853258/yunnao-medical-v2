@@ -65,11 +65,11 @@
         <view v-else class="section">
           {{ order.status === 'CANCELLED' ? (isBillingRefunded ? '检查费已退款，检查申请已撤销。' : isBillingRefunding ? '退款处理中，完成后检查申请将撤销。' : '检查申请已撤销，无需缴费。') : order.status === 'PERFORMED' ? '采样已完成，等待检验科发布报告。' : '检验科已受理，报告发布后可在这里查看。' }}
         </view>
-        <view v-if="order.status === 'PAID' && order.called_at_ms" class="called-card" role="status">
+        <view v-if="calledExam" class="called-card" role="status">
           <text class="called-title">检验科已叫号</text>
-          <text class="value-text">请尽快前往检查室，可在检查导航中查看具体位置和排队信息。</text>
+          <text class="value-text">请按现场指引完成检查。</text>
         </view>
-        <button v-if="isPaidExam" class="journey-button" @tap="openJourney">查看检查位置与排队</button>
+        <button v-if="isPaidExam" class="journey-button" @tap="openJourney">{{ calledExam ? '查看检查安排' : '查看检查位置与排队' }}</button>
       </template>
     </template>
     <template v-else>
@@ -128,9 +128,11 @@
     </template>
     <view class="bottom-space"></view>
   </scroll-view>
+  <ExamCallDialog :calls="examCallReady && calledExam ? [calledExam] : []" />
 </template>
 
 <script setup lang="ts">
+import ExamCallDialog from '@/components/ExamCallDialog.vue'
 import { markViewed } from '@/utils/timeline-notices'
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
@@ -231,6 +233,13 @@ const isHistoricalReceipt = computed(() => Boolean(order.value?.receipt_no?.star
 const isBillingRefunded = computed(() => order.value?.billing_status === 'REFUNDED')
 const isBillingRefunding = computed(() => order.value?.billing_status === 'REFUNDING')
 const isBillingCancelled = computed(() => order.value?.billing_status === 'CANCELLED')
+const examCallReady = ref(false)
+const calledExam = computed(() => {
+  const current = order.value
+  if (!current || current.status !== 'PAID' || current.called_at_ms == null || current.performed_at_ms != null
+    || isHistoricalReceipt.value || isBillingRefunded.value || isBillingRefunding.value || isBillingCancelled.value) return undefined
+  return { examId: current.exam_id, calledAt: current.called_at_ms, name: current.name || '检查项目' }
+})
 const canOpenUnifiedBill = computed(() => Boolean(order.value?.order_no)
   && !isHistoricalReceipt.value
   && !isBillingRefunded.value
@@ -260,7 +269,6 @@ const billingPaymentHint = computed(() => {
 })
 let owner: string | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
-let lastCalledAt: number | null | undefined
 let visible = false
 
 const billingStatuses: Record<string, string> = {
@@ -289,7 +297,7 @@ async function request() {
   if (owner !== token) {
     order.value = undefined
     owner = token
-    lastCalledAt = undefined
+    examCallReady.value = false
   }
   if (!token) return
   busy.value = true
@@ -299,10 +307,7 @@ async function request() {
     if (next.exam_id !== examId.value) throw Error('检查编号不符，请重新打开。')
     if (isCurrent(token)) {
       order.value = next
-      if (next.status === 'PAID' && next.called_at_ms && next.called_at_ms !== lastCalledAt) {
-        lastCalledAt = next.called_at_ms
-        uni.showToast?.({ title: '检验科已叫号，请前往检查室', icon: 'none', duration: 5000 })
-      }
+      examCallReady.value = visible
       if (next.status === 'PUBLISHED' || next.status === 'REVIEWED') markViewed('exam:' + next.exam_id)
     }
   } catch (e) {
@@ -350,6 +355,7 @@ onLoad(async (query) => {
 })
 function stop() {
   visible = false
+  examCallReady.value = false
   clearTimeout(timer)
   timer = undefined
 }

@@ -135,7 +135,7 @@ function examAction(exam: VisitExam, billingOrder: VisitBillingOrder | undefined
   const journeyUrl = examJourneyUrl()
   if (isExamOrderCalled(current)) {
     const destination = room.id ? `请前往${room.name || '检查室'}` : '请核对检查地点'
-    return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `${destination}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: journeyUrl, linkLabel: room.id ? '前往检查室' : '查看检查安排', tone: 'called', priority: 0 }
+    return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `${destination}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: journeyUrl, linkLabel: '查看检查安排', tone: 'called', priority: 0 }
   }
   switch (current.status) {
     case 'UNPAID': {
