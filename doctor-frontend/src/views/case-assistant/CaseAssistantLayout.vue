@@ -11,7 +11,7 @@
       </div>
       <header class="ca-header">
         <div class="ca-nav-inner">
-          <router-link to="/case-assistant/cases" class="ca-brand" aria-label="返回病案列表">
+          <router-link to="/inpatient" class="ca-brand" aria-label="返回住院管理">
             <span class="ca-brand-mark" aria-hidden="true">✚</span>
             <span class="ca-brand-text">
               <strong>云脑医疗</strong>
@@ -70,7 +70,9 @@ function redirectToLogin(expired = true) {
   // 同一个布局实例只执行一次登录跳转，避免 401 事件与恢复请求竞态造成二次跳转覆盖过期提示。
   if (loginRedirected) return
   loginRedirected = true
-  const next = route.fullPath && route.fullPath.startsWith('/case-assistant') ? route.fullPath : '/case-assistant/cases'
+  const next = route.fullPath && (route.fullPath.startsWith('/inpatient') || route.fullPath.startsWith('/case-assistant'))
+    ? route.fullPath
+    : '/inpatient'
   const query = { next }
   if (expired) query.expired = '1'
   if (props.embedded) {

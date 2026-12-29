@@ -428,10 +428,21 @@ describe('患者住院服务页面', () => {
     await flushPromises()
     expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('ARC_1')
+    expect(findButton(wrapper, '归档病案').classes()).toContain('selected')
 
     await findButton(wrapper, '住院门户').trigger('tap')
     await flushPromises()
     expect(wrapper.text()).toContain('当前住院')
+    expect(findButton(wrapper, '住院门户').classes()).toContain('selected')
+  })
+
+  it('旧归档入口深链（?tab=archives）仍直接进入住院服务归档 Tab', async () => {
+    const wrapper = await mountPage({ tab: 'archives' })
+    expect(findButton(wrapper, '归档病案').classes()).toContain('selected')
+    expect(findButton(wrapper, '住院门户').exists()).toBe(true)
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledWith({ limit: 20, offset: 0 })
+    expect(wrapper.text()).toContain('ARC_1')
+    expect(api.getInpatientPortal).not.toHaveBeenCalled()
   })
 
   it('未登录时提示登录且不请求住院接口', async () => {

@@ -25,15 +25,13 @@
             <template v-else>
               患者编号 <span class="ca-mono">{{ encounter.patient_id }}</span>
             </template>
-            · 病案号
-            <router-link class="ca-link" :to="{ name: 'CaseAssistantCaseDetail', params: { caseNo: encounter.case_no } }">
-              {{ encounter.case_no }}
-            </router-link>
+            · 病案号 <span class="ca-mono">{{ encounter.case_no }}</span>
             · 版本 v{{ encounter.version }} · 更新 {{ formatDateTime(encounter.updated_at_ms) }}
           </p>
         </div>
         <div class="ca-page-actions">
           <el-button :loading="loading" @click="loadEncounter">刷新</el-button>
+          <el-button plain @click="openProfileDialog">病案资料</el-button>
           <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openEditDialog">编辑住院信息</el-button>
           <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openTransferDialog">转床</el-button>
           <el-button type="primary" plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openDischargeDialog">办理出院</el-button>
@@ -101,29 +99,21 @@
 
       <div class="ca-card">
         <el-tabs v-model="activeTab" @tab-change="onTabChange">
-          <el-tab-pane label="医疗文书" name="documents" lazy>
+          <el-tab-pane label="病历文书" name="documents" lazy>
             <EncounterDocuments :key="encounter.encounter_no" :encounter="encounter" />
           </el-tab-pane>
-          <el-tab-pane label="住院临床" name="clinical" lazy>
+          <el-tab-pane label="医嘱与记录" name="records" lazy>
             <EncounterClinical :key="`clinical-${encounter.encounter_no}`" :encounter="encounter" @refresh-encounter="loadEncounter" />
           </el-tab-pane>
-          <el-tab-pane label="文书时限" name="deadlines" lazy>
-            <EncounterDeadlines :key="encounter.encounter_no" :encounter="encounter" />
-          </el-tab-pane>
-          <el-tab-pane label="质控与缺陷" name="quality" lazy>
-            <EncounterQuality :key="encounter.encounter_no" :encounter="encounter" />
-          </el-tab-pane>
-          <el-tab-pane label="病案首页与编码" name="homepage" lazy>
-            <EncounterHomepage :key="encounter.encounter_no" :encounter="encounter" />
-          </el-tab-pane>
-          <el-tab-pane label="护理任务" name="nursing" lazy>
-            <EncounterNursing :key="encounter.encounter_no" :encounter="encounter" />
-          </el-tab-pane>
-          <el-tab-pane label="出院归档与导出" name="archive" lazy>
-            <EncounterArchive :key="encounter.encounter_no" :encounter="encounter" @status-changed="loadEncounter" />
-          </el-tab-pane>
-          <el-tab-pane label="事件时间线" name="timeline" lazy>
-            <EncounterTimeline :key="encounter.encounter_no" :encounter="encounter" />
+          <el-tab-pane label="首页与归档" name="archive" lazy>
+            <el-tabs v-model="archiveTab" class="workspace-subtabs">
+              <el-tab-pane label="病案首页" name="homepage">
+                <EncounterHomepage :key="encounter.encounter_no" :encounter="encounter" />
+              </el-tab-pane>
+              <el-tab-pane label="出院归档与导出" name="archive">
+                <EncounterArchive :key="encounter.encounter_no" :encounter="encounter" @status-changed="loadEncounter" />
+              </el-tab-pane>
+            </el-tabs>
           </el-tab-pane>
         </el-tabs>
       </div>
@@ -131,7 +121,7 @@
       <!-- 编辑住院信息 -->
       <el-dialog v-model="editVisible" title="编辑住院信息" width="640px" :close-on-click-modal="false">
         <div class="ca-dialog-tip">
-          保存后会更新本次住院信息；医护分工和病情变化必须填写原因。护理级别变更请前往「住院临床 → 护理等级 / 交接 / 终末」页签，通过版本化流程切换。
+          保存后会更新本次住院信息；病情变化和修改必须填写原因。护理级别在办理入院时确定，当前页面只读。
         </div>
         <div v-if="editConflict" class="ca-dialog-warn" role="alert">
           住院信息已被其他操作更新，已刷新最新住院信息。为避免覆盖他人修改，请关闭本窗口后重新打开并核对最新信息。
@@ -144,9 +134,7 @@
             </el-form-item>
             <el-form-item label="护理级别（只读）">
               <div class="ca-kv-value">{{ labelOf(NURSING_LEVEL_LABELS, encounter?.nursing_level) }}</div>
-              <div class="ca-meta" style="margin-top: 4px">
-                护理等级变更请前往「住院临床 → 护理等级 / 交接 / 终末」页签，通过版本化流程切换。
-              </div>
+              <div class="ca-meta" style="margin-top: 4px">护理级别在办理入院时确定，当前页面只读。</div>
             </el-form-item>
             <el-form-item label="病情等级（必填）" required>
               <el-select v-model="editForm.condition_level" filterable allow-create default-first-option style="width: 100%">
@@ -217,6 +205,13 @@
       @discharged="handleDischarged"
       @refresh-encounter="loadEncounter"
     />
+
+    <CaseProfileDialog
+      v-model="profileDialogVisible"
+      :case-data="caseData || { version: 0, profile: {} }"
+      @saved="handleProfileSaved"
+      @refresh-requested="reloadProfileCase"
+    />
   </div>
 </template>
 
@@ -238,13 +233,10 @@ import {
 import { casePatientName, encounterBackTarget } from '@/utils/recordDisplay'
 import EncounterDocuments from './components/EncounterDocuments.vue'
 import EncounterClinical from './components/EncounterClinical.vue'
-import EncounterDeadlines from './components/EncounterDeadlines.vue'
-import EncounterQuality from './components/EncounterQuality.vue'
 import EncounterHomepage from './components/EncounterHomepage.vue'
-import EncounterNursing from './components/EncounterNursing.vue'
 import EncounterArchive from './components/EncounterArchive.vue'
-import EncounterTimeline from './components/EncounterTimeline.vue'
 import EncounterDischargeDialog from './components/EncounterDischargeDialog.vue'
+import CaseProfileDialog from './components/CaseProfileDialog.vue'
 import { useEncounterActions } from './useEncounterActions'
 
 const props = defineProps({
@@ -254,23 +246,47 @@ const props = defineProps({
 const route = useRoute()
 const router = useRouter()
 
-const TABS = ['documents', 'clinical', 'deadlines', 'quality', 'homepage', 'nursing', 'archive', 'timeline']
-const activeTab = ref(TABS.includes(route.query?.tab) ? route.query.tab : 'documents')
+const TABS = ['documents', 'records', 'archive']
+const LEGACY_TAB_MAP = {
+  clinical: 'records',
+  nursing: 'records',
+  deadlines: 'documents',
+  quality: 'archive',
+  homepage: 'archive',
+  timeline: 'records'
+}
+
+function normalizeTab(rawTab) {
+  if (rawTab === 'archive') return { tab: 'archive', archiveTab: 'archive' }
+  if (rawTab === 'homepage' || rawTab === 'quality') {
+    return { tab: 'archive', archiveTab: rawTab === 'homepage' ? 'homepage' : 'archive' }
+  }
+  if (TABS.includes(rawTab)) return { tab: rawTab, archiveTab: 'homepage' }
+  if (LEGACY_TAB_MAP[rawTab]) return { tab: LEGACY_TAB_MAP[rawTab], archiveTab: 'homepage' }
+  return { tab: 'documents', archiveTab: 'homepage' }
+}
+
+const initialTab = normalizeTab(route.query?.tab)
+const activeTab = ref(initialTab.tab)
+const archiveTab = ref(initialTab.archiveTab)
 
 watch(
   () => route.query?.tab,
   (tab) => {
-    const next = TABS.includes(tab) ? tab : 'documents'
-    if (next !== activeTab.value) activeTab.value = next
+    const next = normalizeTab(tab)
+    if (next.tab !== activeTab.value) activeTab.value = next.tab
+    if (next.archiveTab) archiveTab.value = next.archiveTab
   }
 )
 
 const encounter = ref(null)
+const caseData = ref(null)
 const patientName = ref('')
 let patientNameSeq = 0
 const loading = ref(false)
 const fatalError = ref('')
 const facility = reactive({ wards: {}, beds: {} })
+const profileDialogVisible = ref(false)
 
 const isArchived = computed(() => encounter.value?.status === 'ARCHIVED')
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(encounter.value?.status))
@@ -283,8 +299,10 @@ const dischargeVisible = ref(false)
 const backTarget = computed(() => encounterBackTarget(route.query || {}, encounter.value?.case_no))
 
 function onTabChange(name) {
-  // 保留 from/tab 等查询参数，避免切换页签后丢失来源导航与当前页签。
-  router.replace({ query: { ...(route.query || {}), tab: name } })
+  // 保留 from 等查询参数，避免切换页签后丢失来源信息。
+  const nextQuery = { ...(route.query || {}), tab: name }
+  delete nextQuery.from
+  router.replace({ query: nextQuery })
 }
 
 function goBack() {
@@ -296,15 +314,59 @@ async function loadPatientName(caseNo) {
   const target = String(caseNo || '').trim()
   if (!target) {
     patientName.value = ''
+    caseData.value = null
     return
   }
   try {
     const data = await getCase(target)
     if (seq !== patientNameSeq) return
-    patientName.value = casePatientName(data?.inpatient_case || data)
+    const currentCase = data?.inpatient_case || data || null
+    caseData.value = currentCase
+    patientName.value = casePatientName(currentCase)
   } catch {
-    // 患者姓名仅用于标题展示，读取失败不阻塞住院工作台。
-    if (seq === patientNameSeq) patientName.value = ''
+    // 患者姓名/病案资料仅用于展示，读取失败不阻塞住院工作台。
+    if (seq === patientNameSeq) {
+      patientName.value = ''
+    }
+  }
+}
+
+async function openProfileDialog() {
+  const target = String(encounter.value?.case_no || '').trim()
+  if (!target) {
+    ElMessage.warning('当前住院记录没有关联病案')
+    return
+  }
+  try {
+    const data = await getCase(target)
+    const currentCase = data?.inpatient_case || data || null
+    if (!currentCase) throw new Error('未获取到病案资料')
+    caseData.value = currentCase
+    profileDialogVisible.value = true
+  } catch (failure) {
+    ElMessage.error(failure?.message || '加载病案资料失败')
+  }
+}
+
+async function reloadProfileCase() {
+  const target = String(caseData.value?.case_no || encounter.value?.case_no || '').trim()
+  if (!target) return
+  try {
+    const data = await getCase(target)
+    const currentCase = data?.inpatient_case || data || null
+    if (currentCase) {
+      caseData.value = currentCase
+      patientName.value = casePatientName(currentCase)
+    }
+  } catch (failure) {
+    ElMessage.error(failure?.message || '刷新病案资料失败')
+  }
+}
+
+function handleProfileSaved(updated) {
+  if (updated) {
+    caseData.value = updated
+    patientName.value = casePatientName(updated)
   }
 }
 
@@ -398,6 +460,7 @@ async function handleDischarged() {
   await loadEncounter()
   if (isClosed.value) {
     activeTab.value = 'archive'
+    archiveTab.value = 'archive'
     router.replace({ query: { ...(route.query || {}), tab: 'archive' } })
   }
   await loadFacility()

@@ -278,11 +278,3 @@ export function upsertDoctorPatientGrant(
     { method: 'POST', data: payload, requestId }
   )
 }
-
-export function rebuildArchiveSearchIndex(token: string, requestId?: string) {
-  return adminRequest<{ rebuilt_count?: number }>(
-    token,
-    '/admin/medical-record-assistant/archive-search-index/rebuild',
-    { method: 'POST', data: {}, requestId }
-  )
-}

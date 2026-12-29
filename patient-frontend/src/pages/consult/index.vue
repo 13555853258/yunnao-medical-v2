@@ -81,7 +81,7 @@
     <text v-if="error" role="alert" class="error">{{ error }}</text>
     <view class="footer">
       <button class="primary" :loading="busy && !loadingDoctors" :disabled="busy || showDoctors || (!ai && !doctors.length) || !complaint.trim()" @tap="start">发起问诊</button>
-      <text class="tip">可在电子病历的「在线问诊」中继续未结束的问诊。</text>
+      <text class="tip">可在门诊/问诊病历的「在线问诊」中继续未结束的问诊。</text>
     </view>
   </view>
 
@@ -250,7 +250,7 @@ async function transfer(doctorId: DirectoryDoctor['id'], text: string, images: s
     })
     ensureAccount()
     if (!step.session_id || step.session_id === source || step.consult_mode !== 'HUMAN') {
-      throw Error('未能确认新建的真人问诊，请在电子病历中核对。')
+      throw Error('未能确认新建的真人问诊，请在门诊/问诊病历中核对。')
     }
     rememberOrigin(auth.gatewayProfile?.patient_id, step.session_id, source)
     previousAI.value = source
@@ -304,7 +304,7 @@ async function run(task: () => Promise<void>) {
       if (!session.value || handoff.value) error.value = '未找到问诊或医生已下线，请刷新后重试。'
       else {
         stopPolling()
-        error.value = '当前会话已失效，请从电子病历查看已有记录。'
+        error.value = '当前会话已失效，请从门诊/问诊病历查看已有记录。'
       }
     } else if (code === 50401) error.value = '接诊超时，请稍后重试。'
     else if (code === 50301) error.value = '问诊服务暂不可用，请稍后重试。'

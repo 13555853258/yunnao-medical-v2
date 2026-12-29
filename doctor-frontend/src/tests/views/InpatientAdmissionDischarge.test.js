@@ -764,7 +764,7 @@ describe('预入院护理等级枚举与住院信息编辑', () => {
     expect(nursingItem).toBeTruthy()
     expect(nursingItem.find('input, select, textarea').exists()).toBe(false)
     expect(nursingItem.text()).toContain(NURSING_LEVEL_LABELS.LEVEL_2)
-    expect(wrapper.text()).toContain('护理等级变更请前往')
+    expect(wrapper.text()).toContain('护理级别在办理入院时确定，当前页面只读')
     wrapper.unmount()
   })
 })
@@ -826,7 +826,7 @@ describe('预入院 composable', () => {
     expect(caseApi.normalizeLegacyCaseGender).not.toHaveBeenCalled()
     expect(caseApi.createPreAdmission).toHaveBeenCalledWith(expect.objectContaining({
       case_no: 'CASE_1',
-      source: 'OUTPATIENT',
+      source: 'DIRECT',
       ward_id: 'WARD_1',
       department: '呼吸内科',
       admission_reason: '胸闷待查',

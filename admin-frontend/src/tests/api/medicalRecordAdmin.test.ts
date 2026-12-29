@@ -3,7 +3,6 @@ import {
   AdminRequestError,
   DEFAULT_ADMIN_REQUEST_TIMEOUT_MS,
   adminRequest,
-  rebuildArchiveSearchIndex,
   translateAdminMessage,
   upsertDoctorPatientGrant,
   upsertDoctorWardAssignment,
@@ -27,7 +26,7 @@ describe('住院受控管理接口', () => {
   })
 
   it('缺少管理令牌时不发请求', async () => {
-    await expect(adminRequest('  ', '/admin/medical-record-assistant/archive-search-index/rebuild', { method: 'POST' }))
+    await expect(adminRequest('  ', '/admin/medical-record-assistant/doctor-ward-assignments', { method: 'POST' }))
       .rejects.toThrow('请先填写管理令牌 AdminToken')
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -82,12 +81,14 @@ describe('住院受控管理接口', () => {
 
   it('管理令牌无效或参数错误时返回中文错误', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 40101, msg: 'unauthorized', request_id: 'r' }, 401))
-    await expect(rebuildArchiveSearchIndex('ops-secret', 'req-2'))
-      .rejects.toMatchObject({ code: 40101, message: expect.stringContaining('管理令牌无效或已过期') })
+    await expect(adminRequest('ops-secret', '/admin/medical-record-assistant/doctor-ward-assignments', {
+      method: 'POST', data: {}, requestId: 'req-2',
+    })).rejects.toMatchObject({ code: 40101, message: expect.stringContaining('管理令牌无效或已过期') })
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ code: 40001, msg: 'invalid doctor ward assignment', request_id: 'r' }, 200))
-    await expect(rebuildArchiveSearchIndex('ops-secret', 'req-3'))
-      .rejects.toBeInstanceOf(AdminRequestError)
+    await expect(adminRequest('ops-secret', '/admin/medical-record-assistant/doctor-ward-assignments', {
+      method: 'POST', data: {}, requestId: 'req-3',
+    })).rejects.toBeInstanceOf(AdminRequestError)
 
     expect(translateAdminMessage('invalid doctor patient grant', 40001)).toContain('医生-患者授权参数不完整')
     expect(translateAdminMessage('invalid doctor ward assignment', 40001)).toContain('医生-病区授权参数不完整')
@@ -200,15 +201,6 @@ describe('住院受控管理接口', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('重建归档检索索引路径与响应', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ code: 0, msg: 'ok', request_id: 'srv', data: { rebuilt_count: 5 } }))
-    const data = await rebuildArchiveSearchIndex('ops-secret', 'idx-1')
-    expect(data).toEqual({ rebuilt_count: 5 })
-    expect(fetchMock.mock.calls[0][0]).toBe('/admin/medical-record-assistant/archive-search-index/rebuild')
-    expect(fetchMock.mock.calls[0][1].method).toBe('POST')
-    expect(fetchMock.mock.calls[0][1].headers['X-Request-ID']).toBe('idx-1')
   })
 
   it('请求挂起超时后抛出 50401 中文错误、携带请求编号且不自动重试', async () => {

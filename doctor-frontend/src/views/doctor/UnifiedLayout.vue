@@ -5,11 +5,12 @@ import { ElMessage } from 'element-plus'
 import { FirstAidKit } from '@element-plus/icons-vue'
 import { gateway, tokenKey } from '../../api/online'
 import { useCaseAssistantStore } from '../../stores/caseAssistant'
-import CaseAssistantNav from '../case-assistant/CaseAssistantNav.vue'
 
 const route = useRoute()
 const router = useRouter()
-const inCaseAssistant = computed(() => route.path.startsWith('/case-assistant'))
+const inCaseAssistant = computed(
+  () => route.path.startsWith('/inpatient') || route.path.startsWith('/case-assistant')
+)
 const outpatientActive = computed(() => route.path.startsWith('/outpatient'))
 const doctor = ref()
 const updating = ref(false)
@@ -76,9 +77,9 @@ async function logout() {
           <router-link to="/history" active-class="active">门诊历史</router-link>
           <router-link to="/inventory" active-class="active">库存管理</router-link>
           <router-link
-            to="/case-assistant"
+            to="/inpatient"
             :class="{ active: inCaseAssistant }"
-            >病历助手</router-link
+            >住院管理</router-link
           >
         </nav>
         <div v-if="doctor" class="portal-header-right">
@@ -98,9 +99,6 @@ async function logout() {
             {{ doctor.online_status ? '暂停在线接诊' : '开启在线接诊' }}
           </el-button>
         </div>
-      </div>
-      <div v-if="inCaseAssistant" class="portal-sub-nav-wrap">
-        <CaseAssistantNav />
       </div>
     </header>
     <main class="portal-main-content">

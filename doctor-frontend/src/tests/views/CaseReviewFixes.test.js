@@ -624,49 +624,25 @@ describe('M12 入院/出院冲突恢复', () => {
     expect(wrapper.text()).not.toContain('住院号 ENC_1')
   })
 
-  it('EncounterWorkspace 返回按钮按 query.from 返回来源页面，默认返回病案详情', async () => {
+  it('EncounterWorkspace 返回按钮统一返回住院管理，不再依赖 query.from', async () => {
     const origins = [
-      { from: 'admissions', label: '← 返回预入院与床位', to: { name: 'CaseAssistantAdmissions' } },
-      { from: 'archives', label: '← 返回归档检索', to: { name: 'CaseAssistantArchives' } },
-      { from: 'notifications', label: '← 返回医生通知', to: { name: 'CaseAssistantNotifications' } },
-      { from: 'agent-tasks', label: '← 返回智能体任务', to: { name: 'CaseAssistantAgentTasks' } }
+      { from: 'admissions', tab: 'clinical' },
+      { from: 'archives', tab: 'homepage' },
+      { from: 'notifications' },
+      { from: 'agent-tasks' },
+      {}
     ]
-    for (const item of origins) {
-      mockRoute.query = { from: item.from, tab: 'clinical' }
+    for (const query of origins) {
+      mockRoute.query = query
       mockRouter.push.mockReset()
       const wrapper = mountEncounterWorkspace()
       await flushPromises()
       const back = wrapper.find('.ca-back')
-      expect(back.text()).toBe(item.label)
+      expect(back.text()).toBe('← 返回住院管理')
       await back.trigger('click')
-      expect(mockRouter.push).toHaveBeenCalledWith(item.to)
+      expect(mockRouter.push).toHaveBeenCalledWith({ name: 'InpatientHome' })
       wrapper.unmount()
     }
-
-    mockRoute.query = {}
-    mockRouter.push.mockReset()
-    api.getEncounter.mockResolvedValueOnce({ encounter: { ...encounterData, demo: true } })
-    const defaultWrapper = mountEncounterWorkspace()
-    await flushPromises()
-    expect(api.getCase).toHaveBeenCalledWith('CASE_1')
-    expect(defaultWrapper.text()).toContain('患者 张明（编号 P10001）')
-    const back = defaultWrapper.find('.ca-back')
-    expect(back.text()).toBe('← 返回病案详情')
-    await back.trigger('click')
-    expect(mockRouter.push).toHaveBeenCalledWith({
-      name: 'CaseAssistantCaseDetail',
-      params: { caseNo: 'CASE_1' }
-    })
-    defaultWrapper.unmount()
-
-    // 住院信息缺少病案号时，默认返回病案列表。
-    mockRouter.push.mockReset()
-    api.getEncounter.mockResolvedValueOnce({ encounter: { ...encounterData, case_no: '' } })
-    const noCaseWrapper = mountEncounterWorkspace()
-    await flushPromises()
-    await noCaseWrapper.find('.ca-back').trigger('click')
-    expect(mockRouter.push).toHaveBeenCalledWith({ name: 'CaseAssistantCases' })
-    noCaseWrapper.unmount()
     mockRoute.query = {}
   })
 

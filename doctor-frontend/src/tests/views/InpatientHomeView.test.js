@@ -1,0 +1,212 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import ElementPlus from 'element-plus'
+
+const route = vi.hoisted(() => ({ query: {} }))
+const routerPush = vi.hoisted(() => vi.fn())
+const routerReplace = vi.hoisted(() => vi.fn())
+
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => ({ push: routerPush, replace: routerReplace })
+}))
+
+vi.mock('@/api/caseAssistant', async (importOriginal) => {
+  const actual = await importOriginal()
+  const mocked = {}
+  Object.keys(actual).forEach((key) => {
+    mocked[key] = vi.fn()
+  })
+  return mocked
+})
+
+import * as api from '@/api/caseAssistant'
+import InpatientHomeView from '@/views/case-assistant/InpatientHomeView.vue'
+
+const preAdmissions = [
+  {
+    pre_admission_no: 'PRE_ACTIVE',
+    case_no: 'CASE_1',
+    patient_id: 'P10001',
+    status: 'RESERVED',
+    priority: 'NORMAL',
+    source: 'DIRECT',
+    preferred_ward_id: 'WARD_1',
+    preferred_bed_id: 'BED_1',
+    reserved_bed_id: 'BED_1',
+    department: '呼吸内科',
+    admission_reason: '胸闷待查',
+    preliminary_diagnosis: '冠心病？',
+    version: 1,
+    created_at_ms: 1700000000000
+  },
+  {
+    pre_admission_no: 'PRE_CANCELLED',
+    case_no: 'CASE_OLD',
+    patient_id: 'P10002',
+    status: 'CANCELLED',
+    priority: 'NORMAL',
+    source: 'DIRECT',
+    preferred_ward_id: 'WARD_1',
+    department: '呼吸内科',
+    admission_reason: '已取消',
+    version: 2,
+    created_at_ms: 1700000000000
+  }
+]
+
+const encounters = [
+  {
+    encounter_no: 'ENC_IN',
+    case_no: 'CASE_1',
+    patient_id: 'P10001',
+    status: 'IN_HOSPITAL',
+    department: '呼吸内科',
+    ward_id: 'WARD_1',
+    bed_id: 'BED_1',
+    admitted_at_ms: 1700000000000
+  },
+  {
+    encounter_no: 'ENC_DISCHARGED',
+    case_no: 'CASE_2',
+    patient_id: 'P10002',
+    status: 'DISCHARGED',
+    department: '心内科',
+    ward_id: 'WARD_1',
+    admitted_at_ms: 1700000000000,
+    discharged_at_ms: 1700100000000
+  },
+  {
+    encounter_no: 'ENC_ARCHIVED',
+    case_no: 'CASE_3',
+    patient_id: 'P10003',
+    status: 'ARCHIVED',
+    department: '消化内科',
+    ward_id: 'WARD_1',
+    admitted_at_ms: 1700000000000,
+    discharged_at_ms: 1700200000000
+  }
+]
+
+async function mountHub() {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const wrapper = mount(InpatientHomeView, {
+    global: { plugins: [pinia, ElementPlus] }
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function findDialog(wrapper, keyword) {
+  const dialog = wrapper.findAll('.el-dialog').find((item) => item.text().includes(keyword))
+  if (!dialog) throw new Error(`找不到弹窗：${keyword}`)
+  return dialog
+}
+
+function findButton(root, text) {
+  const button = root.findAll('button').find((item) => item.text().trim() === text)
+  if (!button) throw new Error(`找不到按钮：${text}`)
+  return button
+}
+
+describe('住院管理首页（统一住院入口）', () => {
+  beforeEach(() => {
+    Object.values(api).forEach((fn) => fn?.mockReset?.())
+    route.query = {}
+    routerPush.mockReset()
+    routerReplace.mockReset()
+    sessionStorage.clear()
+    api.listWards.mockResolvedValue({
+      wards: [{ ward_id: 'WARD_1', name: '呼吸内科病区', department: '呼吸内科', enabled: true }]
+    })
+    api.listBeds.mockResolvedValue({
+      beds: [{ bed_id: 'BED_1', ward_id: 'WARD_1', room_no: '301', bed_no: '1', status: 'AVAILABLE', allowed_gender: 'ANY' }]
+    })
+    api.listPreAdmissions.mockResolvedValue({ pre_admissions: preAdmissions })
+    api.listEncounters.mockResolvedValue({ encounters })
+    api.listCases.mockResolvedValue({
+      cases: [
+        { patient_id: 'P10001', profile: { display_name: '张明' } },
+        { patient_id: 'P10002', profile: { display_name: '李华' } },
+        { patient_id: 'P10003', profile: { display_name: '王芳' } }
+      ]
+    })
+    api.getCase.mockResolvedValue({
+      inpatient_case: {
+        case_no: 'CASE_1',
+        patient_id: 'P10001',
+        version: 1,
+        profile: { display_name: '张明' }
+      }
+    })
+    api.createCase.mockResolvedValue({
+      inpatient_case: { case_no: 'CASE_NEW', patient_id: 'P10009', version: 1, profile: {} }
+    })
+  })
+
+  it('以三个状态标签展示待入院、在院和已出院患者，并过滤掉已取消预入院', async () => {
+    const wrapper = await mountHub()
+
+    expect(wrapper.find('h1').text()).toBe('住院管理')
+    expect(wrapper.text()).toContain('待入院（1）')
+    expect(wrapper.text()).toContain('在院（1）')
+    expect(wrapper.text()).toContain('已出院（2）')
+    expect(wrapper.text()).toContain('PRE_ACTIVE')
+    expect(wrapper.text()).not.toContain('PRE_CANCELLED')
+    expect(wrapper.text()).toContain('ENC_IN')
+    expect(wrapper.text()).toContain('ENC_DISCHARGED')
+    expect(wrapper.text()).toContain('ENC_ARCHIVED')
+    expect(wrapper.text()).toContain('张明（P10001）')
+    expect(wrapper.text()).toContain('李华（P10002）')
+    expect(wrapper.text()).toContain('王芳（P10003）')
+    expect(api.listPreAdmissions).toHaveBeenCalled()
+    expect(api.listEncounters).toHaveBeenCalledWith({ limit: 100, offset: 0 })
+    wrapper.unmount()
+  })
+
+  it('点击「新建住院」先建立或打开病案，再带着病案号进入预入院登记', async () => {
+    const wrapper = await mountHub()
+
+    await findButton(wrapper, '新建住院').trigger('click')
+    const patientDialog = findDialog(wrapper, '第一步 选择患者')
+    await patientDialog.find('input[placeholder="例如 P10001"]').setValue('P10009')
+    await findButton(patientDialog, '下一步：登记预入院').trigger('click')
+    await flushPromises()
+
+    expect(api.createCase).toHaveBeenCalledWith({ patient_id: 'P10009', reason: '建立住院病案' })
+    const admissionDialog = findDialog(wrapper, '新建预入院')
+    const caseItem = admissionDialog
+      .findAll('.el-form-item')
+      .find((item) => item.text().includes('病案号'))
+    expect(caseItem.find('input').element.value).toBe('CASE_NEW')
+    wrapper.unmount()
+  })
+
+  it('从待入院列表可直接打开病案资料弹窗维护性别/过敏史等信息', async () => {
+    const wrapper = await mountHub()
+
+    await findButton(wrapper, '病案资料').trigger('click')
+    await flushPromises()
+
+    expect(api.getCase).toHaveBeenCalledWith('CASE_1')
+    expect(findDialog(wrapper, '编辑病案资料').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('新建住院时病案创建失败在第一步弹窗内提示，不进入预入院登记', async () => {
+    api.createCase.mockRejectedValueOnce(Object.assign(new Error('无权访问患者'), { code: 40401 }))
+    const wrapper = await mountHub()
+
+    await findButton(wrapper, '新建住院').trigger('click')
+    const patientDialog = findDialog(wrapper, '第一步 选择患者')
+    await patientDialog.find('input[placeholder="例如 P10001"]').setValue('P10009')
+    await findButton(patientDialog, '下一步：登记预入院').trigger('click')
+    await flushPromises()
+
+    expect(patientDialog.text()).toContain('未找到该患者，或当前账号暂无该患者的病案管理权限')
+    expect(wrapper.text()).not.toContain('新建预入院')
+    wrapper.unmount()
+  })
+})

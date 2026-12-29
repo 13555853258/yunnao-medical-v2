@@ -101,8 +101,7 @@ function fillDemo() {
   Object.assign(form, { username: 'doc_zhang', password: '123456' })
 }
 
-const CASE_ASSISTANT_NEXT_PATTERN =
-  /^\/case-assistant\/(?:cases|admissions|encounters|agent-tasks|notifications|archives|statistics)(?:\/|\?|#|$)/
+const CASE_ASSISTANT_NEXT_PATTERN = /^\/inpatient(?:\/|\?|#|$)/
 
 function resolveNext() {
   const next = route.query.next
@@ -116,7 +115,7 @@ function resolveNext() {
   ) {
     return next
   }
-  return '/case-assistant/cases'
+  return '/inpatient'
 }
 
 async function handleLogin() {

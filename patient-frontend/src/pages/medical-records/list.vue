@@ -2,7 +2,7 @@
   <scroll-view class="page" scroll-y :enhanced="true" :show-scrollbar="false">
     <view class="hero">
       <text class="tag">MEDICAL RECORD</text>
-      <text class="title">电子病历</text>
+      <text class="title">门诊/问诊病历</text>
     </view>
 
     <view class="record-toolbar">
@@ -45,7 +45,7 @@
       <button class="load-more" @tap="loadData">重新加载</button>
     </view>
     <view v-else-if="!records.length" class="empty">
-      <text class="empty-title">暂无电子病历</text>
+      <text class="empty-title">暂无门诊/问诊病历</text>
       <text>{{ recordType === 'consult' ? '在线问诊记录会显示在这里。' : '医生签署后，门诊病历会显示在这里。' }}</text>
     </view>
 

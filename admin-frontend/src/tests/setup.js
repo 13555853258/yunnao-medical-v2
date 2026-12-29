@@ -30,6 +30,7 @@ vi.mock('element-plus', async (importOriginal) => {
 
 vi.mock('@element-plus/icons-vue', () => ({
   DataAnalysis: { template: '<span class="icon"></span>' },
+  ArrowDown: { template: '<span class="icon"></span>' },
   CircleCheckFilled: { template: '<span class="icon"></span>' },
   ArrowRight: { template: '<span class="icon"></span>' },
   Lock: { template: '<span class="icon"></span>' },

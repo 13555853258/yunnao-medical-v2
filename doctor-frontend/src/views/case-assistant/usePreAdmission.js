@@ -125,7 +125,7 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
   const createError = ref('')
   const createForm = reactive({
     case_no: '',
-    source: 'OUTPATIENT',
+    source: 'DIRECT',
     ward_id: '',
     department: '',
     priority: 'NORMAL',
@@ -213,7 +213,7 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
 
   function openCreate() {
     createForm.case_no = String(resolveOption(initialCaseNo) || '')
-    createForm.source = 'OUTPATIENT'
+    createForm.source = 'DIRECT'
     createForm.ward_id = ''
     createForm.department = ''
     createForm.priority = 'NORMAL'

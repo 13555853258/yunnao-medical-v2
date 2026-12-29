@@ -217,9 +217,40 @@ describe('病历助手页面冒烟渲染', () => {
     expect(wrapper.text()).toContain('主治医生工号')
     expect(wrapper.text()).toContain('DOC_001')
     expect(wrapper.text()).toContain('发热 2 天')
-    expect(wrapper.text()).toContain('医疗文书')
-    expect(wrapper.text()).toContain('住院临床')
-    expect(wrapper.text()).toContain('出院归档与导出')
+    expect(wrapper.text()).toContain('病历文书')
+    expect(wrapper.text()).toContain('医嘱与记录')
+    expect(wrapper.text()).toContain('首页与归档')
+    expect(wrapper.text()).not.toContain('护理与评估')
+    expect(wrapper.text()).not.toContain('文书时限')
+    expect(wrapper.text()).not.toContain('质控与缺陷')
+    expect(wrapper.text()).not.toContain('事件时间线')
+  })
+
+  it('旧页签参数映射到新的四个患者页页签', async () => {
+    const cases = [
+      { raw: 'clinical', top: '医嘱与记录' },
+      { raw: 'timeline', top: '医嘱与记录' },
+      { raw: 'nursing', top: '医嘱与记录' },
+      { raw: 'homepage', top: '首页与归档', sub: '病案首页' },
+      { raw: 'archive', top: '首页与归档', sub: '出院归档与导出' },
+      { raw: 'deadlines', top: '病历文书' },
+      { raw: 'quality', top: '首页与归档', sub: '出院归档与导出' }
+    ]
+    try {
+      for (const item of cases) {
+        mockRoute.query = { tab: item.raw }
+        const wrapper = mountPage(EncounterWorkspace, { props: { encounterNo: 'ENC_001' } })
+        await flushPromises()
+        const activeTexts = wrapper
+          .findAll('.ca-card .el-tabs__item.is-active')
+          .map((el) => el.text().trim())
+        expect(activeTexts[0], item.raw).toBe(item.top)
+        if (item.sub) expect(activeTexts, item.raw).toContain(item.sub)
+        wrapper.unmount()
+      }
+    } finally {
+      mockRoute.query = {}
+    }
   })
 
   it('文书工作区渲染编辑器与版本信息', async () => {
@@ -385,12 +416,13 @@ describe('病历助手页面冒烟渲染', () => {
     const wrapper = mountPage(CaseAssistantLayout)
     await flushPromises()
     expect(wrapper.text()).toContain('病历助手')
-    expect(wrapper.text()).toContain('病案与入院')
-    expect(wrapper.text()).toContain('病案列表')
-    expect(wrapper.text()).toContain('归档与统计')
-    expect(wrapper.text()).toContain('归档检索')
-    expect(wrapper.text()).toContain('助手与提醒')
+    expect(wrapper.text()).toContain('住院管理')
     expect(wrapper.text()).toContain('返回医生工作站')
+    expect(wrapper.text()).not.toContain('病案列表')
+    expect(wrapper.text()).not.toContain('预入院与床位')
+    expect(wrapper.text()).not.toContain('归档检索')
+    expect(wrapper.text()).not.toContain('住院统计')
+    expect(wrapper.text()).not.toContain('智能体任务')
     expect(wrapper.text()).not.toContain('医疗文书')
     expect(wrapper.text()).not.toContain('质控归档')
     expect(wrapper.text()).toContain('张文远')

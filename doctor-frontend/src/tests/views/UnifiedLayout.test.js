@@ -40,7 +40,8 @@ function mountLayout(path, query = {}) {
   })
 }
 
-const NAV_LABELS = ['病案列表', '预入院与床位', '归档检索', '住院统计', '智能体任务', '医生通知']
+const NAV_LABELS = ['工作台', '门诊接诊', '在线接诊', '门诊历史', '库存管理', '住院管理']
+const NAV_HREFS = ['/workbench', '/outpatient', '/online', '/history', '/inventory', '/inpatient']
 
 describe('统一医生工作站导航', () => {
   beforeEach(() => {
@@ -51,94 +52,44 @@ describe('统一医生工作站导航', () => {
     replace.mockResolvedValue(undefined)
   })
 
-  it('普通工作台页面不显示病历助手二级导航', async () => {
+  it('顶栏只保留一个「住院管理」一级入口，且不渲染旧版多组二级导航', async () => {
     const wrapper = mountLayout('/workbench')
     await flushPromises()
-    expect(wrapper.find('.portal-top-nav').text()).toContain('病历助手')
-    expect(wrapper.find('.portal-sub-nav').exists()).toBe(false)
-  })
-
-  it('进入病历助手后在顶栏下显示分组二级导航并保持一级导航激活', async () => {
-    const wrapper = mountLayout('/case-assistant/cases')
-    await flushPromises()
-    const nav = wrapper.find('.portal-sub-nav-wrap .ca-assistant-nav')
-    expect(nav.exists()).toBe(true)
-    expect(nav.attributes('aria-label')).toBe('病历助手导航')
-    const groups = nav.findAll('.ca-assistant-nav-group')
-    expect(groups).toHaveLength(3)
-    expect(groups.map((group) => group.find('.ca-assistant-nav-label').text())).toEqual([
-      '病案与入院',
-      '归档与统计',
-      '助手与提醒'
-    ])
-    const links = nav.findAll('a')
+    const links = wrapper.findAll('.portal-top-nav a')
     expect(links.map((link) => link.text())).toEqual(NAV_LABELS)
-    expect(links.map((link) => link.attributes('href'))).toEqual([
+    expect(links.map((link) => link.attributes('href'))).toEqual(NAV_HREFS)
+    expect(wrapper.find('.portal-sub-nav-wrap').exists()).toBe(false)
+    expect(wrapper.find('.ca-assistant-nav').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('病案列表')
+    expect(wrapper.text()).not.toContain('归档检索')
+    expect(wrapper.text()).not.toContain('智能体任务')
+  })
+
+  it('进入住院管理或旧住院路径时只高亮「住院管理」一级入口', async () => {
+    const paths = [
+      '/inpatient',
+      '/inpatient/ENC_1?tab=records',
+      '/inpatient/ENC_1/documents/DOC_1',
       '/case-assistant/cases',
-      '/case-assistant/admissions',
-      '/case-assistant/archives',
-      '/case-assistant/statistics',
-      '/case-assistant/agent-tasks',
-      '/case-assistant/notifications'
-    ])
-    expect(links[0].classes()).toContain('active')
-    expect(links[0].attributes('aria-current')).toBe('page')
-    expect(links.filter((link) => link.attributes('aria-current')).length).toBeGreaterThanOrEqual(1)
-    expect(wrapper.find('.portal-top-nav a.active').text()).toBe('病历助手')
-  })
-
-  it('切换病历助手二级页面时二级导航高亮与 aria-current 跟随', async () => {
-    const cases = [
-      { path: '/case-assistant/archives', index: 2 },
-      { path: '/case-assistant/statistics', index: 3 },
-      { path: '/case-assistant/agent-tasks', index: 4 },
-      { path: '/case-assistant/notifications', index: 5 },
-      { path: '/case-assistant/admissions', index: 1 },
-      { path: '/case-assistant/cases/CASE_1', index: 0 }
+      '/case-assistant/archives'
     ]
-    for (const item of cases) {
-      const wrapper = mountLayout(item.path)
+    for (const path of paths) {
+      const wrapper = mountLayout(path)
       await flushPromises()
-      const links = wrapper.findAll('.portal-sub-nav-wrap a')
-      links.forEach((link, index) => {
-        if (index === item.index) {
-          expect(link.classes(), item.path).toContain('active')
-          expect(link.attributes('aria-current'), item.path).toBe('page')
-        } else {
-          expect(link.classes(), item.path).not.toContain('active')
-          expect(link.attributes('aria-current'), item.path).toBeUndefined()
-        }
-      })
+      const active = wrapper.findAll('.portal-top-nav a.active')
+      expect(active, path).toHaveLength(1)
+      expect(active[0].text(), path).toBe('住院管理')
+      expect(active[0].attributes('href'), path).toBe('/inpatient')
+      expect(wrapper.find('.portal-sub-nav-wrap').exists(), path).toBe(false)
       wrapper.unmount()
     }
   })
 
-  it('住院工作台与文书页根据 query.from 高亮所属导航分组', async () => {
-    const expectations = [
-      { path: '/case-assistant/encounters/ENC_1', query: { from: 'admissions' }, index: 1 },
-      { path: '/case-assistant/encounters/ENC_1/documents/DOC_1', query: { from: 'archives' }, index: 2 },
-      { path: '/case-assistant/encounters/ENC_1', query: { from: 'notifications' }, index: 5 },
-      { path: '/case-assistant/encounters/ENC_1', query: { from: 'agent-tasks' }, index: 4 },
-      { path: '/case-assistant/encounters/ENC_1', query: { from: 'case' }, index: 0 },
-      { path: '/case-assistant/encounters/ENC_1', query: {}, index: 0 }
-    ]
-    for (const item of expectations) {
-      const wrapper = mountLayout(item.path, item.query)
-      await flushPromises()
-      const links = wrapper.findAll('.portal-sub-nav-wrap a')
-      const active = links.filter((link) => link.classes().includes('active'))
-      expect(active).toHaveLength(1)
-      expect(active[0].text()).toBe(NAV_LABELS[item.index])
-      expect(active[0].attributes('aria-current')).toBe('page')
-      wrapper.unmount()
-    }
-  })
-
-  it('退出统一工作台时同步清理病历助手的会话缓存与内存医生身份', async () => {
+  it('退出统一工作台时同步清理住院管理的会话缓存与内存医生身份', async () => {
     sessionStorage.setItem(doctorTokenKey, 'doctor-a-token')
     sessionStorage.setItem(doctorProfileTokenKey, 'doctor-a-token')
     sessionStorage.setItem(doctorProfileKey, JSON.stringify({ doctor_id: 'DOC_A', name: '医生甲' }))
-    const wrapper = mountLayout('/case-assistant/cases')
+    const wrapper = mountLayout('/inpatient')
     await flushPromises()
     const store = useCaseAssistantStore()
     expect(store.doctorId).toBe('DOC_A')

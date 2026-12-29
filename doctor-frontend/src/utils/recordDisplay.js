@@ -4,79 +4,26 @@ import { INPATIENT_RECORD_TYPE_LABELS, toDate } from './caseAssistant'
 
 export const CA_ASSISTANT_NAV_GROUPS = [
   {
-    key: 'records',
-    label: '病案与入院',
-    items: [
-      { key: 'cases', label: '病案列表', to: '/case-assistant/cases' },
-      { key: 'admissions', label: '预入院与床位', to: '/case-assistant/admissions' }
-    ]
-  },
-  {
-    key: 'archive',
-    label: '归档与统计',
-    items: [
-      { key: 'archives', label: '归档检索', to: '/case-assistant/archives' },
-      { key: 'statistics', label: '住院统计', to: '/case-assistant/statistics' }
-    ]
-  },
-  {
-    key: 'assist',
-    label: '助手与提醒',
-    items: [
-      { key: 'agent-tasks', label: '智能体任务', to: '/case-assistant/agent-tasks' },
-      { key: 'notifications', label: '医生通知', to: '/case-assistant/notifications' }
-    ]
+    key: 'inpatient',
+    label: '住院',
+    items: [{ key: 'inpatient', label: '住院管理', to: '/inpatient' }]
   }
 ]
 
-const ENCOUNTER_ORIGIN_NAV = {
-  admissions: 'admissions',
-  archives: 'archives',
-  notifications: 'notifications',
-  'agent-tasks': 'agent-tasks'
-}
-
 /**
- * 根据当前路由路径与 query.from 计算病历助手二级导航激活项。
- * 住院工作台/文书的所属导航由来源标记决定，默认归属于病案列表。
+ * 住院模块只有一个一级入口，所有住院子页面都归属「住院管理」。
  */
-export function resolveCaseAssistantActiveNav(path, query = {}) {
+export function resolveCaseAssistantActiveNav(path) {
   const pathname = String(path || '')
-  if (pathname.startsWith('/case-assistant/cases')) return 'cases'
-  if (pathname.startsWith('/case-assistant/admissions')) return 'admissions'
-  if (pathname.startsWith('/case-assistant/encounters')) {
-    const from = typeof query?.from === 'string' ? query.from : ''
-    return ENCOUNTER_ORIGIN_NAV[from] || 'cases'
-  }
-  if (pathname.startsWith('/case-assistant/archives')) return 'archives'
-  if (pathname.startsWith('/case-assistant/statistics')) return 'statistics'
-  if (pathname.startsWith('/case-assistant/agent-tasks')) return 'agent-tasks'
-  if (pathname.startsWith('/case-assistant/notifications')) return 'notifications'
+  if (pathname.startsWith('/inpatient') || pathname.startsWith('/case-assistant')) return 'inpatient'
   return ''
 }
 
-const ENCOUNTER_BACK_TARGETS = {
-  admissions: { label: '← 返回预入院与床位', route: { name: 'CaseAssistantAdmissions' } },
-  archives: { label: '← 返回归档检索', route: { name: 'CaseAssistantArchives' } },
-  notifications: { label: '← 返回医生通知', route: { name: 'CaseAssistantNotifications' } },
-  'agent-tasks': { label: '← 返回智能体任务', route: { name: 'CaseAssistantAgentTasks' } }
-}
-
 /**
- * 住院工作台返回入口：优先回到来源页面，默认返回病案详情（无病案号时回到病案列表）。
+ * 患者页、文书页和旧入口统一返回住院管理列表。
  */
-export function encounterBackTarget(query = {}, caseNo = '') {
-  const from = typeof query?.from === 'string' ? query.from : ''
-  const preset = ENCOUNTER_BACK_TARGETS[from]
-  if (preset) return { label: preset.label, to: { ...preset.route } }
-  const normalizedCaseNo = String(caseNo || '').trim()
-  if (normalizedCaseNo) {
-    return {
-      label: '← 返回病案详情',
-      to: { name: 'CaseAssistantCaseDetail', params: { caseNo: normalizedCaseNo } }
-    }
-  }
-  return { label: '← 返回病案详情', to: { name: 'CaseAssistantCases' } }
+export function encounterBackTarget() {
+  return { label: '← 返回住院管理', to: { name: 'InpatientHome' } }
 }
 
 function toLocalDate(value) {

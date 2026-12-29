@@ -18,8 +18,11 @@
         </el-form-item>
         <el-form-item label="入院来源（必填）" required>
           <el-select v-model="form.source" style="width: 100%" :disabled="creating">
-            <el-option v-for="(label, value) in PRE_ADMISSION_SOURCE_LABELS" :key="value" :label="label" :value="value" />
+            <el-option v-for="(label, value) in selectableSources" :key="value" :label="label" :value="value" />
           </el-select>
+          <div class="ca-meta" style="margin-top: 4px">
+            门诊来源需关联门诊就诊，请从门诊接诊发起；此处仅提供手工登记来源。
+          </div>
         </el-form-item>
         <el-form-item label="目标病区（必填）" required>
           <el-select
@@ -130,6 +133,14 @@ const props = defineProps({
 defineEmits(['update:modelValue', 'submit', 'ward-change'])
 
 const enabledWards = computed(() => props.wards.filter((ward) => ward.enabled !== false))
+
+// 后端要求门诊来源必须携带门诊就诊号；该手工登记表单不采集 source_encounter_id，
+// 因此只提供 DIRECT / EMERGENCY / 转科 / 外院转入等可直接登记的来源。
+const selectableSources = computed(() => {
+  const entries = Object.entries(PRE_ADMISSION_SOURCE_LABELS).filter(([key]) => key !== 'OUTPATIENT')
+  if (props.form?.source === 'OUTPATIENT') entries.push(['OUTPATIENT', PRE_ADMISSION_SOURCE_LABELS.OUTPATIENT])
+  return Object.fromEntries(entries)
+})
 
 const wardBeds = computed(() =>
   props.beds.filter(

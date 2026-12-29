@@ -8,7 +8,6 @@ vi.mock('@/api/medicalRecordAdmin', async (importOriginal) => {
     ...actual,
     upsertDoctorWardAssignment: vi.fn(),
     upsertDoctorPatientGrant: vi.fn(),
-    rebuildArchiveSearchIndex: vi.fn(),
   }
 })
 
@@ -32,7 +31,7 @@ function findFormInput(section: ReturnType<typeof findSection>, label: string) {
   return field
 }
 
-describe('住院授权与受控运维页面', () => {
+describe('住院管理页面', () => {
   beforeAll(() => {
     if (typeof globalThis.ResizeObserver === 'undefined') {
       globalThis.ResizeObserver = class {
@@ -49,10 +48,9 @@ describe('住院授权与受控运维页面', () => {
     vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
     vi.mocked(api.upsertDoctorWardAssignment).mockResolvedValue({ assignment: { doctor_id: 'DOC_001', ward_id: 'WARD_DEMO_01' } })
     vi.mocked(api.upsertDoctorPatientGrant).mockResolvedValue({ target_doctor_id: 'DOC_001', patient_id: 'P10001', active: true })
-    vi.mocked(api.rebuildArchiveSearchIndex).mockResolvedValue({ rebuilt_count: 3 })
   })
 
-  it('管理令牌仅保存在页面内存，填写后可提交病区/患者授权与索引重建', async () => {
+  it('管理令牌仅保存在页面内存，填写后可提交病区/患者授权', async () => {
     const wrapper = mount(InpatientAdminView, { global: { plugins: [ElementPlus] } })
     expect(wrapper.text()).toContain('尚未填写管理令牌')
     const saveWard = wrapper.findAll('button').find(button => button.text().trim() === '保存病区授权')!
@@ -95,13 +93,32 @@ describe('住院授权与受控运维页面', () => {
       expect.any(String)
     )
     expect(patientSection.text()).toContain('医生-患者授权已保存')
+  }, 20000)
 
-    const indexSection = findSection(wrapper, '归档检索索引')
-    await indexSection.findAll('button').find(button => button.text().trim() === '重建归档检索索引')!.trigger('click')
-    await flushPromises()
-    expect(ElMessageBox.confirm).toHaveBeenCalled()
-    expect(api.rebuildArchiveSearchIndex).toHaveBeenCalledWith('ops-secret', expect.any(String))
-    expect(indexSection.text()).toContain('共处理 3 条归档记录')
+  it('页面只保留医生-病区/患者授权两个表单和一处令牌输入，不包含已下线的归档索引重建入口', async () => {
+    const wrapper = mount(InpatientAdminView, { global: { plugins: [ElementPlus] } })
+    expect(wrapper.find('h1').text()).toBe('住院管理')
+    expect(wrapper.findAll('.token-row')).toHaveLength(1)
+    expect(wrapper.findAll('.token-row input')).toHaveLength(1)
+
+    const authCards = wrapper.findAll('.grid > section.card')
+    expect(authCards).toHaveLength(2)
+    expect(authCards[0].text()).toContain('医生-病区授权')
+    expect(authCards[1].text()).toContain('医生-患者授权')
+    expect(wrapper.text()).not.toContain('归档检索')
+    expect(wrapper.text()).not.toContain('重建索引')
+    expect(wrapper.text()).not.toContain('运维 / 调试')
+    expect(wrapper.findAll('.debug-card')).toHaveLength(0)
+
+    const saveWard = wrapper.findAll('button').find(button => button.text().trim() === '保存病区授权')!
+    const savePatient = wrapper.findAll('button').find(button => button.text().trim() === '保存患者授权')!
+    expect(saveWard.attributes('disabled')).toBeDefined()
+    expect(savePatient.attributes('disabled')).toBeDefined()
+    await wrapper.find('.token-row input').setValue('ops-secret')
+    expect(saveWard.attributes('disabled')).toBeUndefined()
+    expect(savePatient.attributes('disabled')).toBeUndefined()
+    expect(localStorage.length).toBe(0)
+    wrapper.unmount()
   }, 20000)
 
   it('填写校验失败时不调用管理接口', async () => {

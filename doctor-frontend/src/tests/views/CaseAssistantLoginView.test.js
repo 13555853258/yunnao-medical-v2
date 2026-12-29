@@ -57,12 +57,12 @@ describe('病历助手登录页', () => {
     expect(mockDoctorLogin).toHaveBeenCalledWith({ username: 'doc_zhang', password: '123456' })
     expect(sessionStorage.getItem(doctorTokenKey)).toBe('doctor-jwt')
     expect(JSON.parse(sessionStorage.getItem(doctorProfileKey)).doctor_id).toBe('DOC_001')
-    expect(mockReplace).toHaveBeenCalledWith('/case-assistant/cases')
+    expect(mockReplace).toHaveBeenCalledWith('/inpatient')
     expect(ElMessage.success).toHaveBeenCalled()
   })
 
   it('登录后回到白名单内的 next 地址', async () => {
-    mockRoute.query = { next: '/case-assistant/cases/CASE_2026' }
+    mockRoute.query = { next: '/inpatient/ENC_2026?tab=records' }
     mockDoctorLogin.mockResolvedValue({
       doctor_token: 'doctor-jwt',
       doctor: { doctor_id: 'DOC_001', name: '张文远' }
@@ -71,19 +71,15 @@ describe('病历助手登录页', () => {
 
     await fillAndSubmit(wrapper)
 
-    expect(mockReplace).toHaveBeenCalledWith('/case-assistant/cases/CASE_2026')
+    expect(mockReplace).toHaveBeenCalledWith('/inpatient/ENC_2026?tab=records')
   })
 
-  it('登录后保留病历助手已注册子路由的 next（含查询参数与子路径）', async () => {
+  it('登录后保留住院管理已注册子路由的 next（含查询参数与子路径）', async () => {
     const nextPaths = [
-      '/case-assistant/cases?patient_id=P10001',
-      '/case-assistant/admissions?case_no=CASE_1',
-      '/case-assistant/agent-tasks?state=CREATED',
-      '/case-assistant/notifications',
-      '/case-assistant/encounters/ENC_1?tab=clinical',
-      '/case-assistant/encounters/ENC_1/documents/DOC_1',
-      '/case-assistant/archives?case_no=CASE_1',
-      '/case-assistant/statistics?from_ms=1&to_ms=2'
+      '/inpatient',
+      '/inpatient?tab=in',
+      '/inpatient/ENC_1?tab=records',
+      '/inpatient/ENC_1/documents/DOC_1'
     ]
     mockDoctorLogin.mockResolvedValue({
       doctor_token: 'doctor-jwt',
@@ -109,16 +105,17 @@ describe('病历助手登录页', () => {
 
     await fillAndSubmit(wrapper)
 
-    expect(mockReplace).toHaveBeenCalledWith('/case-assistant/cases')
+    expect(mockReplace).toHaveBeenCalledWith('/inpatient')
   })
 
   it('拒绝非白名单路径与带目录穿越的 next 地址', async () => {
     const illegalPaths = [
       '/case-assistant/login',
-      '/case-assistant/admissions-evil',
-      '/case-assistant/cases/../login',
-      '//example.com/case-assistant/admissions',
-      'https://example.com/case-assistant/agent-tasks'
+      '/case-assistant/cases',
+      '/inpatient-evil',
+      '/inpatient/../login',
+      '//example.com/inpatient',
+      'https://example.com/inpatient'
     ]
     mockDoctorLogin.mockResolvedValue({
       doctor_token: 'doctor-jwt',
@@ -129,7 +126,7 @@ describe('病历助手登录页', () => {
       mockRoute.query = { next }
       const wrapper = await mountLogin()
       await fillAndSubmit(wrapper)
-      expect(mockReplace).toHaveBeenCalledWith('/case-assistant/cases')
+      expect(mockReplace).toHaveBeenCalledWith('/inpatient')
       wrapper.unmount()
     }
   })
