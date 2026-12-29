@@ -133,3 +133,17 @@ it('keeps custom input usable when the catalog fails and retries on request', as
   expect(catalog).toHaveBeenCalledTimes(2)
   expect(wrapper.text()).toContain('没有匹配的院内检查')
 })
+
+it('replaces a partial search from the full catalog and distinguishes custom entries', async () => {
+  const input = await mountInput()
+  expect(wrapper.get('.browse').text()).toBe('院内目录（3）')
+  await input.setValue('自填项目，血常')
+  await wrapper.get('.browse').trigger('click')
+  expect(wrapper.findAll('.option')).toHaveLength(3)
+  await wrapper.findAll('.option').find(option => option.text().startsWith('血常规')).trigger('click')
+  expect(input.element.value).toBe('自填项目，血常规')
+  expect(wrapper.get('.matches .custom').text()).toContain('自填项目 · 自定义，仅作建议')
+  expect(wrapper.get('.matches').text()).toContain('血常规 · 院内 ￥20.00')
+  await wrapper.get('.browse').trigger('click')
+  expect(wrapper.findAll('.option')).toHaveLength(2)
+})

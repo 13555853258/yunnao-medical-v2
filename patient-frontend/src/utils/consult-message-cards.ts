@@ -1,7 +1,13 @@
 import type { OnlinePrescription } from '@/api/gateway-prescriptions'
 import { patientTranscript, type ConsultStep, type ExamAdvice, type GatewayRecordDetail } from '@/api/gateway-records'
 
+export interface ConsultSummary {
+  diagnosis: string
+  advice: string
+}
+
 export interface StructuredConsultCard {
+  summary?: ConsultSummary
   prescription?: OnlinePrescription
   examAdvice?: ExamAdvice
 }
@@ -17,10 +23,17 @@ export interface ConsultTurn {
 // the latest structured exam advice. Never replace an unrelated doctor reply.
 export function syncStepCard(
   turns: ConsultTurn[],
-  step: Pick<ConsultStep, 'prescription' | 'exam_advice' | 'reply_text'>,
+  step: Pick<ConsultStep, 'prescription' | 'exam_advice' | 'reply_text' | 'action_kind'>,
+  archivedSummary?: ConsultSummary,
 ): ConsultTurn[] {
   const { prescription, exam_advice: examAdvice } = step
-  if (!prescription && !examAdvice) return turns
+  // ADVICE_ONLY is serialized by consult as diagnosis + newline + advice.
+  // Archived records already expose the two fields independently.
+  const boundary = (step.reply_text || '').indexOf('\n')
+  const summary = archivedSummary || (step.action_kind === 'ADVICE_ONLY' && boundary > 0
+    ? { diagnosis: step.reply_text.slice(0, boundary), advice: step.reply_text.slice(boundary + 1) }
+    : undefined)
+  if (!prescription && !examAdvice && !summary) return turns
   const next = turns.slice()
 
   function upsert(card: StructuredConsultCard, reply: string) {
@@ -32,7 +45,7 @@ export function syncStepCard(
       if (turn.from !== '接诊') continue
       const existing = card.prescription
         ? turn.card?.prescription?.prescription_id === card.prescription.prescription_id
-        : !!turn.card?.examAdvice
+        : card.summary ? !!turn.card?.summary : !!turn.card?.examAdvice
       if (existing || (reply && turn.text === reply)) {
         next[i] = { ...turn, text: '', card }
         return
@@ -41,6 +54,7 @@ export function syncStepCard(
     next.push({ from: '接诊', text: '', card })
   }
 
+  if (summary) upsert({ summary }, step.reply_text)
   if (examAdvice) upsert({ examAdvice }, step.reply_text)
   if (prescription) upsert({ prescription }, step.reply_text)
   return next
@@ -75,6 +89,10 @@ export function buildConsultHistory(detail: GatewayRecordDetail): ConsultTurn[] 
       prescription: { ...prescription, diagnosis, advice, pay_status: detail.order_status || prescription.pay_status },
       reply_text: [diagnosis, advice].join('\n'),
     })
+  }
+  if (detail.final_state === 'S4_COMPLETED' && !prescription && detail.diagnosis && detail.advice) {
+    const { diagnosis, advice } = detail
+    turns = syncStepCard(turns, { reply_text: [diagnosis, advice].join('\n') }, { diagnosis, advice })
   }
   return turns
 }

@@ -57,13 +57,11 @@
       @tap="open(doctor.id)"
     >
       <image
-        v-if="doctorAvatar(doctor)"
         class="portrait portrait-photo"
         :src="doctorAvatar(doctor)"
         :alt="doctor.name"
         mode="aspectFill"
       />
-      <view v-else class="portrait">{{ doctor.name.slice(0, 1) }}</view>
       <view class="doctor-info">
         <view class="doctor-heading">
           <text class="doctor-name">{{ doctor.name }}</text>

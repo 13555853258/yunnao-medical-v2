@@ -8,7 +8,9 @@
     <view v-if="USE_UNIFIED_GATEWAY" class="record-types">
       <button size="mini" :class="{ selected: !archive }" @tap="changeTab(false)">{{ encounterId ? '本次检查' : '门诊检查' }}</button>
       <button v-if="!encounterId" size="mini" :class="{ selected: archive }" @tap="changeTab(true)">历史报告</button>
-      <navigator v-else url="/pages/reports/list" class="all-link"><text>全部检查</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <navigator v-else url="/pages/reports/list" class="all-link">
+        <view class="navigator-inline"><text>全部检查</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </view>
     <template v-if="!archive">
       <view class="list-heading">

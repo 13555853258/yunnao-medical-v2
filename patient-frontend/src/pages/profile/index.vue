@@ -2,7 +2,7 @@
   <view class="page">
     <view class="profile">
       <image v-if="avatarUrl" class="avatar avatar-image" :src="avatarUrl" mode="aspectFill" />
-      <view v-else class="avatar">{{ accountName.slice(0, 1) || '我' }}</view>
+      <view v-else class="avatar"><image class="avatar-symbol" src="/static/teammate/icons/line-icon-020.svg" mode="aspectFit" aria-hidden="true" /></view>
       <view class="profile-info">
         <text class="name">{{ accountName || '未登录用户' }}</text>
         <text>{{ profileCaption }}</text>

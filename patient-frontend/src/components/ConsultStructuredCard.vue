@@ -1,13 +1,32 @@
 <template>
   <view class="consult-card">
+    <view v-if="summary" class="card-section summary-section">
+      <view class="card-heading">
+        <view class="heading-icon prescription-icon">
+          <image src="/static/icons/care/note.svg" mode="aspectFit" aria-hidden="true" />
+        </view>
+        <view class="heading-copy">
+          <text class="card-title">{{ ai ? 'AI 问诊小结' : '医生问诊小结' }}</text>
+          <text v-if="ai" class="card-subtitle">AI 生成，供就医参考</text>
+        </view>
+      </view>
+      <view class="field">
+        <text class="field-label">初步判断</text>
+        <text selectable class="field-value judgment">{{ summary.diagnosis }}</text>
+      </view>
+      <view v-for="(section, index) in sections" :key="index" class="field summary-part">
+        <text class="field-label">{{ section.label }}</text>
+        <text selectable class="field-value">{{ section.body }}</text>
+      </view>
+    </view>
     <view v-if="examAdvice" class="card-section exam-section">
       <view class="card-heading">
         <view class="heading-icon exam-icon">
           <image src="/static/icons/care/flask.svg" mode="aspectFit" aria-hidden="true" />
         </view>
         <view class="heading-copy">
-          <text class="card-title">医生检查建议</text>
-          <text class="card-subtitle">按建议完成检查后，可上传报告继续问诊</text>
+          <text class="card-title">{{ ai ? 'AI 检查建议' : '医生检查建议' }}</text>
+          <text class="card-subtitle">{{ ai ? '仅供参考，院内开单须经真人医生审核' : '确认院内项目后再缴费，也可上传已有报告' }}</text>
         </view>
       </view>
       <view v-if="examAdvice.preliminary_judgment" class="field">
@@ -24,6 +43,7 @@
         <text class="field-label">检查说明</text>
         <text class="field-value">{{ examAdvice.advice }}</text>
       </view>
+      <slot />
     </view>
 
     <view v-if="prescription" class="card-section prescription-section">
@@ -62,8 +82,7 @@
         <text class="amount">{{ money(prescription.total_amount_cents) }}</text>
       </view>
       <navigator v-if="orderUrl" :url="orderUrl" class="order-link">
-        <text>查看药费订单</text>
-        <image src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+        <view class="navigator-inline"><text>查看药费订单</text><image src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
       </navigator>
     </view>
   </view>
@@ -74,11 +93,27 @@ import { computed } from 'vue'
 import { money, orderDetailUrl, orderStatusLabel, type OrderItem } from '@/api/gateway-billing'
 import type { OnlinePrescription } from '@/api/gateway-prescriptions'
 import type { ExamAdvice } from '@/api/gateway-records'
+import type { ConsultSummary } from '@/utils/consult-message-cards'
 
 const props = defineProps<{
+  ai?: boolean
+  summary?: ConsultSummary
   prescription?: OnlinePrescription
   examAdvice?: ExamAdvice
 }>()
+
+// Split only explicit section headings. Preserve unrecognized text verbatim.
+const sections = computed(() => {
+  const parts: { label: string; body: string }[] = []
+  for (const line of (props.summary?.advice || '').split('\n')) {
+    const title = line.match(/^\s*(?:\*\*)?[一二三四五六七八九十]+、([^：:\n]{1,64})[：:](?:\*\*)?\s*(.*)$/)
+      || line.match(/^\s*(?:\*\*)?(目前判断|判断依据|日常护理|居家护理|复诊提示|复诊建议|用药建议|就医指征|注意事项|何时就医|检查建议|提示)[：:](?:\*\*)?\s*(.*)$/)
+    if (title) parts.push({ label: title[1].trim(), body: title[2] })
+    else if (parts.length) parts[parts.length - 1].body += '\n' + line
+    else if (line.trim()) parts.push({ label: props.ai ? '健康建议' : '医嘱', body: line })
+  }
+  return parts.map(part => ({ ...part, body: part.body.trim() }))
+})
 
 const suggestedExams = computed(() => (props.examAdvice?.suggested_exams || []).filter(Boolean))
 const drugs = computed(() => props.prescription?.items || [])
@@ -108,7 +143,9 @@ function usage(item: OrderItem) {
 }
 .card-section + .card-section { border-top: 1rpx solid var(--yn-line); }
 .exam-section { background: linear-gradient(180deg, #fffaf0 0%, var(--yn-paper) 120rpx); }
-.prescription-section { background: linear-gradient(180deg, var(--yn-teal-light) 0%, var(--yn-paper) 130rpx); }
+.summary-part { border-top: 1rpx solid var(--yn-rail); margin: 8rpx 22rpx; }
+.summary-section .judgment { font-weight: 650; }
+.summary-section, .prescription-section { background: linear-gradient(180deg, var(--yn-teal-light) 0%, var(--yn-paper) 130rpx); }
 .card-heading {
   display: flex;
   align-items: center;
@@ -141,6 +178,7 @@ function usage(item: OrderItem) {
   font-weight: 650;
 }
 .field { padding: 8rpx 22rpx 12rpx; }
+.field.summary-part { padding: 16rpx 0; }
 .field-label { color: var(--yn-teal-text); font-size: 23rpx; font-weight: 700; line-height: 1.5; }
 .field-value { margin-top: 2rpx; color: var(--yn-ink); font-size: 27rpx; line-height: 1.65; white-space: pre-wrap; }
 .exam-list { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 8rpx; }

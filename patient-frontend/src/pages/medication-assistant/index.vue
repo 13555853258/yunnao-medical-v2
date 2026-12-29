@@ -11,7 +11,9 @@
     </view>
     <view v-else-if="!signedIn" class="state-card">
       <text>{{ pageError || '登录后可以查询药品资料并提问。' }}</text>
-      <navigator class="login-link" url="/pages/auth/index"><text>前往登录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <navigator class="login-link" url="/pages/auth/index">
+        <view class="navigator-inline"><text>前往登录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </view>
     <template v-else>
       <view class="panel search-panel">

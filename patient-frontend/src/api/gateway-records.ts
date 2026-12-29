@@ -29,6 +29,7 @@ export interface ConsultStep {
   consult_mode?: ConsultMode
   fsm_state: SessionState
   doctor_name: string
+  action_kind?: string
   reply_text: string
   prescription?: OnlinePrescription
   exam_advice?: ExamAdvice

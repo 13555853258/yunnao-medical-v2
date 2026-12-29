@@ -1,5 +1,5 @@
 <template>
-  <view v-if="editable || ids.length" class="attachments">
+  <view v-if="editable || ids.length" class="attachments" :class="{ compact }">
     <button v-if="editable && ids.length < 3" class="add" :disabled="disabled" @tap="select">
       {{ ids.length ? '继续添加' : '添加图片' }}
     </button>
@@ -23,7 +23,7 @@ import { downloadGatewayImage, releaseGatewayImage } from '@/api/gateway-images'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
-const props = defineProps<{ ids: string[]; editable?: boolean; disabled?: boolean }>()
+const props = defineProps<{ ids: string[]; editable?: boolean; disabled?: boolean; compact?: boolean }>()
 const emit = defineEmits<{ (e: 'remove', index: number): void; (e: 'choose', paths: string[]): void }>()
 const paths = ref<Record<string, string>>({})
 const loading = ref(false)
@@ -85,6 +85,7 @@ onUnmounted(() => {
 <style scoped>
 .attachments, .photos, .photo { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
 .attachments { padding: 10rpx 0; }
+.attachments.compact { padding: 0; gap: 16rpx; }
 .photos { width: 100%; }
 .photo { flex-direction: column; gap: 4rpx; }
 button { margin: 0; padding: 0 14rpx; line-height: 56rpx; font-size: 24rpx; color: var(--yn-teal-text); background: var(--yn-paper); border: 1rpx solid var(--yn-teal-border); border-radius: 6rpx; }

@@ -90,7 +90,7 @@ async function logout() {
         </nav>
         <div v-if="doctor" class="portal-header-right">
           <div class="portal-doctor">
-            <span class="portal-avatar">{{ doctor.name?.[0] }}</span>
+            <span class="portal-avatar"><el-icon :size="19" aria-hidden="true"><UserFilled /></el-icon></span>
             <div>
               <strong>{{ doctor.name }}　{{ doctor.title }}</strong>
               <small>{{ doctor.department }}</small>

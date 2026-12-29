@@ -37,7 +37,7 @@
           </div>
           <div class="portal-divider"></div>
           <div class="portal-admin">
-            <span class="portal-avatar">{{ initial }}</span>
+            <span class="portal-avatar"><el-icon :size="19" aria-hidden="true"><UserFilled /></el-icon></span>
             <div>
               <strong>{{ adminName }}</strong>
               <small>{{ schedulingMode ? '门诊排班管理员' : '平台管理员' }}</small>
@@ -115,7 +115,6 @@ const adminName = computed(() => {
   if (schedulingMode) return localStorage.getItem(schedulingAccountKey) || '排班管理员'
   return auth?.admin?.name || '系统管理员'
 })
-const initial = computed(() => adminName.value.slice(0, 1))
 
 onMounted(() => {
   if (auth && !auth.admin) auth.loadInfo()

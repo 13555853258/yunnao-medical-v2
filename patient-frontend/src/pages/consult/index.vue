@@ -4,10 +4,12 @@
     <template v-else>
       <text role="alert" class="error">{{ error }}</text>
       <button :disabled="busy" class="primary" @tap="resume">重新加载</button>
-      <navigator :url="recordDetailUrl(resumeId, 'consult')" class="tip tip-link"><text>查看已有问诊记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <navigator :url="recordDetailUrl(resumeId, 'consult')" class="tip tip-link">
+        <view class="navigator-inline"><text>查看已有问诊记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </template>
   </view>
-  <view v-else-if="!session" class="page intake">
+  <view v-else-if="!session && !pendingAI" class="page intake">
     <view class="banner">
       <image src="/static/teammate/core-online.jpg" mode="aspectFill" class="banner-photo" />
       <view class="banner-copy">
@@ -85,50 +87,84 @@
     </view>
   </view>
 
-  <ConsultHandoff v-else-if="handoff" :statements="patientStatements" :busy="busy" :error="error"
+  <ConsultHandoff v-else-if="handoff" :suggestions="examSuggestions" :statements="patientStatements" :busy="busy" :error="error"
     @transfer="transfer" @cancel="closeHandoff" />
   <view v-else class="page conversation">
     <view class="doctor-bar">
-      <view class="avatar">{{ ai ? 'AI' : doctorLabel.slice(0, 1) }}</view>
+      <view class="avatar">
+        <image v-if="ai" class="avatar-symbol" src="/static/icons/claude.svg" mode="aspectFit" aria-hidden="true" />
+        <image v-else class="avatar-symbol" src="/static/teammate/icons/line-icon-020.svg" mode="aspectFit" aria-hidden="true" />
+      </view>
       <view class="copy">
         <text class="name">{{ doctorLabel }}</text>
-        <text class="status">{{ gatewayRecordStateLabel(session.fsm_state) }}</text>
+        <text class="status">{{ session ? gatewayRecordStateLabel(session.fsm_state) : '接诊中' }}</text>
       </view>
-      <navigator :url="recordDetailUrl(session.session_id, 'consult')" class="record-link"><text>问诊记录</text><image class="arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <navigator v-if="session" :url="recordDetailUrl(session.session_id, 'consult')" class="record-link">
+        <view class="navigator-inline"><text>问诊记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </view>
-    <view v-if="ai && session.fsm_state !== 'S_EMERGENCY'" class="handoff-bar">
+    <view v-if="ai && session && session.fsm_state !== 'S_EMERGENCY'" class="handoff-bar">
       <text class="sub">需要医生进一步判断？</text>
       <button class="link transfer" :disabled="busy" @tap="openHandoff">转真人问诊</button>
     </view>
-    <navigator v-if="origin" class="origin" :url="recordDetailUrl(origin, 'consult')"><text>查看转诊前的 AI 问诊记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
-    <scroll-view class="messages" scroll-y :scroll-into-view="'turn-' + (history.length - 1)">
-      <view v-for="(line, index) in history" :id="'turn-' + index" :key="index" class="turn" :class="{ mine: line.from !== '接诊' }">
+    <navigator v-if="origin" class="origin" :url="recordDetailUrl(origin, 'consult')">
+      <view class="navigator-inline"><text>查看转诊前的 AI 问诊记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+    </navigator>
+    <scroll-view ref="messageList" class="messages" scroll-y :scroll-into-view="scrollTarget" :lower-threshold="40"
+      @scroll="onMessageScroll" @scrolltolower="followLatest">
+      <view v-for="(line, index) in visibleTurns" :key="index" class="turn" :class="{ mine: line.from !== '接诊' }">
         <text class="speaker">{{ line.from === '接诊' ? doctorLabel : line.from }}</text>
-        <ConsultStructuredCard v-if="line.card" :prescription="line.card.prescription" :exam-advice="line.card.examAdvice" />
+        <ConsultStructuredCard v-if="line.card" :ai="ai" :summary="line.card.summary"
+          :prescription="line.card.prescription" :exam-advice="line.card.examAdvice">
+          <ConsultExamOrders v-if="line.card.examAdvice && session?.fsm_state === 'S_WAIT_EXAM' && index === visibleTurns.length - 1"
+            :key="session.session_id" :session-id="session.session_id" :ai="ai" :disabled="busy"
+            @review="openHandoff" @resize="scrollIfFollowing" @report="fillReport" @ordering="ordering = $event" />
+        </ConsultStructuredCard>
         <text v-else-if="line.text" selectable class="bubble">{{ line.text }}</text>
         <ConsultImages v-if="line.images?.length" :ids="line.images" />
       </view>
+      <view v-if="pendingAI" class="turn">
+        <text class="speaker">{{ doctorLabel }}</text>
+        <view class="bubble thinking" role="status" aria-live="polite">
+          <image src="/static/icons/reasoning.svg" class="reasoning-icon" mode="aspectFit" aria-hidden="true" />
+          <text>正在思考...</text>
+        </view>
+      </view>
+      <view id="messages-end" class="messages-end" aria-hidden="true" />
     </scroll-view>
-    <view class="bottom">
+    <view v-if="hasNewMessages" class="new-messages">
+      <button @tap="jumpToLatest">查看新消息 ↓</button>
+    </view>
+    <view v-if="session" class="bottom" :class="{ replying: canReply }">
       <text v-if="error" class="error" role="alert">{{ error }}</text>
-      <ConsultImages v-if="canReply || session.fsm_state === 'S_WAIT_EXAM'" :ids="media" editable
+      <button v-if="session.fsm_state === 'S_WAIT_EXAM'" class="report-toggle" :aria-expanded="reportOpen"
+        :disabled="busy" @tap="reportOpen = !reportOpen">
+        <text>{{ reportOpen ? '收起报告表单' : '上传或填写检查结果' }}</text>
+        <image class="arrow" :src="reportOpen ? '/static/icons/care/chevron-down.svg' : '/static/icons/care/chevron-up.svg'" mode="aspectFit" aria-hidden="true" />
+      </button>
+      <ConsultImages v-if="canReply || (session.fsm_state === 'S_WAIT_EXAM' && reportOpen)" :ids="media" editable :compact="canReply"
         :disabled="busy" @choose="upload" @remove="media.splice($event, 1)" />
       <view v-if="canReply" class="composer">
-        <textarea v-model="message" class="input answer" :maxlength="2000" :disabled="busy"
-          :placeholder="ai ? '补充症状或回答问题' : '回复医生'" placeholder-class="placeholder" />
-        <button class="primary send" :loading="busy" :disabled="busy || (!message.trim() && !media.length)" @tap="reply">发送</button>
+        <view class="answer-field">
+          <textarea v-model="message" class="input answer" auto-height @linechange="scrollIfFollowing" :maxlength="2000" :disabled="busy"
+            :placeholder="ai ? '补充症状或回答问题' : '回复医生'" placeholder-class="placeholder" />
+        </view>
+        <button class="primary send" :loading="busy" :aria-label="busy ? '发送中' : '发送'"
+          :disabled="busy || (!message.trim() && !media.length)" @tap="reply">{{ busy ? '' : '发送' }}</button>
       </view>
       <view v-else-if="session.fsm_state === 'S_WAIT_EXAM'" class="exam">
-        <text class="section-title">提交检查结果</text>
-        <text class="sub">可只上传报告图片，或选择、填写检查名称和报告结果。</text>
-        <view class="exam-row"><text>检查名称</text>
-          <ExamNameCombobox v-model="examName" :suggestions="examSuggestions" :disabled="busy" />
-        </view>
-        <picker mode="date" :value="examDate" :end="hospitalDate()" :disabled="busy" @change="examDate = $event.detail.value">
-          <view class="exam-row"><text>报告日期</text><text>{{ examDate }}</text><image class="arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
-        </picker>
-        <textarea v-model="summary" class="input report" :disabled="busy" :maxlength="2000" placeholder="填写报告结果" placeholder-class="placeholder" />
-        <button class="primary" :loading="busy" :disabled="busy || !validExam" @tap="submitExam">{{ ai ? '提交结果' : '提交给医生' }}</button>
+        <template v-if="reportOpen">
+          <text class="section-title">提交检查结果</text>
+          <text class="sub">可只上传报告图片，或选择、填写检查名称和报告结果。</text>
+          <view class="exam-row"><text>检查名称</text>
+            <ExamNameCombobox v-model="examName" :suggestions="examSuggestions" :disabled="busy" />
+          </view>
+          <picker mode="date" :value="examDate" :end="hospitalDate()" :disabled="busy" @change="examDate = $event.detail.value">
+            <view class="exam-row"><text>报告日期</text><text>{{ examDate }}</text><image class="arrow" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+          </picker>
+          <textarea v-model="summary" class="input report" :disabled="busy" :maxlength="2000" placeholder="填写报告结果" placeholder-class="placeholder" />
+          <button class="primary" :loading="busy" :disabled="busy || ordering || !validExam" @tap="submitExam">{{ ai ? '提交结果' : '提交给医生' }}</button>
+        </template>
       </view>
       <view v-else-if="session.fsm_state === 'S_WAIT_DOCTOR' || session.fsm_state === 'S_BUSY'" class="waiting">
         <text>{{ session.fsm_state === 'S_WAIT_DOCTOR' ? '等待医生回复，消息将自动更新。' : '正在处理本次问诊。' }}</text>
@@ -142,7 +178,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { listGatewayDoctors } from '@/api/gateway-doctors'
 import type { DirectoryDoctor } from '@/api/gateway-doctors'
@@ -150,6 +186,8 @@ import { type ConsultStep, gatewayRecordStateLabel, getGatewayRecordDetail, canR
 import { uploadGatewayImage } from '@/api/gateway-images'
 import ConsultImages from '@/components/ConsultImages.vue'
 import ConsultHandoff from '@/components/ConsultHandoff.vue'
+import ConsultExamOrders from '@/components/ConsultExamOrders.vue'
+import type { ExamOrder } from '@/api/gateway-exams'
 import ConsultStructuredCard from '@/components/ConsultStructuredCard.vue'
 import ExamNameCombobox from '@/components/ExamNameCombobox.vue'
 import { consultOrigin, rememberOrigin } from '@/utils/consult-links'
@@ -171,6 +209,9 @@ const session = ref<ConsultStep>()
 const busy = ref(false)
 const error = ref('')
 const history = ref<ConsultTurn[]>([])
+// Keep the outgoing turn visible while the model runs, without archiving it twice.
+const pendingAI = ref<ConsultTurn>()
+const visibleTurns = computed(() => pendingAI.value ? [...history.value, pendingAI.value] : history.value)
 const ai = ref(false)
 const handoff = ref(false)
 const previousAI = ref('')
@@ -180,6 +221,55 @@ const origin = computed(() => !ai.value && session.value
 const patientStatements = computed(() => history.value.filter(line => line.from === '我' || line.from === '检查结果'))
 const resumeId = ref('')
 const media = ref<string[]>([])
+const messageList = ref<{ $el: HTMLElement }>()
+const reportOpen = ref(false)
+const scrollTarget = ref('')
+const hasNewMessages = ref(false)
+let following = true
+
+function onMessageScroll(event: { detail: { deltaY: number; scrollTop: number; scrollHeight: number } }) {
+  const { deltaY, scrollTop, scrollHeight } = event.detail
+  // #ifdef H5
+  // The browser also emits an upward scroll when the input shrinks.
+  const height = messageList.value?.$el?.clientHeight
+  if (height && scrollHeight - scrollTop - height <= 40) {
+    followLatest()
+    return
+  }
+  // #endif
+  if (deltaY > 0) {
+    following = false
+    scrollTarget.value = ''
+  }
+}
+
+function followLatest() {
+  following = true
+  hasNewMessages.value = false
+}
+
+async function scrollIfFollowing() {
+  if (!following || handoff.value || (!session.value && !pendingAI.value)) return
+  // Reset the target so repeated updates can scroll to the same end marker.
+  scrollTarget.value = ''
+  await nextTick()
+  if (following) scrollTarget.value = 'messages-end'
+}
+
+function jumpToLatest() {
+  followLatest()
+  void scrollIfFollowing()
+}
+
+watch([() => session.value?.session_id, () => history.value.length, handoff],
+  ([id, count, transferring], [previousId, previousCount, wasTransferring]) => {
+    if (!id || transferring) return
+    if (id !== previousId || wasTransferring) jumpToLatest()
+    else if (count > previousCount && !following) hasNewMessages.value = true
+    else void scrollIfFollowing()
+  })
+watch([() => session.value?.fsm_state, () => media.value.length, pendingAI, reportOpen], scrollIfFollowing)
+
 const doctorLabel = computed(() => ai.value ? 'AI 问诊' : session.value?.doctor_name || '接诊医生')
 const owner = uni.getStorageSync(PATIENT_TOKEN_KEY)
 const sameAccount = () => uni.getStorageSync(PATIENT_TOKEN_KEY) === owner
@@ -190,6 +280,7 @@ function clearPrivate() {
   handoff.value = false
   previousAI.value = ''
   history.value = []
+  pendingAI.value = undefined
   session.value = undefined
   media.value = []
   complaint.value = message.value = examName.value = summary.value = ''
@@ -201,6 +292,7 @@ const loadingDoctors = ref(false)
 const doctor = computed(() => doctors.value.find(item => item.id === selectedId.value))
 const showDoctors = ref(false)
 const canReply = computed(() => session.value?.fsm_state === 'S1_CONSULTING')
+const ordering = ref(false)
 const examName = ref('')
 const examSuggestions = computed(() => session.value?.exam_advice?.suggested_exams || [])
 const examDate = ref(hospitalDate())
@@ -235,7 +327,24 @@ onShow(() => {
 })
 onHide(stopPolling)
 onUnload(stopPolling)
+onUnmounted(stopPolling)
 const sessionPath = '/v1/consult/sessions'
+
+// H5 remounts the page on script updates. Keep only the ID in this browser
+// history entry so another tab or a fresh visit still opens a new consultation.
+// #ifdef H5
+const pagePosition = window.history.state?.position
+// #endif
+function rememberSession(id: string) {
+  // #ifdef H5
+  if (!id || window.history.state?.position !== pagePosition || window.location.hash.split('?')[0] !== '#/pages/consult/index') return
+  try {
+    window.history.replaceState({ ...window.history.state, consultSessionId: id }, '')
+  } catch {
+    // A browser history restriction must not turn a successful POST into a retry.
+  }
+  // #endif
+}
 
 function openHandoff() {
   if (busy.value || !ai.value || !session.value || session.value.fsm_state === 'S_EMERGENCY') return
@@ -271,6 +380,7 @@ async function transfer(doctorId: DirectoryDoctor['id'], text: string, images: s
     message.value = complaint.value = examName.value = summary.value = ''
     resumeId.value = ''
     applyStep(step)
+    rememberSession(step.session_id)
   })
 }
 
@@ -292,10 +402,12 @@ function applyStep(step: ConsultStep, archived = false) {
   trackResponse(auth.gatewayProfile?.patient_id, step.session_id, step.fsm_state === 'S_WAIT_DOCTOR')
   const waiting = session.value?.fsm_state === 'S_WAIT_DOCTOR'
   const changed = session.value?.fsm_state !== step.fsm_state || session.value?.reply_text !== step.reply_text
+  if (step.fsm_state !== 'S_WAIT_EXAM') reportOpen.value = false
   session.value = step
   if (changed && waiting) uni.showToast({ title: '医生已回复', icon: 'none' })
   if (archived) return
-  const structured = !!(step.prescription || step.exam_advice)
+  const structured = !!(step.prescription || step.exam_advice ||
+    (step.action_kind === 'ADVICE_ONLY' && step.reply_text.indexOf('\n') > 0))
   if (changed && step.reply_text && step.fsm_state !== 'S_WAIT_DOCTOR' && !structured) {
     const last = history.value[history.value.length - 1]
     if (last?.from !== '接诊' || last.text !== step.reply_text) history.value.push({ from: '接诊', text: step.reply_text })
@@ -348,15 +460,32 @@ async function submit(url: string, data: Record<string, unknown>, text: string, 
   await run(async () => {
     const images = [...media.value]
     if (images.length) data.media_ids = images
-    const step = await requestGateway<ConsultStep>({
-      url, method: 'POST', data, requestId: requestId(JSON.stringify([url, data])),
-    })
-    ensureAccount()
+    const turn = { from, text, images }
+    const draft = message.value
+    if (ai.value) {
+      followLatest()
+      pendingAI.value = turn
+      message.value = ''
+    }
+    let step: ConsultStep
+    try {
+      step = await requestGateway<ConsultStep>({
+        url, method: 'POST', data, requestId: requestId(JSON.stringify([url, data])),
+      })
+      ensureAccount()
+    } catch (e) {
+      if (sameAccount()) message.value = draft
+      throw e
+    } finally {
+      pendingAI.value = undefined
+    }
     pendingRequest = undefined
-    history.value.push({ from, text, images })
+    if (!ai.value) followLatest()
+    history.value.push(turn)
     media.value = []
     message.value = examName.value = summary.value = ''
     applyStep(step)
+    if (url === sessionPath) rememberSession(step.session_id)
   })
 }
 
@@ -409,8 +538,17 @@ async function refresh() {
   if (id) await run(async () => applyStep(await live(id)))
 }
 
+function fillReport(order: ExamOrder) {
+  if (busy.value || !sameAccount() || !order.published_at_ms || !order.summary) return
+  reportOpen.value = true
+  examName.value = order.name
+  examDate.value = new Date(order.published_at_ms + 8 * 3600000).toISOString().slice(0, 10)
+  summary.value = order.summary
+  uni.showToast({ title: '已填入报告摘要，请核对后提交', icon: 'none' })
+}
+
 function submitExam() {
-  if (session.value?.fsm_state !== 'S_WAIT_EXAM' || !validExam.value) return
+  if (ordering.value || session.value?.fsm_state !== 'S_WAIT_EXAM' || !validExam.value) return
   const result = { exam_name: examName.value.trim(), reported_at: examDate.value, summary: summary.value.trim() }
   const text = result.exam_name ? result.exam_name + '　' + result.reported_at + '\n' + result.summary : ''
   return submit(sessionPath + '/' + encodeURIComponent(session.value.session_id) + '/exam-results',
@@ -443,8 +581,13 @@ async function loadDoctors() {
 onLoad(async (query) => {
   if (!auth.isLoggedIn()) { uni.redirectTo({ url: '/pages/auth/index' }); return }
   if (!auth.gatewayProfile && auth.loadProfile) void auth.loadProfile().catch(() => undefined)
-  if (query?.sessionId) {
-    resumeId.value = String(query.sessionId)
+  let id = query?.sessionId
+  // #ifdef H5
+  const saved = window.history.state?.consultSessionId
+  if (typeof saved === 'string' && /^SES_[A-Za-z0-9_-]+$/.test(saved)) id = saved
+  // #endif
+  if (id) {
+    resumeId.value = String(id)
     await resume()
   } else await loadDoctors()
 })

@@ -39,7 +39,7 @@ describe('doctor Pinia stores from source', () => {
     expect(store.departmentName).toBe('内科')
 
     store.updateDoctorInfo({ name: 'Ann' })
-    expect(store.doctorInitial).toBe('A')
+    expect(store.doctorName).toBe('Ann')
     store.addNotification({ title: 'critical' })
     store.addNotification({ title: 'other' })
     expect(store.unreadCount).toBe(2)
@@ -56,7 +56,6 @@ describe('doctor Pinia stores from source', () => {
     const store = useDoctorStore()
     expect(store.doctorName).toBe('医生')
     expect(store.doctorId).toBeNull()
-    expect(store.doctorInitial).toBe('医')
     expect(store.departmentName).toBeTruthy()
     expect(store.doctorTitle).toBeTruthy()
 

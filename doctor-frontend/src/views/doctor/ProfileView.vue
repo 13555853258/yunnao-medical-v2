@@ -10,7 +10,7 @@
           <div class="avatar-wrap">
             <div class="doctor-avatar" @click="avatarInput?.click()" v-loading="uploadingAvatar">
               <img v-if="avatarUrl" :src="avatarUrl" alt="医生头像" />
-              <span v-else>{{ doctorInitial }}</span>
+              <span v-else><el-icon :size="44" aria-hidden="true"><UserFilled /></el-icon></span>
               <div class="avatar-edit">更换头像</div>
             </div>
             <input ref="avatarInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="handleAvatarUpload" />
@@ -131,7 +131,6 @@ const titles = ['住院医师', '主治医师', '副主任医师', '主任医师
 const form = reactive({ username: '', name: '', phone: '', title: '', departmentId: null, departmentName: '', specialty: '', introduction: '', avatar: '' })
 const passwordForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 
-const doctorInitial = computed(() => (form.name || '医').slice(0, 1))
 const avatarUrl = computed(() => form.avatar ? (form.avatar.startsWith('http') ? form.avatar : `${API_BASE_URL}${form.avatar}`) : '')
 const completeness = computed(() => {
   const fields = [form.name, form.phone, form.title, form.departmentId, form.specialty, form.introduction]

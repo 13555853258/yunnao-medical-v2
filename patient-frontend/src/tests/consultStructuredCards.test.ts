@@ -176,3 +176,79 @@ it('keeps earlier requests and questions when another exam is ordered after uplo
   expect(turns.map(turn => turn.text)).toEqual(['第一次检查', '上次报告', '还有其他症状吗？', ''])
   expect(turns[3].card?.examAdvice).toEqual(examAdvice)
 })
+
+it('renders the same summary from ADVICE_ONLY and the archived diagnosis, without duplicate text', () => {
+  const summary = { diagnosis: '示例判断', advice: '一、判断依据：示例依据\n二、日常护理：示例护理\n三、观察要点与复诊指征（出现以下情况请及时就医）：\n提示内容' }
+  const reply = [summary.diagnosis, summary.advice].join('\n')
+  const live = syncStepCard([], { action_kind: 'ADVICE_ONLY', reply_text: reply })
+  const archived = buildConsultHistory({
+    session_id: 'SES_1', final_state: 'S4_COMPLETED', consult_mode: 'AI', doctor_name: 'AI', ...summary,
+    messages: [{ turn_no: 1, role: 'assistant', content: reply, media_ids: null }],
+  })
+  expect(live).toHaveLength(1)
+  expect(archived).toHaveLength(1)
+  expect(live[0].card?.summary).toEqual(summary)
+  expect(archived[0].card?.summary).toEqual(summary)
+  const card = mount(ConsultStructuredCard, { props: { summary, ai: true } })
+  expect(card.text()).toContain('AI 问诊小结')
+  expect(card.findAll('.summary-part .field-value').map(row => row.text())).toEqual(['示例依据', '示例护理', '提示内容'])
+})
+
+it('hands off AI suggestions for review without exposing an order button', async () => {
+  pageQuery.sessionId = 'SES_1'
+  request.mockResolvedValueOnce({
+    ...waiting, consult_mode: 'AI', final_state: 'S_WAIT_EXAM', messages: [], exam_advice: examAdvice,
+  }).mockResolvedValueOnce({ ...waiting, fsm_state: 'S_WAIT_EXAM', consult_mode: 'AI', exam_advice: examAdvice })
+    .mockResolvedValueOnce({ turn_no: 4, items: [{ code: 'CBC', name: '血常规', price_cents: 2000 }], orders: [] })
+    .mockResolvedValueOnce(directory)
+  const page = mount(Consult, { global: { stubs } })
+  await flushPromises()
+  await page.get('.online-exams .actions button').trigger('tap')
+  await flushPromises()
+  expect(page.text()).toContain('¥20.00')
+  expect(page.text()).not.toContain('确认开单')
+  await page.get('.online-exams .primary').trigger('tap')
+  await flushPromises()
+  expect((page.get('.handoff .summary').element as HTMLTextAreaElement).value).toContain('请医生复核 AI 建议的检查项目：血常规、胸部CT')
+  expect(request.mock.calls.some(([options]) => options.method === 'POST')).toBe(false)
+  page.unmount()
+})
+
+it('orders only after explicit confirmation and fills a published report for patient review', async () => {
+  pageQuery.sessionId = 'SES_1'
+  const item = { code: 'CBC', name: '血常规', price_cents: 2000 }
+  const quote = { turn_no: 3, items: [item], orders: [] }
+  const order = { ...item, exam_id: 'EXAM_1', status: 'UNPAID' }
+  request.mockResolvedValueOnce({
+    ...waiting, consult_mode: 'HUMAN', final_state: 'S_WAIT_EXAM', messages: [], exam_advice: examAdvice,
+  }).mockResolvedValueOnce({ ...waiting, fsm_state: 'S_WAIT_EXAM', consult_mode: 'HUMAN', exam_advice: examAdvice })
+    .mockResolvedValueOnce(quote).mockResolvedValueOnce({ ...quote, orders: [order] })
+    .mockResolvedValueOnce({ ...quote, orders: [{ ...order, status: 'PUBLISHED', published_at_ms: 1798500000000, summary: '已发布摘要' }] })
+  const modal = vi.fn()
+  const original = uni
+  vi.stubGlobal('uni', { ...uni, showModal: modal })
+  const page = mount(Consult, { global: { stubs } })
+  try {
+    await flushPromises()
+    await page.get('.online-exams .actions button').trigger('tap')
+    await flushPromises()
+    await page.get('.exam-item button').trigger('tap')
+    modal.mock.calls[0][0].success({ confirm: false })
+    expect(request).toHaveBeenCalledTimes(3)
+    await page.get('.exam-item button').trigger('tap')
+    modal.mock.calls[1][0].success({ confirm: true })
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith({
+      url: '/v1/consult/sessions/SES_1/exams', method: 'POST', data: { code: 'CBC', price_cents: 2000, turn_no: 3 },
+    })
+    expect(page.get('.exam-item .detail').attributes('url')).toBe('/pages/reports/detail?examId=EXAM_1')
+    await page.get('.online-exams .actions button').trigger('tap')
+    await flushPromises()
+    await page.get('.exam-item button').trigger('tap')
+    expect((page.get('.report').element as HTMLTextAreaElement).value).toBe('已发布摘要')
+    expect(request.mock.calls.filter(([options]) => options.method === 'POST')).toHaveLength(1)
+  } finally {
+    page.unmount()
+    vi.stubGlobal('uni', original)
+  }
+})

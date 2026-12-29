@@ -18,7 +18,8 @@
           <text class="section-title">检查申请</text>
           <text class="value-text">开单时间　{{ timestamp(order.created_at_ms) }}</text>
           <text class="value-text">申请编号　{{ order.exam_id }}</text>
-          <text class="value-text">预约编号　{{ order.appointment_id }}</text>
+          <text v-if="order.appointment_id" class="value-text">预约编号　{{ order.appointment_id }}</text>
+          <text v-else class="value-text">来源　在线问诊</text>
           <text v-if="order.note" class="value-text">医嘱　{{ order.note }}</text>
           <text v-if="order.paid_at_ms" class="value-text">缴费时间　{{ timestamp(order.paid_at_ms) }}</text>
           <text v-if="order.called_at_ms" class="value-text">叫号时间　{{ timestamp(order.called_at_ms) }}</text>

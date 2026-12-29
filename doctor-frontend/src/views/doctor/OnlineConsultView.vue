@@ -24,6 +24,19 @@ const actions = {
   ADVICE_ONLY: '结束问诊',
 }
 const waiting = (row) => row.fsm_state === 'S_WAIT_DOCTOR'
+const selectedRow = computed(() => queue.value.find(row => row.session_id === view.value?.session_id))
+const canRespond = computed(() =>
+  !!draft.value && waiting(view.value) && selectedRow.value?.fsm_state === 'S_WAIT_DOCTOR',
+)
+const statusText = computed(() => {
+  const state = view.value?.fsm_state
+  if (state === 'S_WAIT_EXAM') return '已发送检查建议。患者回传报告后，可在这里继续接诊。'
+  if (state === 'S4_WAIT_PAY') return '已签发处方，等待患者缴费。'
+  if (state === 'S5_PAID_DISPENSED') return '已签发处方，药费已结算。'
+  if (state === 'S4_COMPLETED') return '问诊已完成，记录可继续查看。'
+  if (!selectedRow.value) return '本次问诊已不在接诊队列中，当前记录仅供查看。'
+  return '等待患者回复，收到消息后可继续接诊。'
+})
 const sessions = '/doctor/sessions'
 const filter = ref('all')
 const search = ref('')
@@ -58,27 +71,35 @@ async function load(row, version) {
   const detail = await gateway(sessions + '/' + encodeURIComponent(row.session_id))
   if (revision !== version) return
   const summary = JSON.parse(detail.patient_record_json || '{}')
-  if (!drafts.has(row.session_id)) drafts.set(row.session_id, { kind: 'ASK', items: [] })
+  if (detail.session_id !== row.session_id) throw Error('问诊编号不匹配，请刷新重试。')
+  if (waiting(detail) && !drafts.has(row.session_id)) drafts.set(row.session_id, { kind: 'ASK', items: [] })
+  if (view.value?.session_id !== detail.session_id) past.value = null
   view.value = detail
   record.value = summary || {}
 }
 
-async function refresh() {
+async function refresh(force = false) {
   if (busy.value) return
   const version = ++revision
   try {
     const { sessions: rows } = await gateway(sessions)
     if (version !== revision) return
+    const wasActive = selectedRow.value
     queue.value = rows || []
-    const current = queue.value.find((row) => row.session_id === view.value?.session_id)
-    if (!current) {
-      view.value = past.value = null
-    } else if (current.fsm_state !== view.value.fsm_state) {
+    const current = selectedRow.value
+    // The active queue omits exams and closed visits. Only the doctor changes
+    // the selection. Re-read details when the patient returns or replies.
+    if (current && (force || !wasActive || current.fsm_state !== view.value.fsm_state)) {
       await load(current, version)
+    } else if (!current && view.value && (wasActive || force) && (waiting(view.value) || view.value.fsm_state === 'S1_CONSULTING')) {
+      await load(view.value, version)
     }
+    if (version !== revision) return
     const active = new Set(queue.value.map((row) => row.session_id))
-    for (const id of drafts.keys()) if (!active.has(id)) drafts.delete(id)
-    if (version === revision) syncError.value = ''
+    for (const id of drafts.keys()) {
+      if (!active.has(id) && id !== view.value?.session_id) drafts.delete(id)
+    }
+    syncError.value = ''
   } catch (err) {
     if (revision === version) syncError.value = err.message
   }
@@ -130,7 +151,7 @@ function history(id) {
 }
 
 async function submit() {
-  if (!view.value || !waiting(view.value) || busy.value || syncError.value) return
+  if (!view.value || !canRespond.value || busy.value || syncError.value) return
   await run(async () => {
     const d = draft.value
     const data = decision(d)
@@ -144,13 +165,23 @@ async function submit() {
     const key = JSON.stringify(data)
     if (d.pending?.key !== key) d.pending = { key, id: crypto.randomUUID() }
     const id = view.value.session_id
-    await gateway(sessions + '/' + encodeURIComponent(id) + '/decide', {
+    const step = await gateway(sessions + '/' + encodeURIComponent(id) + '/decide', {
       method: 'POST',
       data,
       requestId: d.pending.id,
     })
+    if (step.session_id !== id) throw Error('问诊编号不匹配，请刷新重试。')
     drafts.delete(id)
-    view.value = null
+    if (view.value?.session_id !== id) return
+    const messages = [...(view.value.messages || [])]
+    if (step.reply_text) messages.push({ role: 'assistant', content: step.reply_text })
+    view.value = { ...view.value, fsm_state: step.fsm_state, messages, prescription: step.prescription }
+    if (step.fsm_state === 'S1_CONSULTING') {
+      const current = queue.value.find(row => row.session_id === id)
+      if (current) Object.assign(current, { fsm_state: step.fsm_state, last_message: step.reply_text })
+    } else {
+      queue.value = queue.value.filter(row => row.session_id !== id)
+    }
     ElMessage.success(
       {
         ASK: '已发送追问',
@@ -236,7 +267,7 @@ async function submit() {
       <aside>
         <header>
           <h2>在诊患者 ({{ queue.length }})</h2>
-          <el-button link @click="refresh" :disabled="busy">刷新</el-button>
+          <el-button link @click="refresh(true)" :disabled="busy">刷新</el-button>
         </header>
         <button
           v-for="r in queue"
@@ -296,7 +327,7 @@ async function submit() {
       </section>
       <aside>
         <header><h2>接诊操作</h2></header>
-        <p v-if="!waiting(view)" class="hint">等待患者回复，收到消息后可继续接诊。</p>
+        <p v-if="!canRespond" class="hint" role="status">{{ statusText }}</p>
         <form v-else :key="view.session_id" @submit.prevent="submit">
           <fieldset :disabled="busy || !!syncError">
             <div class="actions">
@@ -321,6 +352,7 @@ async function submit() {
             <template v-else-if="draft.kind === 'ADVISE_EXAM'">
               <label>初步判断<input required v-model.trim="draft.judgment" /></label>
               <ExamSuggestionInput v-model="draft.exams" required />
+              <p class="exam-note">请核对项目和部位。发送后，患者可确认院内项目并生成待缴费检查单。</p>
               <label>检查注意事项<textarea required v-model.trim="draft.examAdvice"></textarea></label>
             </template>
             <template v-else>
@@ -359,7 +391,7 @@ async function submit() {
           </fieldset>
         </form>
         <DoctorAssist
-          v-if="waiting(view)"
+          v-if="canRespond"
           :key="view.session_id"
           :visit="view"
           :chart="record"

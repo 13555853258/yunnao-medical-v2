@@ -12,7 +12,8 @@ export const examStatus = {
 export interface ExamOrder {
   exam_id: string
   encounter_id: string
-  appointment_id: string
+  appointment_id?: string | null
+  code?: string
   name: string
   doctor_name: string
   department: string

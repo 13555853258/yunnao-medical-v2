@@ -13,7 +13,7 @@
       </view>
       <textarea v-model="complaint" class="summary" :maxlength="2000" :disabled="busy"
         placeholder="请填写要告诉医生的症状、持续时间和检查情况" />
-      <text class="muted">{{ truncated ? '原文较长，仅预填了前 2000 字，请删减并核对。' : '仅预填您已发送的内容，可编辑。' }}</text>
+      <text class="muted">{{ truncated ? '原文较长，仅预填了前 2000 字，请删减并核对。' : review ? '已附 AI 建议的检查项目，发送前可修改或删除。' : '仅预填您已发送的内容，可编辑。' }}</text>
     </view>
 
     <view v-if="pictures.length" class="panel">
@@ -86,6 +86,7 @@ import { listGatewayDoctors, type DirectoryDoctor } from '@/api/gateway-doctors'
 import ConsultImages from './ConsultImages.vue'
 
 const props = defineProps<{
+  suggestions?: string[]
   statements: { text: string; images?: string[] | null }[]
   busy: boolean
   error: string
@@ -95,7 +96,8 @@ const emit = defineEmits<{
   (e: 'transfer', id: DirectoryDoctor['id'], complaint: string, media: string[]): void
 }>()
 
-const original = Array.from(props.statements.map(line => line.text?.trim()).filter(Boolean).join('\n'))
+const review = props.suggestions?.length ? '请医生复核 AI 建议的检查项目：' + props.suggestions.join('、') : ''
+const original = Array.from([review, ...props.statements.map(line => line.text?.trim())].filter(Boolean).join('\n'))
 const truncated = original.length > 2000
 const complaint = ref(original.slice(0, 2000).join(''))
 const pictures = [...new Set(props.statements.flatMap(line => line.images || []))]

@@ -9,7 +9,7 @@ vi.mock('../api/online', async (importOriginal) => ({
   gateway: vi.fn(),
 }))
 
-beforeEach(() => gateway.mockReset())
+beforeEach(() => { gateway.mockReset() })
 
 it('keeps drafts separate and only accepts decisions on the doctor turn', async () => {
   const rows = ['A', 'B'].map((id) => ({
@@ -25,7 +25,7 @@ it('keeps drafts separate and only accepts decisions on the doctor turn', async 
     if (path === '/doctor/sessions') return { sessions: rows }
     if (path === '/doctor/sessions/A/decide') {
       rows[0] = { ...rows[0], fsm_state: 'S1_CONSULTING' }
-      return {}
+      return { session_id: 'A', fsm_state: 'S1_CONSULTING', action_kind: 'ASK', reply_text: 'A 的追问' }
     }
     return rows.find((row) => path === '/doctor/sessions/' + row.session_id)
   })
@@ -76,22 +76,26 @@ it('keeps drafts separate and only accepts decisions on the doctor turn', async 
         data: { action_kind: 'ASK', question: 'A 的追问' },
       }),
     )
-    await select(0)
+    expect(wrapper.find('.queue').exists()).toBe(false)
+    expect(wrapper.get('.desk [role=status]').text()).toContain('等待患者回复')
+    expect(wrapper.getComponent({ name: 'OnlineThread' }).props('detail').messages.at(-1).content).toBe('A 的追问')
     expect(wrapper.find('form').exists()).toBe(false)
-    expect(wrapper.text()).toContain('等待患者回复')
   } finally {
     wrapper.unmount()
   }
 })
 
 it('suggests in-hospital exams while keeping custom and multiple exam advice items', async () => {
-  const row = { session_id: 'A', patient_id: 'PA', fsm_state: 'S_WAIT_DOCTOR' }
+  let row = { session_id: 'A', patient_id: 'PA', fsm_state: 'S_WAIT_DOCTOR' }
   gateway.mockImplementation(async (path) => {
-    if (path === '/doctor/sessions') return { sessions: [row] }
+    if (path === '/doctor/sessions') return { sessions: row.fsm_state === 'S_WAIT_DOCTOR' ? [row] : [] }
     if (path === '/ai-triage/doctor/exam-catalog') {
       return { items: [{ code: 'CBC', name: '血常规', price_cents: 2000 }] }
     }
-    if (path === '/doctor/sessions/A/decide') return {}
+    if (path === '/doctor/sessions/A/decide') {
+      row = { ...row, fsm_state: 'S_WAIT_EXAM' }
+      return { ...row, action_kind: 'ADVISE_EXAM', reply_text: '请检查' }
+    }
     return row
   })
   const wrapper = mount(OnlineConsult, {
@@ -136,6 +140,56 @@ it('suggests in-hospital exams while keeping custom and multiple exam advice ite
         },
       }),
     )
+    expect(wrapper.get('.desk [role=status]').text()).toContain('回传报告')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.findAll('.patient')).toHaveLength(0)
+    row = { ...row, fsm_state: 'S_WAIT_DOCTOR', messages: [{ role: 'exam_upload', content: '报告已到' }] }
+    await wrapper.get('.desk aside header button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('form textarea').element.value).toBe('')
+    expect(wrapper.getComponent({ name: 'OnlineThread' }).props('detail').messages[0].content).toBe('报告已到')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('keeps the draft on failure and stays on the completed visit until explicit return', async () => {
+  const row = { session_id: 'A', patient_id: 'PA', fsm_state: 'S_WAIT_DOCTOR' }
+  const requests = []
+  gateway.mockImplementation(async (path, options) => {
+    if (path === '/doctor/sessions') return { sessions: requests.length < 2 ? [row] : [] }
+    if (path.endsWith('/decide')) {
+      requests.push(options.requestId)
+      if (requests.length === 1) throw Error('请求失败')
+      return { session_id: 'A', fsm_state: 'S4_COMPLETED', reply_text: '医嘱示例' }
+    }
+    return row
+  })
+  const wrapper = mount(OnlineConsult, {
+    global: { stubs: {
+      ElButton: { template: '<button type="button"><slot /></button>' },
+      ElAlert: true, ElDialog: true, ElImage: true, DoctorAssist: true,
+    } },
+  })
+  try {
+    await flushPromises()
+    await wrapper.get('.patient').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.actions button').find(button => button.text() === '结束问诊').trigger('click')
+    await wrapper.get('form input').setValue('示例')
+    await wrapper.get('form textarea').setValue('医嘱示例')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('form textarea').element.value).toBe('医嘱示例')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toBe(requests[0])
+    expect(wrapper.get('.desk [role=status]').text()).toContain('问诊已完成')
+    expect(wrapper.get('article').text()).toContain('医嘱示例')
+    expect(wrapper.find('form').exists()).toBe(false)
+    await wrapper.get('.business-page-heading button').trigger('click')
+    expect(wrapper.find('.queue').exists()).toBe(true)
   } finally {
     wrapper.unmount()
   }

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import { catalog } from '../api/outpatient-exams'
 
 defineProps({
@@ -18,30 +18,35 @@ const attempted = ref(false)
 const loadError = ref('')
 const activeIndex = ref(0)
 
+const browsing = ref(false)
+const entries = computed(() => (model.value || '').split(/[,，、\n]/).map(name => name.trim()).filter(Boolean))
+const classifications = computed(() => entries.value.map(name => ({
+  name, item: items.value.find(item => item.name === name),
+})))
+
 const current = computed(() => {
   const raw = model.value || ''
   const parts = raw.split(/[,，、\n]/).map((part) => part.trim())
-  const filled = parts.filter(Boolean)
-  const catalogNames = new Set(items.value.map((item) => item.name))
-  const allKnown =
-    !/[,，、\n]\s*$/.test(raw) && filled.length > 0 && filled.every((name) => catalogNames.has(name))
-  if (allKnown) return { selected: filled, query: '', allKnown: true }
+  const filled = entries.value
+  const last = parts.at(-1)
+  const known = items.value.some(item => item.name === last)
   return {
-    selected: parts.slice(0, -1).filter(Boolean),
-    query: (parts.at(-1) || '').trim().toLowerCase().replace(/\s+/g, ''),
-    allKnown: false,
+    selected: known ? filled : parts.slice(0, -1).filter(Boolean),
+    query: known ? '' : last.toLowerCase().replace(/\s+/g, ''),
+    known,
   }
 })
+
+function matches(item, query) {
+  return `${item.name} ${item.code || ''}`.toLowerCase().replace(/\s+/g, '').includes(query)
+}
 
 const candidates = computed(() => {
   const { selected, query } = current.value
   const chosen = new Set(selected)
   return items.value
     .filter((item) => !chosen.has(item.name))
-    .filter((item) => {
-      if (!query) return true
-      return `${item.name} ${item.code || ''}`.toLowerCase().replace(/\s+/g, '').includes(query)
-    })
+    .filter((item) => browsing.value || matches(item, query))
     .sort((a, b) => {
       const aName = a.name.toLowerCase().replace(/\s+/g, '')
       const bName = b.name.toLowerCase().replace(/\s+/g, '')
@@ -84,6 +89,19 @@ async function loadCatalog(force = false) {
   }
 }
 
+onMounted(() => loadCatalog())
+
+function browse() {
+  input.value?.focus()
+  browsing.value = true
+  show()
+}
+
+function close() {
+  open.value = false
+  browsing.value = false
+}
+
 function show() {
   open.value = true
   revealActive()
@@ -91,6 +109,7 @@ function show() {
 }
 
 function onInput(event) {
+  browsing.value = false
   model.value = event.target.value
   activeIndex.value = 0
   show()
@@ -98,8 +117,9 @@ function onInput(event) {
 
 function select(item) {
   const value = model.value || ''
-  if (current.value.allKnown) {
-    model.value = value + '，' + item.name
+  const { known, query } = current.value
+  if (known || (browsing.value && query && !matches(item, query))) {
+    model.value = [...entries.value, item.name].join('，')
   } else {
     const boundary = Math.max(
       value.lastIndexOf(','),
@@ -109,7 +129,7 @@ function select(item) {
     )
     model.value = boundary < 0 ? item.name : value.slice(0, boundary + 1) + item.name
   }
-  open.value = false
+  close()
   activeIndex.value = 0
   nextTick(() => input.value?.focus())
 }
@@ -133,7 +153,7 @@ function onKeydown(event) {
     revealActive()
   } else if (event.key === 'Escape' && open.value) {
     event.preventDefault()
-    open.value = false
+    close()
   } else if (event.key === 'Enter' && open.value && candidates.value[activeIndex.value]) {
     event.preventDefault()
     select(candidates.value[activeIndex.value])
@@ -149,7 +169,11 @@ function price(item) {
 
 <template>
   <div class="exam-field">
-    <label :for="inputId">{{ label }}</label>
+    <div class="field-heading">
+      <label :for="inputId">{{ label }}</label>
+      <button type="button" class="browse" :aria-controls="listId" :aria-expanded="open"
+        @mousedown.prevent @click="browse">院内目录{{ items.length ? '（' + items.length + '）' : '' }}</button>
+    </div>
     <div class="control">
       <input
         :id="inputId"
@@ -167,7 +191,7 @@ function price(item) {
         placeholder="输入检查名称，多项用逗号分隔"
         @focus="show"
         @click="show"
-        @blur="open = false"
+        @blur="close"
         @input="onInput"
         @keydown="onKeydown"
       />
@@ -205,13 +229,22 @@ function price(item) {
         </li>
       </ul>
     </div>
-    <p class="hint">可选择院内检查，也可直接输入自定义名称；多项用逗号分隔。</p>
+    <div v-if="!open && items.length && entries.length" class="matches">
+      <span v-for="(entry, index) in classifications" :key="index" :class="{ custom: !entry.item }">
+        {{ entry.name }} · {{ entry.item ? '院内 ' + price(entry.item) : '自定义，仅作建议' }}
+      </span>
+    </div>
+    <p v-else class="hint">输入名称或编码搜索，多项用逗号分隔。自定义项目仅作建议。</p>
   </div>
 </template>
 
 <style scoped>
 .exam-field { position: relative; }
-.exam-field > label { display: block; }
+.field-heading { display: flex; justify-content: space-between; align-items: center; }
+.browse { font-size: 13px; color: var(--yn-teal-text); border: none; background: none; padding: 0; cursor: pointer; }
+.matches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 13px; }
+.matches span { padding: 3px 7px; background: #eaf5ed; color: #23603e; border-radius: 4px; }
+.matches .custom { background: #fff6e7; color: #855718; }
 .control { position: relative; }
 .control input {
   display: block;

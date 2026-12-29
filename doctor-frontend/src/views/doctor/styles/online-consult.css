@@ -245,3 +245,10 @@ textarea {
     white-space: nowrap;
   }
 }
+
+.exam-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--yn-muted);
+  line-height: 1.55;
+}
