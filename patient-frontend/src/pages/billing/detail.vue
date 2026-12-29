@@ -7,7 +7,7 @@
     <text v-if="error" class="error" role="alert">{{ error }}</text>
     <view v-if="busy && !order" class="empty">正在查询订单…</view>
     <template v-if="order">
-      <view v-if="!examOrder && order.status === 'PAID'" class="panel pickup">
+      <view v-if="!examOrder && !registrationOrder && order.status === 'PAID'" class="panel pickup">
         <text>取药码</text>
         <image v-if="pickupQR" class="qr" :src="pickupQR" mode="aspectFit" aria-label="取药二维码" />
         <text selectable class="code">{{ order.pickup_code || '暂未生成' }}</text>
@@ -20,7 +20,7 @@
       <view class="panel">
         <view class="header">
           <text class="amount">{{ money(order.total_amount_cents) }}</text>
-          <navigator v-if="!examOrder" class="text-link" :url="recordDetailUrl(order.session_id, order.source === 'OUTPATIENT' ? 'outpatient' : 'consult')">
+          <navigator v-if="!examOrder && !registrationOrder" class="text-link" :url="recordDetailUrl(order.session_id, order.source === 'OUTPATIENT' ? 'outpatient' : 'consult')">
             <view class="navigator-inline"><text>{{ order.source === 'OUTPATIENT' ? '门诊病历' : '在线问诊记录' }}</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
           </navigator>
         </view>
@@ -46,7 +46,7 @@
           <view v-if="order.paid_at_ms" class="row"><text class="label">支付时间</text><text>{{ timestamp(order.paid_at_ms) }}</text></view>
           <view v-if="order.balance_paid_cents" class="row"><text class="label">余额抵扣</text><text>{{ money(order.balance_paid_cents) }}</text></view>
           <view v-if="order.channel_paid_cents" class="row"><text class="label">模拟支付</text><text>{{ money(order.channel_paid_cents) }}</text></view>
-          <text v-if="order.status === 'REFUNDED'" class="muted">{{ examOrder ? '退款已完成，检查申请已撤销。' : '退款已完成，取药码已失效。' }}</text>
+          <text v-if="order.status === 'REFUNDED'" class="muted">{{ examOrder ? '退款已完成，检查申请已撤销。' : registrationOrder ? '挂号已取消，退款已退回钱包。' : '退款已完成，取药码已失效。' }}</text>
           <text v-else-if="order.status === 'CANCELLED'" class="muted">订单已取消，未扣款。</text>
           <view v-else-if="processing" class="actions">
             <button :disabled="busy" @tap="retry">{{ retryLabel }}</button>
@@ -72,12 +72,13 @@
         </navigator>
       </view>
 
-      <template v-if="!examOrder">
+      <template v-if="!examOrder && !registrationOrder">
         <PrescriptionItems :prescription="order" />
         <MedicationSheet :key="order.order_no" :order="order" />
       </template>
       <view class="panel">
-        <view class="row"><text class="label">订单类型</text><text>{{ examOrder ? '检查费' : '药费' }}</text></view>
+        <view class="row"><text class="label">订单类型</text><text>{{ examOrder ? '检查费' : registrationOrder ? '门诊挂号费' : '药费' }}</text></view>
+        <view v-if="registrationOrder" class="row identifier-row"><text class="label">预约编号</text><text selectable class="value identifier">{{ order.session_id }}</text></view>
         <view v-if="examOrder && order.exam_id" class="row identifier-row"><text class="label">检查编号</text><text selectable class="value identifier">{{ order.exam_id }}</text></view>
         <view class="row"><text class="label">开单时间</text><text>{{ timestamp(order.created_at_ms) }}</text></view>
         <view class="row identifier-row"><text class="label">订单编号</text><text selectable class="value identifier">{{ order.order_no }}</text></view>
@@ -98,7 +99,7 @@ import { markViewed } from '@/utils/timeline-notices'
 import { computed, ref } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import qrcode from 'qrcode-generator'
-import { cancelOrder, getOrder, isExamOrder, money, orderStatusLabel, payOrder, pickupOrder, refundOrder } from '@/api/gateway-billing'
+import { cancelOrder, getOrder, isExamOrder, isRegistrationOrder, money, orderStatusLabel, payOrder, pickupOrder, refundOrder } from '@/api/gateway-billing'
 import type { BillingOrder } from '@/api/gateway-billing'
 import { examDetail, examJourneyUrl, examStatus, examUrl } from '@/api/gateway-exams'
 import type { ExamOrder } from '@/api/gateway-exams'
@@ -118,6 +119,7 @@ let orderNo = ''
 let owner: string | undefined
 let timer: ReturnType<typeof setInterval> | undefined
 const examOrder = computed(() => isExamOrder(order.value))
+const registrationOrder = computed(() => isRegistrationOrder(order.value))
 const pickupQR = computed(() => {
   const current = order.value
   if (!current || isExamOrder(current) || current.status !== 'PAID' || !current.pickup_code) return ''
@@ -136,7 +138,7 @@ const retryLabel = computed(() => order.value?.status === 'REFUNDING' ? '继续�
 // Examination refunds are only allowed once the clinic has the order and has not accepted it.
 // An unsynced clinical order (UNPAID) must neither offer a refund nor navigation.
 const examRefundable = computed(() => exam.value?.status === 'PAID')
-const canRefund = computed(() => order.value?.status === 'PAID' && (!examOrder.value || examRefundable.value))
+const canRefund = computed(() => order.value?.status === 'PAID' && !registrationOrder.value && (!examOrder.value || examRefundable.value))
 const showJourney = computed(() => order.value?.status === 'PAID'
   && ['PAID', 'ACCEPTED', 'PERFORMED'].includes(exam.value?.status ?? ''))
 const examLinkLabel = computed(() => {

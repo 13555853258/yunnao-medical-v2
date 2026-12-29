@@ -272,7 +272,9 @@ async function confirm() {
   try {
     pendingConfirmation.value = true
     if (typeof slot.slotId === 'string') {
-      receive(await confirmGatewayTriage(sessionId, slot.slotId))
+      const result = await confirmGatewayTriage(sessionId, slot.slotId)
+      receive(result)
+      if (result.booking) uni.showToast({ title: '预约并缴费成功', icon: 'success' })
     } else {
       const result = await confirmTriageAppointment(sessionId, slot.slotId)
       receive(result, triageDisplayText(result))

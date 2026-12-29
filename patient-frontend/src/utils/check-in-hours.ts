@@ -21,12 +21,7 @@ export function outpatientCheckInWindow(date: string, period: string, now = Date
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date || (!am && !pm)) {
     return { allowed: false, message: '无法识别预约日期或上午/下午时段，请刷新或联系分诊台。' }
   }
-  const window = am ? '08:00—12:00' : '13:30—17:00'
-  if (date > clock.date) return { allowed: false, message: `请于预约日期 ${date} ${window} 办理报到。` }
+  if (date > clock.date) return { allowed: false, message: `请于预约日期 ${date} 全天办理报到。` }
   if (date < clock.date) return { allowed: false, message: '已过预约日期，请联系分诊台。' }
-  if (clock.minute < opening) return { allowed: false, message: `医院尚未开放，开放时间为 08:00—17:00。本次报到窗口为 ${window}。` }
-  if (clock.minute >= closing) return { allowed: false, message: '已结束新增自助报到，请联系分诊台确认能否接诊。' }
-  if (am && clock.minute >= 12 * 60) return { allowed: false, message: '已过上午报到窗口，请联系分诊台，不会自动改报下午。' }
-  if (pm && clock.minute < 13 * 60 + 30) return { allowed: false, message: '本次预约为下午就诊，13:30 起可报到。' }
-  return { allowed: true, message: pm && clock.minute < 14 * 60 ? '尚未开诊，报到后请前往候诊区等待。' : `本次报到窗口为 ${window}，请确认本人已到院。` }
+  return { allowed: true, message: '本地演示医院全天开放，可在预约当日任意时间报到。' }
 }

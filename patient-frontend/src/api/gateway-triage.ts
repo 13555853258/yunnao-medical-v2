@@ -41,6 +41,8 @@ interface GatewayAppointment {
   status: AppointmentStatus
   checked_in_at_ms: number | null
   encounter_id?: string | null
+  registration_fee_cents?: number | null
+  registration_payment_status?: string
 }
 
 interface GatewayTriageReply {
@@ -73,6 +75,8 @@ export type BookingRecord = Pick<Registration, 'patientName' | 'departmentName' 
   rawTimeSlot?: string
   encounterId?: string
   signedRecordId?: string
+  registrationFeeCents?: number
+  registrationPaymentStatus?: string
 }
 
 export interface BookingReply {
@@ -136,6 +140,8 @@ function toBooking(appointment: GatewayAppointment): BookingRecord {
     rawTimeSlot: appointment.time_slot,
     status: appointmentStatuses[appointment.status],
     checkedInAtMs: appointment.checked_in_at_ms,
+    ...(appointment.registration_fee_cents != null ? { registrationFeeCents: appointment.registration_fee_cents } : {}),
+    ...(appointment.registration_payment_status ? { registrationPaymentStatus: appointment.registration_payment_status } : {}),
     ...(appointment.encounter_id ? { encounterId: appointment.encounter_id } : {}),
     signedRecordId: appointment.status === 'COMPLETED' && appointment.encounter_id
       ? appointment.encounter_id : undefined,

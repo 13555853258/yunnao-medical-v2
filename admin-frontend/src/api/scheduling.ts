@@ -202,6 +202,12 @@ async function gateway<T>(request: Promise<{ data: GatewayReply<T> }>): Promise<
     return data.data
   } catch (error) {
     if (axios.isAxiosError<GatewayReply<T>>(error)) {
+      const isLoginRequest = error.config?.url?.includes('/v1/auth/schedule-admin/login')
+      if (error.response?.status === 401 && !isLoginRequest) {
+        localStorage.removeItem(schedulingTokenKey)
+        localStorage.removeItem(schedulingAccountKey)
+        if (window.location.pathname !== '/login') window.location.replace('/login')
+      }
       throw new Error(error.response?.data?.msg || '无法连接管理服务，请稍后重试')
     }
     throw error

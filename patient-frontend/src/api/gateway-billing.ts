@@ -46,7 +46,7 @@ export interface BillingOrder {
   created_at_ms: number
   items: OrderItem[] | null
   order_no: string
-  order_type?: 'EXAMINATION' | 'MEDICATION'
+  order_type?: 'EXAMINATION' | 'MEDICATION' | 'INPATIENT' | 'REGISTRATION'
   exam_id?: string
   exam_name?: string
   prescription_id: string
@@ -66,9 +66,13 @@ export function isExamOrder(order?: Pick<BillingOrder, 'order_type'> | null) {
   return order?.order_type === 'EXAMINATION'
 }
 
+export function isRegistrationOrder(order?: Pick<BillingOrder, 'order_type'> | null) {
+  return order?.order_type === 'REGISTRATION'
+}
+
 export function orderStatusLabel(status: string, order?: Pick<BillingOrder, 'order_type'> | null) {
   // Examination orders are settled once paid; only drug orders wait for pickup.
-  if (status === 'PAID' && isExamOrder(order)) return '已缴费'
+  if (status === 'PAID' && (isExamOrder(order) || isRegistrationOrder(order))) return '已缴费'
   return statuses[status as OrderStatus] || '状态待确认'
 }
 

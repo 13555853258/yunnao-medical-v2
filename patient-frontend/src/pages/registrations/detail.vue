@@ -32,6 +32,7 @@
       <view><text>就诊科室</text><b>{{ item.departmentName }}</b></view>
       <view><text>接诊医生</text><b>{{ item.doctorName }}</b></view>
       <view v-if="item.patientName"><text>患者姓名</text><b>{{ item.patientName }}</b></view>
+      <view v-if="USE_UNIFIED_GATEWAY && item.registrationFeeCents != null"><text>挂号费用</text><b>¥{{ (item.registrationFeeCents / 100).toFixed(2) }}</b></view>
       <view><text>预约编号</text><b class="appointment-id">{{ typeof item.id === 'number' ? 'YN' + String(item.id).padStart(6, '0') : item.id }}</b></view>
     </view>
 
@@ -311,7 +312,7 @@ function cancel() {
           await cancelRegistration(key)
           await load()
         }
-        uni.showToast({ title: '已取消' })
+        uni.showToast({ title: item.value?.registrationPaymentStatus === 'REFUNDED' ? '已取消，费用已退回钱包' : '已取消预约' })
       } catch (error) {
         showError(error)
       } finally {

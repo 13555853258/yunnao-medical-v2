@@ -146,7 +146,10 @@ export function useVisitGuidance() {
   }
 
   function hasPollableExam() {
-    return hasActiveJourneyExam() || hasUnboundUnpaidExam()
+    const checkedInVisit = appointment.value?.checked_in_at_ms != null
+      && (appointment.value.status === 'BOOKED' || appointment.value.status === 'IN_PROGRESS')
+      && Boolean(appointment.value.encounter_id)
+    return checkedInVisit || hasActiveJourneyExam() || hasUnboundUnpaidExam()
   }
 
   function needsQueuePoll(item: VisitAppointment) {
@@ -477,6 +480,7 @@ export function useVisitGuidance() {
   return {
     appointment,
     queue,
+    exams,
     actions,
     visibleActions,
     periodLabel,

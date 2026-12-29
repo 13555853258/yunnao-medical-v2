@@ -35,7 +35,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { isExamOrder, listOrders, money, orderDetailUrl, orderStatusLabel } from '@/api/gateway-billing'
+import { isExamOrder, isRegistrationOrder, listOrders, money, orderDetailUrl, orderStatusLabel } from '@/api/gateway-billing'
 import type { BillingOrder, OrderCategory } from '@/api/gateway-billing'
 import { isCurrent, requirePatient, timestamp, billingError } from './shared'
 
@@ -59,23 +59,26 @@ let revision = 0
 
 // The server paginates by category; keep the examination guard so a check order is never offered as pickup.
 const visibleOrders = computed(() => filter.value === 'pickup'
-  ? orders.value.filter(order => !isExamOrder(order)) : orders.value)
+  ? orders.value.filter(order => !isExamOrder(order) && !isRegistrationOrder(order)) : orders.value)
 const shownTotal = computed(() => total.value)
 const hasMore = computed(() => orders.value.length < total.value)
 const emptyLabel = computed(() => filter.value === 'all' ? '暂无缴费订单' : '暂无符合条件的订单')
 
 function orderSource(order: BillingOrder) {
+  if (isRegistrationOrder(order)) return '门诊挂号'
   if (isExamOrder(order)) return '门诊检查'
   return order.source === 'OUTPATIENT' ? '线下门诊' : '在线问诊'
 }
 
 function orderProject(order: BillingOrder) {
+  if (isRegistrationOrder(order)) return '门诊挂号费'
   if (isExamOrder(order)) return order.exam_name || '检查项目'
   return order.items?.map(item => item.drug_name || '药品编号 ' + item.drug_id).join('、') || '处方药品'
 }
 
 function actionLabel(order: BillingOrder) {
   if (['UNPAID', 'FAILED'].includes(order.status)) return '去缴费'
+  if (isRegistrationOrder(order)) return '查看详情'
   if (isExamOrder(order)) return order.status === 'PAID' ? '查看检查' : '查看详情'
   return order.status === 'PAID' ? '查看取药码' : '查看详情'
 }
