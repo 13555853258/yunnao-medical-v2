@@ -265,4 +265,81 @@ describe('住院管理首页（统一住院入口）', () => {
     expect(document.body.textContent).toContain('从健康档案导入')
     wrapper.unmount()
   })
+
+  it('顶部「AI 助手」按钮跳转住院智能体任务页', async () => {
+    const wrapper = await mountHub()
+    await findButton(wrapper, 'AI 助手').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith({ name: 'InpatientAgentTasks' })
+    wrapper.unmount()
+  })
+
+  it('展示 AI 能力状态卡片，未就绪时给出中文原因与模板模式说明', async () => {
+    api.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible', model: '' },
+      quality_ai: { enabled: true, ready: true, reason: 'READY', provider: 'openai-compatible-qc', model: 'qc-model' }
+    })
+    const wrapper = await mountHub()
+
+    expect(wrapper.text()).toContain('AI 能力状态')
+    expect(wrapper.text()).toContain('AI 文书生成')
+    expect(wrapper.text()).toContain('未配置或未启用')
+    expect(wrapper.text()).toContain('AI 质控')
+    expect(wrapper.text()).toContain('已就绪')
+    expect(wrapper.text()).toContain('住院智能体助手可用（未配置模型时为模板/规则模式）')
+    expect(wrapper.text()).toContain('AI 生成不可用')
+    wrapper.unmount()
+  })
+
+  it('AI 状态的旧请求响应会被新请求与组件卸载忽略', async () => {
+    let resolveFirst
+    api.getAssistantAiStatus
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
+      .mockResolvedValueOnce({
+        document_generation: { ready: true, reason: 'READY' },
+        quality_ai: { ready: true, reason: 'READY' }
+      })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = mount(InpatientHomeView, { global: { plugins: [pinia, ElementPlus] } })
+    await flushPromises()
+    expect(api.getAssistantAiStatus).toHaveBeenCalledTimes(1)
+
+    // 刷新触发第二次状态请求并先返回已就绪；第一次旧请求迟到返回未配置，应被忽略。
+    await findButton(wrapper, '刷新').trigger('click')
+    await flushPromises()
+    expect(api.getAssistantAiStatus).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('AI 能力状态')
+    expect(wrapper.text()).toContain('已就绪')
+    expect(wrapper.text()).not.toContain('未配置或未启用')
+
+    resolveFirst({
+      document_generation: { ready: false, reason: 'MODEL_ENABLED_FALSE' },
+      quality_ai: { ready: false, reason: 'MODEL_ENABLED_FALSE' }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('已就绪')
+    expect(wrapper.text()).not.toContain('未配置或未启用')
+    wrapper.unmount()
+
+    // 卸载后迟到的响应不再写入组件状态。
+    let resolveAfterUnmount
+    api.getAssistantAiStatus.mockReturnValueOnce(new Promise((resolve) => { resolveAfterUnmount = resolve }))
+    const second = mount(InpatientHomeView, { global: { plugins: [pinia, ElementPlus] } })
+    await flushPromises()
+    second.unmount()
+    resolveAfterUnmount({ document_generation: { ready: false, reason: 'MODEL_ENABLED_FALSE' } })
+    await flushPromises()
+    expect(document.body.textContent || '').not.toContain('AI 能力状态')
+  })
+
+  it('AI 状态接口失败时静默降级，不影响住院首页与列表', async () => {
+    api.getAssistantAiStatus.mockRejectedValueOnce(new Error('status service unavailable'))
+    const wrapper = await mountHub()
+
+    expect(wrapper.find('h1').text()).toBe('住院管理')
+    expect(wrapper.text()).toContain('待入院（1）')
+    expect(wrapper.text()).not.toContain('AI 能力状态')
+    expect(wrapper.text()).not.toContain('status service unavailable')
+    wrapper.unmount()
+  })
 })

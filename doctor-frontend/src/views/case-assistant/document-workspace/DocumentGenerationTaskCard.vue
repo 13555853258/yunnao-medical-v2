@@ -33,8 +33,13 @@
       <template v-if="resultVersionId">结果版本：<span class="ca-mono">{{ resultVersionId }}</span>。</template>
     </div>
     <div v-else-if="generationTask.status === 'FAILED'" class="ca-warn" style="margin: 8px 0 0">
-      <div>生成失败：{{ generationTask.error_message || '请稍后重试' }}</div>
-      <div class="ca-meta" style="margin-top: 4px">请确认模型配置后由医生重新发起生成任务。</div>
+      <div>生成失败：{{ failureText }}</div>
+      <div v-if="modelFailure" class="ca-meta" style="margin-top: 4px">
+        本次未生成内容、未创建新版本；仍可人工新建/编辑文书；请联系管理员配置模型后重试。
+      </div>
+      <div v-else class="ca-meta" style="margin-top: 4px">
+        本次未生成内容、未创建新版本；可稍后重新发起生成任务，或先人工新建/编辑文书。如持续失败请联系管理员核对模型配置。
+      </div>
     </div>
     <div v-else-if="generationTask.status === 'CANCELLED'" class="ca-meta" style="margin-top: 6px">
       生成任务已取消，可重新发起生成。
@@ -58,6 +63,7 @@
         <div v-if="generationTask.model_provider"><span>模型提供方</span><b>{{ generationTask.model_provider }}</b></div>
         <div v-if="generationTask.model_name"><span>模型名称</span><b>{{ generationTask.model_name }}</b></div>
         <div v-if="generationTask.error_code"><span>错误码</span><b class="ca-mono">{{ generationTask.error_code }}</b></div>
+        <div v-if="generationTask.error_message"><span>原始错误信息</span><b>{{ generationTask.error_message }}</b></div>
       </div>
     </details>
   </div>
@@ -67,9 +73,11 @@
 import { computed } from 'vue'
 import { DOC_TYPE_LABELS, GENERATION_STATUS_TONES, labelOf } from '@/utils/caseAssistant'
 import {
+  documentAiErrorText,
   generationTaskResultDocumentId,
   generationTaskResultVersionId,
-  generationTaskStatusLabel
+  generationTaskStatusLabel,
+  isAiModelDisabled
 } from '@/utils/documentLabels'
 
 const props = defineProps({
@@ -85,6 +93,12 @@ const isActive = computed(() => ACTIVE_STATUSES.includes(props.generationTask?.s
 const isWaiting = computed(() => ['PENDING', 'QUEUED'].includes(props.generationTask?.status))
 const resultDocumentId = computed(() => generationTaskResultDocumentId(props.generationTask))
 const resultVersionId = computed(() => generationTaskResultVersionId(props.generationTask))
+const failureText = computed(() =>
+  documentAiErrorText(props.generationTask?.error_code, props.generationTask?.error_message || '请稍后重试')
+)
+const modelFailure = computed(() =>
+  isAiModelDisabled(props.generationTask?.error_code, props.generationTask?.error_message)
+)
 </script>
 
 <style scoped>

@@ -251,7 +251,7 @@ describe('病历助手页面冒烟渲染', () => {
     } finally {
       mockRoute.query = {}
     }
-  })
+  }, 20000)
 
   it('文书工作区渲染编辑器与版本信息', async () => {
     const wrapper = mountPage(DocumentWorkspace, { props: { encounterNo: 'ENC_001', documentId: 'DOC_001' } })

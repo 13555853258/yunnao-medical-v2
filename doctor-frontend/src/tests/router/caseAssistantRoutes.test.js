@@ -36,6 +36,8 @@ describe('住院管理路由', () => {
     const routes = router.getRoutes()
     const byName = new Map(routes.map((route) => [route.name, route]))
     expect(byName.get('InpatientHome').path).toBe('/inpatient')
+    expect(byName.get('InpatientAgentTasks').path).toBe('/inpatient/agent-tasks')
+    expect(byName.get('InpatientAgentTasks').meta.title).toBe('住院 AI 助手')
     expect(byName.get('CaseAssistantEncounter').path).toBe('/inpatient/:encounterNo')
     expect(byName.get('CaseAssistantDocument').path).toBe('/inpatient/:encounterNo/documents/:documentId')
     expect(byName.get('CaseAssistantEncounter').meta.title).toBe('住院患者')
@@ -52,6 +54,33 @@ describe('住院管理路由', () => {
         'CaseAssistantStatistics'
       ])
     )
+  })
+
+  it('统一模式下 /inpatient/agent-tasks 匹配 CaseAssistant → InpatientAgentTasks，位于患者页动态路由之前', () => {
+    const resolved = router.resolve('/inpatient/agent-tasks?encounter_no=ENC_1&patient_id=P10001')
+    expect(resolved.matched.map((record) => record.name).filter(Boolean)).toEqual([
+      'CaseAssistant',
+      'InpatientAgentTasks'
+    ])
+    expect(resolved.query).toMatchObject({ encounter_no: 'ENC_1', patient_id: 'P10001' })
+
+    // 静态路由优先于 :encounterNo，避免把 agent-tasks 当成住院号。
+    const encounter = router.resolve('/inpatient/ENC_1')
+    expect(encounter.matched.map((record) => record.name).filter(Boolean)).toEqual([
+      'CaseAssistant',
+      'CaseAssistantEncounter'
+    ])
+
+    const agentRecord = router.getRoutes().find((record) => record.name === 'InpatientAgentTasks')
+    expect(typeof agentRecord.props.default).toBe('function')
+    expect(agentRecord.props.default({ query: { encounter_no: 'ENC_1', patient_id: 'P10001' } })).toEqual({
+      initialEncounterNo: 'ENC_1',
+      initialPatientId: 'P10001'
+    })
+    expect(agentRecord.props.default({ query: {} })).toEqual({
+      initialEncounterNo: '',
+      initialPatientId: ''
+    })
   })
 
   it('旧版住院多级入口全部重定向到 /inpatient', async () => {

@@ -52,9 +52,21 @@
         <template v-if="run.document_version">
           <div class="ca-meta">文书版本 第 {{ run.document_version }} 版</div>
         </template>
+        <template v-if="run.ai_error_code">
+          <div class="ca-meta">错误码 <span class="ca-mono">{{ run.ai_error_code }}</span></div>
+        </template>
+        <template v-if="run.ai_error_message">
+          <div class="ca-meta">错误信息 <span class="ca-mono">{{ run.ai_error_message }}</span></div>
+        </template>
       </details>
-      <div v-if="run.ai_status === 'FAILED'" class="ca-warn" style="margin: 8px 0 0">
-        AI 质控任务失败：这不代表质控通过，请稍后重新发起住院级质控或人工核查。
+      <div v-if="run.ai_status === 'FAILED'" class="ca-warn ai-quality-failure" style="margin: 8px 0 0">
+        <div>AI 质控任务失败：{{ runFailureText(run) }}（这不代表质控通过）</div>
+        <div v-if="runAiModelDisabled(run)" class="ca-meta" style="margin-top: 4px">
+          确定性规则仍有效；人工文书可继续编辑与提交；AI 来源文书需 AI 质控 READY 并完成质控后才能提交；请联系管理员配置模型后再试。
+        </div>
+        <div v-else class="ca-meta" style="margin-top: 4px">
+          确定性规则仍有效，但 AI 质控未完成不能视为质控通过；请核对模型配置或联系管理员后再重新发起住院级质控，或由医生人工核查。
+        </div>
       </div>
     </div>
 
@@ -90,6 +102,7 @@ import {
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
+import { isAiModelDisabled, qualityAiErrorText } from '@/utils/documentLabels'
 import QualityDefectList from './QualityDefectList.vue'
 import CaPager from './CaPager.vue'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
@@ -135,9 +148,19 @@ function updateRun(run) {
 
 const PERSISTED_RUN_FIELDS = [
   'run_id', 'encounter_no', 'document_id', 'document_version', 'ai_task_id',
-  'deterministic_status', 'ai_status', 'blocker_count', 'defect_count',
-  'created_at_ms', 'completed_at_ms'
+  'deterministic_status', 'ai_status', 'ai_error_code', 'ai_error_message',
+  'blocker_count', 'defect_count', 'created_at_ms', 'completed_at_ms'
 ]
+
+function runFailureText(run) {
+  const hasDetail = Boolean(String(run?.ai_error_code || '').trim() || String(run?.ai_error_message || '').trim())
+  if (!hasDetail) return 'AI 质控未完成'
+  return qualityAiErrorText(run.ai_error_code, run.ai_error_message)
+}
+
+function runAiModelDisabled(run) {
+  return isAiModelDisabled(run?.ai_error_code, run?.ai_error_message)
+}
 
 function storageKey() {
   if (!store.doctorId || !props.encounter?.encounter_no) return ''

@@ -458,7 +458,7 @@ describe('智能体任务展示转换', () => {
   it('结果状态映射为中文，空值显示破折号，未知值不回显英文枚举', () => {
     expect(AGENT_RESULT_STATUS_LABELS).toMatchObject({
       CANDIDATE: '候选结果（待确认）',
-      AUTHORITATIVE_SOURCE: '已写入正式记录',
+      AUTHORITATIVE_SOURCE: '已基于授权资料生成（待医生核对）',
       AUTHORITATIVE_READBACK: '已写入并回读校验',
       AUTHORITATIVE_READ_ONLY: '只读查询完成',
       TOOL_PLAN_EXECUTING: '正在执行工具计划',
@@ -466,7 +466,8 @@ describe('智能体任务展示转换', () => {
       TOOL_WORKFLOW_COMPLETED: '流程已完成'
     })
     expect(agentResultStatusLabel('CANDIDATE')).toBe('候选结果（待确认）')
-    expect(agentResultStatusLabel('AUTHORITATIVE_SOURCE')).toBe('已写入正式记录')
+    expect(agentResultStatusLabel('AUTHORITATIVE_SOURCE')).toBe('已基于授权资料生成（待医生核对）')
+    expect(agentResultStatusLabel('AUTHORITATIVE_SOURCE')).not.toContain('已写入正式记录')
     expect(agentResultStatusLabel('AUTHORITATIVE_READBACK')).toBe('已写入并回读校验')
     expect(agentResultStatusLabel('AUTHORITATIVE_READ_ONLY')).toBe('只读查询完成')
     expect(agentResultStatusLabel('TOOL_PLAN_EXECUTING')).toBe('正在执行工具计划')
@@ -513,6 +514,35 @@ describe('智能体任务展示转换', () => {
     expect(agentErrorCodeLabel('COMPLETELY_UNKNOWN')).toBe('处理失败')
     expect(agentErrorCodeLabel('')).toBe('')
     expect(agentErrorCodeLabel(null)).toBe('')
+
+    // 后端诊疗记录工作流与委托错误码均有中文说明，未知同前缀错误码走通用兜底。
+    expect(agentErrorCodeLabel('TREATMENT_TOOL_UNAVAILABLE')).toBe('诊疗流程所需工具暂不可用，请稍后重试')
+    expect(agentErrorCodeLabel('TREATMENT_RECORD_FAILED')).toBe('诊疗记录写入失败')
+    expect(agentErrorCodeLabel('TREATMENT_RECORD_RETRYABLE')).toBe('诊疗记录写入失败，可稍后重试')
+    expect(agentErrorCodeLabel('TREATMENT_ARCHIVE_NON_AUTHORITATIVE')).toBe('归档结果尚未确认为正式结果')
+    expect(agentErrorCodeLabel('TREATMENT_TOOL_NON_AUTHORITATIVE')).toBe('工具执行结果尚未确认为正式结果')
+    expect(agentErrorCodeLabel('TREATMENT_TOOL_FAILED')).toBe('诊疗流程工具执行失败')
+    expect(agentErrorCodeLabel('TREATMENT_CONTEXT_FAILED')).toBe('诊疗上下文读取失败，请稍后重试')
+    expect(agentErrorCodeLabel('DELEGATION_EXPIRED')).toBe('任务委托已过期，请重新发起任务')
+    expect(agentErrorCodeLabel('DELEGATION_SOMETHING')).toBe('任务委托状态异常')
+    expect(agentErrorCodeLabel('TREATMENT_SOMETHING_NEW')).toBe('诊疗记录流程处理失败')
+  })
+
+  it('模型未配置与无权访问错误有中文兜底，不暴露原始英文', () => {
+    expect(translateCaseAssistantMessage('forbidden', 40301)).toBe('当前账号无权执行此操作，请联系管理员或切换有权限的账号')
+    expect(translateCaseAssistantMessage('', 40301)).toBe('当前账号无权执行此操作，请联系管理员或切换有权限的账号')
+    expect(translateCaseAssistantMessage('document model is disabled or not configured')).toContain('AI 文书生成模型未配置或已停用')
+    expect(translateCaseAssistantMessage('document model is disabled')).toContain('AI 文书生成模型')
+    expect(translateCaseAssistantMessage('quality model is disabled or not configured')).toContain('AI 质控模型未配置或已停用')
+    expect(translateCaseAssistantMessage('quality model is disabled')).toContain('AI 质控模型未配置或已停用')
+    expect(translateCaseAssistantMessage('document model timed out')).toContain('响应超时')
+    expect(translateCaseAssistantMessage('document model rate limited the request')).toContain('请求过于频繁')
+    expect(translateCaseAssistantMessage('document model failed')).toContain('AI 文书生成模型处理失败')
+    expect(translateCaseAssistantMessage('quality model failed')).toContain('AI 质控模型处理失败')
+    expect(translateCaseAssistantMessage('quality model rate limited the request')).toContain('AI 质控模型请求过于频繁')
+    expect(translateCaseAssistantMessage('quality model timed out')).toContain('AI 质控模型响应超时')
+    expect(translateCaseAssistantMessage('quality model output failed schema validation')).toContain('AI 质控结果未通过格式校验')
+    expect(translateCaseAssistantMessage('Quality Model Timed Out')).toContain('AI 质控模型响应超时')
   })
 
   it('操作人角色映射为中文，未知角色兜底为操作人', () => {

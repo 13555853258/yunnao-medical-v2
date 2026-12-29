@@ -327,6 +327,67 @@ describe('EncounterDocuments 其他住院状态限制保持不变', () => {
   })
 })
 
+describe('EncounterDocuments AI 就绪状态与错误提示', () => {
+  it('AI 状态明确未就绪时禁用 AI 生成并提示仍可人工新建/编辑文书', async () => {
+    api.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible', model: '' },
+      quality_ai: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible-qc', model: '' }
+    })
+    const wrapper = mountComponent('IN_HOSPITAL')
+    await flushPromises()
+
+    expect(api.getAssistantAiStatus).toHaveBeenCalled()
+    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '新建人工文书草稿').attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).toContain('AI 生成不可用')
+    expect(wrapper.text()).toContain('模型未配置或未启用')
+    expect(wrapper.text()).toContain('人工文书')
+    expect(wrapper.text()).toContain('配置模型')
+  })
+
+  it('配置不完整时提示配置不完整并禁用 AI 生成', async () => {
+    api.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { enabled: true, ready: false, reason: 'MODEL_CONFIG_INCOMPLETE', provider: 'openai-compatible', model: '' },
+      quality_ai: { enabled: true, ready: false, reason: 'MODEL_CONFIG_INCOMPLETE', provider: 'openai-compatible-qc', model: '' }
+    })
+    const wrapper = mountComponent('IN_HOSPITAL')
+    await flushPromises()
+
+    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('AI 生成不可用')
+    expect(wrapper.text()).toContain('模型配置不完整')
+  })
+
+  it('AI 状态接口失败时保持 AI 生成按钮可点，不阻塞文书列表', async () => {
+    api.getAssistantAiStatus.mockRejectedValueOnce(new Error('ai status unavailable'))
+    const wrapper = mountComponent('IN_HOSPITAL')
+    await flushPromises()
+
+    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('ai status unavailable')
+    expect(wrapper.text()).toContain('该住院记录暂无文书')
+  })
+
+  it('创建 AI 生成任务失败的 toast 使用中文翻译，不暴露原始英文', async () => {
+    api.createDocumentGenerationTask.mockRejectedValueOnce(
+      Object.assign(new Error('document model is disabled or not configured'), {
+        rawMessage: 'document model is disabled or not configured'
+      })
+    )
+    const wrapper = mountComponent('IN_HOSPITAL')
+    await flushPromises()
+    await findButton(wrapper, 'AI 生成文书草稿').trigger('click')
+    await flushPromises()
+    await findButton(wrapper, '创建生成任务').trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenCalled()
+    const toast = ElMessage.error.mock.calls.at(-1)[0]
+    expect(toast).toContain('AI 模型未配置或已停用')
+    expect(toast).not.toMatch(/document model/i)
+  })
+})
+
 describe('EncounterDocuments 病案首页投影入口', () => {
   it('点击病案首页投影时跳转到住院页病案首页页签而不是普通文书工作区', async () => {
     const homepage = {

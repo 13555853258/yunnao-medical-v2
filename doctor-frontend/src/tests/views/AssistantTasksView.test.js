@@ -135,6 +135,8 @@ describe('病历助手智能体任务页面', () => {
     expect(wrapper.text()).toContain('风险：低风险')
     expect(wrapper.text()).toContain('暂不可用：待治理审批')
     expect(wrapper.text()).toContain('能力编号：doctor.inpatient_clinical.read')
+    expect(wrapper.text()).toContain('可创建任务')
+    expect(wrapper.text()).toContain('业务内能力/暂不开放独立创建')
     expect(wrapper.text()).toContain('暂无智能体任务')
     expect(wrapper.text()).not.toContain('GOVERNANCE_PENDING')
     expect(wrapper.text()).not.toContain('enabled=true')
@@ -150,11 +152,13 @@ describe('病历助手智能体任务页面', () => {
     expect(createDialog.text()).not.toContain('enabled=true')
     expect(createDialog.text()).not.toContain('Schema')
     expect(createDialog.find('textarea[placeholder="留空即可（系统使用默认参数）"]').exists()).toBe(true)
-    expect(createDialog.text()).toContain('患者编号（除保存草稿外必填）')
+    expect(createDialog.text()).toContain('患者编号（必填）')
     expect(createDialog.text()).toContain('住院号（必填）')
+    expect(createDialog.text()).not.toContain('保存带明确来源的未确认草稿')
+    expect(createDialog.text()).not.toContain('保存带来源的未确认草稿')
     expect(createDialog.text()).not.toContain('患者 ID')
     expect(createDialog.text()).not.toContain('住院周期号')
-    await findFormInput(createDialog, '患者编号（除保存草稿外必填）').setValue('P10001')
+    await findFormInput(createDialog, '患者编号（必填）').setValue('P10001')
     await findFormInput(createDialog, '住院号（必填）').setValue('ENC_1')
     await findFormInput(createDialog, '任务目标（必填，最多 2000 字）').setValue('汇总患者住院临床资料')
     const jsonInput = findFormInput(createDialog, '补充参数（选填，高级）')
@@ -292,7 +296,7 @@ describe('病历助手智能体任务页面', () => {
     expect(disabledDate(yesterday)).toBe(true)
     expect(disabledDate(today)).toBe(false)
 
-    await findFormInput(wrapper, '患者编号（除保存草稿外必填）').setValue('P10001')
+    await findFormInput(wrapper, '患者编号（必填）').setValue('P10001')
     await findFormInput(wrapper, '住院号（必填）').setValue('ENC_1')
     await findFormInput(wrapper, '任务目标（必填，最多 2000 字）').setValue('汇总患者住院临床资料')
     datePicker.vm.$emit('update:modelValue', new Date(Date.now() - 60_000))
@@ -359,6 +363,205 @@ describe('病历助手智能体任务页面', () => {
     expect(techText).toContain('L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION')
     expect(techText).toContain('WAITING_HUMAN')
     expect(techText).toContain('CANDIDATE')
+    wrapper.unmount()
+  })
+
+  it('带患者上下文进入时展示返回入口与提示，创建弹窗预填且可编辑后按新值提交', async () => {
+    const created = { ...baseTask, task_id: 'TASK_PREFILL', patient_id: 'P20002', encounter_no: 'ENC_2' }
+    api.createAgentTask.mockResolvedValue({ task: created })
+    api.getAgentTask.mockResolvedValue({ task: created })
+    const wrapper = mount(AssistantTasksView, {
+      props: { initialEncounterNo: 'ENC_1', initialPatientId: 'P10001' },
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前患者上下文')
+    expect(wrapper.text()).toContain('患者编号 P10001')
+    expect(wrapper.text()).toContain('住院号 ENC_1')
+    const backLink = wrapper.findAll('a').find((link) => link.text().trim() === '← 返回住院管理')
+    expect(backLink).toBeTruthy()
+    expect(routeOf(backLink)).toEqual({ name: 'InpatientHome' })
+
+    await findButton(wrapper, '创建智能体任务').trigger('click')
+    await flushPromises()
+    const createDialog = findDialog(wrapper, '创建一次性病历助手智能体任务')
+    const patientInput = findFormInput(createDialog, '患者编号（必填）')
+    const encounterInput = findFormInput(createDialog, '住院号（必填）')
+    expect(patientInput.element.value).toBe('P10001')
+    expect(encounterInput.element.value).toBe('ENC_1')
+
+    await patientInput.setValue('P20002')
+    await encounterInput.setValue('ENC_2')
+    await findFormInput(createDialog, '任务目标（必填，最多 2000 字）').setValue('汇总患者住院临床资料')
+    await findButton(createDialog, '创建任务').trigger('click')
+    await flushPromises()
+
+    expect(api.createAgentTask).toHaveBeenCalledTimes(1)
+    expect(api.createAgentTask.mock.calls[0][0]).toMatchObject({
+      task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+      patient_id: 'P20002',
+      encounter_no: 'ENC_2',
+      goal: '汇总患者住院临床资料'
+    })
+    wrapper.unmount()
+  })
+
+  it('创建弹窗直接以打开状态挂载时也按 initial props 预填患者编号与住院号', async () => {
+    const wrapper = mount(AssistantTaskCreateDialog, {
+      props: {
+        modelValue: true,
+        capabilities,
+        initialPatientId: 'P30003',
+        initialEncounterNo: 'ENC_3'
+      },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(findFormInput(wrapper, '患者编号（必填）').element.value).toBe('P30003')
+    expect(findFormInput(wrapper, '住院号（必填）').element.value).toBe('ENC_3')
+    wrapper.unmount()
+  })
+
+  it('创建弹窗不再提供 DOCTOR_DOCUMENT_DRAFT_SAVE，能力校验仍覆盖已保留任务类型', async () => {
+    const wrapper = mount(AssistantTaskCreateDialog, {
+      props: { modelValue: true, capabilities: [{ ...capabilities[1], enabled: true, unavailable_reason: '' }] },
+      global: { plugins: [ElementPlus] }
+    })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('保存带明确来源的未确认草稿')
+    expect(wrapper.text()).toContain('能力不可用')
+    // 只启用业务内保存草稿能力时，当前仅保留的两种任务都不可用，创建按钮禁用。
+    expect(findButton(wrapper, '创建任务').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('任务详情展示 result_json.citations 来源列表的 type/id/field', async () => {
+    const completed = {
+      ...baseTask,
+      task_id: 'TASK_CITE',
+      state: 'COMPLETED',
+      result_status: 'CANDIDATE',
+      result_json: JSON.stringify({
+        summary: '带引用的候选摘要',
+        citations: [
+          { type: 'encounter', id: 'ENC_1', field: 'chief_complaint', quote: '发热 2 天' },
+          { type: 'document', id: 'DOC_1', field: 'present_illness' }
+        ]
+      })
+    }
+    api.listAgentTasks.mockResolvedValue({ tasks: [completed] })
+    api.getAgentTask.mockResolvedValue({ task: completed })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    await findButton(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+
+    const detailDialog = findDialog(wrapper, '智能体任务详情')
+    const primary = primaryTextWithoutDetails(detailDialog)
+    expect(primary).toContain('引用来源（2）')
+    expect(primary).toContain('类型：encounter')
+    expect(primary).toContain('编号：ENC_1')
+    expect(primary).toContain('字段：chief_complaint')
+    expect(primary).toContain('发热 2 天')
+    expect(primary).toContain('类型：document')
+    expect(primary).toContain('编号：DOC_1')
+    expect(primary).toContain('字段：present_illness')
+    wrapper.unmount()
+  })
+
+  it('详情更新后的新状态不会被较早发出的列表响应回退', async () => {
+    const running = { ...baseTask, task_id: 'TASK_RACE', state: 'RUNNING', version: 3 }
+    const completed = {
+      ...running,
+      state: 'COMPLETED',
+      version: 5,
+      result_status: 'CANDIDATE',
+      result_json: '{"summary":"已完成摘要"}'
+    }
+    let resolveStaleList
+    api.listAgentTasks
+      .mockResolvedValueOnce({ tasks: [running] })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveStaleList = resolve }))
+    api.getAgentTask.mockResolvedValue({ task: completed })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    expect(wrapper.find('.el-table').text()).toContain('执行中')
+
+    // 发起列表刷新但让请求保持挂起，模拟较早发出的列表请求。
+    await findButton(wrapper, '刷新任务').trigger('click')
+    await flushPromises()
+    expect(api.listAgentTasks).toHaveBeenCalledTimes(2)
+    expect(typeof resolveStaleList).toBe('function')
+
+    // 详情返回更高版本与已完成状态，本地任务状态更新并作废在途列表请求。
+    await findButton(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    expect(api.getAgentTask).toHaveBeenCalledWith('TASK_RACE')
+    let tableText = wrapper.find('.el-table').text()
+    expect(tableText).toContain('已完成')
+    expect(tableText).toContain('版本 v5')
+    expect(tableText).not.toContain('执行中')
+    expect(tableText).not.toContain('版本 v3')
+
+    // 旧列表响应迟到返回 v3/RUNNING，不得覆盖详情返回的 v5/COMPLETED。
+    resolveStaleList({ tasks: [running] })
+    await flushPromises()
+    tableText = wrapper.find('.el-table').text()
+    expect(tableText).toContain('已完成')
+    expect(tableText).toContain('版本 v5')
+    expect(tableText).not.toContain('执行中')
+    expect(tableText).not.toContain('版本 v3')
+    wrapper.unmount()
+  })
+
+  it('控制操作更新后的新状态不会被后续旧版本列表响应回退', async () => {
+    const running = { ...baseTask, task_id: 'TASK_CTRL_RACE', state: 'RUNNING', version: 3 }
+    const waiting = { ...running, state: 'WAITING_HUMAN', version: 4 }
+    const cancelled = { ...running, state: 'CANCELLED', version: 5, stop_requested: true }
+    api.listAgentTasks
+      .mockResolvedValueOnce({ tasks: [running] })
+      // 控制后的列表请求仍返回旧版本 v3，验证按 version 合并并保留本地覆盖。
+      .mockResolvedValue({ tasks: [running] })
+    api.getAgentTask.mockResolvedValue({ task: waiting })
+    api.controlAgentTask.mockResolvedValue({ task: cancelled })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    await findButton(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    const detailDialog = findDialog(wrapper, '智能体任务详情')
+    await findButton(detailDialog, '停止任务').trigger('click')
+    await flushPromises()
+    const controlDialog = findDialog(wrapper, '停止智能体任务')
+    await controlDialog.find('textarea').setValue('医生决定改用手工流程')
+    await findButton(controlDialog, '确认停止').trigger('click')
+    await flushPromises()
+
+    expect(api.controlAgentTask).toHaveBeenCalledWith('TASK_CTRL_RACE', {
+      action: 'STOP',
+      reason: '医生决定改用手工流程'
+    })
+    let tableText = wrapper.find('.el-table').text()
+    expect(tableText).toContain('已取消')
+    expect(tableText).toContain('版本 v5')
+    expect(tableText).not.toContain('执行中')
+    expect(tableText).not.toContain('版本 v3')
+    expect(detailDialog.text()).toContain('已取消')
+
+    // 再次刷新拿到旧版本列表响应，本地较新的 recentTasks 覆盖仍应保留。
+    await findButton(wrapper, '刷新任务').trigger('click')
+    await flushPromises()
+    tableText = wrapper.find('.el-table').text()
+    expect(tableText).toContain('已取消')
+    expect(tableText).toContain('版本 v5')
+    expect(tableText).not.toContain('执行中')
+    expect(tableText).not.toContain('版本 v3')
     wrapper.unmount()
   })
 })

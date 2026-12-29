@@ -1,9 +1,10 @@
 <template>
   <div class="ca-page">
+    <router-link class="ca-back-link" :to="{ name: 'InpatientHome' }">← 返回住院管理</router-link>
     <div class="ca-page-head">
       <div>
         <h1>病历助手智能体任务</h1>
-        <p>查看当前医生可用的病历助手能力，创建一次性辅助任务并跟踪执行进度。任务结果仅作为候选内容或未确认草稿，需由医生审核确认，不替代医生签署与住院核心流程。</p>
+        <p>查看当前医生可用的病历助手能力，创建一次性辅助任务并跟踪执行进度。任务结果仅作为候选内容或未确认草稿，需由医生审核确认，不替代医生签署与住院核心流程。通用创建弹窗当前仅开放住院临床资料汇总与未确认文书草稿，其余能力标注为业务内能力、暂不开放独立创建。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="capLoading || tasksLoading" @click="refreshAll">刷新</el-button>
@@ -11,11 +12,15 @@
       </div>
     </div>
 
+    <div v-if="patientContextText" class="ca-hint ai-context-hint" role="status">
+      {{ patientContextText }}
+    </div>
+
     <div class="ca-card">
       <div class="ca-card-head">
         <div>
           <h3>可用能力</h3>
-          <p>仅可对当前已启用的能力创建任务；暂不可用的能力会说明原因，暂不能发起。</p>
+          <p>仅可对当前已启用的能力创建任务；暂不可用的能力会说明原因，暂不能发起。标注“可创建任务”的能力可在本页通用创建弹窗中发起，其余能力为业务内能力、暂不开放独立创建。</p>
         </div>
       </div>
       <div v-if="capError" class="ca-error" role="alert">
@@ -28,9 +33,14 @@
         <div v-for="cap in sortedCapabilities" :key="`${cap.capability_id}-${cap.capability_version}`" class="cap-card">
           <div class="cap-head">
             <strong>{{ cap.display_name || '病历助手能力' }}</strong>
-            <el-tag size="small" effect="plain" :type="cap.enabled ? 'success' : 'info'">
-              {{ cap.enabled ? '已启用' : '暂不可用' }}
-            </el-tag>
+            <div class="cap-tags">
+              <el-tag size="small" effect="plain" :type="isAgentCreatableCapability(cap.capability_id) ? 'success' : 'info'">
+                {{ agentCapabilityCreateLabel(cap.capability_id) }}
+              </el-tag>
+              <el-tag size="small" effect="plain" :type="cap.enabled ? 'success' : 'info'">
+                {{ cap.enabled ? '已启用' : '暂不可用' }}
+              </el-tag>
+            </div>
           </div>
           <div class="ca-meta">
             <template v-if="capabilityVersion(cap)">版本 v{{ capabilityVersion(cap) }} · </template>
@@ -106,6 +116,8 @@
     <AssistantTaskCreateDialog
       v-model="createVisible"
       :capabilities="capabilities"
+      :initial-encounter-no="initialEncounterNo"
+      :initial-patient-id="initialPatientId"
       @created="handleCreated"
     />
 
@@ -190,6 +202,20 @@
           <div class="task-result-summary ca-pre">{{ detailResultSummary }}</div>
         </template>
 
+        <template v-if="detailResultCitations.length">
+          <div class="ca-section-title">引用来源（{{ detailResultCitations.length }}）</div>
+          <div class="citation-list">
+            <div v-for="(citation, index) in detailResultCitations" :key="index" class="citation-item">
+              <div class="ca-meta">
+                类型：{{ citationTypeText(citation) }} · 编号：{{ citationIdText(citation) }} · 字段：{{ citationFieldText(citation) }}
+              </div>
+              <div v-if="citation.quote || citation.excerpt" class="ca-pre" style="font-size: 13px">
+                {{ citation.quote || citation.excerpt }}
+              </div>
+            </div>
+          </div>
+        </template>
+
         <details class="ca-tech-details">
           <summary>技术信息（仅供核对）</summary>
           <div class="ca-kv-grid tech-kv-grid">
@@ -267,6 +293,7 @@ import {
   AGENT_TASK_STATE_LABELS,
   AGENT_TERMINAL_STATES,
   actorRoleLabel,
+  agentCapabilityCreateLabel,
   agentErrorCodeLabel,
   agentResultStatusLabel,
   agentRiskLevelLabel,
@@ -276,10 +303,23 @@ import {
   agentTaskStateTone,
   agentUnavailableReasonLabel,
   formatDateTime,
+  isAgentCreatableCapability,
   prettyJsonText
 } from '@/utils/caseAssistant'
 import CaPager from './components/CaPager.vue'
 import AssistantTaskCreateDialog from './components/AssistantTaskCreateDialog.vue'
+
+const props = defineProps({
+  initialEncounterNo: { type: String, default: '' },
+  initialPatientId: { type: String, default: '' }
+})
+
+const patientContextText = computed(() => {
+  const parts = []
+  if (props.initialPatientId) parts.push(`患者编号 ${props.initialPatientId}`)
+  if (props.initialEncounterNo) parts.push(`住院号 ${props.initialEncounterNo}`)
+  return parts.length ? `当前患者上下文：${parts.join('，')}；创建任务时将自动预填，可自行修改。` : ''
+})
 
 const capabilities = ref([])
 const capLoading = ref(false)
@@ -343,10 +383,103 @@ function encounterRoute(row) {
 }
 
 let tasksSeq = 0
-async function loadTasks() {
+let tasksLoadingId = 0
+let listRequestsInFlight = 0
+let disposed = false
+let taskPollTimer = null
+const TASK_POLL_INTERVAL_MS = 5000
+// 记录本地创建/详情/控制更新过的任务；列表接口迟到或暂时未返回时按版本合并，避免旧列表响应回退状态。
+const recentTasks = new Map()
+
+function taskIsActive(task) {
+  return AGENT_ACTIVE_STATES.includes(String(task?.state || '').trim().toUpperCase())
+}
+
+function taskVersionOf(task) {
+  const raw = task?.version
+  if (raw === undefined || raw === null || raw === '') return null
+  const value = Number(raw)
+  return Number.isFinite(value) ? value : null
+}
+
+function keepLocalOverList(incoming, local) {
+  const incomingVersion = taskVersionOf(incoming)
+  const localVersion = taskVersionOf(local)
+  if (localVersion === null) return false
+  if (incomingVersion === null) return true
+  return localVersion > incomingVersion
+}
+
+function stopTaskPoll() {
+  if (taskPollTimer) clearTimeout(taskPollTimer)
+  taskPollTimer = null
+}
+
+function hasActiveTask() {
+  return tasks.value.some(taskIsActive)
+}
+
+function scheduleTaskPoll() {
+  stopTaskPoll()
+  if (disposed || tasksLoading.value || listRequestsInFlight > 0) return
+  if (!hasActiveTask()) return
+  taskPollTimer = setTimeout(async () => {
+    taskPollTimer = null
+    if (disposed) return
+    if (tasksLoading.value || listRequestsInFlight > 0) {
+      ensureTaskPoll()
+      return
+    }
+    await loadTasks({ silent: true })
+  }, TASK_POLL_INTERVAL_MS)
+}
+
+function ensureTaskPoll() {
+  if (disposed || taskPollTimer) return
+  if (tasksLoading.value || listRequestsInFlight > 0) return
+  if (!hasActiveTask()) return
+  scheduleTaskPoll()
+}
+
+function mergeRecentTasks(list) {
+  const next = Array.isArray(list)
+    ? list.map((item) => (item && typeof item === 'object' ? { ...item } : item))
+    : []
+  if (page.value !== 1) return next
+  const filterState = String(stateFilter.value || '').trim().toUpperCase()
+  for (const [taskId, localTask] of recentTasks.entries()) {
+    if (!localTask) continue
+    const index = next.findIndex((item) => item?.task_id === taskId)
+    if (index >= 0) {
+      const incoming = next[index]
+      if (keepLocalOverList(incoming, localTask)) {
+        // 列表项版本低于本地详情/控制更新：保留本地较新状态，不删除本地覆盖记录。
+        const merged = { ...incoming, ...localTask }
+        next[index] = merged
+        recentTasks.set(taskId, merged)
+      } else {
+        // 列表项版本已达到或超过本地记录：采用列表最新状态，并将覆盖记录同步到该最新状态，
+        // 不直接删除 recentTasks，避免后续更旧的列表响应再次回退。
+        const merged = { ...localTask, ...incoming }
+        next[index] = merged
+        recentTasks.set(taskId, merged)
+      }
+      continue
+    }
+    if (filterState && String(localTask.state || '').trim().toUpperCase() !== filterState) continue
+    next.unshift(localTask)
+  }
+  return next
+}
+
+async function loadTasks({ silent = false } = {}) {
   const seq = ++tasksSeq
-  tasksLoading.value = true
-  tasksError.value = ''
+  listRequestsInFlight += 1
+  const loadingId = silent ? 0 : ++tasksLoadingId
+  if (!silent) {
+    tasksLoading.value = true
+    tasksError.value = ''
+  }
   try {
     const data = await listAgentTasks({
       state: stateFilter.value || undefined,
@@ -354,13 +487,21 @@ async function loadTasks() {
       offset: (page.value - 1) * limit.value
     })
     if (seq !== tasksSeq) return
-    tasks.value = Array.isArray(data?.tasks) ? data.tasks : []
+    const list = Array.isArray(data?.tasks) ? data.tasks : []
+    tasks.value = mergeRecentTasks(list)
   } catch (failure) {
     if (seq !== tasksSeq) return
-    tasks.value = []
-    tasksError.value = failure?.message || '加载智能体任务失败'
+    if (!silent) {
+      tasks.value = mergeRecentTasks([])
+      tasksError.value = failure?.message || '加载智能体任务失败'
+    }
   } finally {
-    if (seq === tasksSeq) tasksLoading.value = false
+    listRequestsInFlight = Math.max(0, listRequestsInFlight - 1)
+    if (!silent && loadingId === tasksLoadingId) tasksLoading.value = false
+    if (listRequestsInFlight === 0) {
+      if (seq === tasksSeq) scheduleTaskPoll()
+      else ensureTaskPoll()
+    }
   }
 }
 
@@ -373,14 +514,23 @@ async function refreshAll() {
   await Promise.all([loadCapabilities(), loadTasks()])
 }
 
-function upsertTask(task) {
+function upsertTask(task, { remember = false } = {}) {
   if (!task?.task_id) return
   const index = tasks.value.findIndex((item) => item.task_id === task.task_id)
+  if (remember || index >= 0) {
+    recentTasks.set(task.task_id, { ...(recentTasks.get(task.task_id) || {}), ...task })
+  }
+  // 详情/控制/新建等本地更新后递增 tasksSeq，作废仍在途的列表请求，避免旧列表响应回退新状态。
+  tasksSeq += 1
   if (index >= 0) {
     const next = [...tasks.value]
     next[index] = { ...next[index], ...task }
     tasks.value = next
+  } else if (page.value === 1 && !stateFilter.value && remember) {
+    tasks.value = [task, ...tasks.value]
   }
+  if (!hasActiveTask()) stopTaskPoll()
+  else ensureTaskPoll()
 }
 
 const canControl = computed(() =>
@@ -457,7 +607,11 @@ function refreshDetail() {
 }
 
 function handleCreated(task) {
-  upsertTask(task)
+  // 先作废创建前仍在途的列表请求，避免旧列表响应覆盖刚创建的任务。
+  stopTaskPoll()
+  tasksSeq += 1
+  tasksLoading.value = false
+  upsertTask(task, { remember: true })
   void loadTasks()
   openDetail(task)
 }
@@ -501,18 +655,24 @@ async function submitControl() {
   }
 }
 
-function resultSummaryText(task) {
+function resultObject(task) {
   const raw = task?.result_json
-  if (!raw) return ''
+  if (!raw) return null
   let data = raw
   if (typeof raw === 'string') {
     try {
       data = JSON.parse(raw)
     } catch {
-      return ''
+      return null
     }
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return ''
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  return data
+}
+
+function resultSummaryText(task) {
+  const data = resultObject(task)
+  if (!data) return ''
   for (const key of ['summary', 'output', 'content', 'message', 'title', 'draft_summary']) {
     const value = data[key]
     if (typeof value === 'string' && value.trim()) return value.trim()
@@ -521,6 +681,28 @@ function resultSummaryText(task) {
 }
 
 const detailResultSummary = computed(() => resultSummaryText(detailTask.value))
+
+const detailResultCitations = computed(() => {
+  const data = resultObject(detailTask.value)
+  const list = data?.citations
+  if (!Array.isArray(list)) return []
+  return list.filter((item) => item && typeof item === 'object')
+})
+
+function citationTypeText(citation) {
+  const value = citation?.type ?? citation?.source_type ?? citation?.kind ?? ''
+  return value === undefined || value === null || value === '' ? '—' : String(value)
+}
+
+function citationIdText(citation) {
+  const value = citation?.id ?? citation?.citation_id ?? citation?.evidence_id ?? citation?.source_id ?? ''
+  return value === undefined || value === null || value === '' ? '—' : String(value)
+}
+
+function citationFieldText(citation) {
+  const value = citation?.field ?? citation?.section ?? ''
+  return value === undefined || value === null || value === '' ? '—' : String(value)
+}
 
 function prettyJson(raw) {
   if (!raw) return '（暂无）'
@@ -538,7 +720,9 @@ onMounted(() => {
   loadTasks()
 })
 onBeforeUnmount(() => {
+  disposed = true
   stopDetailPoll()
+  stopTaskPoll()
   capSeq += 1
   tasksSeq += 1
   detailSeq += 1
@@ -549,6 +733,12 @@ onBeforeUnmount(() => {
 .cap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .cap-card { padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .cap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.cap-tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.ca-back-link { display: inline-block; margin-bottom: 8px; color: #167346; font-size: 13px; text-decoration: none; }
+.ca-back-link:hover { text-decoration: underline; }
+.ai-context-hint { margin-bottom: 12px; }
+.citation-list { margin-top: 6px; }
+.citation-item { margin-bottom: 8px; padding: 6px 8px; border-left: 2px solid #cbd3ce; background: #fafcfa; }
 .cap-id { margin-top: 4px; overflow-wrap: anywhere; }
 .risk-info { color: #4f5a52; }
 .risk-success { color: #167346; }

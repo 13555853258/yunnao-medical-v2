@@ -31,6 +31,7 @@
         </div>
         <div class="ca-page-actions">
           <InpatientNotificationsBell :ward-id="encounter.ward_id || ''" />
+          <el-button plain @click="goAgentTasks">AI 助手</el-button>
           <el-button :loading="loading" @click="loadEncounter">刷新</el-button>
           <el-button plain @click="openProfileDialog">病案资料</el-button>
           <el-button plain @click="openImportDialog">导入门诊资料</el-button>
@@ -368,6 +369,18 @@ function onTabChange(name) {
 
 function goBack() {
   router.push(backTarget.value.to)
+}
+
+function goAgentTasks() {
+  if (!encounter.value) return
+  router.push({
+    name: 'InpatientAgentTasks',
+    query: {
+      encounter_no: encounter.value.encounter_no,
+      patient_id: encounter.value.patient_id,
+      from: 'encounter'
+    }
+  })
 }
 
 async function loadPatientName(caseNo) {

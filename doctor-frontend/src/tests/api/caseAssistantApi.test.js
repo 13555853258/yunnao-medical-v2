@@ -23,6 +23,7 @@ import {
   createQualityRun,
   createExportTask,
   discardCaseImport,
+  getAssistantAiStatus,
   getDoctorMe,
   getExportContent,
   getStatisticsCsv,
@@ -57,6 +58,19 @@ describe('caseAssistant API 层路径与参数', () => {
   it('本人资料接口使用 /doctor/me', async () => {
     await getDoctorMe()
     expect(gatewayRequest).toHaveBeenCalledWith('/doctor/me')
+  })
+
+  it('AI 能力状态接口使用 /medical-record-assistant/ai-status 并返回 data', async () => {
+    const status = {
+      document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE' },
+      quality_ai: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE' }
+    }
+    gatewayRequest.mockResolvedValueOnce(status)
+    await expect(getAssistantAiStatus()).resolves.toEqual(status)
+    expect(gatewayRequest).toHaveBeenCalledWith('/medical-record-assistant/ai-status')
+
+    gatewayRequest.mockResolvedValueOnce(undefined)
+    await expect(getAssistantAiStatus()).resolves.toBeNull()
   })
 
   it('编辑住院信息即使 nursing_level 为空字符串也保留在 PATCH 载荷中防后端清空', async () => {

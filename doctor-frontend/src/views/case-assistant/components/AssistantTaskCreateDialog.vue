@@ -9,6 +9,7 @@
     <div class="ca-dialog-tip">
       创建成功仅表示任务已受理。智能体输出仅作为候选结果或未确认草稿，需由医生审核确认；
       可在任务详情中查看执行进度，必要时停止任务或转人工处理。
+      通用创建弹窗当前仅支持住院临床资料汇总与未确认文书草稿；保存带来源草稿请在业务内流程中完成。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
@@ -29,7 +30,7 @@
             能力不可用：{{ availability(form.task_kind).reason }}。当前无法提交该类型任务，请选择其他可用任务类型。
           </div>
         </el-form-item>
-        <el-form-item label="患者编号（除保存草稿外必填）">
+        <el-form-item label="患者编号（必填）" required>
           <el-input v-model="form.patient_id" maxlength="64" placeholder="例如 P10001" :disabled="creating" />
         </el-form-item>
         <el-form-item label="住院号（必填）" required>
@@ -102,18 +103,17 @@ const doctorKinds = [
     label: '生成带来源的未确认文书草稿',
     capability: 'doctor.inpatient_clinical.read',
     template: '{\n  "doc_type": "DAILY_PROGRESS_NOTE",\n  "limit": 50\n}'
-  },
-  {
-    value: 'DOCTOR_DOCUMENT_DRAFT_SAVE',
-    label: '保存带明确来源的未确认草稿',
-    capability: 'doctor.document.unconfirmed_draft.save',
-    template: '{\n  "doc_type": "DAILY_PROGRESS_NOTE",\n  "content": "",\n  "source_evidence": []\n}'
   }
 ]
+// DOCTOR_DOCUMENT_DRAFT_SAVE 需要结构化字段（encounter_no / expected_version / doc_type / title /
+// sections / narrative / citations_json / reason），与通用 JSON 表单不匹配，创建会失败，
+// 已从通用创建弹窗移除，不在可选任务类型中提供。
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
-  capabilities: { type: Array, default: () => [] }
+  capabilities: { type: Array, default: () => [] },
+  initialEncounterNo: { type: String, default: '' },
+  initialPatientId: { type: String, default: '' }
 })
 const emit = defineEmits(['update:modelValue', 'created'])
 
@@ -205,13 +205,23 @@ watch(
     if (!visible) return
     const firstAvailable = doctorKinds.find((item) => availability(item.value).enabled)
     form.task_kind = firstAvailable?.value || doctorKinds[0].value
-    form.patient_id = ''
-    form.encounter_no = ''
+    form.patient_id = props.initialPatientId || ''
+    form.encounter_no = props.initialEncounterNo || ''
     form.goal = ''
     form.input_json = templateFor(form.task_kind)
     form.expires_at = null
     error.value = ''
     requestId = ''
+  },
+  { immediate: true }
+)
+
+watch(
+  () => [props.initialEncounterNo, props.initialPatientId],
+  ([encounterNo, patientId]) => {
+    if (!props.modelValue) return
+    if (encounterNo && !form.encounter_no.trim()) form.encounter_no = encounterNo
+    if (patientId && !form.patient_id.trim()) form.patient_id = patientId
   }
 )
 
@@ -223,7 +233,7 @@ async function submit() {
     error.value = `当前任务类型不可用：${available.reason}`
     return
   }
-  if (form.task_kind !== 'DOCTOR_DOCUMENT_DRAFT_SAVE' && !form.patient_id.trim()) {
+  if (!form.patient_id.trim()) {
     error.value = '该任务类型必须填写患者编号'
     return
   }

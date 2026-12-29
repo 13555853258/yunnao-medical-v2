@@ -40,6 +40,13 @@ export function getDoctorMe() {
   return gatewayRequest('/doctor/me')
 }
 
+// 住院 AI 能力就绪状态：document_generation / quality_ai 两项，各自含 enabled/ready/reason/provider/model。
+// 后端未部署该接口或字段缺失时调用方按“状态未知”降级处理，不阻塞既有文书与质控流程。
+export async function getAssistantAiStatus() {
+  const data = await gatewayRequest(`${ROOT}/ai-status`)
+  return data && typeof data === 'object' ? data : null
+}
+
 // ---------------------------------------------------------------------------
 // 患者级住院病案与外部资料导入
 // ---------------------------------------------------------------------------

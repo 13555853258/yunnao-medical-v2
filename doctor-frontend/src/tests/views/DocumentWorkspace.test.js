@@ -18,6 +18,7 @@ import * as api from '@/api/caseAssistant'
 import DocumentWorkspace from '@/views/case-assistant/DocumentWorkspace.vue'
 import DocumentActionsCard from '@/views/case-assistant/document-workspace/DocumentActionsCard.vue'
 import DocumentGenerationTaskCard from '@/views/case-assistant/document-workspace/DocumentGenerationTaskCard.vue'
+import DocumentQualityCard from '@/views/case-assistant/document-workspace/DocumentQualityCard.vue'
 import { useDocumentActions } from '@/views/case-assistant/document-workspace/useDocumentActions'
 
 function makeDocument({
@@ -971,6 +972,54 @@ describe('文书工作区交互', () => {
     expect(current.query).toEqual({ tab: 'documents' })
   }, 30000)
 
+  it('AI 状态未就绪时禁用 AI 生成草稿并展示人工兜底与质控提示', async () => {
+    api.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible', model: '' },
+      quality_ai: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible-qc', model: '' }
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(api.getAssistantAiStatus).toHaveBeenCalled()
+    const aiButton = findButton(wrapper, 'AI 生成草稿')
+    expect(aiButton).toBeTruthy()
+    expect(aiButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('AI 生成不可用')
+    expect(wrapper.text()).toContain('仍可新建人工文书草稿')
+    expect(wrapper.text()).toContain('AI 质控不可用')
+    expect(wrapper.text()).toContain('确定性规则质控仍然有效')
+  }, 30000)
+
+  it('AI 状态接口失败时 AI 生成草稿保持可点，不阻塞文书工作区', async () => {
+    api.getAssistantAiStatus.mockRejectedValueOnce(new Error('status service failed'))
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const aiButton = findButton(wrapper, 'AI 生成草稿')
+    expect(aiButton.attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('status service failed')
+    expect(wrapper.text()).not.toContain('AI 生成不可用')
+  }, 30000)
+
+  it('创建 AI 生成任务失败的 toast 翻译为中文，不暴露原始英文', async () => {
+    api.createDocumentGenerationTask.mockRejectedValueOnce(
+      Object.assign(new Error('document model is disabled'), {
+        rawMessage: 'document model is disabled'
+      })
+    )
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+    await findButton(wrapper, 'AI 生成草稿').trigger('click')
+    await flushPromises()
+    await findButton(wrapper, '创建生成任务').trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenCalled()
+    const toast = ElMessage.error.mock.calls.at(-1)[0]
+    expect(toast).toContain('未配置或已停用')
+    expect(toast).not.toMatch(/document model/i)
+  }, 30000)
+
   it('英文模板章节键在编辑区和历史版本预览中显示为中文标题', async () => {
     api.getDocument.mockResolvedValue({
       document: makeDocument({
@@ -1093,5 +1142,75 @@ describe('文书卡片信息展示', () => {
     expect(failed.find('.ca-warn').text()).toContain('生成失败：模型响应超时')
     expect(failed.find('.ca-warn').text()).not.toContain('E_MODEL_TIMEOUT')
     expect(failed.find('details.ca-tech-details').text()).toContain('E_MODEL_TIMEOUT')
+  })
+
+  it('AI 生成任务 MODEL_DISABLED 失败展示中文引导，原始错误码与英文消息仅保留在技术信息', () => {
+    const failed = mount(DocumentGenerationTaskCard, {
+      props: {
+        generationTask: {
+          task_id: 'TASK_11',
+          doc_type: 'DAILY_PROGRESS_NOTE',
+          status: 'FAILED',
+          error_code: 'MODEL_DISABLED',
+          error_message: 'document model is disabled or not configured'
+        }
+      },
+      global: { plugins: [ElementPlus] }
+    })
+    const warn = failed.find('.ca-warn')
+    expect(warn.text()).toContain('生成失败：AI 模型未配置或已停用')
+    expect(warn.text()).toContain('本次未生成内容、未创建新版本')
+    expect(warn.text()).toContain('仍可人工新建/编辑文书')
+    expect(warn.text()).toContain('请联系管理员配置模型后重试')
+    expect(warn.text()).not.toContain('document model is disabled')
+
+    const tech = failed.find('details.ca-tech-details')
+    expect(tech.attributes('open')).toBeUndefined()
+    expect(tech.text()).toContain('MODEL_DISABLED')
+    expect(tech.text()).toContain('document model is disabled or not configured')
+  })
+
+  it('AI 质控 FAILED 且 ai_error_code=MODEL_DISABLED 时展示中文引导，技术信息保留原始错误码', () => {
+    const wrapper = mount(DocumentQualityCard, {
+      props: {
+        document: makeDocument({ status: 'GENERATED' }),
+        qualityRun: {
+          ...makeQualityRun({ runId: 'QRUN_FAIL', aiStatus: 'FAILED' }),
+          status: 'FAILED',
+          ai_error_code: 'MODEL_DISABLED',
+          ai_error_message: 'quality model is disabled'
+        },
+        defects: []
+      },
+      global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
+    })
+    const warn = wrapper.find('.ai-quality-failure')
+    expect(warn.text()).toContain('AI 质控模型未配置或已停用')
+    expect(warn.text()).toContain('确定性规则仍有效')
+    expect(warn.text()).toContain('人工文书可继续编辑')
+    expect(warn.text()).toContain('AI 质控 READY')
+    expect(warn.text()).toContain('联系管理员配置模型')
+    expect(warn.text()).not.toContain('quality model is disabled')
+
+    const tech = wrapper.find('details.ca-tech-details')
+    expect(tech.attributes('open')).toBeUndefined()
+    expect(tech.text()).toContain('MODEL_DISABLED')
+    expect(tech.text()).toContain('quality model is disabled')
+  })
+
+  it('AI 质控失败但缺少错误码时给出改良兜底说明而非只提示重试', () => {
+    const wrapper = mount(DocumentQualityCard, {
+      props: {
+        document: makeDocument({ status: 'GENERATED' }),
+        qualityRun: { ...makeQualityRun({ runId: 'QRUN_NO_CODE', aiStatus: 'FAILED' }), status: 'FAILED' },
+        defects: []
+      },
+      global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
+    })
+    const warn = wrapper.find('.ai-quality-failure')
+    expect(warn.text()).toContain('不得视为质控通过')
+    expect(warn.text()).toContain('确定性规则仍有效')
+    expect(warn.text()).toContain('AI 质控 READY')
+    expect(warn.text()).toContain('联系管理员')
   })
 })

@@ -655,4 +655,21 @@ describe('M12 入院/出院冲突恢复', () => {
     expect(wrapper.text()).not.toContain('读取病案失败')
     wrapper.unmount()
   })
+
+  it('EncounterWorkspace 顶部「AI 助手」按钮携带患者与住院上下文进入住院智能体任务页', async () => {
+    const wrapper = mountEncounterWorkspace()
+    await flushPromises()
+    const button = findButton(wrapper, 'AI 助手')
+    expect(button).toBeTruthy()
+    await button.trigger('click')
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'InpatientAgentTasks',
+      query: {
+        encounter_no: 'ENC_1',
+        patient_id: 'P10001',
+        from: 'encounter'
+      }
+    })
+    wrapper.unmount()
+  })
 })

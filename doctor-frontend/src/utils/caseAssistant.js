@@ -301,6 +301,17 @@ export function agentTaskKindLabel(kind) {
   return AGENT_TASK_KIND_LABELS[raw] || AGENT_TASK_KIND_LABELS[raw.toUpperCase()] || '病历助手任务'
 }
 
+// 通用创建弹窗当前仅开放基于住院临床只读能力的任务；治理目录中的其余能力属于业务内能力。
+export const AGENT_CREATABLE_CAPABILITY_IDS = ['doctor.inpatient_clinical.read']
+
+export function isAgentCreatableCapability(capabilityId) {
+  return AGENT_CREATABLE_CAPABILITY_IDS.includes(String(capabilityId ?? '').trim())
+}
+
+export function agentCapabilityCreateLabel(capabilityId) {
+  return isAgentCreatableCapability(capabilityId) ? '可创建任务' : '业务内能力/暂不开放独立创建'
+}
+
 export const AGENT_RISK_LEVEL_LABELS = {
   L0: '只读（不写入）',
   L1: '低风险',
@@ -327,7 +338,7 @@ export function agentRiskLevelTone(value) {
 
 export const AGENT_RESULT_STATUS_LABELS = {
   CANDIDATE: '候选结果（待确认）',
-  AUTHORITATIVE_SOURCE: '已写入正式记录',
+  AUTHORITATIVE_SOURCE: '已基于授权资料生成（待医生核对）',
   AUTHORITATIVE_READBACK: '已写入并回读校验',
   AUTHORITATIVE_READ_ONLY: '只读查询完成',
   TOOL_PLAN_EXECUTING: '正在执行工具计划',
@@ -397,11 +408,24 @@ export const AGENT_ERROR_CODE_LABELS = {
   INVALID_WORKFLOW_PLAN: '诊疗记录流程计划无效',
   INVALID_WORKFLOW_CONFIG: '诊疗记录流程配置无效',
   INVALID_TREATMENT_CONTEXT: '诊疗上下文无效或不可用',
+  TREATMENT_CONTEXT_UNAVAILABLE: '诊疗上下文暂不可用，请稍后重试',
+  TREATMENT_CONTEXT_FAILED: '诊疗上下文读取失败，请稍后重试',
+  TREATMENT_TOOL_UNAVAILABLE: '诊疗流程所需工具暂不可用，请稍后重试',
+  TREATMENT_TOOL_FAILED: '诊疗流程工具执行失败',
+  TREATMENT_TOOL_NON_AUTHORITATIVE: '工具执行结果尚未确认为正式结果',
+  TREATMENT_RECORD_FAILED: '诊疗记录写入失败',
+  TREATMENT_RECORD_RETRYABLE: '诊疗记录写入失败，可稍后重试',
+  TREATMENT_ARCHIVE_NON_AUTHORITATIVE: '归档结果尚未确认为正式结果',
+  DELEGATION_EXPIRED: '任务委托已过期，请重新发起任务',
   DOCUMENT_TEMPLATE_UNAVAILABLE: '文书模板暂不可用',
   TOOL_CALLER_UNAVAILABLE: '工具调用服务暂不可用',
   TOOL_PLANNING_FAILED: '工具计划生成失败',
   MODEL_TOKEN_BUDGET_EXCEEDED: '模型用量超出限额',
   MODEL_COST_BUDGET_EXCEEDED: '模型费用超出限额',
+  MODEL_DISABLED: 'AI 模型未配置或已停用',
+  MODEL_RATE_LIMITED: 'AI 模型请求过于频繁，请稍后重试',
+  MODEL_TIMEOUT: 'AI 模型响应超时，请稍后重试',
+  MODEL_FAILED: 'AI 模型处理失败，请稍后重试',
   TOOL_PLAN_REJECTED: '工具计划未通过校验',
   ARCHIVE_GATE_BLOCKED: '归档条件未满足，草稿待医生审核'
 }
@@ -417,6 +441,8 @@ export function agentErrorCodeLabel(code) {
   if (label) return afterPriorFacts ? `${label}（已有正式操作完成）` : label
   if (upper.startsWith('AUTHORIZATION_')) return '任务授权状态异常'
   if (upper.startsWith('EMERGENCY_STOPPED_')) return '任务已紧急停用'
+  if (upper.startsWith('DELEGATION_')) return '任务委托状态异常'
+  if (upper.startsWith('TREATMENT_')) return '诊疗记录流程处理失败'
   return '处理失败'
 }
 
@@ -1804,6 +1830,7 @@ export async function downloadBase64File({ fileName, contentType, content, conte
 const GATEWAY_CODE_MESSAGES = {
   40001: '请求参数有误，请检查后重试',
   40101: '登录已过期或当前账号无权执行此操作，请重新登录',
+  40301: '当前账号无权执行此操作，请联系管理员或切换有权限的账号',
   40401: '未找到对应记录，或当前账号无权访问',
   40901: '数据版本已变化，请刷新后重新确认',
   40902: '目标资源暂时不可用，请刷新后重试',
@@ -1818,6 +1845,7 @@ const BACKEND_MESSAGE_MAP = {
   'invalid parameter': '请求参数有误，请检查后重试',
   'not found': '未找到对应记录，或当前账号无权访问',
   'unauthorized': '登录已过期或当前账号无权执行此操作，请重新登录',
+  'forbidden': '当前账号无权执行此操作，请联系管理员或切换有权限的账号',
   'session busy': '数据版本已变化，请刷新后重试',
   'rate limited': '操作过于频繁，请稍后重试',
   'internal error': '服务内部错误，请稍后重试',
@@ -1931,6 +1959,20 @@ const BACKEND_MESSAGE_MAP = {
   'generation task is not processing': 'AI 生成任务当前状态不可操作',
   'generation task lease was taken over': 'AI 生成任务已被其他任务接管，请刷新后重试',
   'request id already belongs to another generation task': '请求标识已被其他 AI 生成任务使用',
+  'document model is disabled or not configured': 'AI 文书生成模型未配置或已停用，请联系管理员配置模型后重试',
+  'document model is disabled': 'AI 文书生成模型未配置或已停用，请联系管理员配置模型后重试',
+  'document model not configured': 'AI 文书生成模型未配置或已停用，请联系管理员配置模型后重试',
+  'document model timed out': 'AI 文书生成模型响应超时，请稍后重试',
+  'document model rate limited the request': 'AI 文书生成模型请求过于频繁，请稍后重试',
+  'document model failed': 'AI 文书生成模型处理失败，请稍后重试',
+  'model output failed schema or citation validation': 'AI 生成结果未通过格式或引用校验，请重新生成',
+  'quality model is disabled or not configured': 'AI 质控模型未配置或已停用，请联系管理员配置模型后重试',
+  'quality model is disabled': 'AI 质控模型未配置或已停用，请联系管理员配置模型后重试',
+  'quality model rate limited the request': 'AI 质控模型请求过于频繁，请稍后重试',
+  'quality model timed out': 'AI 质控模型响应超时，请稍后重试',
+  'quality model output failed schema validation': 'AI 质控结果未通过格式校验，请稍后重试',
+  'quality model failed': 'AI 质控模型处理失败，请稍后重试',
+  'ai qc must use a task independent from document generation': 'AI 质控任务必须与文书生成任务相互独立，请重新发起质控',
 
   // 质控、整改与裁决
   'invalid quality check request': '质控请求参数有误',

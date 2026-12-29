@@ -5,6 +5,7 @@ import {
   getDocumentGenerationTask
 } from '@/api/caseAssistant'
 import { AI_EDITABLE_DOCUMENT_STATUSES } from '@/utils/caseAssistant'
+import { documentAiRequestErrorText } from '@/utils/documentLabels'
 
 export function useDocumentGeneration({
   document,
@@ -15,7 +16,9 @@ export function useDocumentGeneration({
   loadVersions,
   refreshDefects,
   stopQualityPolling,
-  clearQualityRun
+  clearQualityRun,
+  isGenerationDisabled = () => false,
+  generationDisabledNotice = () => ''
 }) {
   const generationVisible = ref(false)
   const generationSubmitting = ref(false)
@@ -43,6 +46,10 @@ export function useDocumentGeneration({
   function openGenerationDialog() {
     if (!canGenerate.value) {
       ElMessage.warning('只有草稿或待审核状态的文书可以使用 AI 生成')
+      return
+    }
+    if (isGenerationDisabled()) {
+      ElMessage.warning(generationDisabledNotice() || 'AI 生成当前不可用，请继续人工编辑文书或联系管理员配置模型')
       return
     }
     if (generationActive.value) {
@@ -93,7 +100,7 @@ export function useDocumentGeneration({
         }
       } catch (failure) {
         stopGenerationPolling()
-        ElMessage.error(`${failure?.message || '查询 AI 生成任务失败'}，请点击任务卡片上的“刷新状态”重试`)
+        ElMessage.error(`${documentAiRequestErrorText(failure, '查询 AI 生成任务失败')}，请点击任务卡片上的“刷新状态”重试`)
       }
     }, 2000)
   }
@@ -115,7 +122,7 @@ export function useDocumentGeneration({
         if (task?.status === 'READY') await reloadAfterGeneration()
       }
     } catch (failure) {
-      ElMessage.error(failure?.message || '刷新 AI 生成任务失败')
+      ElMessage.error(documentAiRequestErrorText(failure, '刷新 AI 生成任务失败'))
     } finally {
       generationRefreshing.value = false
     }
@@ -123,6 +130,11 @@ export function useDocumentGeneration({
 
   async function confirmGeneration() {
     if (generationSubmitting.value || !document.value) return
+    if (isGenerationDisabled()) {
+      generationVisible.value = false
+      ElMessage.warning(generationDisabledNotice() || 'AI 生成当前不可用，请继续人工编辑文书或联系管理员配置模型')
+      return
+    }
     const targetDocumentId = document.value.document_id
     generationSubmitting.value = true
     try {
@@ -144,7 +156,7 @@ export function useDocumentGeneration({
       else if (task.status === 'READY') await reloadAfterGeneration()
     } catch (failure) {
       if (isDisposed() || document.value?.document_id !== targetDocumentId) return
-      ElMessage.error(failure?.message || '创建 AI 生成任务失败')
+      ElMessage.error(documentAiRequestErrorText(failure, '创建 AI 生成任务失败'))
     } finally {
       generationSubmitting.value = false
     }

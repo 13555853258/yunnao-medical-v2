@@ -12,6 +12,16 @@ const inpatientChildren = [
     meta: { title: '住院管理' }
   },
   {
+    path: 'agent-tasks',
+    name: 'InpatientAgentTasks',
+    component: () => import('../views/case-assistant/AssistantTasksView.vue'),
+    props: (route) => ({
+      initialEncounterNo: typeof route.query?.encounter_no === 'string' ? route.query.encounter_no : '',
+      initialPatientId: typeof route.query?.patient_id === 'string' ? route.query.patient_id : ''
+    }),
+    meta: { title: '住院 AI 助手' }
+  },
+  {
     path: ':encounterNo',
     name: 'CaseAssistantEncounter',
     component: () => import('../views/case-assistant/EncounterWorkspace.vue'),

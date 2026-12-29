@@ -2,6 +2,8 @@
 // 后端模板章节键为英文 snake_case（见迁移种子模板），页面统一通过 documentSectionLabel 展示中文临床标题，
 // 避免直接把英文键暴露给医生。
 
+import { translateCaseAssistantMessage } from './caseAssistant'
+
 export const DOCUMENT_SECTION_LABELS = {
   chief_complaint: '主诉',
   present_illness: '现病史',
@@ -68,4 +70,203 @@ export function generationTaskResultDocumentId(task) {
 
 export function generationTaskResultVersionId(task) {
   return task?.result_version_id || ''
+}
+
+// ---------------------------------------------------------------------------
+// AI 文书生成 / AI 质控：统一错误码、中文提示与就绪状态说明
+// ---------------------------------------------------------------------------
+
+export const DOCUMENT_AI_ERROR_LABELS = {
+  MODEL_DISABLED: 'AI 模型未配置或已停用',
+  QC_MODEL_DISABLED: 'AI 质控模型未配置或已停用',
+  MODEL_RATE_LIMITED: 'AI 模型请求过于频繁，请稍后重试',
+  MODEL_TIMEOUT: 'AI 模型响应超时，请稍后重试',
+  MODEL_FAILED: 'AI 模型处理失败，请稍后重试',
+  INVALID_MODEL_OUTPUT: 'AI 生成结果未通过格式或引用校验，请重新生成',
+  QC_MODEL_FAILED: 'AI 质控模型处理失败，请稍后重试',
+  QC_MODEL_TIMEOUT: 'AI 质控模型响应超时，请稍后重试',
+  QC_MODEL_RATE_LIMITED: 'AI 质控模型请求过于频繁，请稍后重试',
+  QC_INVALID_MODEL_OUTPUT: 'AI 质控结果未通过格式校验，请稍后重试',
+  SELF_QC_FORBIDDEN: 'AI 质控任务必须与文书生成任务相互独立，请重新发起质控'
+}
+
+export const AI_READINESS_REASON_LABELS = {
+  READY: '已就绪',
+  MODEL_ENABLED_FALSE: '未配置或未启用',
+  MODEL_CONFIG_INCOMPLETE: '配置不完整'
+}
+
+function resolveAiErrorInput(code, message) {
+  if (code && typeof code === 'object') {
+    return {
+      code: code.error_code ?? code.ai_error_code ?? code.code ?? '',
+      message: code.error_message ?? code.ai_error_message ?? code.message ?? ''
+    }
+  }
+  return { code, message }
+}
+
+/**
+ * 判断错误是否由 AI 模型未启用/未配置导致（兼容错误码与后端英文消息）。
+ * 入参可以是 (code, message)，也可以直接传入任务对象或质控运行对象。
+ */
+export function isAiModelDisabled(code, message = '') {
+  const { code: rawCode, message: rawMessage } = resolveAiErrorInput(code, message)
+  const normalizedCode = String(rawCode ?? '').trim().toUpperCase()
+  if (normalizedCode === 'MODEL_DISABLED' || normalizedCode === 'QC_MODEL_DISABLED') return true
+  const lower = String(rawMessage ?? '').trim().toLowerCase()
+  if (!lower) return false
+  return (
+    lower.includes('model is disabled') ||
+    lower.includes('model disabled') ||
+    lower.includes('model is not configured') ||
+    lower.includes('model not configured')
+  )
+}
+
+/**
+ * AI 生成/质控错误码转中文提示：
+ * - 已知错误码使用中文标签；
+ * - 中文 message 保留原样（保持后端或历史展示文案）；
+ * - 英文 message 通过统一映射转为中文，不直接暴露英文原文。
+ */
+export function documentAiErrorText(code, message = '') {
+  const { code: rawCode, message: rawMessage } = resolveAiErrorInput(code, message)
+  const normalizedCode = String(rawCode ?? '').trim().toUpperCase()
+  const text = String(rawMessage ?? '').trim()
+  const isQuality = normalizedCode.startsWith('QC_')
+
+  if (isAiModelDisabled(normalizedCode, text)) {
+    return isQuality ? DOCUMENT_AI_ERROR_LABELS.QC_MODEL_DISABLED : DOCUMENT_AI_ERROR_LABELS.MODEL_DISABLED
+  }
+  if (normalizedCode && DOCUMENT_AI_ERROR_LABELS[normalizedCode]) {
+    return DOCUMENT_AI_ERROR_LABELS[normalizedCode]
+  }
+  if (text) {
+    if (CJK_PATTERN.test(text)) return text
+    const translated = translateCaseAssistantMessage(text, 0)
+    if (translated && !translated.includes(text)) return translated
+    const lower = text.toLowerCase()
+    if (lower.includes('timed out') || lower.includes('timeout')) {
+      return isQuality ? DOCUMENT_AI_ERROR_LABELS.QC_MODEL_TIMEOUT : DOCUMENT_AI_ERROR_LABELS.MODEL_TIMEOUT
+    }
+    if (lower.includes('rate limit')) {
+      return isQuality ? DOCUMENT_AI_ERROR_LABELS.QC_MODEL_RATE_LIMITED : DOCUMENT_AI_ERROR_LABELS.MODEL_RATE_LIMITED
+    }
+    if (lower.includes('schema') || lower.includes('citation') || lower.includes('invalid model output')) {
+      return isQuality ? DOCUMENT_AI_ERROR_LABELS.QC_INVALID_MODEL_OUTPUT : DOCUMENT_AI_ERROR_LABELS.INVALID_MODEL_OUTPUT
+    }
+    if (lower.includes('failed')) {
+      return isQuality ? DOCUMENT_AI_ERROR_LABELS.QC_MODEL_FAILED : DOCUMENT_AI_ERROR_LABELS.MODEL_FAILED
+    }
+  }
+  if (isQuality) return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_FAILED
+  if (normalizedCode) return DOCUMENT_AI_ERROR_LABELS.MODEL_FAILED
+  return 'AI 处理失败，请稍后重试'
+}
+
+/** AI 质控错误码转中文提示：与文书生成共用错误码，但文案指向 AI 质控模型。 */
+export function qualityAiErrorText(code, message = '') {
+  if (isAiModelDisabled(code, message)) return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_DISABLED
+  const { code: rawCode, message: rawMessage } = resolveAiErrorInput(code, message)
+  const normalizedCode = String(rawCode ?? '').trim().toUpperCase()
+  const text = String(rawMessage ?? '').trim()
+  if (normalizedCode === 'MODEL_FAILED') return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_FAILED
+  if (normalizedCode === 'MODEL_TIMEOUT') return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_TIMEOUT
+  if (normalizedCode === 'MODEL_RATE_LIMITED') return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_RATE_LIMITED
+  if (normalizedCode === 'INVALID_MODEL_OUTPUT') return DOCUMENT_AI_ERROR_LABELS.QC_INVALID_MODEL_OUTPUT
+  if (normalizedCode && DOCUMENT_AI_ERROR_LABELS[normalizedCode]) {
+    return DOCUMENT_AI_ERROR_LABELS[normalizedCode]
+  }
+  if (text && CJK_PATTERN.test(text)) return text
+  if (text) {
+    const lower = text.toLowerCase()
+    if (lower.includes('disabled') || lower.includes('not configured')) {
+      return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_DISABLED
+    }
+    if (lower.includes('schema') || lower.includes('invalid model output') || lower.includes('citation')) {
+      return DOCUMENT_AI_ERROR_LABELS.QC_INVALID_MODEL_OUTPUT
+    }
+    if (lower.includes('timed out') || lower.includes('timeout')) {
+      return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_TIMEOUT
+    }
+    if (lower.includes('rate limit')) {
+      return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_RATE_LIMITED
+    }
+    if (lower.includes('failed')) return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_FAILED
+  }
+  return DOCUMENT_AI_ERROR_LABELS.QC_MODEL_FAILED
+}
+
+/**
+ * 把接口异常转成不暴露原始英文的中文提示；用于 AI 生成/轮询失败的 toast。
+ */
+export function documentAiRequestErrorText(failure, fallback = 'AI 处理失败，请稍后重试') {
+  if (!failure) return fallback
+  const message = String(failure.message ?? '').trim()
+  if (message && CJK_PATTERN.test(message)) {
+    // 网关对未收录的英文消息会在中文后面拼接“（原始英文）”，提示层去掉英文原文。
+    const cleaned = message.replace(/（[^）]*[A-Za-z][^）]*）\s*$/, '').trim()
+    return cleaned || message
+  }
+  const raw = String(failure.rawMessage ?? '').trim() || message
+  if (raw) {
+    const code = failure.ai_error_code ?? failure.error_code ?? failure.code
+    return documentAiErrorText(code, raw)
+  }
+  return fallback
+}
+
+export function aiReadinessReasonLabel(reason) {
+  const key = String(reason ?? '').trim().toUpperCase()
+  if (!key) return '状态未知'
+  return AI_READINESS_REASON_LABELS[key] || '暂不可用'
+}
+
+/**
+ * 将 /ai-status 的单项能力状态（document_generation / quality_ai）转为中文就绪说明。
+ * 优先以 ready 布尔值为准：ready===true 即已就绪；ready===false 时才按 reason 细分原因，
+ * 即使 reason 异常为 READY 也不会把未就绪能力显示为已就绪。
+ */
+export function aiReadinessText(status) {
+  if (!status || typeof status !== 'object') return '状态未知'
+  const reason = String(status.reason ?? '').trim().toUpperCase()
+  if (status.ready === true) return AI_READINESS_REASON_LABELS.READY
+  if (status.ready === false) {
+    if (reason === 'MODEL_ENABLED_FALSE') return AI_READINESS_REASON_LABELS.MODEL_ENABLED_FALSE
+    if (reason === 'MODEL_CONFIG_INCOMPLETE') return AI_READINESS_REASON_LABELS.MODEL_CONFIG_INCOMPLETE
+    return '暂不可用'
+  }
+  if (reason && AI_READINESS_REASON_LABELS[reason]) return AI_READINESS_REASON_LABELS[reason]
+  return '状态未知'
+}
+
+/** 能力状态标签色调：与 aiReadinessText/isAiServiceNotReady 同样优先以 ready 为准。 */
+export function aiReadinessTone(status) {
+  if (!status || typeof status !== 'object') return 'info'
+  if (status.ready === true) return 'success'
+  if (status.ready === false) return 'warning'
+  const reason = String(status.reason ?? '').trim().toUpperCase()
+  if (reason === 'READY') return 'success'
+  if (reason === 'MODEL_ENABLED_FALSE' || reason === 'MODEL_CONFIG_INCOMPLETE') return 'warning'
+  return 'info'
+}
+
+/** 仅当明确拿到 ready === false 时才视为未就绪；接口失败或字段缺失返回 false（保持原有行为）。 */
+export function isAiServiceNotReady(status) {
+  return Boolean(status && typeof status === 'object' && status.ready === false)
+}
+
+export function documentAiReadinessNotice(status) {
+  if (!isAiServiceNotReady(status)) return ''
+  const reason = String(status?.reason ?? '').trim().toUpperCase()
+  const reasonText = reason === 'MODEL_CONFIG_INCOMPLETE' ? '模型配置不完整' : '模型未配置或未启用'
+  return `AI 生成不可用：${reasonText}。仍可新建人工文书草稿并手工填写、编辑和保存；如需 AI 生成，请联系管理员配置模型后重试。`
+}
+
+export function qualityAiReadinessNotice(status) {
+  if (!isAiServiceNotReady(status)) return ''
+  const reason = String(status?.reason ?? '').trim().toUpperCase()
+  const reasonText = reason === 'MODEL_CONFIG_INCOMPLETE' ? '模型配置不完整' : '模型未配置或未启用'
+  return `AI 质控不可用：${reasonText}。确定性规则质控仍然有效，人工文书可继续编辑；AI 来源文书需 AI 质控就绪并完成质控后才能提交。请联系管理员配置模型后重试。`
 }

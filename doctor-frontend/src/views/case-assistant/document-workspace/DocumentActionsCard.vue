@@ -30,11 +30,14 @@
         style="width: 100%"
         @click="emit('revision')"
       >{{ document.status === 'ARCHIVED' ? '归档后修订' : '发起修订' }}</el-button>
+      <div v-if="canGenerate && aiGenerationNotice" class="ca-warn ai-generation-notice" role="status">
+        {{ aiGenerationNotice }}
+      </div>
       <el-button
         v-if="canGenerate"
         plain
         style="width: 100%"
-        :disabled="generationActive"
+        :disabled="generationActive || aiGenerationDisabled"
         @click="emit('generate')"
       >AI 生成草稿{{ generationActive ? '（任务处理中）' : '' }}</el-button>
     </div>
@@ -115,6 +118,8 @@ const props = defineProps({
   canRevise: { type: Boolean, default: false },
   canGenerate: { type: Boolean, default: false },
   generationActive: { type: Boolean, default: false },
+  aiGenerationDisabled: { type: Boolean, default: false },
+  aiGenerationNotice: { type: String, default: '' },
   dirty: { type: Boolean, default: false },
   editorStale: { type: Boolean, default: false },
   versionConflict: { type: Boolean, default: false }

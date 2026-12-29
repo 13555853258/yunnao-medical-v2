@@ -2,7 +2,7 @@
   <div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="!canCreateManualDraft" @click="openDraftDialog">新建人工文书草稿</el-button>
-      <el-button plain :disabled="!canCreateNew" @click="openGenerationDialog">AI 生成文书草稿</el-button>
+      <el-button plain :disabled="!canCreateNew || aiGenerationDisabled" @click="openGenerationDialog">AI 生成文书草稿</el-button>
       <el-button :loading="loading" @click="loadDocuments">刷新</el-button>
       <span class="ca-toolbar-label">类型</span>
       <el-select v-model="filters.doc_type" clearable placeholder="全部类型" style="width: 170px" @change="search">
@@ -14,6 +14,9 @@
       </el-select>
     </div>
 
+    <div v-if="aiGenerationNotice" class="ca-warn ai-generation-notice" role="status">
+      {{ aiGenerationNotice }}
+    </div>
     <div v-if="isDischarged" class="ca-warn">
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，仅可人工补建缺失的出院小结，不能新建其他类型文书或发起 AI 生成。已有出院小结仍可打开查看。
     </div>
@@ -111,6 +114,7 @@
       <div class="ca-dialog-tip">
         系统会在后台生成候选草稿，生成完成后仍需医生审核、修改，并完成质控、提交和签署；生成失败不会创建新的文书版本。
       </div>
+      <div v-if="aiGenerationNotice" class="ca-warn" style="margin-bottom: 10px">{{ aiGenerationNotice }}</div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="文书类型（必填）" required>
           <el-select v-model="generationForm.doc_type" style="width: 100%" @change="onGenerationTypeChange">
@@ -154,6 +158,7 @@ import { ElMessage } from 'element-plus'
 import {
   createDocumentDraft,
   createDocumentGenerationTask,
+  getAssistantAiStatus,
   getDocumentGenerationTask,
   listDocumentTemplates,
   listDocuments
@@ -171,7 +176,12 @@ import {
   labelOf,
   toEpochMs
 } from '@/utils/caseAssistant'
-import { documentSectionLabel } from '@/utils/documentLabels'
+import {
+  documentAiReadinessNotice,
+  documentAiRequestErrorText,
+  documentSectionLabel,
+  isAiServiceNotReady
+} from '@/utils/documentLabels'
 import CaPager from './CaPager.vue'
 import EncounterDocumentGenerationTask from './EncounterDocumentGenerationTask.vue'
 
@@ -207,6 +217,23 @@ let disposed = false
 const canCreateNew = computed(() => !CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
 const isDischarged = computed(() => props.encounter?.status === 'DISCHARGED')
 const canCreateManualDraft = computed(() => canCreateNew.value || isDischarged.value)
+const aiStatus = ref(null)
+let aiStatusSeq = 0
+const documentGenerationStatus = computed(() => aiStatus.value?.document_generation || null)
+// 仅在明确拿到 ready === false 时禁用 AI 生成；接口失败/字段缺失保持原有可点行为。
+const aiGenerationDisabled = computed(() => isAiServiceNotReady(documentGenerationStatus.value))
+const aiGenerationNotice = computed(() => documentAiReadinessNotice(documentGenerationStatus.value))
+
+async function loadAiStatus() {
+  const seq = ++aiStatusSeq
+  try {
+    const data = await getAssistantAiStatus()
+    if (seq !== aiStatusSeq || disposed) return
+    aiStatus.value = data && typeof data === 'object' ? data : null
+  } catch {
+    if (seq === aiStatusSeq && !disposed) aiStatus.value = null
+  }
+}
 const draftTypeOptions = computed(() => (isDischarged.value ? ['DISCHARGE_SUMMARY'] : DOC_TYPES))
 const publishedTemplates = computed(() => {
   const byType = new Map()
@@ -388,6 +415,10 @@ function openGenerationDialog() {
     ElMessage.warning('当前住院状态不允许发起 AI 生成任务')
     return
   }
+  if (aiGenerationDisabled.value) {
+    ElMessage.warning(aiGenerationNotice.value || 'AI 生成当前不可用，请新建人工文书草稿并手工编辑')
+    return
+  }
   if (generationTask.value && ['PENDING', 'PROCESSING'].includes(generationTask.value.status)) {
     if (!generationPolling.value) {
       ElMessage.warning('AI 生成任务状态尚未确认，请先点击任务卡片上的“刷新状态”，或点击“收起”后重新发起')
@@ -443,7 +474,7 @@ function scheduleGenerationPoll() {
       }
     } catch (failure) {
       stopGenerationPolling()
-      ElMessage.error(`${failure?.message || '查询 AI 生成任务失败'}，请点击任务卡片上的“刷新状态”重试`)
+      ElMessage.error(`${documentAiRequestErrorText(failure, '查询 AI 生成任务失败')}，请点击任务卡片上的“刷新状态”重试`)
     }
   }, 2000)
 }
@@ -465,7 +496,7 @@ async function refreshGenerationTask() {
       await loadDocuments()
     }
   } catch (failure) {
-    ElMessage.error(failure?.message || '刷新 AI 生成任务失败')
+    ElMessage.error(documentAiRequestErrorText(failure, '刷新 AI 生成任务失败'))
   } finally {
     generationRefreshing.value = false
   }
@@ -475,6 +506,10 @@ async function submitGeneration() {
   if (generationSubmitting.value) return
   if (!canCreateNew.value) {
     ElMessage.warning('当前住院状态不允许发起 AI 生成任务')
+    return
+  }
+  if (aiGenerationDisabled.value) {
+    ElMessage.warning(aiGenerationNotice.value || 'AI 生成当前不可用，请新建人工文书草稿并手工编辑')
     return
   }
   if (!generationForm.doc_type) {
@@ -503,7 +538,7 @@ async function submitGeneration() {
     if (['PENDING', 'PROCESSING'].includes(task.status)) scheduleGenerationPoll()
     else await loadDocuments()
   } catch (failure) {
-    ElMessage.error(failure?.message || '创建 AI 生成任务失败')
+    ElMessage.error(documentAiRequestErrorText(failure, '创建 AI 生成任务失败'))
   } finally {
     generationSubmitting.value = false
   }
@@ -516,12 +551,14 @@ watch(limit, () => {
 })
 
 onMounted(() => {
+  loadAiStatus()
   loadTemplates()
   loadDocuments()
 })
 
 onBeforeUnmount(() => {
   disposed = true
+  aiStatusSeq += 1
   stopGenerationPolling()
 })
 </script>

@@ -7,10 +7,33 @@
       </div>
       <div class="ca-page-actions">
         <InpatientNotificationsBell />
+        <el-button plain @click="goAgentTasks">AI 助手</el-button>
         <el-button :loading="refreshing" @click="refreshAll">刷新</el-button>
         <el-button plain @click="wardDialogVisible = true">病区/床位设置</el-button>
         <el-button type="primary" @click="openNewPatientDialog">新建住院</el-button>
       </div>
+    </div>
+
+    <div v-if="aiStatus" class="ca-card ai-status-card" role="status">
+      <div class="ai-status-head">
+        <strong>AI 能力状态</strong>
+        <span class="ca-meta">住院智能体助手可用（未配置模型时为模板/规则模式）</span>
+      </div>
+      <div class="ai-status-grid">
+        <div class="ai-status-item">
+          <span class="ca-meta">AI 文书生成：</span>
+          <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.document_generation)">
+            {{ aiReadinessText(aiStatus.document_generation) }}
+          </el-tag>
+        </div>
+        <div class="ai-status-item">
+          <span class="ca-meta">AI 质控：</span>
+          <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.quality_ai)">
+            {{ aiReadinessText(aiStatus.quality_ai) }}
+          </el-tag>
+        </div>
+      </div>
+      <div v-if="aiReadinessNoticeText" class="ca-meta ai-status-note">{{ aiReadinessNoticeText }}</div>
     </div>
 
     <div v-if="facilityError" class="ca-error" role="alert">
@@ -313,10 +336,23 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { createCase, getCase, listBeds, listCases, listEncounters, listWards } from '@/api/caseAssistant'
+import {
+  createCase,
+  getAssistantAiStatus,
+  getCase,
+  listBeds,
+  listCases,
+  listEncounters,
+  listWards
+} from '@/api/caseAssistant'
+import {
+  aiReadinessText,
+  aiReadinessTone,
+  documentAiReadinessNotice
+} from '@/utils/documentLabels'
 import {
   ACTIVE_ENCOUNTER_STATUSES,
   CLOSED_ENCOUNTER_STATUSES,
@@ -350,6 +386,39 @@ const initialPatientId = computed(() =>
 )
 const activeTab = ref(initialTab)
 const refreshing = ref(false)
+const aiStatus = ref(null)
+let aiStatusSeq = 0
+let disposed = false
+
+const aiReadinessNoticeText = computed(() => {
+  const notice = documentAiReadinessNotice(aiStatus.value?.document_generation)
+  if (notice) return notice
+  if (aiStatus.value?.quality_ai?.ready === false) {
+    return `AI 质控当前不可用：${aiReadinessText(aiStatus.value.quality_ai)}。确定性规则质控仍有效，人工文书可继续编辑；AI 来源文书需 AI 质控就绪后才能提交。`
+  }
+  return ''
+})
+
+function goAgentTasks() {
+  router.push({ name: 'InpatientAgentTasks' })
+}
+
+async function loadAiStatus() {
+  const seq = ++aiStatusSeq
+  try {
+    const data = await getAssistantAiStatus()
+    if (disposed || seq !== aiStatusSeq) return
+    if (data && typeof data === 'object' && (data.document_generation || data.quality_ai)) {
+      aiStatus.value = data
+    } else {
+      aiStatus.value = null
+    }
+  } catch {
+    // AI 状态仅作提示，接口失败或后端尚未部署时静默降级，不影响住院列表。
+    if (disposed || seq !== aiStatusSeq) return
+    aiStatus.value = null
+  }
+}
 
 const wards = ref([])
 const beds = ref([])
@@ -699,7 +768,7 @@ async function refreshAll() {
   if (refreshing.value) return
   refreshing.value = true
   try {
-    await Promise.all([loadPreAdmissions(), loadFacility(), loadEncounters(), loadCaseNames()])
+    await Promise.all([loadPreAdmissions(), loadFacility(), loadEncounters(), loadCaseNames(), loadAiStatus()])
   } finally {
     refreshing.value = false
   }
@@ -717,11 +786,21 @@ watch(
 )
 
 onMounted(async () => {
-  await Promise.all([loadFacility(), loadPreAdmissions(), loadEncounters(), loadCaseNames()])
+  await Promise.all([loadFacility(), loadPreAdmissions(), loadEncounters(), loadCaseNames(), loadAiStatus()])
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  aiStatusSeq += 1
 })
 </script>
 
 <style scoped>
+.ai-status-card { padding: 10px 14px; margin-bottom: 12px; }
+.ai-status-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+.ai-status-grid { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.ai-status-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ai-status-note { margin-top: 6px; }
 .pre-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pre-actions .el-button + .el-button { margin-left: 0; }
 @media (max-width: 720px) {

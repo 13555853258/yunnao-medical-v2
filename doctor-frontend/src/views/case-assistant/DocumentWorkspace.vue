@@ -76,6 +76,7 @@
             :defects="defects"
             :defects-loading="defectsLoading"
             :archived="isArchived"
+            :quality-ai-status="qualityAiStatus"
             @refresh-defects="handleDefectsUpdated"
             @start-quality="startDocumentQuality"
             @refresh-quality="refreshQualityRun"
@@ -91,6 +92,8 @@
             :can-revise="effectiveCanRevise"
             :can-generate="effectiveCanGenerate"
             :generation-active="generationActive"
+            :ai-generation-disabled="aiGenerationDisabled"
+            :ai-generation-notice="aiGenerationNotice"
             :dirty="dirty"
             :editor-stale="editorStale"
             :version-conflict="versionConflict"
@@ -151,13 +154,17 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getEncounter, listDocumentVersions } from '@/api/caseAssistant'
+import { getAssistantAiStatus, getEncounter, listDocumentVersions } from '@/api/caseAssistant'
 import {
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_STATUS_TONES,
   DOC_TYPE_LABELS,
   labelOf
 } from '@/utils/caseAssistant'
+import {
+  documentAiReadinessNotice,
+  isAiServiceNotReady
+} from '@/utils/documentLabels'
 import DocumentActionDialogs from './document-workspace/DocumentActionDialogs.vue'
 import DocumentActionsCard from './document-workspace/DocumentActionsCard.vue'
 import DocumentEditorCard from './document-workspace/DocumentEditorCard.vue'
@@ -185,6 +192,25 @@ const encounterArchived = ref(false)
 let disposed = false
 let versionsSeq = 0
 let encounterStateSeq = 0
+let aiStatusSeq = 0
+const aiStatus = ref(null)
+const documentGenerationStatus = computed(() => aiStatus.value?.document_generation || null)
+const qualityAiStatus = computed(() => aiStatus.value?.quality_ai || null)
+// 仅在明确拿到 document_generation.ready === false 时禁用/提示；接口失败或字段缺失保持原有行为。
+const aiGenerationDisabled = computed(() => isAiServiceNotReady(documentGenerationStatus.value))
+const aiGenerationNotice = computed(() => documentAiReadinessNotice(documentGenerationStatus.value))
+
+async function loadAiStatus() {
+  const seq = ++aiStatusSeq
+  try {
+    const data = await getAssistantAiStatus()
+    if (seq !== aiStatusSeq || disposed) return
+    aiStatus.value = data && typeof data === 'object' ? data : null
+  } catch {
+    // AI 就绪状态仅用于提示与禁用，读取失败时静默降级，不阻塞文书工作区。
+    if (seq === aiStatusSeq && !disposed) aiStatus.value = null
+  }
+}
 
 const isArchived = computed(() =>
   encounterArchived.value || document.value?.status === 'ARCHIVED'
@@ -305,7 +331,9 @@ const generation = useDocumentGeneration({
   loadVersions,
   refreshDefects: quality.refreshDefects,
   stopQualityPolling: quality.stopQualityPolling,
-  clearQualityRun: quality.clearQualityRun
+  clearQualityRun: quality.clearQualityRun,
+  isGenerationDisabled: () => aiGenerationDisabled.value,
+  generationDisabledNotice: () => aiGenerationNotice.value
 })
 
 const {
@@ -408,12 +436,14 @@ function handleBeforeUnload(event) {
 
 onMounted(() => {
   loadEncounterArchiveState()
+  loadAiStatus()
   loadAll()
   window.addEventListener('beforeunload', handleBeforeUnload)
 })
 
 onBeforeUnmount(() => {
   disposed = true
+  aiStatusSeq += 1
   generation.stopGenerationPolling()
   quality.stopQualityPolling()
   window.removeEventListener('beforeunload', handleBeforeUnload)
