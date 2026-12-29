@@ -60,7 +60,7 @@
         <el-form-item label="来源标题"><el-input v-model="form.source_title" /></el-form-item>
         <el-form-item label="来源链接"><el-input v-model="form.source_url" /></el-form-item>
         <el-form-item label="来源说明"><el-input v-model="form.source_note" placeholder="可填写院内公告、窗口或核对方式" /></el-form-item>
-        <el-form-item v-if="form.category === 'LOCATION'" label="导航地点编号"><el-input v-model="form.navigation_location_id" /></el-form-item>
+        <el-form-item v-if="form.category === 'LOCATION' || form.category === 'SERVICE_HOURS'" label="导航地点编号"><el-input v-model="form.navigation_location_id" placeholder="填写后在对应地图地点卡片展示，如 blood、ct" /></el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="editorOpen = false">关闭</el-button>
@@ -130,7 +130,7 @@ async function save() {
   const entry = {
     ...form.value,
     exam_name: form.value.category === 'EXAM_PREPARATION' ? form.value.exam_name : null,
-    navigation_location_id: form.value.category === 'LOCATION' ? form.value.navigation_location_id : null,
+    navigation_location_id: ['LOCATION', 'SERVICE_HOURS'].includes(form.value.category) ? form.value.navigation_location_id : null,
   }
   try {
     if (selected.value) await hospitalKnowledge.save(selected.value.id, selected.value.version, entry)

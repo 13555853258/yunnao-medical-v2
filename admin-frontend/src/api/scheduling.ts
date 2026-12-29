@@ -3,7 +3,7 @@ import axios from 'axios'
 export const schedulingMode = import.meta.env.VITE_ADMIN_API_MODE !== 'legacy'
 export const schedulingTokenKey = 'schedule_admin_token'
 export const schedulingAccountKey = 'schedule_admin_id'
-export const schedulingHome = '/schedules'
+export const schedulingHome = '/operations'
 
 export interface ScheduleDoctor {
   doctor_id: string
@@ -168,6 +168,14 @@ interface ScheduleReply {
 interface ScheduleWeekReply {
   schedules: Schedule[]
   issues: string[]
+}
+
+export interface ScheduleResources { date: string; doctors: number; capacity: number; departments: number }
+
+export function getScheduleResources(date: string) {
+  return gateway<ScheduleResources>(client.get('/v1/admin/schedules/resources', {
+    params: { date }, headers: authorization(),
+  }))
 }
 
 interface DraftRequest extends ScheduleScope {
