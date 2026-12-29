@@ -8,13 +8,17 @@ export const statuses = {
 export type Filter = 'PAID' | 'ACCEPTED' | 'PERFORMED' | 'HISTORY' | 'ALL'
 export interface Exam {
   exam_id: string
+  encounter_id?: string
   patient_id: string
-  doctor_name: string
-  department: string
+  doctor_name?: string
+  department?: string
+  code?: string
   name: string
   status: keyof typeof statuses
-  note: string
-  paid_at_ms: number
+  note?: string
+  paid_at_ms?: number
+  created_at_ms?: number
+  source?: string
   called_at_ms?: number | null
   performed_at_ms?: number | null
   published_at_ms?: number

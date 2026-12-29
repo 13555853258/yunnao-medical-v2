@@ -44,8 +44,18 @@ const dirty = computed(
   () => selected.value?.status === 'PERFORMED' && (summary.value || report.value),
 )
 const emptyText = computed(() => (busy.value ? '正在读取检查队列' : '暂无检查记录'))
-const time = (value: number) =>
-  new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
+const time = (value?: number | null) =>
+  value != null
+    ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
+    : '—'
+function isInpatient(row: Exam) {
+  return row.source?.toUpperCase() === 'INPATIENT' || row.exam_id.startsWith('IREC_')
+}
+function sourceLabel(row: Exam) {
+  if (isInpatient(row)) return '住院'
+  if (!row.source || row.source.toUpperCase() === 'OUTPATIENT') return '门诊'
+  return row.source
+}
 let timer: ReturnType<typeof setInterval>
 function leave(e: BeforeUnloadEvent) {
   if (dirty.value) {
@@ -241,7 +251,7 @@ onUnmounted(() => {
       <div class="desk">
       <div class="desk-head">
         <div>
-          <h1>门诊检查队列</h1>
+          <h1>检验检查队列</h1>
           <span class="desk-count">共 {{ total }} 条记录</span>
         </div>
         <el-button :icon="Refresh" :loading="busy" @click="change(filter, page)"
@@ -267,8 +277,8 @@ onUnmounted(() => {
             border
             :row-class-name="rowClass"
           >
-            <el-table-column label="缴费时间" min-width="160">
-              <template #default="{ row }">{{ time(row.paid_at_ms) }}</template>
+            <el-table-column label="开单 / 缴费时间" min-width="170">
+              <template #default="{ row }">{{ time(row.paid_at_ms ?? row.created_at_ms) }}</template>
             </el-table-column>
             <el-table-column label="患者编号" min-width="200">
               <template #default="{ row }">
@@ -276,7 +286,15 @@ onUnmounted(() => {
               </template>
             </el-table-column>
             <el-table-column prop="name" label="检查项目" min-width="130" />
-            <el-table-column prop="department" label="开单科室" min-width="110" />
+            <el-table-column label="开单科室 / 住院号" min-width="150">
+              <template #default="{ row }">
+                <div v-if="isInpatient(row)" class="source-cell">
+                  <el-tag class="source-tag" type="info" size="small" effect="plain">住院</el-tag>
+                  <span class="encounter-id">{{ row.encounter_id || '—' }}</span>
+                </div>
+                <template v-else>{{ row.department || '—' }}</template>
+              </template>
+            </el-table-column>
             <el-table-column prop="note" label="备注" min-width="130" show-overflow-tooltip>
               <template #default="{ row }">{{ row.note || '—' }}</template>
             </el-table-column>
@@ -361,8 +379,16 @@ onUnmounted(() => {
 
         <section v-if="selected" class="detail">
           <header class="detail-head">
-            <div>
+            <div class="detail-title">
               <h2>{{ selected.name }}</h2>
+              <el-tag
+                v-if="isInpatient(selected)"
+                class="source-tag"
+                type="info"
+                size="small"
+                effect="plain"
+                >住院</el-tag
+              >
               <el-tag :type="statusType(selected.status)" size="small" effect="plain">{{
                 statusLabel(selected.status)
               }}</el-tag>
@@ -372,6 +398,10 @@ onUnmounted(() => {
 
           <div class="detail-meta">
             <div><span>患者编号</span><strong>{{ selected.patient_id }}</strong></div>
+            <div><span>来源</span><strong>{{ sourceLabel(selected) }}</strong></div>
+            <div v-if="isInpatient(selected)">
+              <span>住院号</span><strong>{{ selected.encounter_id || '—' }}</strong>
+            </div>
             <div><span>开单医生</span><strong>{{ selected.doctor_name || '—' }}</strong></div>
             <div><span>开单科室</span><strong>{{ selected.department || '—' }}</strong></div>
             <div><span>申请编号</span><strong>{{ selected.exam_id }}</strong></div>
@@ -442,9 +472,9 @@ onUnmounted(() => {
               发布时间 {{ selected.published_at_ms != null ? time(selected.published_at_ms) : '—' }}
             </p>
             <h3>报告摘要</h3>
-            <div class="report-text">{{ selected.summary }}</div>
+            <div class="report-text">{{ selected.summary || '—' }}</div>
             <h3>报告全文</h3>
-            <div class="report-text">{{ selected.report_text }}</div>
+            <div class="report-text">{{ selected.report_text || '—' }}</div>
           </template>
         </section>
       </div>

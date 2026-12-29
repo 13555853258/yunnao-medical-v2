@@ -33,7 +33,7 @@ const emit = defineEmits<{
               <p>云脑医疗检验科工作站</p>
             </div>
           </div>
-          <p class="login-desc">请输入检验科专用凭据，进入门诊检查队列。</p>
+          <p class="login-desc">请输入检验科专用凭据，进入检验检查队列。</p>
           <label class="field-label" for="lab-credential">工作站凭据</label>
           <el-input
             id="lab-credential"

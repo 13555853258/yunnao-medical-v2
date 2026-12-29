@@ -120,6 +120,24 @@
   word-break: break-all;
 }
 
+.source-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.source-tag {
+  flex: 0 0 auto;
+}
+
+.encounter-id {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 .time-cell small {
   display: block;
   color: var(--lab-muted);
