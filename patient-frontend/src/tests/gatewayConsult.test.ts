@@ -263,3 +263,42 @@ it('restores a custom exam from the archived advice when the live session has ex
   }))
   page.unmount()
 })
+
+it('groups the handoff directory, filters by specialty and collapses after selection', async () => {
+  pageQuery.sessionId = 'SES_AI'
+  const prior = { session_id: 'SES_AI', consult_mode: 'AI', final_state: 'S1_CONSULTING', messages: [
+    { turn_no: 1, role: 'patient', content: '原始主诉', media_ids: [] },
+  ] }
+  const doctors = Array.from({ length: 60 }, (_, i) => ({
+    doctor_id: 'D' + i, name: '医生' + i, department: '科室' + Math.floor(i / 6),
+    specialties: [i === 59 ? '皮疹' : '咳嗽'],
+  }))
+  request.mockResolvedValueOnce(prior)
+    .mockResolvedValueOnce({ ...prior, fsm_state: prior.final_state, reply_text: '' })
+    .mockResolvedValueOnce({ doctors })
+    .mockResolvedValueOnce({ doctors: doctors.slice(0, 59) })
+  const page = render()
+  await flushPromises()
+  await page.get('.transfer').trigger('tap')
+  await flushPromises()
+  expect(page.findAll('.department')).toHaveLength(10)
+  expect(page.findAll('.doctor')).toHaveLength(0)
+  await page.get('.department').trigger('tap')
+  expect(page.findAll('.doctor')).toHaveLength(6)
+  await page.findAll('.department')[1].trigger('tap')
+  expect(page.findAll('.doctor')).toHaveLength(6)
+  expect(page.get('.doctor').text()).toContain('医生6')
+  await page.get('.search input').setValue('皮疹')
+  expect(page.findAll('.doctor')).toHaveLength(1)
+  await page.get('.doctor').trigger('tap')
+  expect(page.get('.chosen').text()).toContain('医生59')
+  expect(page.find('.directory').exists()).toBe(false)
+  expect(page.get('.confirm').attributes('disabled')).toBeUndefined()
+  await page.get('.chosen').trigger('tap')
+  expect(page.findAll('.doctor')).toHaveLength(6)
+  await page.get('.handoff .panel .link').trigger('tap')
+  await flushPromises()
+  expect(page.find('.chosen').exists()).toBe(false)
+  expect(page.get('.confirm').attributes('disabled')).toBeDefined()
+  page.unmount()
+})

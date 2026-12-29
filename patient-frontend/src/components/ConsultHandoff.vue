@@ -39,11 +39,38 @@
       </view>
       <text v-if="loading" class="muted">正在查询在线医生…</text>
       <text v-else-if="!doctors.length" class="muted">{{ loadError || '暂无医生在线，请稍后重试。' }}</text>
-      <button v-for="item in doctors" :key="item.id" class="doctor" :disabled="busy || loading"
-        :class="{ active: item.id === doctorId }" :aria-pressed="item.id === doctorId" @tap="doctorId = item.id">
-        <text>{{ item.name }}　{{ item.title }}</text>
-        <text class="muted">{{ item.departmentName }}　{{ item.specialty }}</text>
-      </button>
+      <template v-else>
+        <button v-if="doctor" class="row chosen" :disabled="busy" :aria-expanded="changing" @tap="toggleChange">
+          <view>
+            <text>{{ doctor.name }}　{{ doctor.title }}</text>
+            <text class="muted">{{ doctor.departmentName }}　{{ doctor.specialty }}</text>
+          </view>
+          <text class="change">{{ changing ? '收起' : '更换' }}</text>
+        </button>
+        <view v-if="!doctor || changing" class="directory">
+          <view class="row search">
+            <input v-model="query" :disabled="busy" placeholder="搜索医生、科室或专长" aria-label="搜索医生、科室或专长" />
+            <button v-if="query" class="link" :disabled="busy" @tap="query = ''">清空</button>
+          </view>
+          <view v-if="!keyword && departments.length > 1" class="departments">
+            <button v-for="group in departments" :key="group.name" class="department"
+              :class="{ active: expanded === group.name }" :aria-expanded="expanded === group.name"
+              :disabled="busy" @tap="expanded = expanded === group.name ? '' : group.name">
+              <text>{{ group.name }}</text>
+              <text class="muted">{{ group.count }}人</text>
+              <image class="arrow" :src="expanded === group.name ? '/static/icons/care/chevron-up.svg' : '/static/icons/care/chevron-down.svg'" mode="aspectFit" aria-hidden="true" />
+            </button>
+          </view>
+          <scroll-view v-if="visibleDoctors.length" :key="keyword || expanded" class="results" scroll-y>
+            <button v-for="item in visibleDoctors" :key="item.id" class="doctor" :disabled="busy"
+              :class="{ active: item.id === doctorId }" :aria-pressed="item.id === doctorId" @tap="choose(item.id)">
+              <text>{{ item.name }}　{{ item.title }}</text>
+              <text class="muted">{{ item.departmentName }}　{{ item.specialty }}</text>
+            </button>
+          </scroll-view>
+          <text v-else class="muted hint">{{ keyword ? '没有匹配的在线医生，请换个关键词。' : '选择科室展开医生名单' }}</text>
+        </view>
+      </template>
     </view>
     <text class="intro">接诊医生可按诊疗权限查看健康档案和既往就诊记录。原问诊的处方和订单不会变更。</text>
     <text v-if="error" class="error" role="alert">{{ error }}</text>
@@ -76,6 +103,37 @@ const selected = ref<string[]>([])
 const doctors = ref<DirectoryDoctor[]>([])
 const doctorId = ref<DirectoryDoctor['id']>()
 const doctor = computed(() => doctors.value.find(item => item.id === doctorId.value))
+const query = ref('')
+const keyword = computed(() => query.value.trim().toLowerCase())
+const expanded = ref('')
+const changing = ref(false)
+const departmentOf = (item: DirectoryDoctor) => item.departmentName || '其他科室'
+const departments = computed(() => {
+  const counts = new Map<string, number>()
+  for (const item of doctors.value) {
+    const name = departmentOf(item)
+    counts.set(name, (counts.get(name) || 0) + 1)
+  }
+  return Array.from(counts, ([name, count]) => ({ name, count }))
+})
+const visibleDoctors = computed(() => doctors.value.filter(item => {
+  if (keyword.value) return [item.name, departmentOf(item), item.specialty].join(' ').toLowerCase().includes(keyword.value)
+  return departments.value.length === 1 || departmentOf(item) === expanded.value
+}))
+
+function choose(id: DirectoryDoctor['id']) {
+  doctorId.value = id
+  changing.value = false
+  query.value = ''
+  expanded.value = ''
+}
+
+function toggleChange() {
+  changing.value = !changing.value
+  query.value = ''
+  expanded.value = doctor.value ? departmentOf(doctor.value) : ''
+}
+
 const loading = ref(false)
 const confirming = ref(false)
 const loadError = ref('')
@@ -138,6 +196,16 @@ button::after { border: none; }
 .link { padding: 12rpx 0; color: var(--yn-teal-mark); }
 .doctor, .select-image { padding: 14rpx; text-align: left; border: 1rpx solid var(--yn-line); }
 .doctor { margin-top: 12rpx; }
+.chosen { width: 100%; padding: 16rpx; text-align: left; background: var(--yn-teal-light); }
+.change { flex: none; color: var(--yn-teal-ink); }
+.search { margin-top: 10rpx; padding: 0 18rpx; background: var(--yn-hover); border-radius: 8rpx; }
+.search input { flex: 1; min-width: 0; height: 76rpx; font-size: 26rpx; }
+.departments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; margin-top: 16rpx; }
+.department { display: flex; align-items: center; gap: 6rpx; padding: 14rpx 10rpx; min-height: 76rpx; border: 1rpx solid var(--yn-line); text-align: left; }
+.department .muted { flex: none; margin-left: auto; font-size: 22rpx; }
+.arrow { flex: none; width: 24rpx; height: 24rpx; }
+.results { max-height: 36vh; }
+.hint { margin-top: 16rpx; text-align: center; }
 .active { border-color: var(--yn-teal-mark); background: var(--yn-teal-light); }
 .photo { border-top: 1rpx solid var(--yn-rail); }
 .confirm { line-height: 84rpx; color: white; font-weight: 650; font-size: 30rpx; background: var(--yn-accent); }
