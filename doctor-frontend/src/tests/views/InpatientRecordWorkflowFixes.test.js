@@ -486,9 +486,8 @@ describe('通用临床记录与专科流程边界修复', () => {
     wrapper.unmount()
   })
 
-  it('手术 IN_PROGRESS 不暴露后端非法的 COMPLETE 动作，面板不显示状态转换', async () => {
-    expect(SURGERY_ACTIONS.IN_PROGRESS).toEqual([])
-    expect(SURGERY_ACTIONS.IN_PROGRESS).not.toContain('COMPLETE')
+  it('手术 IN_PROGRESS 暴露后端已支持的 COMPLETE 动作，面板显示状态转换', async () => {
+    expect(SURGERY_ACTIONS.IN_PROGRESS).toEqual(['COMPLETE'])
     const surgery = record({
       record_id: 'IREC_SURG_IP',
       status: 'IN_PROGRESS',
@@ -502,9 +501,13 @@ describe('通用临床记录与专科流程边界修复', () => {
     const wrapper = mountComponent(ClinicalSurgeryPanel, { encounter })
     await flushPromises()
     expect(wrapper.text()).toContain('腹腔镜阑尾切除术')
-    expect(wrapper.text()).toContain('当前无可用操作')
-    expect(findButton(wrapper, '状态转换')).toBeFalsy()
-    expect(wrapper.findAll('button').some((button) => button.text().includes('完成手术记录'))).toBe(false)
+    expect(wrapper.text()).not.toContain('当前无可用操作')
+    const next = findButton(wrapper, '状态转换')
+    expect(next).toBeTruthy()
+    await next.trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, '手术状态转换')
+    expect(dialog.text()).toContain('完成手术记录')
     wrapper.unmount()
   })
 

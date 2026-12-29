@@ -34,7 +34,7 @@
     <el-table v-loading="loading" :data="documents" empty-text="该住院记录暂无文书">
       <el-table-column label="文书标题" min-width="200">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDocument(row.document_id)">{{ row.title || labelOf(DOC_TYPE_LABELS, row.doc_type) }}</el-button>
+          <el-button link type="primary" @click="openDocument(row)">{{ row.title || labelOf(DOC_TYPE_LABELS, row.doc_type) }}</el-button>
           <div class="ca-meta ca-mono">{{ row.document_id }}</div>
         </template>
       </el-table-column>
@@ -66,7 +66,7 @@
       </el-table-column>
       <el-table-column label="操作" width="90" fixed="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDocument(row.document_id)">打开</el-button>
+          <el-button link type="primary" @click="openDocument(row)">打开</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -282,7 +282,19 @@ function search() {
   else page.value = 1
 }
 
-function openDocument(documentId) {
+function openDocument(target) {
+  const documentId = typeof target === 'string' ? target : String(target?.document_id || '')
+  const docType = typeof target === 'object' && target ? String(target.doc_type || '') : ''
+  if (docType === 'HOMEPAGE' || documentId.startsWith('HOME_')) {
+    // 病案首页的写入由专用首页命令维护，普通文书编辑器只读且后端会拒绝写入。
+    const from = route?.query?.from
+    router.replace({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: props.encounter.encounter_no },
+      query: { tab: 'homepage', ...(from ? { from } : {}) }
+    })
+    return
+  }
   const from = route?.query?.from
   router.push({
     name: 'CaseAssistantDocument',

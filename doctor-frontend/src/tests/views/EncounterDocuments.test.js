@@ -326,3 +326,30 @@ describe('EncounterDocuments 其他住院状态限制保持不变', () => {
     expect(dialog.text()).not.toContain('待归档住院周期仅可人工补建缺失的出院小结')
   })
 })
+
+describe('EncounterDocuments 病案首页投影入口', () => {
+  it('点击病案首页投影时跳转到住院页病案首页页签而不是普通文书工作区', async () => {
+    const homepage = {
+      document_id: 'HOME_ENC_001',
+      encounter_no: 'ENC_001',
+      doc_type: 'HOMEPAGE',
+      title: '病案首页',
+      current_version: 1,
+      status: 'DRAFT',
+      current: { source_type: 'HOMEPAGE_PROJECTION' }
+    }
+    const wrapper = mountComponent('IN_HOSPITAL', [homepage])
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('病案首页')
+    await findButton(wrapper, '打开').trigger('click')
+    await flushPromises()
+
+    expect(mockRouter.push).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'CaseAssistantDocument' }))
+    expect(mockRouter.replace).toHaveBeenCalledWith({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_001' },
+      query: { tab: 'homepage' }
+    })
+  })
+})

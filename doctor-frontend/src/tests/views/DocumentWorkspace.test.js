@@ -127,6 +127,28 @@ describe('文书工作区交互', () => {
     api.listDocumentTemplates.mockResolvedValue({ templates: [] })
   })
 
+  it('病案首页投影在普通文书工作区只读并引导前往病案首页维护', async () => {
+    api.getDocument.mockResolvedValue({
+      document: {
+        ...makeDocument({ documentId: 'HOME_ENC_001' }),
+        doc_type: 'HOMEPAGE',
+        title: '病案首页'
+      }
+    })
+    const wrapper = await mountWorkspace({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'HOME_ENC_001' }
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('病案首页投影由「首页与归档 → 病案首页」统一维护')
+    expect(wrapper.find('.doc-editor').exists()).toBe(false)
+    expect(findButton(wrapper, '保存为新草稿版本')).toBeFalsy()
+    expect(findButton(wrapper, '提交文书')).toBeFalsy()
+    expect(findButton(wrapper, 'AI 生成草稿')).toBeFalsy()
+    expect(findButton(wrapper, '前往病案首页')).toBeTruthy()
+  }, 30000)
+
   it('编辑章节并保存为新草稿版本后刷新为最新版本', async () => {
     api.updateDocumentVersion.mockResolvedValue({
       document: makeDocument({

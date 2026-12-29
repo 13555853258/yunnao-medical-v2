@@ -121,6 +121,24 @@ it('shows unread releases while visible and stops polling on unmount', async () 
   expect(requests).toHaveBeenCalledTimes(calls)
 })
 
+it('labels inpatient settlement orders as settled billing instead of consultation prescriptions', async () => {
+  const inpatient = {
+    ...order, order_no: 'ORD_INPATIENT', order_type: 'INPATIENT', source: 'INPATIENT',
+    status: 'PAID', total_amount_cents: 1200, balance_paid_cents: 1200, items: [], pickup_code: '',
+  }
+  requests.mockImplementation(async ({ url }) => {
+    if (url.endsWith('/orders')) return { orders: [inpatient], total: 1 }
+    throw Error('Unexpected request')
+  })
+  const { entries } = await loadTimeline({ order: 0 })
+  expect(entries).toHaveLength(1)
+  expect(entries[0]).toMatchObject({
+    key: 'order:ORD_INPATIENT', source: 'order', title: '住院费用结算', status: '已缴费',
+    url: '/pages/billing/detail?orderNo=ORD_INPATIENT',
+  })
+  expect(entries[0].notice).toBeUndefined()
+})
+
 it('skips pre-release exams, unpaid orders and refunded pickup codes', async () => {
   requests.mockResolvedValueOnce({ items: [{ ...exam, status: 'ACCEPTED' }], total: 1 })
     .mockResolvedValueOnce({ orders: [{ ...order, status: 'REFUNDED' }, { ...order, status: 'UNPAID' }, { ...examOrder, status: 'PAID' }], total: 3 })

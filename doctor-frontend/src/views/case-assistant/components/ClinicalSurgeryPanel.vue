@@ -4,7 +4,7 @@
     <div class="ca-hint">
       手术申请可依次办理排期、加台、术前准备、开始手术、转入恢复室、术后返回病房与关闭流程。
       开始手术前必须完成独立双人手术安全核查（需关联已确认的手术知情同意），请在下方「手术安全核查」登记并完成。
-      手术进行中时暂不提供后续操作。
+      手术进行中可填写完成手术记录，随后转入恢复室、术后返回病房并关闭流程。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建手术申请</el-button>

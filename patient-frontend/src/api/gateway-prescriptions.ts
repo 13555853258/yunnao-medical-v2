@@ -1,4 +1,4 @@
-import { isExamOrder, orderDetailUrl, type BillingOrder, type OrderItem } from './gateway-billing'
+import { isExamOrder, isInpatientOrder, orderDetailUrl, type BillingOrder, type OrderItem } from './gateway-billing'
 
 export interface SignedPrescription {
   prescription_id: string
@@ -16,12 +16,13 @@ export interface OnlinePrescription extends SignedPrescription {
   pay_order_no?: string
 }
 
-export function prescriptionDetailUrl(order: Pick<BillingOrder, 'order_no'> & Partial<Pick<BillingOrder, 'order_type'>>) {
-  if (isExamOrder(order)) return orderDetailUrl(order.order_no)
+export function prescriptionDetailUrl(order: Pick<BillingOrder, 'order_no'> & Partial<Pick<BillingOrder, 'source' | 'order_type'>>) {
+  if (isExamOrder(order) || isInpatientOrder(order)) return orderDetailUrl(order.order_no)
   return '/pages/prescriptions/detail?orderNo=' + encodeURIComponent(order.order_no)
 }
 
 export function prescriptionSource(order: BillingOrder) {
   if (isExamOrder(order)) return '检查费订单'
+  if (isInpatientOrder(order)) return '住院费用结算'
   return order.source === 'OUTPATIENT' ? '门诊处方' : '在线问诊处方'
 }

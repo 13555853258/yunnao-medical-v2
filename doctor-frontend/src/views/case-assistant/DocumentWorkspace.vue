@@ -25,11 +25,16 @@
         </div>
         <div class="ca-page-actions">
           <el-button :loading="loading" @click="refreshDocument">刷新</el-button>
-          <el-button v-if="canRevise" plain @click="openRevisionDialog">发起修订</el-button>
+          <el-button v-if="effectiveCanRevise" plain @click="openRevisionDialog">发起修订</el-button>
         </div>
       </div>
 
       <div v-if="fatalError" class="ca-error" role="alert">{{ fatalError }}</div>
+
+      <div v-if="isHomepageProjection" class="ca-warn" role="alert">
+        病案首页投影由「首页与归档 → 病案首页」统一维护，普通文书工作区仅提供只读查看。
+        <el-button size="small" type="primary" plain style="margin-left: 8px" @click="openHomepage">前往病案首页</el-button>
+      </div>
 
       <div v-if="versionConflict" class="ca-warn" role="alert">
         文书版本已变化（可能其他医生刚保存或 AI 已生成新版本）。你的编辑内容已保留，没有覆盖任何数据。
@@ -49,7 +54,7 @@
         <div class="doc-main">
           <DocumentEditorCard
             :document="document"
-            :can-edit="canEdit"
+            :can-edit="effectiveCanEdit"
             :dirty="dirty"
             :saving="saving"
             :editor-stale="editorStale"
@@ -81,10 +86,10 @@
         <div class="doc-side">
           <DocumentActionsCard
             :document="document"
-            :can-edit="canEdit"
-            :can-submit="canSubmit"
-            :can-revise="canRevise"
-            :can-generate="canGenerate"
+            :can-edit="effectiveCanEdit"
+            :can-submit="effectiveCanSubmit"
+            :can-revise="effectiveCanRevise"
+            :can-generate="effectiveCanGenerate"
             :generation-active="generationActive"
             :dirty="dirty"
             :editor-stale="editorStale"
@@ -184,6 +189,20 @@ let encounterStateSeq = 0
 const isArchived = computed(() =>
   encounterArchived.value || document.value?.status === 'ARCHIVED'
 )
+const isHomepageProjection = computed(() =>
+  document.value?.doc_type === 'HOMEPAGE' ||
+  String(document.value?.document_id || '').startsWith('HOME_')
+)
+
+function openHomepage() {
+  const query = { tab: 'homepage' }
+  if (route.query?.from) query.from = route.query.from
+  router.push({
+    name: 'CaseAssistantEncounter',
+    params: { encounterNo: props.encounterNo },
+    query
+  })
+}
 
 function goBack() {
   const query = { tab: 'documents' }
@@ -337,6 +356,11 @@ const {
   confirmRevision,
   previewVersion
 } = actions
+
+const effectiveCanEdit = computed(() => canEdit.value && !isHomepageProjection.value)
+const effectiveCanSubmit = computed(() => canSubmit.value && !isHomepageProjection.value)
+const effectiveCanGenerate = computed(() => canGenerate.value && !isHomepageProjection.value)
+const effectiveCanRevise = computed(() => canRevise.value && !isHomepageProjection.value)
 
 watch(
   [() => props.encounterNo, () => props.documentId],
