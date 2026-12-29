@@ -438,7 +438,7 @@ describe('智能体任务展示转换', () => {
 
     expect(AGENT_TASK_KIND_LABELS.DOCTOR_INPATIENT_SUMMARY).toBe('汇总住院资料')
     expect(agentTaskKindLabel('DOCTOR_INPATIENT_SUMMARY')).toBe('汇总住院资料')
-    expect(agentTaskKindLabel('DOCTOR_DOCUMENT_DRAFT')).toBe('生成病历初稿')
+    expect(agentTaskKindLabel('DOCTOR_DOCUMENT_DRAFT')).toBe('试写文字（不保存）')
     expect(agentTaskKindLabel('DOCTOR_DOCUMENT_DRAFT_SAVE')).toBe('保存带来源的病历初稿')
     expect(agentTaskKindLabel('UNKNOWN_KIND')).toBe('病历助手任务')
     expect(agentTaskKindLabel('')).toBe('病历助手任务')

@@ -672,4 +672,23 @@ describe('M12 入院/出院冲突恢复', () => {
     })
     wrapper.unmount()
   })
+
+  it('EncounterWorkspace 顶部操作区按通知/患者操作/住院操作分为三组且按钮顺序稳定', async () => {
+    const wrapper = mountEncounterWorkspace()
+    await flushPromises()
+
+    const groups = wrapper.findAll('.ca-page-actions .ca-action-group')
+    expect(groups).toHaveLength(3)
+    const groupTexts = groups.map((group) =>
+      group.findAll('button').map((button) => button.text().trim())
+    )
+    expect(groupTexts[0]).toEqual(['通知', 'AI 助手'])
+    expect(groupTexts[1]).toEqual(['刷新', '病案资料', '导入门诊资料'])
+    expect(groupTexts[2]).toEqual(['编辑住院信息', '转床', '办理出院'])
+    // 页签说明已收进问号提示，sr-only 文本仍保留完整说明。
+    expect(wrapper.find('.workspace-tab-guide-row .ca-help-btn').exists()).toBe(true)
+    expect(wrapper.find('.ca-hint.workspace-tab-guide').exists()).toBe(false)
+    expect(wrapper.find('.ca-sr-only').text()).toContain('「病历文书」是入院记录、病程记录、出院小结等需要提交和签署的正式文书')
+    wrapper.unmount()
+  })
 })

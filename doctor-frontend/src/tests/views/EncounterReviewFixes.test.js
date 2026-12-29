@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 
 vi.mock('@/api/caseAssistant', async (importOriginal) => {
   const actual = await importOriginal()
@@ -102,11 +102,11 @@ const defectAi = {
   ...defectBase,
   defect_id: 'DEF_AI',
   rule_code: 'R_AI',
-  blocking: false,
-  severity: 'MAJOR',
+  blocking: true,
+  severity: 'BLOCKER',
   source: 'AI',
   status: 'NEEDS_DOCTOR_DECISION',
-  message: 'AI 缺陷描述'
+  message: 'AI 阻断问题描述'
 }
 
 const careTask = {
@@ -395,36 +395,84 @@ describe('M8 请求期间输入禁用', () => {
     await flushPromises()
   }, 20000)
 
-  it('缺陷整改提交挂起时证据与原因输入禁用，提交按钮保持加载状态', async () => {
+  it('忽略 AI 误报提交挂起时输入禁用、按钮加载，提交调用 DISMISS 并隔离并发点击', async () => {
     const pending = deferred()
-    api.submitDefectRemediation.mockReturnValue(pending.promise)
+    api.adjudicateDefect.mockReturnValue(pending.promise)
 
-    const wrapper = mountComponent(QualityDefectList, { props: { defects: [defectDet] } })
-    await findButton(wrapper, '提交修改说明').trigger('click')
+    const wrapper = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
+    await findButton(wrapper, 'AI 误报，忽略此条').trigger('click')
     await flushPromises()
 
-    const dialog = findBodyDialogByButton('提交说明')
-    const evidenceInput = findDomFormInput(dialog, '修改说明 / 依据（必填，最多 2000 字）')
-    const reasonInput = findDomFormInput(dialog, '原因（必填）')
-    setDomInput(evidenceInput, '已补充整改证据')
-    setDomInput(reasonInput, '已核对')
+    const dialog = findBodyDialogByButton('确认忽略')
+    expect(dialog.textContent).toContain('确认是 AI 误报后，该问题不再阻断提交，并保留审计记录')
+    const reasonInput = findDomFormInput(dialog, '忽略理由（必填，最多 1000 字）')
+    setDomInput(reasonInput, 'AI 把正常病情描述误判为问题')
     await flushPromises()
-    findDomButton(dialog, '提交说明').click()
+    findDomButton(dialog, '确认忽略').click()
+    await flushPromises()
+    // 挂起期间再次点击不重复发起请求
+    findDomButton(dialog, '确认忽略').click()
     await flushPromises()
 
-    expect(api.submitDefectRemediation).toHaveBeenCalledWith('DEF_DET', {
-      evidence: '已补充整改证据',
-      reason: '已核对'
+    expect(api.adjudicateDefect).toHaveBeenCalledTimes(1)
+    expect(api.adjudicateDefect).toHaveBeenCalledWith('DEF_AI', {
+      decision: 'DISMISS',
+      reason: 'AI 把正常病情描述误判为问题'
     })
-    expect(evidenceInput.disabled).toBe(true)
-    expect(evidenceInput.hasAttribute('disabled')).toBe(true)
+    expect(api.submitDefectRemediation).not.toHaveBeenCalled()
     expect(reasonInput.disabled).toBe(true)
     expect(reasonInput.hasAttribute('disabled')).toBe(true)
-    expect(findDomButton(dialog, '提交说明').classList.contains('is-loading')).toBe(true)
+    expect(findDomButton(dialog, '确认忽略').classList.contains('is-loading')).toBe(true)
 
     pending.resolve({})
     await flushPromises()
     expect(wrapper.emitted('updated')).toBeTruthy()
+  }, 20000)
+
+  it('确认已修改并解决按顺序调用修改说明与 RESOLVE，第二步失败时不假成功且可重试', async () => {
+    const calls = []
+    api.submitDefectRemediation.mockImplementation(async (id, payload) => {
+      calls.push(['remediation', id, payload])
+      return {}
+    })
+    api.adjudicateDefect.mockImplementation(async (id, payload) => {
+      calls.push(['adjudicate', id, payload])
+      if (calls.filter((item) => item[0] === 'adjudicate').length === 1) {
+        throw new Error('第二步确认失败')
+      }
+      return {}
+    })
+
+    const wrapper = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
+    await findButton(wrapper, '已修改，确认解决').trigger('click')
+    await flushPromises()
+
+    const dialog = findBodyDialogByButton('确认解决')
+    expect(dialog.textContent).toContain('请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文')
+    const evidenceInput = findDomFormInput(dialog, '修改说明 / 依据（必填，最多 2000 字）')
+    const reasonInput = findDomFormInput(dialog, '处理理由（必填，最多 1000 字）')
+    setDomInput(evidenceInput, '已在病程记录中补充鉴别诊断')
+    setDomInput(reasonInput, '已核对修改内容')
+    await flushPromises()
+    findDomButton(dialog, '确认解决').click()
+    await flushPromises()
+
+    expect(calls).toEqual([
+      ['remediation', 'DEF_AI', { evidence: '已在病程记录中补充鉴别诊断', reason: '已核对修改内容' }],
+      ['adjudicate', 'DEF_AI', { decision: 'RESOLVE', reason: '已核对修改内容' }]
+    ])
+    expect(wrapper.emitted('updated')).toBeTruthy()
+    // 第二步失败：显示错误，不弹成功，弹窗保留便于重试
+    expect(ElMessage.error).toHaveBeenCalledWith('第二步确认失败')
+    expect(ElMessage.success).not.toHaveBeenCalledWith('已确认解决')
+    expect(document.body.textContent).toContain('第二步确认失败')
+
+    // 重试成功：再次提交修改说明并确认解决
+    findDomButton(dialog, '确认解决').click()
+    await flushPromises()
+    expect(calls.filter((item) => item[0] === 'remediation')).toHaveLength(2)
+    expect(calls.filter((item) => item[0] === 'adjudicate')).toHaveLength(2)
+    expect(ElMessage.success).toHaveBeenCalledWith('已确认解决')
   }, 20000)
 
   it('真实护理任务派发挂起时弹窗输入禁用并按契约提交', async () => {
@@ -497,37 +545,42 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     })
 
     expect(wrapper.text()).toContain('确定性缺陷描述')
-    expect(wrapper.text()).toContain('AI 缺陷描述')
+    expect(wrapper.text()).toContain('AI 阻断问题描述')
     expect(wrapper.text()).toContain('病案已归档，问题只读')
+    expect(findButton(wrapper, 'AI 误报，忽略此条')).toBeFalsy()
+    expect(findButton(wrapper, '已修改，确认解决')).toBeFalsy()
     expect(findButton(wrapper, '提交修改说明')).toBeFalsy()
     expect(findButton(wrapper, '医生确认')).toBeFalsy()
     expect(api.submitDefectRemediation).not.toHaveBeenCalled()
     expect(api.adjudicateDefect).not.toHaveBeenCalled()
   })
 
-  it('归档状态在弹窗打开后到达时，整改与裁决提交方法内部阻止请求', async () => {
-    const remediation = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
-    await findButton(remediation, '提交修改说明').trigger('click')
+  it('归档状态在弹窗打开后到达时，忽略误报与确认解决方法内部阻止请求', async () => {
+    const ignoreWrapper = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
+    await findButton(ignoreWrapper, 'AI 误报，忽略此条').trigger('click')
     await flushPromises()
-    const remediationDialog = findBodyDialogByButton('提交说明')
-    setDomInput(findDomFormInput(remediationDialog, '修改说明 / 依据（必填，最多 2000 字）'), '整改证据')
-    setDomInput(findDomFormInput(remediationDialog, '原因（必填）'), '原因')
-    await remediation.setProps({ archived: true })
+    const ignoreDialog = findBodyDialogByButton('确认忽略')
+    setDomInput(findDomFormInput(ignoreDialog, '忽略理由（必填，最多 1000 字）'), '误报理由')
+    await ignoreWrapper.setProps({ archived: true })
     await flushPromises()
-    findDomButton(remediationDialog, '提交说明').click()
-    await flushPromises()
-    expect(api.submitDefectRemediation).not.toHaveBeenCalled()
-
-    const adjudication = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
-    await findButton(adjudication, '医生确认').trigger('click')
-    await flushPromises()
-    const adjudicationDialog = findBodyDialogByButton('提交确认')
-    setDomInput(findDomFormInput(adjudicationDialog, '确认理由（必填，最多 1000 字）'), '裁决理由')
-    await adjudication.setProps({ archived: true })
-    await flushPromises()
-    findDomButton(adjudicationDialog, '提交确认').click()
+    findDomButton(ignoreDialog, '确认忽略').click()
     await flushPromises()
     expect(api.adjudicateDefect).not.toHaveBeenCalled()
+    ignoreWrapper.unmount()
+
+    const resolveWrapper = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
+    await findButton(resolveWrapper, '已修改，确认解决').trigger('click')
+    await flushPromises()
+    const resolveDialog = findBodyDialogByButton('确认解决')
+    setDomInput(findDomFormInput(resolveDialog, '修改说明 / 依据（必填，最多 2000 字）'), '修改说明')
+    setDomInput(findDomFormInput(resolveDialog, '处理理由（必填，最多 1000 字）'), '处理理由')
+    await resolveWrapper.setProps({ archived: true })
+    await flushPromises()
+    findDomButton(resolveDialog, '确认解决').click()
+    await flushPromises()
+    expect(api.submitDefectRemediation).not.toHaveBeenCalled()
+    expect(api.adjudicateDefect).not.toHaveBeenCalled()
+    resolveWrapper.unmount()
   })
 
   it('归档后住院级质控只读，禁用发起质控并隐藏缺陷整改/裁决入口', async () => {
@@ -537,7 +590,9 @@ describe('M4 归档后写入口禁用与只读保护', () => {
 
     expect(findButton(wrapper, '开始住院级检查').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('历史问题只读')
-    expect(wrapper.text()).toContain('AI 缺陷描述')
+    expect(wrapper.text()).toContain('AI 阻断问题描述')
+    expect(findButton(wrapper, 'AI 误报，忽略此条')).toBeFalsy()
+    expect(findButton(wrapper, '已修改，确认解决')).toBeFalsy()
     expect(findButton(wrapper, '提交修改说明')).toBeFalsy()
     expect(findButton(wrapper, '医生确认')).toBeFalsy()
   })
@@ -554,6 +609,8 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     await startButton.trigger('click')
     await flushPromises()
     expect(api.createQualityRun).not.toHaveBeenCalled()
+    expect(findButton(wrapper, 'AI 误报，忽略此条')).toBeFalsy()
+    expect(findButton(wrapper, '已修改，确认解决')).toBeFalsy()
     expect(findButton(wrapper, '提交修改说明')).toBeFalsy()
     expect(findButton(wrapper, '医生确认')).toBeFalsy()
   })
@@ -578,8 +635,10 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     expect(wrapper.text()).not.toContain('不能开始新的住院级检查')
     const startButton = findButton(wrapper, '开始住院级检查')
     expect(startButton.attributes('disabled')).toBeUndefined()
-    expect(findButton(wrapper, '提交修改说明')).toBeTruthy()
-    expect(findButton(wrapper, '医生确认')).toBeTruthy()
+    expect(findButton(wrapper, 'AI 误报，忽略此条')).toBeTruthy()
+    expect(findButton(wrapper, '已修改，确认解决')).toBeTruthy()
+    expect(findButton(wrapper, '提交修改说明')).toBeFalsy()
+    expect(findButton(wrapper, '医生确认')).toBeFalsy()
 
     await startButton.trigger('click')
     await flushPromises()

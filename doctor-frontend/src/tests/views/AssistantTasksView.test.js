@@ -2,6 +2,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus, { ElDatePicker } from 'element-plus'
 
+const mockRouterPush = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: mockRouterPush })
+}))
+
 vi.mock('@/api/agentTasks', () => ({
   listAgentCapabilities: vi.fn(),
   listAgentTasks: vi.fn(),
@@ -117,19 +122,20 @@ describe('AI 病历助手页面', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    mockRouterPush.mockReset()
     api.listAgentCapabilities.mockResolvedValue({ capabilities })
     api.listAgentTasks.mockResolvedValue({ tasks: [] })
   })
 
-  it('展示两张通俗行动卡片，技术能力目录默认折叠且主区域不含技术字段', async () => {
+  it('展示汇总行动卡片与正式初稿引导卡片，技术能力目录默认折叠且主区域不含技术字段', async () => {
     const wrapper = mount(AssistantTasksView, {
       global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
     })
     await flushPromises()
 
     expect(wrapper.find('h1').text()).toBe('AI 病历助手')
-    expect(wrapper.text()).toContain('AI 可以帮你汇总住院资料、起草病历初稿')
-    expect(wrapper.text()).toContain('不能替代医生签名和正式病历')
+    expect(wrapper.text()).toContain('AI 可以帮你汇总住院资料，并在这里查看处理进度。')
+    expect(wrapper.text()).toContain('汇总结果仅供你核对参考，不会写入或修改正式病历')
     expect(wrapper.text()).toContain('AI 能帮你做什么')
     expect(wrapper.text()).not.toContain('可用能力')
     expect(wrapper.text()).not.toContain('创建智能体任务')
@@ -138,14 +144,19 @@ describe('AI 病历助手页面', () => {
     expect(wrapper.text()).toContain('暂无 AI 处理记录')
 
     const cards = wrapper.findAll('button.action-card')
-    expect(cards).toHaveLength(2)
+    expect(cards).toHaveLength(1)
     expect(cards[0].text()).toContain('汇总住院资料')
     expect(cards[0].text()).toContain('把住院期间的病历、医嘱、检查结果汇总成一页，方便快速了解病情')
     expect(cards[0].text()).toContain('只查看，不会修改病历')
-    expect(cards[1].text()).toContain('生成病历初稿')
-    expect(cards[1].text()).toContain('选择一种文书（如日常病程记录），AI 写一份初稿，你核对修改后再提交')
-    expect(cards[1].text()).toContain('只生成未确认初稿，不会自动写入正式病历')
-    expect(cards.every((card) => card.attributes('disabled') === undefined)).toBe(true)
+    expect(cards[0].attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('只生成未确认初稿，不会自动写入正式病历')
+
+    const guideCard = wrapper.find('.action-guide-card')
+    expect(guideCard.exists()).toBe(true)
+    expect(guideCard.text()).toContain('需要生成正式文书初稿？')
+    expect(guideCard.text()).toContain('请到患者页「病历文书」使用「AI 生成文书初稿」，生成的初稿会保存为文书新版本，再由你核对、修改、检查和签署。')
+    expect(guideCard.text()).toContain('请从住院管理进入患者页 → 病历文书')
+    expect(guideCard.findAll('button').some((button) => button.text().trim() === '前往该患者病历文书')).toBe(false)
 
     // 主区域（不含折叠技术信息）不暴露 capability_id、风险等级、治理字段等平台术语。
     const primary = primaryTextWithoutDetails(wrapper)
@@ -191,7 +202,8 @@ describe('AI 病历助手页面', () => {
     expect(createDialog.text()).not.toContain('已选能力')
     expect(createDialog.text()).not.toContain('风险：')
     expect(createDialog.text()).not.toContain('doctor.inpatient_clinical.read')
-    expect(createDialog.text()).toContain('要做的事（必填）')
+    expect(createDialog.text()).toContain('处理事项（必填）')
+    expect(createDialog.text()).toContain('汇总住院资料（只读）')
     expect(createDialog.text()).toContain('患者编号（必填）')
     expect(createDialog.text()).toContain('住院号（必填）')
 
@@ -228,8 +240,28 @@ describe('AI 病历助手页面', () => {
     wrapper.unmount()
   })
 
-  it('点击「生成病历初稿」预选草稿任务；清空补充要求后仍以默认要求提交', async () => {
-    const created = { ...baseTask, task_id: 'TASK_DRAFT', task_kind: 'DOCTOR_DOCUMENT_DRAFT' }
+  it('有患者上下文时引导卡片可跳转该患者病历文书', async () => {
+    const wrapper = mount(AssistantTasksView, {
+      props: { initialEncounterNo: 'ENC_1', initialPatientId: 'P10001' },
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+
+    const guideCard = wrapper.find('.action-guide-card')
+    expect(guideCard.exists()).toBe(true)
+    const goButton = findButton(guideCard, '前往该患者病历文书')
+    expect(goButton).toBeTruthy()
+    await goButton.trigger('click')
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'documents', from: 'agent-tasks' }
+    })
+    wrapper.unmount()
+  })
+
+  it('清空补充要求后仍以默认要求提交汇总任务', async () => {
+    const created = { ...baseTask, task_id: 'TASK_DEFAULT_GOAL' }
     api.createAgentTask.mockResolvedValue({ task: created })
     api.getAgentTask.mockResolvedValue({ task: created })
     const wrapper = mount(AssistantTasksView, {
@@ -238,12 +270,11 @@ describe('AI 病历助手页面', () => {
     })
     await flushPromises()
 
-    await findActionCard(wrapper, '生成病历初稿').trigger('click')
+    await findActionCard(wrapper, '汇总住院资料').trigger('click')
     await flushPromises()
     const createDialog = findDialog(wrapper, '用 AI 助手新建处理')
-    expect(createDialog.text()).toContain('只生成一份未确认的病历初稿，不会自动写入正式病历；生成后需要你核对。')
     const goalInput = findFormInput(createDialog, '补充要求（选填，最多 2000 字）')
-    expect(goalInput.element.value).toBe('根据已授权资料生成病历初稿，供医生审核')
+    expect(goalInput.element.value).toBe('汇总本次住院的临床资料，供医生快速了解病情')
 
     // 清空补充要求，提交时仍应带默认 goal。
     await goalInput.setValue('')
@@ -252,11 +283,11 @@ describe('AI 病历助手页面', () => {
 
     expect(api.createAgentTask).toHaveBeenCalledTimes(1)
     expect(api.createAgentTask.mock.calls[0][0]).toMatchObject({
-      task_kind: 'DOCTOR_DOCUMENT_DRAFT',
+      task_kind: 'DOCTOR_INPATIENT_SUMMARY',
       patient_id: 'P10001',
       encounter_no: 'ENC_1',
-      goal: '根据已授权资料生成病历初稿，供医生审核',
-      input_json: '{"doc_type":"DAILY_PROGRESS_NOTE","limit":50}'
+      goal: '汇总本次住院的临床资料，供医生快速了解病情',
+      input_json: '{"limit":20}'
     })
     wrapper.unmount()
   })
@@ -287,7 +318,9 @@ describe('AI 病历助手页面', () => {
     await flushPromises()
 
     const tableHeader = wrapper.find('.el-table__header-wrapper').text()
-    expect(tableHeader).toContain('要处理的事 / 你的要求')
+    expect(tableHeader).toContain('处理事项')
+    expect(tableHeader).toContain('你的要求')
+    expect(tableHeader).not.toContain('要处理的事 / 你的要求')
     expect(tableHeader).toContain('处理状态')
     expect(tableHeader).toContain('患者 / 住院号')
     expect(tableHeader).toContain('操作')
@@ -313,11 +346,17 @@ describe('AI 病历助手页面', () => {
     await flushPromises()
     const detailDialog = findDialog(wrapper, 'AI 处理详情')
     const primary = primaryTextWithoutDetails(detailDialog)
-    expect(primary).toContain('要处理的事')
+    expect(primary).toContain('处理事项')
+    expect(primary).toContain('你的要求')
+    expect(primary).toContain('汇总患者住院临床资料')
+    expect(primary).not.toContain('要处理的事')
     expect(primary).toContain('处理进度')
     expect(primary).toContain('结果')
     expect(primary).toContain('发起人')
-    expect(primary).toContain('发起人编号：DOC_001')
+    expect(primary).toContain('发起人编号')
+    expect(primary).toContain('DOC_001')
+    expect(primary).toContain('发起时间')
+    expect(primary).toContain('更新时间')
     expect(primary).toContain('汇总住院资料')
     expect(primary).toContain('已完成')
     expect(primary).toContain('初稿待你确认')
@@ -422,6 +461,43 @@ describe('AI 病历助手页面', () => {
     wrapper.unmount()
   })
 
+  it('历史 DOCTOR_DOCUMENT_DRAFT 任务展示试写文字标签与不保存提示，可查看要求与结果', async () => {
+    const historicalTask = {
+      ...baseTask,
+      task_id: 'TASK_HIST',
+      task_kind: 'DOCTOR_DOCUMENT_DRAFT',
+      state: 'COMPLETED',
+      version: 2,
+      result_status: 'CANDIDATE',
+      goal: '根据已授权资料生成病历初稿，供医生审核',
+      result_json: '{"summary":"历史参考文字"}'
+    }
+    api.listAgentTasks.mockResolvedValue({ tasks: [historicalTask] })
+    api.getAgentTask.mockResolvedValue({ task: historicalTask })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+
+    const tableText = wrapper.find('.el-table').text()
+    expect(tableText).toContain('试写文字（不保存）')
+    expect(wrapper.find('.task-kind').text()).toBe('试写文字（不保存）')
+    expect(tableText).toContain('根据已授权资料生成病历初稿，供医生审核')
+
+    await findButton(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    const detailDialog = findDialog(wrapper, 'AI 处理详情')
+    const primary = primaryTextWithoutDetails(detailDialog)
+    expect(primary).toContain('处理事项')
+    expect(primary).toContain('试写文字（不保存）')
+    expect(primary).toContain('你的要求')
+    expect(primary).toContain('根据已授权资料生成病历初稿，供医生审核')
+    expect(primary).toContain('这是历史“试写文字”任务，仅生成参考文字，没有保存到任何正式文书；如需正式文书初稿请到「病历文书」使用「AI 生成文书初稿」。')
+    expect(primary).toContain('历史参考文字')
+    expect(detailDialog.find('details.ca-tech-details').text()).toContain('DOCTOR_DOCUMENT_DRAFT')
+    wrapper.unmount()
+  })
+
   it('详情更新后的新状态不会被较早发出的列表响应回退', async () => {
     const running = { ...baseTask, task_id: 'TASK_RACE', state: 'RUNNING', version: 3 }
     const completed = {
@@ -512,7 +588,7 @@ describe('AI 病历助手页面', () => {
     await flushPromises()
 
     const cards = wrapper.findAll('button.action-card')
-    expect(cards).toHaveLength(2)
+    expect(cards).toHaveLength(1)
     for (const card of cards) {
       expect(card.attributes('disabled')).toBeDefined()
       expect(card.text()).toContain('暂不可用')
@@ -632,7 +708,7 @@ describe('AI 病历助手页面', () => {
     wrapper.unmount()
   })
 
-  it('创建弹窗直接以打开状态挂载时也按 initial props 预填患者编号、住院号与任务类型', async () => {
+  it('创建弹窗直接以打开状态挂载时按 initial props 预填患者编号与住院号，并回退为固定汇总事项', async () => {
     const wrapper = mount(AssistantTaskCreateDialog, {
       props: {
         modelValue: true,
@@ -646,9 +722,12 @@ describe('AI 病历助手页面', () => {
     await flushPromises()
     expect(findFormInput(wrapper, '患者编号（必填）').element.value).toBe('P30003')
     expect(findFormInput(wrapper, '住院号（必填）').element.value).toBe('ENC_3')
-    expect(wrapper.text()).toContain('只生成一份未确认的病历初稿，不会自动写入正式病历；生成后需要你核对。')
+    expect(wrapper.text()).toContain('处理事项（必填）')
+    expect(wrapper.text()).toContain('汇总住院资料（只读）')
+    expect(wrapper.text()).toContain('只查看住院资料并汇总，不会修改病历。')
+    expect(wrapper.text()).not.toContain('生成病历初稿')
     expect(findFormInput(wrapper, '补充要求（选填，最多 2000 字）').element.value)
-      .toBe('根据已授权资料生成病历初稿，供医生审核')
+      .toBe('汇总本次住院的临床资料，供医生快速了解病情')
     wrapper.unmount()
   })
 
@@ -662,51 +741,6 @@ describe('AI 病历助手页面', () => {
     expect(wrapper.text()).not.toContain('保存带来源的未确认草稿')
     expect(wrapper.text()).toContain('暂不可用：管理员尚未开放')
     expect(findButton(wrapper, '开始处理').attributes('disabled')).toBeDefined()
-    wrapper.unmount()
-  })
-
-  it('详情更新后的新状态不会被较早发出的列表响应回退', async () => {
-    const running = { ...baseTask, task_id: 'TASK_RACE', state: 'RUNNING', version: 3 }
-    const completed = {
-      ...running,
-      state: 'COMPLETED',
-      version: 5,
-      result_status: 'CANDIDATE',
-      result_json: '{"summary":"已完成摘要"}'
-    }
-    let resolveStaleList
-    api.listAgentTasks
-      .mockResolvedValueOnce({ tasks: [running] })
-      .mockReturnValueOnce(new Promise((resolve) => { resolveStaleList = resolve }))
-    api.getAgentTask.mockResolvedValue({ task: completed })
-    const wrapper = mount(AssistantTasksView, {
-      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
-    })
-    await flushPromises()
-    expect(wrapper.find('.el-table').text()).toContain('AI 正在处理')
-
-    // 发起列表刷新但让请求保持挂起，模拟较早发出的列表请求。
-    await findButton(wrapper, '刷新任务').trigger('click')
-    await flushPromises()
-    expect(api.listAgentTasks).toHaveBeenCalledTimes(2)
-    expect(typeof resolveStaleList).toBe('function')
-
-    // 详情返回更高版本与已完成状态，本地任务状态更新并作废在途列表请求。
-    await findButton(wrapper, '查看详情').trigger('click')
-    await flushPromises()
-    expect(api.getAgentTask).toHaveBeenCalledWith('TASK_RACE')
-    let tableText = wrapper.find('.el-table').text()
-    expect(tableText).toContain('已完成')
-    expect(tableText).toContain('初稿待你确认')
-    expect(tableText).not.toContain('AI 正在处理')
-
-    // 旧列表响应迟到返回旧版本/处理中，不得覆盖详情返回的已完成状态。
-    resolveStaleList({ tasks: [running] })
-    await flushPromises()
-    tableText = wrapper.find('.el-table').text()
-    expect(tableText).toContain('已完成')
-    expect(tableText).toContain('初稿待你确认')
-    expect(tableText).not.toContain('AI 正在处理')
     wrapper.unmount()
   })
 })

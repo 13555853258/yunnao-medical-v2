@@ -2,7 +2,10 @@
   <div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="!canCreateManualDraft" @click="openDraftDialog">新建文书草稿</el-button>
-      <el-button plain :disabled="!canCreateNew || aiGenerationDisabled" @click="openGenerationDialog">AI 生成文书初稿</el-button>
+      <span class="toolbar-btn-with-help">
+        <el-button plain :disabled="!canCreateNew || aiGenerationDisabled" @click="openGenerationDialog">AI 生成文书初稿</el-button>
+        <CaHelpTip label="AI 生成文书初稿说明" text="AI 生成文书初稿会保存为新的文书版本，不是只读试写。" />
+      </span>
       <el-button :loading="loading" @click="loadDocuments">刷新</el-button>
       <span class="ca-toolbar-label">类型</span>
       <el-select v-model="filters.doc_type" clearable placeholder="全部类型" style="width: 170px" @change="search">
@@ -12,10 +15,10 @@
       <el-select v-model="filters.status" clearable placeholder="全部状态" style="width: 170px" @change="search">
         <el-option v-for="(label, value) in DOCUMENT_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
-    </div>
-
-    <div class="ca-hint">
-      这里管理本次住院的正式文书：可新建文书草稿或让 AI 生成初稿；每保存一次都会生成新版本，核对无误并通过检查后再提交、签署；签署后如需修改，请发起修订。
+      <span class="toolbar-btn-with-help">
+        <span class="ca-toolbar-label">说明</span>
+        <CaHelpTip label="病历文书说明" :text="DOCUMENTS_GUIDE_TEXT" />
+      </span>
     </div>
 
     <div v-if="aiGenerationNotice" class="ca-warn ai-generation-notice" role="status">
@@ -84,11 +87,9 @@
     <CaPager v-model:page="page" v-model:limit="limit" :count="documents.length" :loading="loading" />
 
     <el-dialog v-model="draftVisible" title="新建文书草稿" width="560px" :close-on-click-modal="false">
-      <div v-if="isDischarged" class="ca-dialog-tip">
-        已出院待归档时，只能补建缺失的出院小结；如果当前页已有出院小结，会优先帮你打开。
-      </div>
-      <div v-else class="ca-dialog-tip">
-        会按所选文书类型套用模板，创建一个空白草稿；创建后填写内容并保存即可。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">新建说明</span>
+        <CaHelpTip label="新建文书草稿说明" :text="draftDialogHelpText" />
       </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="文书类型（必填）" required>
@@ -118,8 +119,9 @@
     </el-dialog>
 
     <el-dialog v-model="generationVisible" title="AI 生成文书初稿" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        AI 会在后台写一份初稿并保存为新版本，生成后请核对、修改，再检查、提交和签署；生成失败不会产生新版本。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">生成说明</span>
+        <CaHelpTip label="AI 生成文书初稿说明" :text="GENERATION_DIALOG_HELP_TEXT" />
       </div>
       <div v-if="aiGenerationNotice" class="ca-warn" style="margin-bottom: 10px">{{ aiGenerationNotice }}</div>
       <el-form class="ca-dialog-form" label-position="top">
@@ -137,7 +139,6 @@
               :value="doc.document_id"
             />
           </el-select>
-          <div class="ca-meta" style="margin-top: 4px">只有草稿或 AI 初稿可以继续让 AI 修改；这里只列出当前页的文书，不选时系统会自动找同类文书或新建。</div>
         </el-form-item>
         <el-form-item label="想补充给 AI 的要点（选填）">
           <el-input
@@ -192,7 +193,11 @@ import {
   isAiServiceNotReady
 } from '@/utils/documentLabels'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
 import EncounterDocumentGenerationTask from './EncounterDocumentGenerationTask.vue'
+
+const DOCUMENTS_GUIDE_TEXT = '这里管理本次住院的正式文书：可新建文书草稿或让 AI 生成初稿；每保存一次都会生成新版本，核对无误并通过检查后再提交、签署；签署后如需修改，请发起修订。'
+const GENERATION_DIALOG_HELP_TEXT = 'AI 会在后台写一份初稿并保存为新版本，生成后请核对、修改，再检查、提交和签署；生成失败不会产生新版本。只有草稿或 AI 初稿可以继续让 AI 修改；这里只列出当前页的文书，不选时系统会自动找同类文书或新建。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
@@ -226,6 +231,9 @@ let disposed = false
 const canCreateNew = computed(() => !CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
 const isDischarged = computed(() => props.encounter?.status === 'DISCHARGED')
 const canCreateManualDraft = computed(() => canCreateNew.value || isDischarged.value)
+const draftDialogHelpText = computed(() => isDischarged.value
+  ? '已出院待归档时，只能补建缺失的出院小结；如果当前页已有出院小结，会优先帮你打开。'
+  : '会按所选文书类型套用模板，创建一个空白草稿；创建后填写内容并保存即可。')
 const aiStatus = ref(null)
 let aiStatusSeq = 0
 const documentGenerationStatus = computed(() => aiStatus.value?.document_generation || null)
@@ -571,3 +579,7 @@ onBeforeUnmount(() => {
   stopGenerationPolling()
 })
 </script>
+
+<style scoped>
+.toolbar-btn-with-help { display: inline-flex; align-items: center; gap: 4px; }
+</style>

@@ -1,6 +1,9 @@
 <template>
   <el-dialog v-model="submitVisible" title="提交文书" width="500px" :close-on-click-modal="false">
-    <div class="ca-dialog-tip">提交前会检查当前版本是否通过检查、是否还有“必须先改”的问题；请确认内容、检查结果和版本都是最新的。</div>
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">提交说明</span>
+      <CaHelpTip label="提交文书说明" text="提交前会检查当前版本是否通过检查、是否还有“必须先改”的问题；请确认内容、检查结果和版本都是最新的。" />
+    </div>
     <el-form class="ca-dialog-form" label-position="top">
       <el-form-item label="提交原因（必填）" required>
         <el-input v-model="submitReason" maxlength="500" placeholder="例如 完成今日查房记录" />
@@ -29,8 +32,9 @@
   </el-dialog>
 
   <el-dialog v-model="revisionVisible" title="发起修订" width="500px" :close-on-click-modal="false">
-    <div class="ca-dialog-tip">
-      会基于已签署的当前版本生成一份修订稿；历史版本和签署记录都会保留。修订稿需要重新保存、检查、提交和签署。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">修订说明</span>
+      <CaHelpTip label="发起修订说明" text="会基于已签署的当前版本生成一份修订稿；历史版本和签署记录都会保留。修订稿需要重新保存、检查、提交和签署。" />
     </div>
     <el-form class="ca-dialog-form" label-position="top">
       <el-form-item label="修订原因（必填）" required>
@@ -44,8 +48,9 @@
   </el-dialog>
 
   <el-dialog v-model="generationVisible" title="AI 生成文书初稿" width="580px" :close-on-click-modal="false">
-    <div class="ca-dialog-tip">
-      AI 会在后台写一份初稿并保存为新版本；生成后请你核对、修改，再检查、提交和签署。生成失败不会产生新版本。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">生成说明</span>
+      <CaHelpTip label="AI 生成文书初稿说明" text="AI 会在后台写一份初稿并保存为新版本；生成后请你核对、修改，再检查、提交和签署。生成失败不会产生新版本。" />
     </div>
     <div v-if="dirty" class="ca-dialog-warn">当前有未保存的修改。AI 只会基于已保存的版本生成下一版，不会包含未保存的内容。</div>
     <el-form class="ca-dialog-form" label-position="top">
@@ -91,6 +96,7 @@
 <script setup>
 import { DOCUMENT_SOURCE_LABELS, formatDateTime, labelOf } from '@/utils/caseAssistant'
 import { documentSectionLabel } from '@/utils/documentLabels'
+import CaHelpTip from '../components/CaHelpTip.vue'
 
 const submitVisible = defineModel('submitVisible', { type: Boolean, default: false })
 const submitReason = defineModel('submitReason', { type: String, default: '' })

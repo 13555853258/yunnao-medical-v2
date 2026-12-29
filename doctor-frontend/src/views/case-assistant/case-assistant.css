@@ -110,13 +110,16 @@
 .ca-shell-embedded .ca-page { width: 100%; padding-top: 20px; padding-bottom: 24px; }
 
 .ca-page { padding-top: 24px; padding-bottom: 52px; }
-.ca-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.ca-page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 18px; margin-bottom: 18px; }
+.ca-page-head > div:first-child { flex: 1 1 320px; min-width: 0; }
 .ca-page-head h1 {
   margin: 0; padding-left: 12px; border-left: 6px solid #167346;
   color: #242724; font-size: 28px; font-weight: 400; line-height: 1.3;
 }
 .ca-page-head p { margin: 6px 0 0 18px; color: #68716b; font-size: 13px; }
-.ca-page-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.ca-page-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; margin-left: auto; }
+.ca-page-actions .el-button + .el-button { margin-left: 0; }
+.ca-action-group { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
 .ca-back {
   display: inline-flex;
   align-items: center;
@@ -225,7 +228,8 @@
 @media (max-width: 760px) {
   .ca-strip-inner, .ca-nav-inner, .ca-page { width: calc(100% - 32px); }
   .ca-page-head { flex-direction: column; }
-  .ca-page-actions { justify-content: flex-start; }
+  .ca-page-actions { justify-content: flex-end; width: 100%; margin-left: 0; }
+  .ca-action-group { flex-wrap: wrap; justify-content: flex-end; }
   .ca-nav-doctor { display: none; }
   .ca-demo, .ca-nav-doctor small { font-size: 11px; }
   .ca-strip-links span { display: none; }
@@ -238,6 +242,23 @@
 .el-message-box.ca-overlay .el-message-box__btns .el-button { min-height: 40px; border-radius: 3px; }
 
 /* 弹窗内表单布局（dialog 挂载在 body 下，不复用 .ca-shell 作用域） */
+.ca-help { display: inline-flex; align-items: center; vertical-align: middle; }
+.ca-help-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0;
+  border: 1px solid #9bc2a0; border-radius: 50%;
+  background: #f3faf5; color: #167346;
+  font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1;
+  cursor: pointer; transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+.ca-help-btn:hover, .ca-help-btn:focus-visible { border-color: #287c39; background: #e6f4e9; color: #005128; outline: none; }
+.ca-help-btn:focus-visible { box-shadow: 0 0 0 2px rgba(40, 124, 57, .22); }
+.ca-help-tooltip { max-width: 360px; line-height: 1.65; font-size: 13px; }
+.ca-sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.ca-dialog-help-row { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 .ca-dialog-form .el-form-item { margin-bottom: 14px; }
 .ca-dialog-form .el-form-item__label { color: #4d5e52; }
 .ca-dialog-tip { margin-bottom: 12px; padding: 8px 10px; border: 1px solid #d7e5da; border-radius: 3px; background: #f5faf6; color: #35553d; font-size: 13px; line-height: 1.6; }

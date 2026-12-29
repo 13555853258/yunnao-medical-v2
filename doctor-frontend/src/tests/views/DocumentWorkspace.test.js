@@ -843,6 +843,11 @@ describe('文书工作区交互', () => {
     expect(wrapper.text()).toContain('AI 质控缺陷示例')
     expect(findButton(wrapper, '提交修改说明')).toBeFalsy()
     expect(findButton(wrapper, '医生确认')).toBeFalsy()
+    const checkButton = findButton(wrapper, '检查当前版本')
+    expect(checkButton.attributes('disabled')).toBeDefined()
+    await checkButton.trigger('click')
+    await flushPromises()
+    expect(api.createQualityRun).not.toHaveBeenCalled()
   }, 30000)
 
   it('快速切换文书时较早请求的迟到响应不会覆盖当前文书内容', async () => {

@@ -2,16 +2,16 @@
   <div class="ca-card">
     <div class="ca-card-head">
       <div>
-        <h3>文书检查（当前版本）</h3>
+        <div class="quality-title-row">
+          <h3>文书检查（当前版本）</h3>
+          <CaHelpTip label="文书检查说明" :text="QUALITY_CHECK_HELP_TEXT" />
+        </div>
         <p>检查结果只对当前这一版有效。保存或 AI 生成产生新版本后，旧版本“已通过”的结果需要重新检查。</p>
       </div>
       <div class="ca-inline-actions">
         <el-button :loading="defectsLoading" @click="emit('refresh-defects')">刷新问题列表</el-button>
-        <el-button type="primary" plain :loading="qualityCreating" @click="emit('start-quality')">检查当前版本</el-button>
+        <el-button type="primary" plain :loading="qualityCreating" :disabled="archived" @click="startQuality">检查当前版本</el-button>
       </div>
-    </div>
-    <div class="ca-hint">
-      提交前，当前版本必须先通过文书检查；AI 生成的内容还要等 AI 检查完成。如果有“必须先改”的问题，就不能提交。
     </div>
     <div v-if="qualityAiNotice" class="ca-warn ai-quality-notice" role="status">
       {{ qualityAiNotice }}
@@ -64,8 +64,7 @@
       </details>
     </div>
     <div v-else class="ca-meta" style="margin-bottom: 10px">
-      保存新版本后系统会自动检查当前版本，请以文书状态和下方问题列表为准（可点击“刷新问题列表”查看最新结果）。
-      如需重新检查，可点击“检查当前版本”。
+      还没有检查记录；保存新版本后会自动检查这一版，也可点击“检查当前版本”。
     </div>
 
     <div v-if="defectsLoading" class="ca-empty">正在加载问题…</div>
@@ -93,6 +92,9 @@ import {
   qualityAiReadinessNotice
 } from '@/utils/documentLabels'
 import QualityDefectList from '../components/QualityDefectList.vue'
+import CaHelpTip from '../components/CaHelpTip.vue'
+
+const QUALITY_CHECK_HELP_TEXT = '提交前，当前版本必须先通过文书检查；AI 生成的内容还要等 AI 检查完成。如果有“必须先改”的问题，就不能提交。'
 
 const props = defineProps({
   document: { type: Object, required: true },
@@ -106,6 +108,11 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['refresh-defects', 'start-quality', 'refresh-quality', 'defects-updated'])
+
+function startQuality() {
+  if (props.archived) return
+  emit('start-quality')
+}
 
 const qualityModelDisabled = computed(() =>
   isAiModelDisabled(props.qualityRun?.ai_error_code, props.qualityRun?.ai_error_message)
@@ -123,6 +130,7 @@ const qualityAiNotice = computed(() => qualityAiReadinessNotice(props.qualityAiS
 </script>
 
 <style scoped>
+.quality-title-row { display: flex; align-items: center; gap: 6px; }
 .run-card { margin-bottom: 10px; padding: 10px 12px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .run-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .run-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

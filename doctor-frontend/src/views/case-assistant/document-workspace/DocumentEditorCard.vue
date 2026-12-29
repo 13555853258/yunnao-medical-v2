@@ -2,10 +2,10 @@
   <div class="ca-card">
     <div class="ca-card-head">
       <div>
-        <h3>文书内容</h3>
-        <p>
-          每保存一次都会生成一个新版本，旧版本和已签署内容都会被保留、不会被覆盖。保存后系统会自动检查这一版；旧版本“已通过”的结果不会沿用到新版本，需要重新检查。
-        </p>
+        <div class="editor-title-row">
+          <h3>文书内容</h3>
+          <CaHelpTip label="文书保存说明" :text="EDITOR_HELP_TEXT" />
+        </div>
       </div>
       <span v-if="canEdit && dirty" class="ca-chip" style="border-color: #d9b45b; color: #8a5a00; background: #fff8e6">有未保存修改</span>
       <span v-else-if="canEdit" class="ca-meta">编辑中</span>
@@ -84,6 +84,9 @@
 <script setup>
 import { DOCUMENT_STATUS_LABELS, labelOf } from '@/utils/caseAssistant'
 import { documentSectionLabel } from '@/utils/documentLabels'
+import CaHelpTip from '../components/CaHelpTip.vue'
+
+const EDITOR_HELP_TEXT = '每保存一次都会生成一个新版本，旧版本和已签署内容都会被保留、不会被覆盖。保存后系统会自动检查这一版；旧版本“已通过”的结果不会沿用到新版本，需要重新检查。'
 
 const draft = defineModel('draft', { type: Object, required: true })
 const saveReason = defineModel('saveReason', { type: String, required: true })
@@ -104,6 +107,7 @@ const emit = defineEmits(['save', 'discard'])
 </script>
 
 <style scoped>
+.editor-title-row { display: flex; align-items: center; gap: 6px; }
 .doc-section { margin-bottom: 14px; }
 .doc-label { display: block; margin-bottom: 6px; color: #34443a; font-size: 13px; font-weight: 600; }
 .doc-readonly { padding: 10px 12px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 13px; min-height: 38px; }

@@ -30,14 +30,20 @@
           </p>
         </div>
         <div class="ca-page-actions">
-          <InpatientNotificationsBell :ward-id="encounter.ward_id || ''" />
-          <el-button plain @click="goAgentTasks">AI 助手</el-button>
-          <el-button :loading="loading" @click="loadEncounter">刷新</el-button>
-          <el-button plain @click="openProfileDialog">病案资料</el-button>
-          <el-button plain @click="openImportDialog">导入门诊资料</el-button>
-          <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openEditDialog">编辑住院信息</el-button>
-          <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openTransferDialog">转床</el-button>
-          <el-button type="primary" plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openDischargeDialog">办理出院</el-button>
+          <div class="ca-action-group">
+            <InpatientNotificationsBell :ward-id="encounter.ward_id || ''" />
+            <el-button plain @click="goAgentTasks">AI 助手</el-button>
+          </div>
+          <div class="ca-action-group">
+            <el-button :loading="loading" @click="loadEncounter">刷新</el-button>
+            <el-button plain @click="openProfileDialog">病案资料</el-button>
+            <el-button plain @click="openImportDialog">导入门诊资料</el-button>
+          </div>
+          <div class="ca-action-group">
+            <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openEditDialog">编辑住院信息</el-button>
+            <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openTransferDialog">转床</el-button>
+            <el-button type="primary" plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openDischargeDialog">办理出院</el-button>
+          </div>
           <span v-if="isClosed" class="ca-meta" style="flex-basis: 100%; text-align: right">{{ closedReason }}</span>
         </div>
       </div>
@@ -109,8 +115,8 @@
         </div>
       </div>
 
-      <div class="ca-hint workspace-tab-guide">
-        「病历文书」是入院记录、病程记录、出院小结等需要提交和签署的正式文书；「医嘱与记录」是日常医嘱、临床记录、生命体征和检查检验结果；「首页与归档」是病案首页、出院归档与导出。
+      <div class="workspace-tab-guide-row">
+        <CaHelpTip label="住院页签说明" :text="TAB_GUIDE_TEXT" />
       </div>
 
       <div class="ca-card">
@@ -267,6 +273,9 @@ import CaseProfileDialog from './components/CaseProfileDialog.vue'
 import CaseImportDialog from './components/CaseImportDialog.vue'
 import InpatientNotificationsBell from './components/InpatientNotificationsBell.vue'
 import { useEncounterActions } from './useEncounterActions'
+import CaHelpTip from './components/CaHelpTip.vue'
+
+const TAB_GUIDE_TEXT = '「病历文书」是入院记录、病程记录、出院小结等需要提交和签署的正式文书；「医嘱与记录」是日常医嘱、临床记录、生命体征和检查检验结果；「首页与归档」是病案首页、出院归档与导出；需要签名归档的正式病历请到「病历文书」页签。'
 
 const props = defineProps({
   encounterNo: { type: String, required: true }
@@ -564,6 +573,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.workspace-tab-guide-row { display: flex; justify-content: flex-end; align-items: center; min-height: 20px; margin-bottom: 6px; }
 .ca-link { color: #167346; text-decoration: none; }
 .ca-link:hover { text-decoration: underline; }
 .enc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }

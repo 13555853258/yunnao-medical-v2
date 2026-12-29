@@ -284,7 +284,7 @@ export function actorRoleLabel(role) {
 
 export const AGENT_TASK_KIND_LABELS = {
   DOCTOR_INPATIENT_SUMMARY: '汇总住院资料',
-  DOCTOR_DOCUMENT_DRAFT: '生成病历初稿',
+  DOCTOR_DOCUMENT_DRAFT: '试写文字（不保存）',
   DOCTOR_DOCUMENT_DRAFT_SAVE: '保存带来源的病历初稿',
   DOCTOR_TREATMENT_RECORD_WORKFLOW: '诊疗记录整理',
   PATIENT_INPATIENT_SUMMARY: '患者住院资料汇总',

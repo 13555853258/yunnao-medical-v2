@@ -17,7 +17,7 @@
     <div v-if="aiStatus" class="ca-card ai-status-card" role="status">
       <div class="ai-status-head">
         <strong>AI 助手状态</strong>
-        <span class="ca-meta">AI 病历助手可用（未配置模型时使用固定模板/规则）</span>
+        <CaHelpTip label="AI 助手状态说明" :text="aiStatusHelpText" />
       </div>
       <div class="ai-status-grid">
         <div class="ai-status-item">
@@ -33,7 +33,6 @@
           </el-tag>
         </div>
       </div>
-      <div v-if="aiReadinessNoticeText" class="ca-meta ai-status-note">{{ aiReadinessNoticeText }}</div>
     </div>
 
     <div v-if="facilityError" class="ca-error" role="alert">
@@ -374,6 +373,7 @@ import WardBedDialog from './components/WardBedDialog.vue'
 import CaseProfileDialog from './components/CaseProfileDialog.vue'
 import CaseImportDialog from './components/CaseImportDialog.vue'
 import InpatientNotificationsBell from './components/InpatientNotificationsBell.vue'
+import CaHelpTip from './components/CaHelpTip.vue'
 import { usePreAdmission } from './usePreAdmission'
 
 const route = useRoute()
@@ -397,6 +397,11 @@ const aiReadinessNoticeText = computed(() => {
     return `AI 检查暂不可用：${aiReadinessText(aiStatus.value.quality_ai)}。基础规则检查仍然有效，人工文书可继续编辑；AI 生成的文书需 AI 检查就绪后才能提交。`
   }
   return ''
+})
+
+const aiStatusHelpText = computed(() => {
+  const base = 'AI 病历助手可用（未配置模型时使用固定模板/规则）。'
+  return aiReadinessNoticeText.value ? `${base}${aiReadinessNoticeText.value}` : base
 })
 
 function goAgentTasks() {

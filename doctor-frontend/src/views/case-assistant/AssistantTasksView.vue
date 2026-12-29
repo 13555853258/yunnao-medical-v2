@@ -4,7 +4,7 @@
     <div class="ca-page-head">
       <div>
         <h1>AI 病历助手</h1>
-        <p>AI 可以帮你汇总住院资料、起草病历初稿，并在这里查看处理进度。结果只是摘要或初稿，需要你核对后才能使用，不能替代医生签名和正式病历。</p>
+        <p>AI 可以帮你汇总住院资料，并在这里查看处理进度。汇总结果仅供你核对参考，不会写入或修改正式病历。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="capLoading || tasksLoading" @click="refreshAll">刷新</el-button>
@@ -19,7 +19,7 @@
       <div class="ca-card-head">
         <div>
           <h3>AI 能帮你做什么</h3>
-          <p>选择一个功能开始，AI 只会在你授权的范围内工作，结果需要你核对。</p>
+          <p>AI 只会在你授权的范围内工作，汇总结果需要你核对。</p>
         </div>
       </div>
       <div v-if="capError" class="ca-error" role="alert">
@@ -49,6 +49,24 @@
             <span v-if="!action.enabled" class="ca-warn-text">暂不可用：{{ action.reason }}</span>
           </div>
         </button>
+        <div class="action-card action-guide-card">
+          <div class="action-head">
+            <strong>需要生成正式文书初稿？</strong>
+          </div>
+          <div class="action-desc">
+            请到患者页「病历文书」使用「AI 生成文书初稿」，生成的初稿会保存为文书新版本，再由你核对、修改、检查和签署。
+          </div>
+          <div class="action-foot">
+            <el-button
+              v-if="initialEncounterNo"
+              size="small"
+              type="primary"
+              plain
+              @click="goEncounterDocuments"
+            >前往该患者病历文书</el-button>
+            <span v-else class="ca-meta">请从住院管理进入患者页 → 病历文书</span>
+          </div>
+        </div>
       </div>
       <details class="ca-tech-details cap-tech-details">
         <summary>技术信息（能力目录，仅供核对）</summary>
@@ -77,9 +95,13 @@
       </div>
       <div v-if="tasksError" class="ca-error" role="alert">{{ tasksError }}</div>
       <el-table v-loading="tasksLoading" :data="tasks" empty-text="暂无 AI 处理记录">
-        <el-table-column label="要处理的事 / 你的要求" min-width="250">
+        <el-table-column label="处理事项" min-width="160">
           <template #default="{ row }">
             <div class="task-kind">{{ agentTaskKindLabel(row.task_kind) }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="你的要求" min-width="220">
+          <template #default="{ row }">
             <div class="ca-pre ca-meta">{{ row.goal || '—' }}</div>
           </template>
         </el-table-column>
@@ -141,8 +163,12 @@
         </div>
         <div class="ca-kv-grid" style="margin-top: 10px">
           <div class="ca-kv">
-            <span class="ca-kv-label">要处理的事</span>
+            <span class="ca-kv-label">处理事项</span>
             <div class="ca-kv-value">{{ agentTaskKindLabel(detailTask.task_kind) }}</div>
+          </div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">你的要求</span>
+            <div class="ca-kv-value ca-pre">{{ detailTask.goal || '—' }}</div>
           </div>
           <div class="ca-kv">
             <span class="ca-kv-label">处理进度</span>
@@ -169,14 +195,19 @@
           </div>
           <div class="ca-kv">
             <span class="ca-kv-label">发起人</span>
-            <div class="ca-kv-value">
-              <div>{{ actorRoleLabel(detailTask.actor_role) }}</div>
-              <div class="ca-meta">发起人编号：{{ detailTask.actor_id || '—' }}</div>
-            </div>
+            <div class="ca-kv-value">{{ actorRoleLabel(detailTask.actor_role) }}</div>
           </div>
           <div class="ca-kv">
-            <span class="ca-kv-label">创建 / 更新</span>
-            <div class="ca-kv-value">{{ formatDateTime(detailTask.created_at_ms) }} / {{ formatDateTime(detailTask.updated_at_ms) }}</div>
+            <span class="ca-kv-label">发起人编号</span>
+            <div class="ca-kv-value">{{ detailTask.actor_id || '—' }}</div>
+          </div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">发起时间</span>
+            <div class="ca-kv-value">{{ formatDateTime(detailTask.created_at_ms) }}</div>
+          </div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">更新时间</span>
+            <div class="ca-kv-value">{{ formatDateTime(detailTask.updated_at_ms) }}</div>
           </div>
           <div v-if="detailTask.error_code" class="ca-kv ca-kv-full">
             <span class="ca-kv-label">未完成原因</span>
@@ -199,6 +230,10 @@
             @click="openControl('STOP')"
           >停止处理</el-button>
           <el-button type="danger" plain @click="openControl('TAKE_OVER')">转为我手动处理</el-button>
+        </div>
+
+        <div v-if="detailTask.task_kind === 'DOCTOR_DOCUMENT_DRAFT'" class="ca-warn" style="margin-top: 10px">
+          这是历史“试写文字”任务，仅生成参考文字，没有保存到任何正式文书；如需正式文书初稿请到「病历文书」使用「AI 生成文书初稿」。
         </div>
 
         <template v-if="detailResultSummary">
@@ -297,6 +332,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   controlAgentTask,
@@ -328,6 +364,8 @@ const props = defineProps({
   initialPatientId: { type: String, default: '' }
 })
 
+const router = useRouter()
+
 const patientContextText = computed(() => {
   const parts = []
   if (props.initialPatientId) parts.push(`患者编号 ${props.initialPatientId}`)
@@ -342,12 +380,6 @@ const ACTION_DEFS = [
     title: '汇总住院资料',
     description: '把住院期间的病历、医嘱、检查结果汇总成一页，方便快速了解病情',
     tag: '只查看，不会修改病历'
-  },
-  {
-    kind: 'DOCTOR_DOCUMENT_DRAFT',
-    title: '生成病历初稿',
-    description: '选择一种文书（如日常病程记录），AI 写一份初稿，你核对修改后再提交',
-    tag: '只生成未确认初稿，不会自动写入正式病历'
   }
 ]
 
@@ -438,6 +470,15 @@ function openCreateFor(kind) {
   }
   presetTaskKind.value = kind
   createVisible.value = true
+}
+
+function goEncounterDocuments() {
+  if (!props.initialEncounterNo) return
+  router?.push({
+    name: 'CaseAssistantEncounter',
+    params: { encounterNo: props.initialEncounterNo },
+    query: { tab: 'documents', from: 'agent-tasks' }
+  })
 }
 
 const CITATION_TYPE_LABELS = {
@@ -824,6 +865,8 @@ onBeforeUnmount(() => {
 }
 .action-card:hover:not(:disabled) { border-color: #287c39; box-shadow: 0 2px 8px rgba(40, 124, 57, 0.12); }
 .action-card.disabled { border-color: #e1e7e2; background: #f7f8f7; color: #68716b; cursor: not-allowed; }
+.action-guide-card { border-color: #dfe3df; background: #fafcfa; cursor: default; }
+.action-guide-card:hover { border-color: #dfe3df; box-shadow: none; }
 .action-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .action-head strong { font-size: 15px; }
 .action-desc { font-size: 13px; line-height: 1.65; color: #34443a; }

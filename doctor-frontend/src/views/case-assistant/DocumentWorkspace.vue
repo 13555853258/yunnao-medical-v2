@@ -78,7 +78,7 @@
             :archived="isArchived"
             :quality-ai-status="qualityAiStatus"
             @refresh-defects="handleDefectsUpdated"
-            @start-quality="startDocumentQuality"
+            @start-quality="handleStartQuality"
             @refresh-quality="refreshQualityRun"
             @defects-updated="handleDefectsUpdated"
           />
@@ -384,6 +384,11 @@ const {
   confirmRevision,
   previewVersion
 } = actions
+
+function handleStartQuality() {
+  if (isArchived.value || isHomepageProjection.value) return
+  void startDocumentQuality()
+}
 
 const effectiveCanEdit = computed(() => canEdit.value && !isHomepageProjection.value)
 const effectiveCanSubmit = computed(() => canSubmit.value && !isHomepageProjection.value)

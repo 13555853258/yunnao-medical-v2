@@ -1,7 +1,7 @@
 <template>
   <div>
-    <div class="ca-hint">
-      基础规则发现的问题需要修改文书后重新检查；AI 检查发现的问题需要你确认并填写理由。AI 检查没有完成时，不能当作检查通过。
+    <div class="defect-help-row">
+      <CaHelpTip label="文书检查问题说明" :text="DEFECT_HELP_TEXT" />
     </div>
     <div v-if="defects.length === 0" class="ca-empty">暂无检查问题</div>
 
@@ -14,32 +14,36 @@
           <el-tag size="small" effect="plain" :type="defect.source === 'AI' ? 'warning' : 'info'">
             {{ labelOf(DEFECT_SOURCE_LABELS, defect.source) }}
           </el-tag>
-          <el-tag size="small" effect="plain" :type="DEFECT_STATUS_TONES[defect.status] || 'info'">
-            {{ labelOf(DEFECT_STATUS_LABELS, defect.status) }}
+          <el-tag size="small" effect="plain" :type="defectStatusTone(defect)">
+            {{ defectStatusText(defect) }}
           </el-tag>
-          <el-tag v-if="defect.blocking" size="small" type="danger" effect="dark">必须先改</el-tag>
+          <el-tag v-if="isAiBlocking(defect)" size="small" type="danger" effect="dark">必须先改（阻断提交）</el-tag>
+          <el-tag
+            v-else-if="defect.source === 'DETERMINISTIC' && defect.blocking && !isTerminal(defect.status)"
+            size="small"
+            type="danger"
+            effect="dark"
+          >必须先改</el-tag>
           <span v-if="isOldVersion(defect)" class="ca-chip">属于旧版本，需要重新检查</span>
         </div>
         <div class="ca-inline-actions">
-          <template v-if="!isTerminal(defect.status)">
-            <span v-if="archived" class="ca-meta">病案已归档，问题只读</span>
-            <template v-else>
-              <el-button size="small" plain @click="openRemediation(defect)">提交修改说明</el-button>
-              <el-button
-                v-if="defect.source === 'AI'"
-                size="small"
-                type="primary"
-                plain
-                @click="openAdjudication(defect)"
-              >医生确认</el-button>
-              <span v-else class="ca-meta">基础规则问题：修改文书后重新检查</span>
-            </template>
+          <template v-if="isTerminal(defect.status)">
+            <span class="ca-meta">已关闭</span>
           </template>
-          <span v-else class="ca-meta">已关闭</span>
+          <template v-else-if="archived">
+            <span class="ca-meta">病案已归档，问题只读</span>
+          </template>
+          <template v-else-if="isAiBlocking(defect)">
+            <el-button size="small" plain @click="openIgnore(defect)">AI 误报，忽略此条</el-button>
+            <el-button size="small" type="primary" plain @click="openResolve(defect)">已修改，确认解决</el-button>
+          </template>
         </div>
       </div>
 
       <div class="defect-message">{{ defect.message || '（无描述）' }}</div>
+      <div v-if="defect.source === 'DETERMINISTIC' && !isTerminal(defect.status)" class="ca-meta defect-fix-hint">
+        {{ deterministicHint(defect) }}
+      </div>
       <div v-if="defect.suggestion" class="ca-meta">建议：{{ defect.suggestion }}</div>
 
       <div class="defect-meta">
@@ -71,59 +75,45 @@
       </details>
     </div>
 
-    <el-dialog v-model="remediationVisible" title="提交修改说明" width="520px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-tip">填写你做了什么修改、依据是什么，提交后由医生确认。</div>
+    <el-dialog v-model="ignoreVisible" title="忽略 AI 检查问题" width="520px" append-to-body :close-on-click-modal="false" class="ca-dialog">
+      <div class="ca-dialog-tip">确认是 AI 误报后，该问题不再阻断提交，并保留审计记录。</div>
       <el-form class="ca-dialog-form" label-position="top">
-        <el-form-item label="问题">{{ remediationTarget?.message || '—' }}</el-form-item>
-        <el-form-item label="修改说明 / 依据（必填，最多 2000 字）" required>
-          <el-input v-model="remediationForm.evidence" type="textarea" :rows="3" maxlength="2000" show-word-limit :disabled="remediationSubmitting" />
-        </el-form-item>
-        <el-form-item label="原因（必填）" required>
-          <el-input v-model="remediationForm.reason" maxlength="500" :disabled="remediationSubmitting" />
+        <el-form-item label="问题">{{ ignoreTarget?.message || '—' }}</el-form-item>
+        <el-form-item label="忽略理由（必填，最多 1000 字）" required>
+          <el-input v-model="ignoreForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="ignoreSubmitting" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="remediationSubmitting" @click="remediationVisible = false">取消</el-button>
-        <el-button type="primary" :loading="remediationSubmitting" @click="submitRemediation">提交说明</el-button>
+        <el-button :disabled="ignoreSubmitting" @click="ignoreVisible = false">取消</el-button>
+        <el-button type="primary" :loading="ignoreSubmitting" @click="submitIgnore">确认忽略</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="adjudicationVisible" title="医生确认" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-warn">确认会记录医生身份、理由和时间；AI 检查无法确定的问题需要你作出判断。</div>
+    <el-dialog v-model="resolveVisible" title="确认已修改并解决" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
+      <div class="ca-dialog-tip">请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文。</div>
+      <div v-if="resolveError" class="ca-dialog-error" role="alert">{{ resolveError }}</div>
       <el-form class="ca-dialog-form" label-position="top">
-        <el-form-item label="问题">{{ adjudicationTarget?.message || '—' }}</el-form-item>
-        <el-form-item label="确认结果（必填）" required>
-          <el-select v-model="adjudicationForm.decision" style="width: 100%" :disabled="adjudicationSubmitting">
-            <el-option v-for="item in adjudicationDecisions" :key="item.value" :label="item.label" :value="item.value" />
-          </el-select>
+        <el-form-item label="问题">{{ resolveTarget?.message || '—' }}</el-form-item>
+        <el-form-item label="修改说明 / 依据（必填，最多 2000 字）" required>
+          <el-input v-model="resolveForm.evidence" type="textarea" :rows="3" maxlength="2000" show-word-limit :disabled="resolveSubmitting" />
         </el-form-item>
-        <el-form-item v-if="adjudicationForm.decision === 'WAIVE'" label="暂不修改到期时间（必填，必须是未来时间）" required>
-          <el-date-picker
-            v-model="adjudicationForm.waiverExpiresAt"
-            type="datetime"
-            placeholder="选择未来的到期时间"
-            style="width: 100%"
-            :disabled="adjudicationSubmitting"
-          />
-        </el-form-item>
-        <el-form-item label="确认理由（必填，最多 1000 字）" required>
-          <el-input v-model="adjudicationForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="adjudicationSubmitting" />
+        <el-form-item label="处理理由（必填，最多 1000 字）" required>
+          <el-input v-model="resolveForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="resolveSubmitting" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="adjudicationSubmitting" @click="adjudicationVisible = false">取消</el-button>
-        <el-button type="primary" :loading="adjudicationSubmitting" @click="submitAdjudication">提交确认</el-button>
+        <el-button :disabled="resolveSubmitting" @click="resolveVisible = false">取消</el-button>
+        <el-button type="primary" :loading="resolveSubmitting" @click="submitResolve">确认解决</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { adjudicateDefect, submitDefectRemediation } from '@/api/caseAssistant'
 import {
-  ADJUDICATION_DECISIONS,
   ADJUDICATION_DECISION_LABELS,
   DEFECT_SEVERITY_LABELS,
   DEFECT_SEVERITY_TONES,
@@ -133,9 +123,11 @@ import {
   DEFECT_TERMINAL_STATUSES,
   formatDateTime,
   labelOf,
-  prettyJsonText,
-  toEpochMs
+  prettyJsonText
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
+
+const DEFECT_HELP_TEXT = '基础规则问题：请修改文书正文并保存新版本，系统会自动重新检查并关闭；AI 建议（非阻断）仅供参考，不影响提交；AI 阻断问题请选择“AI 误报，忽略此条”或“已修改，确认解决”。AI 检查没有完成时，不能当作检查通过。'
 
 const props = defineProps({
   defects: { type: Array, default: () => [] },
@@ -144,130 +136,155 @@ const props = defineProps({
 })
 const emit = defineEmits(['updated'])
 
-const remediationVisible = ref(false)
-const remediationTarget = ref(null)
-const remediationForm = reactive({ evidence: '', reason: '' })
+const ignoreVisible = ref(false)
+const ignoreTarget = ref(null)
+const ignoreForm = reactive({ reason: '' })
+const ignoreSubmitting = ref(false)
 
-const adjudicationVisible = ref(false)
-const adjudicationTarget = ref(null)
-const adjudicationForm = reactive({ decision: 'CONFIRM', reason: '', waiverExpiresAt: null })
-
-const remediationSubmitting = ref(false)
-const adjudicationSubmitting = ref(false)
-
-// 只有已提交修改说明的 AI 问题才能选择“标记已解决”，其余选项用于确认问题是否成立或暂不修改。
-const adjudicationDecisions = computed(() =>
-  ADJUDICATION_DECISIONS.filter(
-    (item) => item.value !== 'RESOLVE' || adjudicationTarget.value?.status === 'REMEDIATION_SUBMITTED'
-  )
-)
+const resolveVisible = ref(false)
+const resolveTarget = ref(null)
+const resolveForm = reactive({ evidence: '', reason: '' })
+const resolveError = ref('')
+const resolveSubmitting = ref(false)
 
 function isTerminal(status) {
   return DEFECT_TERMINAL_STATUSES.includes(status)
+}
+
+function isAiBlocking(defect) {
+  return defect?.source === 'AI' && Boolean(defect?.blocking) && !isTerminal(defect?.status)
+}
+
+function defectStatusText(defect) {
+  if (isTerminal(defect?.status)) {
+    return labelOf(DEFECT_STATUS_LABELS, defect.status)
+  }
+  if (defect?.source === 'DETERMINISTIC') {
+    return defect.blocking ? '需修改文书（阻断提交）' : '建议修改（不影响提交）'
+  }
+  if (defect?.source === 'AI') {
+    if (!defect.blocking) return 'AI 建议（仅供参考，不影响提交）'
+    if (defect.status === 'REMEDIATION_SUBMITTED') return '已提交说明，待确认解决（阻断提交）'
+    return '需你判断（阻断提交）'
+  }
+  return labelOf(DEFECT_STATUS_LABELS, defect?.status)
+}
+
+function defectStatusTone(defect) {
+  if (isTerminal(defect?.status)) return DEFECT_STATUS_TONES[defect.status] || 'info'
+  if (defect?.source === 'DETERMINISTIC') return defect.blocking ? 'danger' : 'warning'
+  if (defect?.source === 'AI') {
+    if (!defect.blocking) return 'info'
+    return defect.status === 'REMEDIATION_SUBMITTED' ? 'warning' : 'danger'
+  }
+  return DEFECT_STATUS_TONES[defect?.status] || 'info'
+}
+
+function deterministicHint(defect) {
+  if (defect?.blocking) {
+    return '基础规则问题：请修改上方文书正文并保存新版本，系统会重新检查并自动关闭；提交说明或确认不能跳过此步骤。'
+  }
+  return '基础规则提示（可选修改）：建议修改文书正文并保存新版本，系统会重新检查；不影响提交，也无需在此提交说明或确认。'
 }
 
 function isOldVersion(defect) {
   return Boolean(props.currentVersionId && defect.document_version_id && defect.document_version_id !== props.currentVersionId)
 }
 
-function openRemediation(defect) {
+function openIgnore(defect) {
   if (props.archived) {
-    ElMessage.warning('住院病案已归档，问题只读，不能提交修改说明')
+    ElMessage.warning('住院病案已归档，问题只读，不能忽略')
     return
   }
-  remediationTarget.value = defect
-  remediationForm.evidence = ''
-  remediationForm.reason = ''
-  remediationVisible.value = true
+  ignoreTarget.value = defect
+  ignoreForm.reason = ''
+  ignoreVisible.value = true
 }
 
-async function submitRemediation() {
+async function submitIgnore() {
   if (props.archived) {
-    ElMessage.warning('住院病案已归档，问题只读，不能提交修改说明')
+    ElMessage.warning('住院病案已归档，问题只读，不能忽略')
     return
   }
-  if (remediationSubmitting.value || !remediationTarget.value) return
-  if (!remediationForm.evidence.trim()) {
+  if (ignoreSubmitting.value || !ignoreTarget.value) return
+  const reason = ignoreForm.reason.trim()
+  if (!reason) {
+    ElMessage.warning('请填写忽略理由')
+    return
+  }
+  ignoreSubmitting.value = true
+  try {
+    await adjudicateDefect(ignoreTarget.value.defect_id, {
+      decision: 'DISMISS',
+      reason
+    })
+    ElMessage.success('已忽略该问题')
+    ignoreVisible.value = false
+    emit('updated')
+  } catch (failure) {
+    ElMessage.error(failure?.message || '忽略该问题失败')
+  } finally {
+    ignoreSubmitting.value = false
+  }
+}
+
+function openResolve(defect) {
+  if (props.archived) {
+    ElMessage.warning('住院病案已归档，问题只读，不能确认解决')
+    return
+  }
+  resolveTarget.value = defect
+  resolveForm.evidence = ''
+  resolveForm.reason = ''
+  resolveError.value = ''
+  resolveVisible.value = true
+}
+
+async function submitResolve() {
+  if (props.archived) {
+    ElMessage.warning('住院病案已归档，问题只读，不能确认解决')
+    return
+  }
+  if (resolveSubmitting.value || !resolveTarget.value) return
+  const evidence = resolveForm.evidence.trim()
+  const reason = resolveForm.reason.trim()
+  if (!evidence) {
     ElMessage.warning('请填写修改说明 / 依据')
     return
   }
-  if (!remediationForm.reason.trim()) {
-    ElMessage.warning('请填写原因')
+  if (!reason) {
+    ElMessage.warning('请填写处理理由')
     return
   }
-  remediationSubmitting.value = true
+  resolveSubmitting.value = true
+  resolveError.value = ''
+  const defectId = resolveTarget.value.defect_id
+  let remediationDone = false
   try {
-    await submitDefectRemediation(remediationTarget.value.defect_id, {
-      evidence: remediationForm.evidence.trim(),
-      reason: remediationForm.reason.trim()
-    })
-    ElMessage.success('修改说明已提交')
-    remediationVisible.value = false
+    await submitDefectRemediation(defectId, { evidence, reason })
+    remediationDone = true
+    await adjudicateDefect(defectId, { decision: 'RESOLVE', reason })
+    ElMessage.success('已确认解决')
+    resolveVisible.value = false
     emit('updated')
   } catch (failure) {
-    ElMessage.error(failure?.message || '提交修改说明失败')
+    const message = failure?.message || (remediationDone ? '确认已修改失败，请重试' : '提交修改说明失败')
+    resolveError.value = message
+    ElMessage.error(message)
+    if (remediationDone) emit('updated')
   } finally {
-    remediationSubmitting.value = false
-  }
-}
-
-function openAdjudication(defect) {
-  if (props.archived) {
-    ElMessage.warning('住院病案已归档，问题只读，不能提交医生确认')
-    return
-  }
-  adjudicationTarget.value = defect
-  adjudicationForm.decision = 'CONFIRM'
-  adjudicationForm.reason = ''
-  adjudicationForm.waiverExpiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000)
-  adjudicationVisible.value = true
-}
-
-async function submitAdjudication() {
-  if (props.archived) {
-    ElMessage.warning('住院病案已归档，问题只读，不能提交医生确认')
-    return
-  }
-  if (adjudicationSubmitting.value || !adjudicationTarget.value) return
-  if (!adjudicationForm.reason.trim()) {
-    ElMessage.warning('请填写确认理由')
-    return
-  }
-  let waiverMs
-  if (adjudicationForm.decision === 'WAIVE') {
-    waiverMs = toEpochMs(adjudicationForm.waiverExpiresAt)
-    if (!waiverMs) {
-      ElMessage.warning('请选择暂不修改到期时间')
-      return
-    }
-    if (waiverMs <= Date.now()) {
-      ElMessage.warning('暂不修改到期时间必须是未来时间')
-      return
-    }
-  }
-  adjudicationSubmitting.value = true
-  try {
-    await adjudicateDefect(adjudicationTarget.value.defect_id, {
-      decision: adjudicationForm.decision,
-      reason: adjudicationForm.reason.trim(),
-      waiver_expires_at_ms: waiverMs
-    })
-    ElMessage.success('医生确认已提交')
-    adjudicationVisible.value = false
-    emit('updated')
-  } catch (failure) {
-    ElMessage.error(failure?.message || '提交医生确认失败')
-  } finally {
-    adjudicationSubmitting.value = false
+    resolveSubmitting.value = false
   }
 }
 </script>
 
 <style scoped>
+.defect-help-row { display: flex; justify-content: flex-end; align-items: center; min-height: 20px; margin-bottom: 4px; }
 .defect-item { margin-bottom: 12px; padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fff; }
 .defect-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .defect-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .defect-message { margin-bottom: 4px; color: #242724; font-size: 14px; font-weight: 600; line-height: 1.6; }
+.defect-fix-hint { margin: 4px 0; color: #83530f; }
 .defect-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; color: #68716b; font-size: 12px; line-height: 1.6; }
 .defect-evidence { margin-top: 6px; color: #68716b; font-size: 12px; }
 .defect-evidence pre { margin: 6px 0 0; padding: 8px; max-height: 180px; overflow: auto; border: 1px solid #e1e7e2; background: #f8f9f8; white-space: pre-wrap; }

@@ -104,6 +104,7 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
 
   async function startDocumentQuality() {
     if (qualityCreating.value || !document.value) return
+    if (document.value.status === 'ARCHIVED') return
     const target = document.value
     const documentId = target.document_id
     const seq = ++qualityCreateSeq
