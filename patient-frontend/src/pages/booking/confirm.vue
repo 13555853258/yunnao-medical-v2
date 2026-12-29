@@ -296,9 +296,11 @@ async function submit() {
       })).id
     }
     booked.value = true
-    uni.showToast({ title: '预约成功', icon: 'success' })
-    uni.redirectTo({ url: appointmentDetailUrl(id) })
+    uni.showToast({ title: '预约并缴费成功', icon: 'success', duration: 1600 })
+    setTimeout(() => uni.redirectTo({ url: appointmentDetailUrl(id) }), 1200)
   } catch (error) {
+    const code = (error as { code?: number } | null)?.code
+    if (slot.slotId && (code === 50001 || code === 40901)) requestIds.delete(slot.slotId)
     showError(error)
   } finally {
     submitting.value = false

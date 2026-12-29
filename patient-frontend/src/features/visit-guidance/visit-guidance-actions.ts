@@ -135,7 +135,7 @@ function examAction(exam: VisitExam, billingOrder: VisitBillingOrder | undefined
   const journeyUrl = examJourneyUrl()
   if (isExamOrderCalled(current)) {
     const destination = room.id ? `请前往${room.name || '检查室'}` : '请核对检查地点'
-    return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `${destination}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: journeyUrl, linkLabel: room.id ? '前往检查室' : '查看检查安排', tone: 'called', priority: 0 }
+    return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `${destination}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: journeyUrl, linkLabel: '查看检查安排', tone: 'called', priority: 0 }
   }
   switch (current.status) {
     case 'UNPAID': {
@@ -207,7 +207,26 @@ export function buildGuidanceActions(input: GuidanceActionsInput): GuidanceActio
   const examOrderNos = new Set(exams
     .map(exam => exam.order_no)
     .filter((orderNo): orderNo is string => Boolean(orderNo)))
+  const plannedExamIds = new Set(journey?.plan?.exam_sequence.map(task => task.task_id) || [])
+  const plannedPaidExams = exams.filter(exam =>
+    plannedExamIds.has(exam.exam_id) && ['PAID', 'ACCEPTED'].includes(exam.status),
+  )
+  const hasOptimizedRoute = journey?.status === 'ACTIVE' && plannedPaidExams.length > 0
+    && Boolean(journey.plan?.exam_sequence.length)
+  if (hasOptimizedRoute) {
+    items.push({
+      key: 'exam-optimized-route',
+      title: `${plannedPaidExams.length} 项检查已生成最优路线`,
+      detail: '检查调度已综合检查室位置和候检情况规划路线，可从一个导航入口开始。',
+      url: examJourneyUrl(),
+      linkLabel: '开始导航',
+      tone: 'exam',
+      priority: 18,
+    })
+  }
   for (const exam of exams) {
+    if (hasOptimizedRoute && plannedPaidExams.some(item => item.exam_id === exam.exam_id)
+      && ['PAID', 'ACCEPTED'].includes(exam.status) && !isExamOrderCalled(exam)) continue
     const matchedOrder = examOrderByExamId.get(exam.exam_id)
       || (exam.order_no ? examOrderByOrderNo.get(exam.order_no) : undefined)
     const action = examAction(exam, matchedOrder, journey)

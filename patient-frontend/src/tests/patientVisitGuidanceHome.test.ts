@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import PatientVisitGuidance from '@/components/PatientVisitGuidance.vue'
+import { getGatewayBooking, updateGatewayBooking } from '@/api/gateway-triage'
 import {
   getAppointmentQueue,
   getExamOrder,
@@ -11,9 +12,13 @@ import {
   listPendingVisitFollowUps,
   listSessionBillingOrders,
   listVisitFollowUpPlans,
-  shouldNotifyExamOrderCall,
-  shouldNotifyQueueCall,
 } from '@/api/patient-visit-guidance'
+
+vi.mock('@/api/gateway-triage', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/gateway-triage')>(),
+  getGatewayBooking: vi.fn(),
+  updateGatewayBooking: vi.fn(),
+}))
 
 vi.mock('@/utils/patient-api-config', () => ({
   USE_UNIFIED_GATEWAY: true,
@@ -33,8 +38,6 @@ vi.mock('@/api/patient-visit-guidance', async () => {
     listPendingVisitFollowUps: vi.fn(),
     listVisitFollowUpPlans: vi.fn(),
     getVisitJourney: vi.fn(),
-    shouldNotifyExamOrderCall: vi.fn(),
-    shouldNotifyQueueCall: vi.fn(),
   }
 })
 
@@ -86,8 +89,6 @@ beforeEach(() => {
   vi.mocked(listPendingVisitFollowUps).mockReset()
   vi.mocked(listVisitFollowUpPlans).mockReset()
   vi.mocked(getVisitJourney).mockReset()
-  vi.mocked(shouldNotifyExamOrderCall).mockReset().mockReturnValue(false)
-  vi.mocked(shouldNotifyQueueCall).mockReset().mockReturnValue(false)
 
   vi.mocked(listOwnAppointments).mockImplementation(async () => [
     storage.get('patient-token') === 'token-one' ? firstAppointment : secondAppointment,
@@ -111,23 +112,44 @@ afterEach(() => {
 })
 
 describe('首页本次就诊引导', () => {
-  it('shows a check-in shortcut for today’s unchecked appointment', async () => {
+  it('only checks in after confirmation and opens navigation for the same appointment', async () => {
+    vi.setSystemTime(new Date('2026-12-24T01:00:00Z'))
     vi.mocked(listOwnAppointments).mockResolvedValue([{ ...firstAppointment, checked_in_at_ms: null }])
+    const booking = {
+      id: 'APPT_1', patientName: '', departmentName: '呼吸内科', doctorName: '林医生',
+      registrationDate: '2026-12-24', timeSlot: '上午' as const, status: '待就诊' as const, checkedInAtMs: null,
+    }
+    vi.mocked(getGatewayBooking).mockResolvedValue(booking)
+    vi.mocked(updateGatewayBooking).mockResolvedValue({ ...booking, checkedInAtMs: 1234 })
+    const modal = vi.fn()
+    const navigate = vi.fn()
+    Object.assign(uni, { showModal: modal, navigateTo: navigate })
     const wrapper = mount(PatientVisitGuidance)
     await flushPromises()
 
     expect(wrapper.get('.guide-status').text()).toBe('待报到')
     expect(wrapper.get('.guide-title').text()).toBe('今日就诊')
     expect(wrapper.get('.guide-time').text()).toBe('2026-12-24 上午')
-    const link = wrapper.get('navigator.guide-detail-link')
-    expect(link.text()).toBe('前往报到')
-    expect(link.attributes('url')).toBe('/pages/registrations/detail?id=APPT_1')
+    const button = wrapper.get('button.guide-detail-link')
+    expect(button.text()).toBe('前往报到')
+    await button.trigger('tap')
+    expect(modal).toHaveBeenCalledWith(expect.objectContaining({ title: '是否导航到诊室？' }))
+    modal.mock.calls[0][0].success({ confirm: false })
+    await flushPromises()
+    expect(updateGatewayBooking).not.toHaveBeenCalled()
     expect(getAppointmentQueue).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    await button.trigger('tap')
+    modal.mock.calls[1][0].success({ confirm: true })
+    await flushPromises()
+    expect(updateGatewayBooking).toHaveBeenCalledExactlyOnceWith('APPT_1', 'check-in', expect.any(String))
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      url: '/pages/exam-journey/index?mode=normal&target=DOC_001&appointmentId=APPT_1',
+    }))
     wrapper.unmount()
   })
 
-  it('优先展示叫号、当前号、前方人数和预计等待，并复用诊室 target 导航', async () => {
-    vi.mocked(shouldNotifyQueueCall).mockReturnValueOnce(true).mockReturnValue(false)
+  it('优先展示叫号和候诊信息，已叫号时收起前往科室按钮', async () => {
     const wrapper = mount(PatientVisitGuidance)
     await flushPromises()
     await flushPromises()
@@ -139,9 +161,12 @@ describe('首页本次就诊引导', () => {
     expect(wrapper.text()).toContain('2 人')
     expect(wrapper.text()).toContain('约 5 分钟')
     expect(wrapper.text()).toContain('呼吸内科诊室')
-    expect(wrapper.text()).toContain('血常规已缴费，查看检查安排')
-    expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/exam-journey/index?mode=normal&target=DOC_001')).toBe(true)
-    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('1 项检查已生成最优路线')
+    expect(wrapper.text()).toContain('开始导航')
+    expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/exam-journey/index?mode=exam')).toBe(true)
+    expect(wrapper.find('.queue-action').exists()).toBe(false)
+    expect(wrapper.get('.guide-title').text()).toBe('已叫号')
+    expect(wrapper.get('.queue-dialog').text()).toContain('可以就诊')
     wrapper.unmount()
   })
 
@@ -190,26 +215,40 @@ describe('首页本次就诊引导', () => {
     wrapper.unmount()
   })
 
-  it('检验叫号复用列表 called_at_ms，不逐项读取详情并只提醒一次', async () => {
-    vi.mocked(getAppointmentQueue).mockResolvedValue({ ...calledQueue, queue_status: 'WAITING', called_at_ms: null })
-    vi.mocked(listEncounterExams).mockResolvedValue([{
-      ...exam, status: 'ACCEPTED', called_at_ms: 1700000001000, performed_at_ms: null,
-    }])
-    vi.mocked(shouldNotifyExamOrderCall).mockReturnValueOnce(true).mockReturnValue(false)
+  it('门诊提醒关闭后显示检查叫号弹窗，并在继续轮询时记住关闭状态', async () => {
+    vi.mocked(getAppointmentQueue).mockResolvedValue({ ...calledQueue, called_at_ms: 1700000000100 })
+    const paidCall = { ...exam, called_at_ms: 1700000001000 }
+    const acceptedCall = { ...exam, exam_id: 'EXAM_2', name: '胸部CT', status: 'ACCEPTED' as const, called_at_ms: 1700000000500 }
+    vi.mocked(listEncounterExams).mockResolvedValue([acceptedCall, paidCall])
+    vi.mocked(getVisitJourney).mockResolvedValue({
+      ...journey,
+      plan: null,
+      current_task: { task_id: exam.exam_id, is_formal: true },
+      queue: { location_id: 'blood', location_name: '采血室', my_position: 2 },
+    })
 
     const wrapper = mount(PatientVisitGuidance)
-    await flushPromises()
     await flushPromises()
 
     expect(listEncounterExams).toHaveBeenCalledWith('ENC_1')
     expect(getExamOrder).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('血常规已叫号')
-    expect(vi.mocked(uni.showToast)).toHaveBeenCalledWith(expect.objectContaining({ title: '检验科已叫号，请前往检查室' }))
-    expect(wrapper.text()).not.toContain('我的号码')
+    const action = wrapper.findAll('navigator.guide-action').find(card => card.text().includes('血常规已叫号'))
+    expect(action?.get('.guide-action-link').text()).toBe('查看检查安排')
+    expect(wrapper.get('.queue-dialog').text()).toContain('可以就诊')
+    expect(wrapper.find('.exam-call-dialog').exists()).toBe(false)
 
+    await wrapper.get('.queue-dialog-close').trigger('tap')
+    const dialog = wrapper.get('.exam-call-dialog')
+    expect(dialog.text()).toContain('可以检查了')
+    expect(dialog.text()).toContain('血常规')
+    expect(dialog.text()).toContain('采血室')
+    expect(dialog.text()).not.toContain('胸部CT')
+
+    await wrapper.get('.exam-call-close').trigger('tap')
     await vi.advanceTimersByTimeAsync(10000)
     await flushPromises()
-    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.exam-call-dialog').exists()).toBe(false)
+    expect(vi.mocked(uni.showToast)).not.toHaveBeenCalled()
     expect(listEncounterExams).toHaveBeenCalledTimes(2)
     expect(getExamOrder).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -265,16 +304,16 @@ describe('首页本次就诊引导', () => {
   })
 
   it('重复轮询同一叫号不重复提醒，页面卸载后停止请求', async () => {
-    vi.mocked(shouldNotifyQueueCall).mockReturnValueOnce(true).mockReturnValue(false)
     const wrapper = mount(PatientVisitGuidance)
     await flushPromises()
     await flushPromises()
-    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('可以就诊')
+    await wrapper.get('.queue-dialog-close').trigger('tap')
 
     await vi.advanceTimersByTimeAsync(10000)
     await flushPromises()
     expect(vi.mocked(getAppointmentQueue)).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(uni.showToast)).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('可以就诊')
 
     const callsBeforeUnmount = vi.mocked(getAppointmentQueue).mock.calls.length
     wrapper.unmount()

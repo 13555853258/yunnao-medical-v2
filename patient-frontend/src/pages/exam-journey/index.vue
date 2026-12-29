@@ -18,16 +18,16 @@
     <LocationPicker v-if="navigationMode === 'exam' && originPickerOpen && journey?.status !== 'EMPTY'" :locations="locations" title="选择您附近的地标" hint="检查目的地沿用已有检查安排。" :selected-id="selectedLocationId" @select="applyExamOrigin" @close="originPickerOpen = false" />
     <view v-if="!loggedIn" class="panel"><text>登录后查看您的检查安排与导航地点</text><button @tap="login">前往小程序登录</button></view>
     <view v-if="normalTargetId" id="normal-target-panel" v-show="navigationMode === 'normal'" class="panel normal-target-panel">
-      <view class="section-title"><text class="heading">回诊导航</text><text class="hint">前往诊室</text></view>
+      <view class="section-title"><text class="heading">{{ outpatientAppointmentId ? '就诊导航' : '回诊导航' }}</text><text class="hint">前往诊室</text></view>
       <text v-if="normalTargetError" class="error" role="alert">{{ normalTargetError }}</text>
       <template v-if="normalTarget">
         <view class="destination-row"><text class="destination">{{ normalTarget.name }}</text><text class="destination-floor">{{ normalTarget.floor }}楼</text></view>
-        <text class="hint">请选择您当前所在位置，再规划前往回诊诊室的路线。</text>
-        <button class="location" :disabled="normalBusy" @tap="normalPickerOpen = !normalPickerOpen"><text v-if="normalStart" class="location-text">当前位置：{{ normalStart.name }}<text class="location-floor">{{ normalStart.floor }}楼</text></text><text v-else class="location-text">选择您当前所在的位置</text><image class="location-arrow" src="/static/icons/nav/chevron-down.svg" mode="aspectFit" /></button>
+        <text class="hint">{{ outpatientAppointmentId ? '路线模拟默认从门诊大厅出发。' : '请选择您当前所在位置，再规划前往回诊诊室的路线。' }}</text>
+        <button class="location" :disabled="normalBusy" @tap="normalPickerOpen = !normalPickerOpen"><text v-if="normalStart" class="location-text">{{ outpatientAppointmentId ? '路线起点：' : '当前位置：' }}{{ normalStart.name }}<text class="location-floor">{{ normalStart.floor }}楼</text></text><text v-else class="location-text">选择您当前所在的位置</text><image class="location-arrow" src="/static/icons/nav/chevron-down.svg" mode="aspectFit" /></button>
         <LocationPicker v-if="normalPickerOpen" :locations="normalLocations" title="选择您当前的位置" hint="请对照身边的科室或地标确认位置。" :selected-id="normalStartId" @select="selectNormalStart" @close="normalPickerOpen = false" />
-        <button :disabled="normalBusy || !normalStart" @tap="planNormalRouteAndReveal">{{ normalRoute ? '重新规划回诊路线' : '规划回诊路线' }}</button>
+        <button :disabled="normalBusy || !normalStart" @tap="planNormalRouteAndReveal">{{ outpatientAppointmentId ? '规划就诊路线' : normalRoute ? '重新规划回诊路线' : '规划回诊路线' }}</button>
       </template>
-      <text v-else-if="normalTargetLoading" class="hint">正在加载回诊目的地…</text>
+      <text v-else-if="normalTargetLoading" class="hint">正在加载诊室位置…</text>
     </view>
     <view v-show="navigationMode === 'exam'">
     <view v-if="examDetailError && !examWaiting" class="error" role="alert">{{ examDetailError }}</view>
@@ -49,7 +49,7 @@
         <template v-else-if="journey.current_task">
           <text class="destination">{{ destinationTitle }}</text>
           <text v-if="destinationHint" class="hint">{{ destinationHint }}</text>
-          <view v-if="examCalled" class="called-card" role="status"><text class="called-title">检验科已叫号</text><text>请前往 {{ currentDestinationName }}，留意现场工作人员指引。</text></view>
+          <view v-if="examCalled" class="called-card" role="status"><text class="called-title">检验科已叫号</text><text>可以检查了，请按{{ currentDestinationName }}的现场指引进行检查。</text></view>
           <text v-if="examInProgress" class="hint">科室已受理，请按现场工作人员指引完成检查。</text>
           <template v-else-if="!journey.current_task.arrived_at_ms">
             <text role="status">{{ simulationEnded ? '路线演示已结束，如已实际到达检查区域，请扫码报到。' : '请前往当前检查区域，扫描现场地点码报到；无需先播放路线。' }}</text>
@@ -66,7 +66,7 @@
             <text v-else class="hint">请在微信小程序中扫描现场地点码报到。</text>
             <!-- #endif -->
           </template>
-          <view v-else><text v-if="demoMode" role="status">演示报到成功，当前地点状态仅保存在本页。{{ nextNavigationTask ? `下一站导航：${nextNavigationTask.exam_name || nextNavigationTask.room_name || '检查地点'}` : '演示路线已完成。' }}</text><text v-else>{{ nextNavigationTask ? `报到成功，已加入${currentDestinationName}候检队列。下一站导航：${nextNavigationTask.exam_name || nextNavigationTask.room_name || '检查地点'}` : '报到成功，已加入候检队列，请等待科室叫号与检查结果。' }}</text><button v-if="demoMode && nextNavigationTask" :disabled="busy" @tap="advanceDemo">模拟到达下一站</button></view>
+          <view v-else-if="!examCalled"><text v-if="demoMode" role="status">演示报到成功，当前地点状态仅保存在本页。{{ nextNavigationTask ? `下一站导航：${nextNavigationTask.exam_name || nextNavigationTask.room_name || '检查地点'}` : '演示路线已完成。' }}</text><text v-else>{{ nextNavigationTask ? `报到成功，已加入${currentDestinationName}候检队列。下一站导航：${nextNavigationTask.exam_name || nextNavigationTask.room_name || '检查地点'}` : '报到成功，已加入候检队列，请等待科室叫号与检查结果。' }}</text><button v-if="demoMode && nextNavigationTask" :disabled="busy" @tap="advanceDemo">模拟到达下一站</button></view>
         </template>
         <template v-else><text>暂未读取到当前检查任务，请刷新进度；如已完成全部检查，可按医嘱回诊。</text><button v-if="showReturnToClinic" :disabled="busy" @tap="returnToClinic">回诊导航</button></template>
       </view>
@@ -79,9 +79,18 @@
     </template>
     </view>
     <view id="journey-navigation-map" class="map-panel">
-      <IndoorNavigation ref="navigationView" @selection-change="ordinarySelection = $event" :embedded="mapEmbedded" :exam-route="mapRoute" :exam-position="patientPosition" :exam-progress="progress" :simulation-started="simulationStarted" :simulation-disabled="busy || scanPromptOpen" :overlay-open="scanPromptOpen" :exam-start="mapStartId" :exam-target="mapTargetId" :exam-locations="mapLocations" :exam-start-name="mapStartName" :exam-target-name="mapTargetName" @restart-simulation="restartSimulation" />
+      <IndoorNavigation ref="navigationView" @selection-change="ordinarySelection = $event" :embedded="mapEmbedded" :exam-route="mapRoute" :exam-position="patientPosition" :exam-progress="progress" :simulation-started="simulationStarted" :simulation-disabled="busy || overlayOpen" :overlay-open="overlayOpen" :exam-start="mapStartId" :exam-target="mapTargetId" :exam-locations="mapLocations" :exam-start-name="mapStartName" :exam-target-name="mapTargetName" @restart-simulation="restartSimulation" />
     </view>
     <view v-if="navigationMode === 'exam' && journey?.can_restart && journey.plan?.exam_sequence.length && !hasFormalTasks && !showReturnToClinic" class="restart-row"><button class="restart-link" :disabled="busy" @tap="confirmRestart">重新开始</button></view>
+    <OutpatientQueueDialog
+      v-if="pageVisible && outpatientAppointmentId"
+      :appointment-id="outpatientAppointmentId"
+      :queue="outpatientQueue"
+      :arrived="outpatientSimulationFinished"
+      :error="outpatientQueueError"
+      @visibility-change="outpatientDialogOpen = $event"
+    />
+    <ExamCallDialog :calls="examCalls" :blocked="scanPromptOpen || outpatientDialogOpen" @visibility-change="examDialogOpen = $event" />
   </view>
 </template>
 <script setup lang="ts">
@@ -89,6 +98,9 @@ import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { onLoad, onHide, onShow } from '@dcloudio/uni-app'
 import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
+import ExamCallDialog from '@/components/ExamCallDialog.vue'
+import OutpatientQueueDialog from '@/components/OutpatientQueueDialog.vue'
+import { useOutpatientQueue } from '@/features/visit-guidance/useOutpatientQueue'
 import { examCheckInWindow } from '@/utils/check-in-hours'
 import LocationPicker from '@/features/indoor-navigation/LocationPicker.vue'
 import IndoorNavigation from '@/features/indoor-navigation/IndoorNavigationView.vue'
@@ -106,7 +118,6 @@ import {
   isExamPerformed,
   isFormalTask,
   replanJourney,
-  shouldNotifyExamCall,
   startJourney,
 } from '@/features/exam-journey/api'
 import type { ExamOrderDetail, Journey } from '@/features/exam-journey/api'
@@ -116,6 +127,10 @@ import { useExamArrivalFlow, type NextNavigationTask } from './useExamArrivalFlo
 import { examTaskDisplayName } from '@/features/exam-journey/task-display'
 const formalTask = isFormalTask
 const navigationMode = ref<'exam'|'normal'>('exam')
+const outpatientAppointmentId = ref('')
+const outpatientSimulationFinished = ref(false)
+const outpatientDialogOpen = ref(false)
+let outpatientAutostart = false
 const normalNavigation = useNormalNavigation()
 const {
   normalTargetId, normalLocations, normalTargetLoading,
@@ -125,6 +140,8 @@ const {
 onLoad(options=>{
   navigationMode.value=options?.mode === 'normal' ? 'normal' : 'exam'
   normalTargetId.value = String(options?.target || '')
+  outpatientAppointmentId.value = navigationMode.value === 'normal' ? String(options?.appointmentId || '') : ''
+  outpatientAutostart = Boolean(outpatientAppointmentId.value && normalTargetId.value)
   uni.setNavigationBarTitle?.({title:'院内导航'})
 })
 onHide(()=>{demoMode.value=false;nextNavigationTask.value=undefined;scanPromptOpen.value=false;if(!desktopPickerOpen.value)pageEpoch++;voiceNavigationSequence.value++;voiceNavigationNotice.value='';pageVisible.value=false;simulator.pause();navigationView.value?.pause?.();stopPolling()})
@@ -136,12 +153,13 @@ const sawFormalTask = ref(false)
 const examDetail = ref<ExamOrderDetail>()
 const examDetailError = ref('')
 const scanPromptOpen = ref(false)
+const examDialogOpen = ref(false)
 let supportsArrivalScan = false
 // #ifdef MP-WEIXIN
 supportsArrivalScan = true
 // #endif
 const clock = ref(Date.now())
-const checkWindow = computed(() => examCheckInWindow(clock.value))
+const checkWindow = computed(() => examCheckInWindow(clock.value, journey.value?.current_task?.task_id))
 const examAppointmentId = ref('')
 const returnLocationId = ref('')
 const returnLocationName = ref('')
@@ -164,6 +182,8 @@ const patientPosition = ref<Position>()
 const unsubscribe = locationProvider.subscribe(position => { patientPosition.value = position })
 const simulationStarted = ref(false)
 const pageVisible = ref(true)
+const { queue: outpatientQueue, error: outpatientQueueError } = useOutpatientQueue(outpatientAppointmentId, pageVisible)
+watch(outpatientAppointmentId, id => { if (!id) outpatientDialogOpen.value = false })
 const completedCount = computed(() => journey.value?.tasks.filter(t => t.status === 'COMPLETED').length || 0)
 const hasPending = computed(() => journey.value?.tasks.some(t => !['COMPLETED','CANCELLED'].includes(t.status || '')))
 const hasFormalTasks = computed(() => sawFormalTask.value || Boolean(journey.value?.tasks.some(formalTask) || formalTask(journey.value?.current_task)))
@@ -172,7 +192,7 @@ const showReturnToClinic = computed(() => hasFormalTasks.value || Boolean(journe
 const currentIsFormal = computed(() => formalTask(journey.value?.current_task))
 const isExamInProgress = (exam?: ExamOrderDetail | null) => exam?.status === 'ACCEPTED' && !isExamPerformed(exam)
 const examInProgress = computed(() => isExamInProgress(examDetail.value))
-const examCalled = computed(() => isExamCalled(examDetail.value) && !examInProgress.value)
+const examCalled = computed(() => examDetail.value?.status === 'PAID' && isExamCalled(examDetail.value))
 const stageTitle = computed(() => {
   if (demoMode.value) return '演示导航中'
   if (journey.value?.status === 'EMPTY') return '检查安排'
@@ -187,6 +207,13 @@ const currentDestinationName = computed(() => journey.value?.current_task?.room_
   || journey.value?.queue?.location_name
   || roomName(currentTargetId.value)
   || '检查室')
+const examCalls = computed(() => {
+  const task = journey.value?.current_task
+  const calledAt = examDetail.value?.called_at_ms
+  if (!pageVisible.value || navigationMode.value !== 'exam' || !examCalled.value || !task || calledAt == null) return []
+  return [{ examId: task.task_id, calledAt, name: examTaskDisplayName(task) || '检查项目', location: currentDestinationName.value }]
+})
+const overlayOpen = computed(() => scanPromptOpen.value || outpatientDialogOpen.value || examDialogOpen.value)
 const { navigationView, ordinarySelection, voiceStartId, voiceTargetId, voiceNavigationNotice,
   voiceNavigationSequence, applyVoiceDestination, applyVoiceOrigin, applyExamOrigin, applyVoiceRoute,
   openManualDestination, revealExamMap } = useVoiceNavigation({
@@ -203,8 +230,8 @@ const progress = computed(() => {
   const activeRoute = navigationMode.value === 'exam' ? route.value : normalRoute.value
   return activeRoute ? locationProgress(activeRoute, patientPosition.value) : 0
 })
-watch(progress, value => {
-  if (value >= 1 && simulationStarted.value && !simulationEnded.value) confirmScanAfterSimulation()
+watch([progress, examDialogOpen, simulationStarted], ([value, examOpen, started]) => {
+  if (value >= 1 && !examOpen && started && !simulationEnded.value) confirmScanAfterSimulation()
 })
 const examWaiting = computed(() => {
   const current = journey.value
@@ -282,12 +309,31 @@ async function planNormalRouteAndReveal() {
   simulationEnded.value = false
   await planNormalRoute()
   if (normalRoute.value) {
+    if (outpatientAppointmentId.value && pageVisible.value && navigationMode.value === 'normal') {
+      outpatientAutostart = false
+      restartSimulation()
+    }
     await nextTick()
-    uni.pageScrollTo({ selector: '#journey-navigation-map', duration: 300 })
+    if (pageVisible.value && navigationMode.value === 'normal') {
+      uni.pageScrollTo({ selector: '#journey-navigation-map', duration: 300 })
+    }
   }
+}
+async function openOutpatientNavigation() {
+  const token = sessionToken
+  const epoch = pageEpoch
+  const isCurrent = () => pageVisible.value && navigationMode.value === 'normal'
+    && token === uni.getStorageSync(PATIENT_TOKEN_KEY) && epoch === pageEpoch
+  await loadNormalTarget()
+  if (!outpatientAutostart || !isCurrent() || !normalTarget.value || normalBusy.value) return
+  const lobby = normalLocations.value.find(location => location.id === 'lobby')
+  if (!lobby) return
+  selectNormalStart(lobby.id)
+  await planNormalRouteAndReveal()
 }
 function refreshCurrent(){
   if(navigationMode.value === 'exam')return refresh()
+  if(outpatientAutostart)return openOutpatientNavigation()
   if(normalTargetId.value)return loadNormalTarget().then(() => { if (normalTarget.value && normalStart.value && normalRoute.value) return planNormalRoute() })
   return navigationView.value?.refresh?.()
 }
@@ -308,7 +354,7 @@ async function returnToClinic() {
   await nextTick()
   uni.pageScrollTo({ selector: '#normal-target-panel', duration: 300 })
 }
-async function loadExamDetail(task: NonNullable<Journey['current_task']>, notify = true) {
+async function loadExamDetail(task: NonNullable<Journey['current_task']>) {
   const examId = task.task_id
   const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
   try {
@@ -318,9 +364,6 @@ async function loadExamDetail(task: NonNullable<Journey['current_task']>, notify
     examDetail.value = detail
     examDetailError.value = ''
     if (detail.appointment_id) examAppointmentId.value = detail.appointment_id
-    if (notify && !isExamInProgress(detail) && shouldNotifyExamCall(examId, detail)) {
-      uni.showToast?.({ title: `检验科已叫号，请前往${currentDestinationName.value}`, icon: 'none', duration: 5000 })
-    }
   } catch {
     if (pageVisible.value && uni.getStorageSync(PATIENT_TOKEN_KEY) === token) examDetailError.value = '检查科室状态刷新失败，请关注现场叫号。'
   }
@@ -434,13 +477,17 @@ function restartSimulation() {
     if (!normalRoute.value || normalBusy.value) return
     simulationEnded.value = false
     simulationStarted.value = true
-    simulator.follow(normalRoute.value)
+    const finishOutpatientRoute = outpatientAppointmentId.value ? () => {
+      simulationEnded.value = true
+      outpatientSimulationFinished.value = true
+    } : undefined
+    simulator.follow(normalRoute.value, finishOutpatientRoute)
     return
   }
-  if (!selectedLocation.value && journey.value?.current_task?.arrived_at_ms == null) { originPickerOpen.value = true; error.value = '请先选择或确认路线起点。'; return }
+  if (busy.value || overlayOpen.value || journey.value?.status !== 'ACTIVE' || !route.value?.points.length || !mapStart.value) return
   const current = journey.value?.current_task, nextTask = nextNavigationTask.value
   const targetId = current && current.arrived_at_ms != null && nextTask?.current_task_id === current.task_id ? nextTask.room_id : current?.room_id
-  if (!route.value || busy.value || navigationMode.value !== 'exam' || mapTarget.value !== targetId) return
+  if (mapTarget.value !== targetId) return
   simulationEnded.value = false
   simulationStarted.value = true
   simulator.follow(route.value)
@@ -487,10 +534,11 @@ onShow(() => {
   pageVisible.value = true
   clock.value = Date.now()
   const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
-  if (token !== sessionToken) { pageEpoch++; ordinarySelection.value={startId:'',targetId:''}; voiceNavigationSequence.value++; voiceNavigationNotice.value=''; simulator.prepare(); simulationStarted.value=false; journey.value = undefined; route.value = undefined; routeKey='';   simulationEnded.value=false; sawFormalTask.value=false; examDetail.value=undefined;  examAppointmentId.value=''; returnLocationId.value=''; returnLocationName.value=''; returnTargetError.value=''; examDetailError.value=''; scanPromptOpen.value=false; normalNavigation.clearNormalTarget(); sessionToken = token; selectedLocationId.value = undefined; originPickerOpen.value = false }
+  if (token !== sessionToken) { pageEpoch++; ordinarySelection.value={startId:'',targetId:''}; voiceNavigationSequence.value++; voiceNavigationNotice.value=''; simulator.prepare(); simulationStarted.value=false; journey.value = undefined; route.value = undefined; routeKey='';   simulationEnded.value=false; sawFormalTask.value=false; examDetail.value=undefined;  examAppointmentId.value=''; returnLocationId.value=''; returnLocationName.value=''; returnTargetError.value=''; examDetailError.value=''; scanPromptOpen.value=false; normalNavigation.clearNormalTarget(); outpatientAppointmentId.value = ''; outpatientSimulationFinished.value = false; outpatientAutostart = false; sessionToken = token; selectedLocationId.value = undefined; originPickerOpen.value = false }
   loggedIn.value = Boolean(uni.getStorageSync(PATIENT_TOKEN_KEY))
   if (navigationMode.value === 'normal') {
-    if (normalTargetId.value) void loadNormalTarget()
+    if (loggedIn.value && outpatientAutostart) void openOutpatientNavigation()
+    else if (normalTargetId.value) void loadNormalTarget()
     if (simulationStarted.value) simulator.resume()
   }
   if (loggedIn.value && navigationMode.value === 'exam') { if(simulationStarted.value) simulator.resume(); refresh(); ensurePolling() }

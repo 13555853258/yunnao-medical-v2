@@ -16,7 +16,7 @@ import {
   type Filter,
 } from '../api/unified'
 
-const credential = ref('')
+const credential = ref(import.meta.env.DEV ? 'lab-local-token' : '')
 let token = ''
 const signedIn = ref(false)
 const rows = ref<Exam[]>([])

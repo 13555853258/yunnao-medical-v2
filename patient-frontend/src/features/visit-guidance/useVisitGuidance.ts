@@ -8,8 +8,6 @@ import {
   listPendingVisitFollowUps,
   listSessionBillingOrders,
   listVisitFollowUpPlans,
-  shouldNotifyExamOrderCall,
-  shouldNotifyQueueCall,
 } from '@/api/patient-visit-guidance'
 import type {
   AppointmentQueue,
@@ -27,6 +25,7 @@ import {
   beijingDate,
   buildGuidanceActions,
   chooseVisit,
+  examRoom,
 } from '@/features/visit-guidance/visit-guidance-actions'
 import {
   periodLabelOf,
@@ -130,11 +129,6 @@ export function useVisitGuidance() {
     return false
   }
 
-  function notifyCalled(nextQueue?: AppointmentQueue) {
-    if (!nextQueue || !shouldNotifyQueueCall(nextQueue)) return
-    uni.showToast({ title: '医生正在叫号，请前往诊室', icon: 'none', duration: 5000 })
-  }
-
   function hasActiveJourneyExam() {
     return exams.value.some(exam => POLLABLE_EXAM_STATUSES.includes(exam.status))
   }
@@ -146,7 +140,10 @@ export function useVisitGuidance() {
   }
 
   function hasPollableExam() {
-    return hasActiveJourneyExam() || hasUnboundUnpaidExam()
+    const checkedInVisit = appointment.value?.checked_in_at_ms != null
+      && (appointment.value.status === 'BOOKED' || appointment.value.status === 'IN_PROGRESS')
+      && Boolean(appointment.value.encounter_id)
+    return checkedInVisit || hasActiveJourneyExam() || hasUnboundUnpaidExam()
   }
 
   function needsQueuePoll(item: VisitAppointment) {
@@ -220,7 +217,6 @@ export function useVisitGuidance() {
       queueError.value = chosenQueueResult?.status === 'rejected'
         ? '叫号信息暂时无法更新，请稍后重试。'
         : ''
-      notifyCalled(queue.value)
       visitCompleted = previousQueueStatus !== 'COMPLETED'
         && queue.value?.queue_status === 'COMPLETED'
         && chosen.status !== 'COMPLETED'
@@ -250,13 +246,6 @@ export function useVisitGuidance() {
     return Boolean(detail?.performed_at_ms != null || ['PERFORMED', 'PUBLISHED', 'REVIEWED'].includes(detail?.status || ''))
   }
 
-  function notifyExamCalls(items: VisitExam[]) {
-    for (const exam of items) {
-      if (!shouldNotifyExamOrderCall(exam.exam_id, exam)) continue
-      uni.showToast?.({ title: '检验科已叫号，请前往检查室', icon: 'none', duration: 5000 })
-    }
-  }
-
   async function refreshJourney(requestToken: string, requestRevision: number) {
     try {
       const nextJourney = await getVisitJourney()
@@ -281,7 +270,6 @@ export function useVisitGuidance() {
     const previous = new Map(exams.value.map(exam => [exam.exam_id, exam]))
     const advanced = items.some(exam => !examOrderPerformed(previous.get(exam.exam_id)) && examOrderPerformed(exam))
     exams.value = items
-    notifyExamCalls(items)
     return advanced
   }
 
@@ -345,7 +333,6 @@ export function useVisitGuidance() {
     }
     if (!isCurrent(requestToken, requestRevision)) return
     exams.value = nextExams
-    notifyExamCalls(nextExams)
 
     let nextOrders: VisitBillingOrder[] = []
     try {
@@ -425,7 +412,6 @@ export function useVisitGuidance() {
       queueError.value = chosenQueueResult?.status === 'rejected'
         ? '叫号信息暂时无法更新，请稍后刷新。'
         : ''
-      notifyCalled(queue.value)
       loading.value = false
 
       await loadRelated(chosen, requestToken, requestRevision)
@@ -460,6 +446,15 @@ export function useVisitGuidance() {
     record: record.value,
   }))
   const visibleActions = computed(() => actions.value.slice(0, 5))
+  const examCalls = computed(() => exams.value.flatMap(exam => {
+    if (exam.status !== 'PAID' || exam.called_at_ms == null || exam.performed_at_ms != null) return []
+    return [{
+      examId: exam.exam_id,
+      calledAt: exam.called_at_ms,
+      name: exam.name || '检查项目',
+      location: examRoom(exam.exam_id, journey.value).name,
+    }]
+  }))
   const periodLabel = computed(() => periodLabelOf(appointment.value))
   const visitTitle = computed(() => visitTitleOf(appointment.value, queue.value, today.value))
   const statusLabel = computed(() => statusLabelOf(appointment.value, queue.value, today.value))
@@ -477,8 +472,10 @@ export function useVisitGuidance() {
   return {
     appointment,
     queue,
+    exams,
     actions,
     visibleActions,
+    examCalls,
     periodLabel,
     visitTitle,
     statusLabel,

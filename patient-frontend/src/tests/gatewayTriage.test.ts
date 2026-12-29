@@ -92,6 +92,7 @@ describe('联合网关导诊和挂号', () => {
       [{ slot_id: 'SLOT_SELECTED' }, key],
       [{ slot_id: 'SLOT_SELECTED' }, key],
     ])
+    await new Promise(resolve => setTimeout(resolve, 1250))
     expect(uni.redirectTo).toHaveBeenCalledWith({ url: '/pages/registrations/detail?id=APPT_BOOKED' })
     wrapper.unmount()
   })

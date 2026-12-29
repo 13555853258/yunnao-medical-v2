@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PatientPrevisit from '../../components/PatientPrevisit.vue'
+import CopilotTextarea from '../../components/CopilotTextarea.vue'
+import { useDoctorCopilot } from '../../composables/useDoctorCopilot'
 import DoctorAssist from '../../components/DoctorAssist.vue'
 import { genderLabel } from '../../utils/clinical'
 import OutpatientExams from '../../components/OutpatientExams.vue'
@@ -56,6 +58,7 @@ const transferRecord = ref(null)
 const transferLoading = ref(false)
 const completed = computed(() => visit.value?.status === 'COMPLETED')
 const activeTransfer = computed(() => isActiveTransfer(transferRecord.value))
+const pilot = useDoctorCopilot({ visit, form, chart, saving, conflict, completed })
 const draftState = computed(() =>
   dirty.value ? '有未保存的修改' : visit.value?.version ? '草稿已保存' : '',
 )
@@ -334,7 +337,13 @@ async function submit(sign) {
       <div class="layout">
         <section>
           <header>
-            <h2>门诊病历单</h2>
+            <div class="note-title">
+              <h2>门诊病历单</h2>
+              <button v-if="!completed" type="button" role="switch" :aria-checked="pilot.enabled"
+                :disabled="!pilot.allowed && !pilot.enabled" @click="pilot.toggle">
+                <i aria-hidden="true"></i>AI 补全
+              </button>
+            </div>
             <span v-if="completed"
               >签署人　{{ visit.doctor_name }}　{{ dateTime(visit.signed_at_ms) }}</span
             >
@@ -361,11 +370,19 @@ async function submit(sign) {
             />
           </template>
           <form v-else novalidate @submit.prevent="submit(false)">
+            <div v-if="pilot.enabled || pilot.message" class="pilot-tools">
+              <span role="status">{{ pilot.status }}</span>
+              <template v-if="pilot.enabled">
+                <button v-if="pilot.emptyKeys.length > 1" type="button" @click="pilot.accept()">采纳病史空白项（{{ pilot.emptyKeys.length }}）</button>
+                <button v-if="pilot.undo" type="button" @click="pilot.revert">撤销采纳</button>
+                <button type="button" title="Ctrl + Space" :disabled="pilot.busy || !pilot.allowed" @click="pilot.refresh">重新生成</button>
+              </template>
+            </div>
             <fieldset :disabled="saving || conflict">
-              <label v-for="f in fields" :key="f.key">
-                <span :class="{ required: f.required }">{{ f.label }}</span>
-                <textarea v-model="form[f.key]" :name="f.key" :rows="f.rows" maxlength="2000" />
-              </label>
+              <CopilotTextarea
+                v-for="f in fields" :key="visit.encounter_id + f.key"
+                v-model="form[f.key]" :field="f" :pilot="pilot"
+              />
               <label class="follow-up">
                 <input type="checkbox" v-model="followUp" />
                 签署后安排一次 7 天随访（仅本次签署生效）
@@ -417,6 +434,7 @@ async function submit(sign) {
             :readonly="completed"
             :disabled="saving"
             @blocked="examsBlocked = $event"
+            @reviewed="pilot.reports = $event"
           />
         </section>
         <aside>

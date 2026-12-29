@@ -6,7 +6,7 @@ export function periodLabelOf(appointment?: VisitAppointment) {
 
 export function visitTitleOf(appointment?: VisitAppointment, queue?: AppointmentQueue, today = '') {
   if (!appointment) return ''
-  if (queue?.queue_status === 'CALLED') return '请立即前往诊室'
+  if (queue?.queue_status === 'CALLED') return '已叫号'
   if (appointment.status === 'IN_PROGRESS') return '医生正在接诊'
   if (appointment.status === 'COMPLETED') return '本次就诊后续'
   if (appointment.date === today && appointment.checked_in_at_ms == null) return '今日就诊待报到'

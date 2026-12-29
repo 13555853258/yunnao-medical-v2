@@ -12,13 +12,13 @@
       <text v-if="showQueueNumber" class="queue-number">{{ queue.queue_no }}</text>
     </view>
 
-    <view v-if="!isCompleted && queue.queue_status === 'CALLED'" class="called-banner" role="status" aria-live="polite">
-      <text>正在叫号，请立即前往{{ queue.location_name || (kind === 'exam' ? '检查区域' : '诊室') }}</text>
+    <view v-if="kind === 'exam' && queue.queue_status === 'CALLED'" class="called-banner" role="status" aria-live="polite">
+      <text>正在叫号，请立即前往{{ queue.location_name || '检查区域' }}</text>
     </view>
     <text v-else-if="!isCompleted && queue.queue_status === 'SKIPPED'" class="queue-tip warning">
       已过号，请联系{{ kind === 'exam' ? '检查科室工作人员' : '分诊台' }}处理。
     </text>
-    <text v-else-if="!isCompleted" class="queue-tip">{{ tip }}</text>
+    <text v-else-if="!isCompleted && queue.queue_status !== 'CALLED'" class="queue-tip">{{ tip }}</text>
 
     <view v-if="showWaitingMetrics" class="queue-metrics">
       <view v-if="queue.queue_no != null">
@@ -46,13 +46,15 @@
       <text>就诊地点</text>
       <text>{{ queue.location_name }}</text>
     </view>
-    <navigator
-      v-if="showLocationNavigation"
-      class="queue-action"
-      :url="kind === 'exam' ? examJourneyUrl() : examJourneyUrl(queue.location_id)"
-      hover-class="queue-action-hover"
-    >前往科室</navigator>
-    <text v-else-if="kind !== 'exam' && !isCompleted" class="queue-tip">地点信息暂不可用，请稍后刷新。</text>
+    <template v-if="showLocationNavigation">
+      <navigator
+        v-if="queue.location_id"
+        class="queue-action"
+        :url="examJourneyUrl(queue.location_id)"
+        hover-class="queue-action-hover"
+      >前往科室</navigator>
+      <text v-else class="queue-tip">地点信息暂不可用，请稍后刷新。</text>
+    </template>
     <text v-if="error" class="queue-tip warning">刷新失败：{{ error }}，以上为上次查询结果。</text>
     <text v-if="showWaitingDetail" class="queue-privacy">仅展示您的候诊信息，请以现场叫号为准。</text>
   </view>
@@ -78,7 +80,7 @@ const isConsulting = computed(() => props.queue?.queue_status === 'IN_PROGRESS')
 const showWaitingDetail = computed(() => !isCompleted.value && !isConsulting.value)
 const showWaitingMetrics = computed(() => showWaitingDetail.value)
 const showQueueNumber = computed(() => showWaitingDetail.value)
-const showLocationNavigation = computed(() => props.kind !== 'exam' && !isCompleted.value && Boolean(props.queue?.location_id))
+const showLocationNavigation = computed(() => props.kind !== 'exam' && showWaitingDetail.value && props.queue?.queue_status !== 'CALLED')
 
 const kicker = computed(() => showWaitingDetail.value ? '实时叫号' : '就诊状态')
 

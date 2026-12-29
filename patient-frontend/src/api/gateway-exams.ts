@@ -41,6 +41,13 @@ export function listExamOrders(encounterId: string, offset: number) {
 }
 export const examDetail = (id: string) =>
   requestGateway<ExamOrder>({ url: root + '/' + encodeURIComponent(id) })
+export function payExamOrder(id: string) {
+  return requestGateway<ExamOrder>({
+    url: root + '/' + encodeURIComponent(id) + '/pay',
+    method: 'POST',
+    data: { channel: 'mockpay', use_balance: true },
+  })
+}
 export const examUrl = (id: string) => '/pages/reports/detail?examId=' + encodeURIComponent(id)
 export const examListUrl = (id: string) => '/pages/reports/list?encounterId=' + encodeURIComponent(id)
 export const examJourneyUrl = '/pages/exam-journey/index?mode=exam'

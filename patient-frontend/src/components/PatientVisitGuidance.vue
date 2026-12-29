@@ -33,6 +33,8 @@
       :loading="queueLoading"
       :error="queueError"
     />
+    <OutpatientQueueDialog :appointment-id="appointment.appointment_id" :queue="queue" @visibility-change="outpatientDialogOpen = $event" />
+    <ExamCallDialog :calls="examCalls" :blocked="outpatientDialogOpen" />
 
     <view v-if="visibleActions.length" class="guide-actions">
       <navigator
@@ -58,14 +60,26 @@
 
     <view class="guide-footer">
       <text v-if="primaryTip" class="guide-next">{{ primaryUrgent ? '报到后可查看实时叫号。' : primaryTip }}</text>
+      <button
+        v-if="primaryUrgent"
+        class="guide-detail-link is-primary"
+        :loading="checkingIn"
+        :disabled="checkingIn"
+        @tap="checkInAndNavigate"
+      >
+        <view class="guide-detail-content">
+          <text>前往报到</text>
+          <view class="detail-chevron" aria-hidden="true"></view>
+        </view>
+      </button>
       <navigator
+        v-else
         class="guide-detail-link"
-        :class="{ 'is-primary': primaryUrgent }"
         :url="appointmentDetailUrl(appointment.appointment_id)"
         hover-class="guide-action-hover"
       >
         <view class="guide-detail-content">
-          <text>{{ primaryUrgent ? '前往报到' : '挂号详情' }}</text>
+          <text>挂号详情</text>
           <view class="detail-chevron" aria-hidden="true"></view>
         </view>
       </navigator>
@@ -78,16 +92,26 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
-import { appointmentDetailUrl } from '@/api/patient-visit-guidance'
+import OutpatientQueueDialog from '@/components/OutpatientQueueDialog.vue'
+import ExamCallDialog from '@/components/ExamCallDialog.vue'
+import { payExamOrder } from '@/api/gateway-exams'
+import { money } from '@/api/gateway-billing'
+import { appointmentDetailUrl, examJourneyUrl, listEncounterExams } from '@/api/patient-visit-guidance'
 import { useVisitGuidance } from '@/features/visit-guidance/useVisitGuidance'
+import { useHomeCheckIn } from '@/features/visit-guidance/useHomeCheckIn'
+import { replanJourney } from '@/features/exam-journey/api'
+import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
+import { showError } from '@/utils/request'
 
 const {
   appointment,
   queue,
+  exams,
   actions,
   visibleActions,
+  examCalls,
   periodLabel,
   visitTitle,
   statusLabel,
@@ -98,6 +122,123 @@ const {
   error,
   refreshAll,
 } = useVisitGuidance()
+const outpatientDialogOpen = ref(false)
+const { checkingIn, checkInAndNavigate } = useHomeCheckIn(appointment)
+
+const payingExams = ref(false)
+const promptOpen = ref(false)
+let promptedBatch = ''
+const unpaidExams = computed(() => exams.value.filter(exam => exam.status === 'UNPAID'))
+const unpaidBatchKey = computed(() => {
+  const encounterId = appointment.value?.encounter_id
+  if (!encounterId || !unpaidExams.value.length) return ''
+  return encounterId + ':' + unpaidExams.value.map(exam => exam.exam_id).sort().join(',')
+})
+
+function showChoice(title: string, content: string, confirmText: string) {
+  return new Promise<boolean>(resolve => uni.showModal({
+    title,
+    content,
+    confirmText,
+    cancelText: '稍后',
+    success: result => resolve(result.confirm),
+    fail: () => resolve(false),
+  }))
+}
+
+async function payPublishedExams(examIds: string[], encounterId: string, patientToken: string) {
+  for (const examId of examIds) {
+    if (patientToken !== String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
+      || appointment.value?.encounter_id !== encounterId) return false
+    const result = await payExamOrder(examId)
+    if (!['PAID', 'ACCEPTED', 'PERFORMED', 'PUBLISHED', 'REVIEWED'].includes(result.status)) {
+      throw new Error('部分检查项目尚未缴费，请稍后查看缴费状态。')
+    }
+  }
+  return true
+}
+
+watch(unpaidBatchKey, async batchKey => {
+  if (!batchKey || promptOpen.value || payingExams.value || promptedBatch === batchKey) return
+  const currentAppointment = appointment.value
+  if (!currentAppointment?.encounter_id) return
+  const patientToken = String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
+  const pending = unpaidExams.value.slice()
+  const totalCents = pending.reduce((sum, exam) => sum + Math.max(0, exam.price_cents), 0)
+  if (totalCents <= 0) return
+
+  promptedBatch = batchKey
+  promptOpen.value = true
+  const projectNames = pending.map(exam => exam.name).filter(Boolean)
+  const extra = projectNames.length > 3 ? `等 ${pending.length} 项检查` : projectNames.join('、')
+  let accepted = false
+  try {
+    accepted = await showChoice(
+      '医生已开具检查项目',
+      `${extra || `${pending.length} 项检查`}，费用合计 ${money(totalCents)}。缴费成功后可开始检查导航。`,
+      '前往缴费',
+    )
+  } catch {
+    promptOpen.value = false
+    return
+  }
+  if (!accepted
+    || patientToken !== String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
+    || appointment.value?.encounter_id !== currentAppointment.encounter_id) {
+    promptOpen.value = false
+    return
+  }
+
+  payingExams.value = true
+  uni.showLoading({ title: '正在缴纳检查费', mask: true })
+  try {
+    const paid = await payPublishedExams(pending.map(exam => exam.exam_id), currentAppointment.encounter_id, patientToken)
+    if (!paid) {
+      promptOpen.value = false
+      return
+    }
+
+    const latest = await listEncounterExams(currentAppointment.encounter_id, 50, 0)
+    const stillUnpaid = latest.filter(exam => exam.status === 'UNPAID')
+    if (stillUnpaid.length) {
+      promptedBatch = ''
+      throw new Error('仍有检查项目待缴费，请稍后重试。')
+    }
+    // Payment creates the formal scheduling tasks through an outbox. Ask the
+    // optimizer to refresh once immediately; its background worker remains the
+    // fallback when the outbox has not arrived yet.
+    await replanJourney().catch(() => undefined)
+    await refreshAll()
+  } catch (error) {
+    promptedBatch = ''
+    promptOpen.value = false
+    showError(error)
+    return
+  } finally {
+    uni.hideLoading()
+    payingExams.value = false
+  }
+
+  if (patientToken !== String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
+    || appointment.value?.encounter_id !== currentAppointment.encounter_id) {
+    promptOpen.value = false
+    return
+  }
+  try {
+    const goToNavigation = await showChoice(
+      '检查费缴费成功',
+      '本次检查项目已全部缴费，是否现在开始检查导航？',
+      '前往导航',
+    )
+    if (goToNavigation
+      && patientToken === String(uni.getStorageSync(PATIENT_TOKEN_KEY) || '')
+      && appointment.value?.encounter_id === currentAppointment.encounter_id) {
+      uni.navigateTo({ url: examJourneyUrl() })
+    }
+  } finally {
+    promptOpen.value = false
+  }
+})
 
 const needsAttention = computed(() =>
   primaryUrgent.value || queue.value?.queue_status === 'CALLED' || queue.value?.queue_status === 'SKIPPED'
@@ -198,6 +339,8 @@ const needsAttention = computed(() =>
   box-sizing: border-box;
 }
 .guide-detail-link.is-primary { min-width: 176rpx; border-radius: 12rpx; background: #477F6B; color: #fff; }
+button.guide-detail-link { margin: 0 0 0 auto; line-height: 1.4; }
+button.guide-detail-link::after { border: 0; }
 .guide-detail-content { display: flex; align-items: center; gap: 10rpx; white-space: nowrap; }
 .detail-chevron { flex: none; width: 9rpx; height: 9rpx; border-top: 2rpx solid currentColor; border-right: 2rpx solid currentColor; transform: rotate(45deg); }
 .guide-error { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; color: #4D5751; font-size: 24rpx; }

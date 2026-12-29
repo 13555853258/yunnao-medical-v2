@@ -46,7 +46,7 @@ export interface BillingOrder {
   created_at_ms: number
   items: OrderItem[] | null
   order_no: string
-  order_type?: 'EXAMINATION' | 'MEDICATION' | 'INPATIENT'
+  order_type?: 'EXAMINATION' | 'MEDICATION' | 'INPATIENT' | 'REGISTRATION'
   exam_id?: string
   exam_name?: string
   prescription_id: string
@@ -70,9 +70,13 @@ export function isInpatientOrder(order?: Pick<Partial<BillingOrder>, 'source' | 
   return order?.source === 'INPATIENT' || order?.order_type === 'INPATIENT'
 }
 
+export function isRegistrationOrder(order?: Pick<Partial<BillingOrder>, 'order_type'> | null) {
+  return order?.order_type === 'REGISTRATION'
+}
+
 export function orderStatusLabel(status: string, order?: Pick<Partial<BillingOrder>, 'source' | 'order_type'> | null) {
-  // Examination and inpatient settlement orders are settled once paid; only drug orders wait for pickup.
-  if (status === 'PAID' && (isExamOrder(order) || isInpatientOrder(order))) return '已缴费'
+  // Examination, registration and inpatient settlement orders are settled once paid; only drug orders wait for pickup.
+  if (status === 'PAID' && (isExamOrder(order) || isInpatientOrder(order) || isRegistrationOrder(order))) return '已缴费'
   return statuses[status as OrderStatus] || '状态待确认'
 }
 

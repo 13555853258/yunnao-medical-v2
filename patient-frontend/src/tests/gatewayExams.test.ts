@@ -174,16 +174,37 @@ it('shows the performed state, keeps polling and opens examination navigation', 
   page.unmount()
 })
 
-it('announces a laboratory call on the paid examination detail', async () => {
+it('keeps the examination call open until dismissed and does not repeat it on refresh', async () => {
+  vi.useFakeTimers()
   vi.mocked(uni.getStorageSync).mockReturnValue('patient')
   const toast = vi.mocked(uni.showToast)
   toast.mockClear()
-  fetch.mockResolvedValueOnce({ ...row, status: 'PAID', called_at_ms: 1234 })
+  const paid = { ...row, status: 'PAID' }
+  const call = { ...paid, called_at_ms: 1234 }
+  fetch.mockResolvedValueOnce(paid).mockResolvedValueOnce(call).mockResolvedValueOnce(call)
+    .mockResolvedValueOnce({ ...call, status: 'ACCEPTED', called_at_ms: 5678 })
   const page = mount(Detail, { global: { stubs } })
   await flushPromises()
-  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: '检验科已叫号，请前往检查室' }))
+  expect(page.find('.exam-call-dialog').exists()).toBe(false)
+
+  await vi.advanceTimersByTimeAsync(10000)
+  await flushPromises()
+  expect(page.get('.exam-call-dialog').text()).toContain('可以检查了')
+  expect(page.get('.exam-call-dialog').text()).toContain('检查甲')
   expect(page.text()).toContain('检验科已叫号')
-  expect(page.text()).toContain('查看检查位置与排队')
+  expect(page.text()).toContain('查看检查安排')
+  expect(toast).not.toHaveBeenCalled()
+
+  await vi.advanceTimersByTimeAsync(10000)
+  await flushPromises()
+  expect(page.find('.exam-call-dialog').exists()).toBe(true)
+  await page.get('.exam-call-close').trigger('tap')
+  expect(page.find('.exam-call-dialog').exists()).toBe(false)
+
+  await vi.advanceTimersByTimeAsync(10000)
+  await flushPromises()
+  expect(page.find('.exam-call-dialog').exists()).toBe(false)
+  expect(page.text()).toContain('检验科已受理')
   page.unmount()
 })
 
