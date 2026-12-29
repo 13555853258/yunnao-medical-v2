@@ -2,7 +2,10 @@
   <section class="knowledge-library">
     <header class="knowledge-header">
       <div class="knowledge-header-copy">
-        <h1>医院知识库</h1>
+        <div class="knowledge-title-line">
+          <h1>医院知识库</h1>
+          <span v-if="!loading && !error" class="knowledge-count">共 {{ articles.length }} 条</span>
+        </div>
         <p>核对就医指引、适用范围和来源后，发布到患者端「就医帮助」。</p>
       </div>
       <div class="knowledge-header-actions">
@@ -10,47 +13,41 @@
       </div>
     </header>
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
-    <section class="knowledge-list" aria-labelledby="hospital-list-title">
-      <div class="knowledge-list-head">
-        <h2 id="hospital-list-title" class="knowledge-list-title">知识条目</h2>
-        <span v-if="!loading && !error" class="knowledge-count">共 {{ articles.length }} 条</span>
-      </div>
-      <el-table class="knowledge-table" v-loading="loading" :data="articles" row-key="id" empty-text="暂无知识条目">
-        <el-table-column label="问题" min-width="246">
-          <template #default="{ row }">
-            <div class="knowledge-entry">
-              <strong class="knowledge-entry-title" :title="row.question">{{ row.question }}</strong>
-              <div class="knowledge-meta">
-                <span class="knowledge-category">{{ knowledgeCategories[row.category as KnowledgeEntry['category']] }}</span>
-              </div>
+    <el-table class="knowledge-table" v-loading="loading" :data="articles" row-key="id" empty-text="暂无知识条目">
+      <el-table-column label="问题" min-width="240">
+        <template #default="{ row }">
+          <div class="knowledge-entry">
+            <strong class="knowledge-entry-title" :title="row.question">{{ row.question }}</strong>
+            <div class="knowledge-meta">
+              <span class="knowledge-category">{{ knowledgeCategories[row.category as KnowledgeEntry['category']] }}</span>
             </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="版本与状态" width="154">
-          <template #default="{ row }">
-            <div class="knowledge-version">
-              <div class="knowledge-version-line">
-                <span>第 {{ row.version }} 版</span>
-                <span class="knowledge-status" :class="row.status === 'PUBLISHED' ? 'is-published' : 'is-draft'">
-                  {{ row.status === 'PUBLISHED' ? '已发布' : '草稿' }}
-                </span>
-              </div>
-              <small v-if="row.published_version">患者端可见第 {{ row.published_version }} 版</small>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="版本与状态" min-width="176">
+        <template #default="{ row }">
+          <div class="knowledge-version">
+            <div class="knowledge-version-line">
+              <span>第 {{ row.version }} 版</span>
+              <span class="knowledge-status" :class="row.status === 'PUBLISHED' ? 'is-published' : 'is-draft'">
+                {{ row.status === 'PUBLISHED' ? '已发布' : '草稿' }}
+              </span>
             </div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="source_title" label="来源" min-width="234" class-name="knowledge-source" show-overflow-tooltip />
-        <el-table-column label="操作" width="180" align="right">
-          <template #default="{ row }">
-            <div class="knowledge-actions">
-              <el-button link type="primary" :disabled="busy" @click="openEditor(row)">编辑</el-button>
-              <el-button v-if="row.status !== 'PUBLISHED'" link type="primary" :disabled="busy" @click="publish(row)">发布</el-button>
-              <el-button v-if="row.published_version" link type="primary" @click="showFeedback(row)">查看反馈</el-button>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-    </section>
+            <small v-if="row.published_version">患者端可见第 {{ row.published_version }} 版</small>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="source_title" label="来源" min-width="264" class-name="knowledge-source" show-overflow-tooltip />
+      <el-table-column label="操作" min-width="184">
+        <template #default="{ row }">
+          <div class="knowledge-actions">
+            <el-button link type="primary" :disabled="busy" @click="openEditor(row)">编辑</el-button>
+            <el-button v-if="row.status !== 'PUBLISHED'" link type="primary" :disabled="busy" @click="publish(row)">发布</el-button>
+            <el-button v-if="row.published_version" link type="primary" @click="showFeedback(row)">查看反馈</el-button>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
 
     <el-dialog v-model="editorOpen" class="knowledge-editor" :title="selected ? '知识条目' : '新增条目'" width="min(680px, 94vw)">
       <el-alert v-if="editorError" :title="editorError" type="error" :closable="false" />

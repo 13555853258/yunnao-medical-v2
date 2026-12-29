@@ -56,7 +56,12 @@ export function subscribeToQueueCalls(appointmentId: string, onCall: () => void)
       success: reconnect,
       fail: reconnect,
     })
-    task?.onChunkReceived?.((res: { data: ArrayBuffer }) => consume(new TextDecoder().decode(res.data)))
+    // Queue event names and appointment IDs are ASCII.
+    task?.onChunkReceived?.((res: { data: ArrayBuffer }) => {
+      let chunk = ''
+      for (const byte of new Uint8Array(res.data)) chunk += String.fromCharCode(byte)
+      consume(chunk)
+    })
     // #endif
   }
 

@@ -2,7 +2,10 @@
   <section class="knowledge-library">
     <header class="knowledge-header">
       <div class="knowledge-header-copy">
-        <h1>药品知识库</h1>
+        <div class="knowledge-title-line">
+          <h1>药品知识库</h1>
+          <span v-if="!loading && !error" class="knowledge-count">共 {{ articles.length }} 条</span>
+        </div>
         <p>核对药品资料并发布到患者端用药助手。</p>
       </div>
       <div class="knowledge-header-actions">
@@ -24,45 +27,39 @@
       @close="importResult = null"
     />
 
-    <section class="knowledge-list" aria-labelledby="medicine-list-title">
-      <div class="knowledge-list-head">
-        <h2 id="medicine-list-title" class="knowledge-list-title">药品条目</h2>
-        <span v-if="!loading && !error" class="knowledge-count">共 {{ articles.length }} 条</span>
-      </div>
-      <el-table class="knowledge-table" v-loading="loading" :data="articles" row-key="id" empty-text="暂无药品知识">
-        <el-table-column label="药品" min-width="214">
-          <template #default="{ row }">
-            <div class="knowledge-entry">
-              <strong class="knowledge-entry-title" :title="row.generic_name">{{ row.generic_name }}</strong>
-              <div class="knowledge-meta">
-                <span class="knowledge-ellipsis" :title="[row.strength, row.dosage_form].filter(Boolean).join(' ')">{{ [row.strength, row.dosage_form].filter(Boolean).join(' ') || '规格与剂型未填写' }}</span>
-                <span v-if="row.brand_names.length" class="knowledge-ellipsis medicine-brand" :title="`商品名：${row.brand_names.join('、')}`">{{ row.brand_names.join('、') }}</span>
-              </div>
+    <el-table class="knowledge-table" v-loading="loading" :data="articles" row-key="id" empty-text="暂无药品知识">
+      <el-table-column label="药品" min-width="240">
+        <template #default="{ row }">
+          <div class="knowledge-entry">
+            <strong class="knowledge-entry-title" :title="row.generic_name">{{ row.generic_name }}</strong>
+            <div class="knowledge-meta">
+              <span class="knowledge-ellipsis" :title="[row.strength, row.dosage_form].filter(Boolean).join(' ')">{{ [row.strength, row.dosage_form].filter(Boolean).join(' ') || '规格与剂型未填写' }}</span>
+              <span v-if="row.brand_names.length" class="knowledge-ellipsis medicine-brand" :title="`商品名：${row.brand_names.join('、')}`">{{ row.brand_names.join('、') }}</span>
             </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="版本与状态" width="154">
-          <template #default="{ row }">
-            <div class="knowledge-version">
-              <div class="knowledge-version-line">
-                <span>第 {{ row.version }} 版</span>
-                <span class="knowledge-status" :class="row.status === 'PUBLISHED' ? 'is-published' : 'is-draft'">{{ statusName[row.status as ManagedMedicineKnowledge['status']] }}</span>
-              </div>
-              <small v-if="row.published_version && row.published_version !== row.version">患者端可见第 {{ row.published_version }} 版</small>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="版本与状态" min-width="176">
+        <template #default="{ row }">
+          <div class="knowledge-version">
+            <div class="knowledge-version-line">
+              <span>第 {{ row.version }} 版</span>
+              <span class="knowledge-status" :class="row.status === 'PUBLISHED' ? 'is-published' : 'is-draft'">{{ statusName[row.status as ManagedMedicineKnowledge['status']] }}</span>
             </div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="source_title" label="来源" min-width="314" class-name="knowledge-source" show-overflow-tooltip />
-        <el-table-column label="操作" width="156" align="right">
-          <template #default="{ row }">
-            <div class="knowledge-actions">
-              <el-button link type="primary" @click="openEditor(row)">{{ canEdit(row) ? '编辑' : '查看' }}</el-button>
-              <el-button v-if="row.status === 'DRAFT'" link type="primary" :disabled="busy" @click="publish(row)">发布到患者端</el-button>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
-    </section>
+            <small v-if="row.published_version && row.published_version !== row.version">患者端可见第 {{ row.published_version }} 版</small>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="source_title" label="来源" min-width="264" class-name="knowledge-source" show-overflow-tooltip />
+      <el-table-column label="操作" min-width="184">
+        <template #default="{ row }">
+          <div class="knowledge-actions">
+            <el-button link type="primary" @click="openEditor(row)">{{ canEdit(row) ? '编辑' : '查看' }}</el-button>
+            <el-button v-if="row.status === 'DRAFT'" link type="primary" :disabled="busy" @click="publish(row)">发布到患者端</el-button>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
 
     <el-dialog v-model="editorOpen" class="knowledge-editor" :title="selected ? (readonly ? '查看药品知识' : '编辑药品知识') : '新增药品知识'" width="min(860px, 94vw)" destroy-on-close>
       <el-alert v-if="editorError" :title="editorError" type="error" :closable="false" />

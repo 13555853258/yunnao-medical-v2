@@ -9,7 +9,6 @@ import {
   listSessionBillingOrders,
   listVisitFollowUpPlans,
   shouldNotifyExamOrderCall,
-  shouldNotifyQueueCall,
 } from '@/api/patient-visit-guidance'
 import type {
   AppointmentQueue,
@@ -130,11 +129,6 @@ export function useVisitGuidance() {
     return false
   }
 
-  function notifyCalled(nextQueue?: AppointmentQueue) {
-    if (!nextQueue || !shouldNotifyQueueCall(nextQueue)) return
-    uni.showToast({ title: '医生正在叫号，请前往诊室', icon: 'none', duration: 5000 })
-  }
-
   function hasActiveJourneyExam() {
     return exams.value.some(exam => POLLABLE_EXAM_STATUSES.includes(exam.status))
   }
@@ -223,7 +217,6 @@ export function useVisitGuidance() {
       queueError.value = chosenQueueResult?.status === 'rejected'
         ? '叫号信息暂时无法更新，请稍后重试。'
         : ''
-      notifyCalled(queue.value)
       visitCompleted = previousQueueStatus !== 'COMPLETED'
         && queue.value?.queue_status === 'COMPLETED'
         && chosen.status !== 'COMPLETED'
@@ -428,7 +421,6 @@ export function useVisitGuidance() {
       queueError.value = chosenQueueResult?.status === 'rejected'
         ? '叫号信息暂时无法更新，请稍后刷新。'
         : ''
-      notifyCalled(queue.value)
       loading.value = false
 
       await loadRelated(chosen, requestToken, requestRevision)

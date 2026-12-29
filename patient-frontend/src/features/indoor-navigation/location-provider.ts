@@ -40,6 +40,7 @@ export class SimulatedLocationProvider implements LocationProvider {
   private timer?: ReturnType<typeof setInterval>
   private route?: Route
   private progress = 0
+  private onComplete?: () => void
 
   subscribe(listener: (position: Position | undefined) => void) {
     this.listeners.add(listener)
@@ -51,17 +52,20 @@ export class SimulatedLocationProvider implements LocationProvider {
     this.pause()
     this.route = route?.points.length ? route : undefined
     this.progress = 0
+    this.onComplete = undefined
     this.publish(this.route?.points[0])
   }
 
-  follow(route: Route) {
+  follow(route: Route, onComplete?: () => void) {
     this.prepare(route)
+    this.onComplete = onComplete
     this.resume()
   }
 
   moveTo(position: Position) {
     this.pause()
     this.route = undefined
+    this.onComplete = undefined
     this.publish(position)
   }
 
@@ -73,7 +77,7 @@ export class SimulatedLocationProvider implements LocationProvider {
   resume() {
     const route = this.route
     if (this.timer || !route || this.progress >= 1) return
-    if (route.points.length === 1) { this.progress = 1; return }
+    if (route.points.length === 1) { this.complete(); return }
     const duration = Math.max(5000, Math.min(20000, route.walking * 300))
     let previous = Date.now()
     this.timer = setInterval(() => {
@@ -81,8 +85,16 @@ export class SimulatedLocationProvider implements LocationProvider {
       this.progress = Math.min(1, this.progress + Math.min(250, now - previous) / duration)
       previous = now
       this.publish(simulationFrame(route, this.progress).position)
-      if (this.progress >= 1) this.pause()
+      if (this.progress >= 1) this.complete()
     }, 50)
+  }
+
+  private complete() {
+    this.progress = 1
+    this.pause()
+    const notify = this.onComplete
+    this.onComplete = undefined
+    notify?.()
   }
 
   private publish(position?: Position) {

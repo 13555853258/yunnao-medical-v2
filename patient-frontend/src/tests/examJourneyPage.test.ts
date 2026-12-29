@@ -20,10 +20,13 @@ vi.mock('@/features/exam-journey/api', async importOriginal => {
   }
 })
 vi.mock('@/features/indoor-navigation/api', () => ({ getNavigationLocations: vi.fn(), getNavigationPath: vi.fn() }))
+vi.mock('@/api/patient-visit-guidance', () => ({ getAppointmentQueue: vi.fn() }))
+vi.mock('@/utils/queue-events', () => ({ subscribeToQueueCalls: vi.fn(() => () => {}) }))
 vi.mock('@/features/indoor-navigation/VoiceDestinationInput.vue', () => ({ default: defineComponent({ name: 'VoiceDestinationInput', props: ['context', 'disabled', 'startId', 'targetId'], emits: ['select', 'origin', 'route', 'manual', 'auth-expired'], template: '<div class="voice-input" />' }) }))
 import Page from '@/pages/exam-journey/index.vue'
 import * as api from '@/features/exam-journey/api'
 import * as navigationApi from '@/features/indoor-navigation/api'
+import { getAppointmentQueue, type AppointmentQueue } from '@/api/patient-visit-guidance'
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
@@ -321,6 +324,58 @@ describe('patient journey experience', () => {
     page.unmount()
   })
 
+  it.each([false, true])('starts the appointment route and keeps the call visible (called before arrival: %s)', async earlyCall => {
+    let queue: AppointmentQueue = {
+      appointment_id: 'APPT_1', queue_no: 'A003', current_no: 'A001', ahead_count: 2,
+      estimated_minutes: 5, queue_status: 'WAITING', called_at_ms: null,
+      location_id: 'demo-1-10', location_name: '呼吸内科诊室',
+    }
+    vi.mocked(getAppointmentQueue).mockImplementation(async () => queue)
+    vi.mocked(navigationApi.getNavigationLocations).mockResolvedValue({
+      locations: [
+        { id: 'lobby', name: '门诊大厅', floor: 1, x: 0, z: 0 },
+        { id: 'demo-1-10', name: '呼吸内科诊室', floor: 1, x: 10, z: 0 },
+      ],
+      navigation_cost_version: 'nav-v2',
+    })
+    vi.mocked(navigationApi.getNavigationPath).mockResolvedValue({
+      points: [{ floor: 1, x: 0, z: 0 }, { floor: 1, x: 10, z: 0 }],
+      steps: [{ kind: 'walk', from: 1, to: 1, name: '呼吸内科诊室', distance: 10, endIndex: 1 }],
+      walking: 40,
+    })
+    const page = mount(Page)
+    hooks.load?.({ mode: 'normal', target: 'demo-1-10', appointmentId: 'APPT_1' })
+    hooks.show?.()
+    await flushPromises()
+    expect(navigationApi.getNavigationPath).toHaveBeenCalledWith('lobby', 'demo-1-10', 'nav-v2')
+    expect(page.text()).toContain('就诊导航')
+    const map = page.findComponent({ name: 'IndoorNavigation' })
+    expect(map.props('simulationStarted')).toBe(true)
+    expect(page.find('.queue-dialog').exists()).toBe(false)
+    if (earlyCall) {
+      queue = { ...queue, queue_status: 'CALLED', called_at_ms: Date.now(), ahead_count: 0 }
+      await vi.advanceTimersByTimeAsync(5100)
+      expect(map.props('examProgress')).toBeLessThan(1)
+    } else {
+      await vi.advanceTimersByTimeAsync(12100)
+      expect(map.props('examProgress')).toBe(1)
+      expect(page.get('.queue-dialog').text()).toContain('前面还有 2 人')
+      queue = { ...queue, queue_status: 'CALLED', called_at_ms: Date.now(), ahead_count: 0 }
+      await vi.advanceTimersByTimeAsync(5000)
+    }
+    expect(map.props('overlayOpen')).toBe(true)
+    expect(page.get('.queue-dialog').text()).toContain('可以就诊')
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(page.get('.queue-dialog').text()).toContain('可以就诊')
+    await page.get('.queue-dialog-close').trigger('tap')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(page.find('.queue-dialog').exists()).toBe(false)
+    expect(map.props('overlayOpen')).toBe(false)
+    expect(api.getJourney).not.toHaveBeenCalled()
+    expect(api.taskAction).not.toHaveBeenCalled()
+    page.unmount()
+  })
+
   it('keeps ordinary navigation usable when the return target service is unavailable',async()=>{
     vi.mocked(navigationApi.getNavigationLocations).mockRejectedValue(new Error('offline'))
     const page=mount(Page)
@@ -458,7 +513,7 @@ describe('扫码报到与路线演示分离', () => {
     Object.assign(uni, { getSystemInfoSync: () => ({ platform: 'devtools' }) })
     const page = await open()
     await button(page, '我已到达，扫码报到').trigger('tap'); await flushPromises()
-    expect(page.text()).toContain('医院自助报到开放时间为 08:00—17:00')
+    expect(page.text()).toContain('检查自助报到开放时间为 08:00—17:00')
     expect(scanner).not.toHaveBeenCalled()
     expect(api.taskAction).not.toHaveBeenCalled()
     page.unmount()

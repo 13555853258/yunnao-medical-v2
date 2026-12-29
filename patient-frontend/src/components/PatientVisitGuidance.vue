@@ -33,6 +33,7 @@
       :loading="queueLoading"
       :error="queueError"
     />
+    <OutpatientQueueDialog :appointment-id="appointment.appointment_id" :queue="queue" />
 
     <view v-if="visibleActions.length" class="guide-actions">
       <navigator
@@ -58,14 +59,26 @@
 
     <view class="guide-footer">
       <text v-if="primaryTip" class="guide-next">{{ primaryUrgent ? '报到后可查看实时叫号。' : primaryTip }}</text>
+      <button
+        v-if="primaryUrgent"
+        class="guide-detail-link is-primary"
+        :loading="checkingIn"
+        :disabled="checkingIn"
+        @tap="checkInAndNavigate"
+      >
+        <view class="guide-detail-content">
+          <text>前往报到</text>
+          <view class="detail-chevron" aria-hidden="true"></view>
+        </view>
+      </button>
       <navigator
+        v-else
         class="guide-detail-link"
-        :class="{ 'is-primary': primaryUrgent }"
         :url="appointmentDetailUrl(appointment.appointment_id)"
         hover-class="guide-action-hover"
       >
         <view class="guide-detail-content">
-          <text>{{ primaryUrgent ? '前往报到' : '挂号详情' }}</text>
+          <text>挂号详情</text>
           <view class="detail-chevron" aria-hidden="true"></view>
         </view>
       </navigator>
@@ -80,10 +93,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AppointmentQueueCard from '@/components/AppointmentQueueCard.vue'
+import OutpatientQueueDialog from '@/components/OutpatientQueueDialog.vue'
 import { payExamOrder } from '@/api/gateway-exams'
 import { money } from '@/api/gateway-billing'
 import { appointmentDetailUrl, examJourneyUrl, listEncounterExams } from '@/api/patient-visit-guidance'
 import { useVisitGuidance } from '@/features/visit-guidance/useVisitGuidance'
+import { useHomeCheckIn } from '@/features/visit-guidance/useHomeCheckIn'
 import { replanJourney } from '@/features/exam-journey/api'
 import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
@@ -104,6 +119,7 @@ const {
   error,
   refreshAll,
 } = useVisitGuidance()
+const { checkingIn, checkInAndNavigate } = useHomeCheckIn(appointment)
 
 const payingExams = ref(false)
 const promptOpen = ref(false)
@@ -319,6 +335,8 @@ const needsAttention = computed(() =>
   box-sizing: border-box;
 }
 .guide-detail-link.is-primary { min-width: 176rpx; border-radius: 12rpx; background: #477F6B; color: #fff; }
+button.guide-detail-link { margin: 0 0 0 auto; line-height: 1.4; }
+button.guide-detail-link::after { border: 0; }
 .guide-detail-content { display: flex; align-items: center; gap: 10rpx; white-space: nowrap; }
 .detail-chevron { flex: none; width: 9rpx; height: 9rpx; border-top: 2rpx solid currentColor; border-right: 2rpx solid currentColor; transform: rotate(45deg); }
 .guide-error { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; color: #4D5751; font-size: 24rpx; }
