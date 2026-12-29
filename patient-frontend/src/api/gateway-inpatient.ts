@@ -28,6 +28,7 @@ export interface InpatientPreAdmission {
   case_no: string
   patient_id: string
   source?: string
+  source_encounter_id?: string
   department?: string
   preferred_ward_id?: string
   reserved_bed_id?: string

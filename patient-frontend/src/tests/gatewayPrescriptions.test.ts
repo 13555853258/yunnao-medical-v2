@@ -15,6 +15,9 @@ const page = vi.hoisted(() => ({
 }))
 vi.mock('@/utils/patient-api-config', () => ({ USE_UNIFIED_GATEWAY: true, PATIENT_TOKEN_KEY: 'patient' }))
 vi.mock('@/utils/request', () => ({ requestGateway: vi.fn(), showError: vi.fn() }))
+vi.mock('@/api/gateway-inpatient', () => ({
+  getInpatientPortal: vi.fn().mockResolvedValue({ portal: { pre_admissions: [] } }),
+}))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isLoggedIn: () => true }) }))
 vi.mock('@dcloudio/uni-app', () => ({
   onLoad: (load: (query: Record<string, string>) => void) => load(page.query),
