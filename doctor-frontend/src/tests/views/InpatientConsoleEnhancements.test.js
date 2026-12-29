@@ -238,7 +238,7 @@ describe('住院临床工作台增强（P0 / P1）', () => {
     expect(text).toContain('病案首页已确认/签署')
     expect(text).toContain('存在 1 项未完成/待处理医嘱/申请/标本')
     expect(text).toContain('存在 1 项未完成/待处理危急值/安全事件')
-    expect(text).toContain('存在 1 项未完成/待处理阻断性质控缺陷')
+    expect(text).toContain('存在 1 项未完成/待处理必须先改的检查问题')
     expect(text).toContain('存在 1 项活动护理设备，请在出院申请中勾选离院处置确认')
     expect(text).toContain('费用结算状态')
     expect(text).toContain('医生端不展示费用结算状态')

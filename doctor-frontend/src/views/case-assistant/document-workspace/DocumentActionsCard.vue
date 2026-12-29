@@ -12,7 +12,7 @@
         @click="emit('submit')"
       >提交文书</el-button>
       <span v-if="canSubmit && (dirty || editorStale || versionConflict)" class="ca-meta">
-        当前有未保存的修改或版本冲突，请先保存/载入最新版本后再提交。
+        当前有未保存的修改，或文书已被更新；请先保存或载入最新内容后再提交。
       </span>
       <el-button
         v-if="document.status === 'SUBMITTED'"
@@ -22,7 +22,7 @@
         @click="emit('sign')"
       >医生签署</el-button>
       <span v-if="document.status === 'SUBMITTED' && (dirty || editorStale || versionConflict)" class="ca-meta">
-        当前有未保存的修改或版本冲突，请先保存或载入最新版本后再签署。
+        当前有未保存的修改，或文书已被更新；请先保存或载入最新内容后再签署。
       </span>
       <el-button
         v-if="canRevise"
@@ -39,25 +39,25 @@
         style="width: 100%"
         :disabled="generationActive || aiGenerationDisabled"
         @click="emit('generate')"
-      >AI 生成草稿{{ generationActive ? '（任务处理中）' : '' }}</el-button>
+      >AI 生成初稿{{ generationActive ? '（正在生成）' : '' }}</el-button>
     </div>
     <div class="ca-meta" style="margin-top: 10px">
-      <template v-if="canEdit">可编辑状态：保存新版本后，再完成质控、提交与签署。</template>
+      <template v-if="canEdit">可编辑：保存新版本后，再完成检查、提交与签署。</template>
       <template v-else-if="document.status === 'SUBMITTED'">已提交，下一步由医生核对内容并签署。</template>
-      <template v-else-if="document.status === 'SIGNED'">已签署，内容锁定；更正需发起修订并重新质控、签署。</template>
-      <template v-else-if="document.status === 'ARCHIVED'">已归档，更正需走修订流程。</template>
+      <template v-else-if="document.status === 'SIGNED'">已签署，内容只读；更正需发起修订并重新检查、签署。</template>
+      <template v-else-if="document.status === 'ARCHIVED'">已归档，更正需发起修订。</template>
       <template v-else>当前状态不可编辑。</template>
     </div>
 
-    <div class="ca-section-title">当前版本信息</div>
+    <div class="ca-section-title">当前版本</div>
     <div class="side-info">
-      <div><span>版本</span><b>v{{ document.current_version }}</b></div>
+      <div><span>版本</span><b>第 {{ document.current_version }} 版</b></div>
       <div><span>来源</span><b>{{ labelOf(DOCUMENT_SOURCE_LABELS, document.current?.source_type) }}</b></div>
-      <div v-if="document.current?.author_id"><span>作者</span><b>工号 {{ document.current.author_id }}</b></div>
-      <div v-if="document.current?.revision_of_version"><span>修订自</span><b>v{{ document.current.revision_of_version }}</b></div>
-      <div v-if="document.current?.reason"><span>原因</span><b>{{ document.current.reason }}</b></div>
-      <div><span>创建时间</span><b>{{ formatDateTime(document.current?.created_at_ms) }}</b></div>
-      <div><span>发生时间</span><b>{{ formatDateTime(document.occurred_at_ms) }}</b></div>
+      <div v-if="document.current?.author_id"><span>填写 / 生成人</span><b>工号 {{ document.current.author_id }}</b></div>
+      <div v-if="document.current?.revision_of_version"><span>修订自</span><b>第 {{ document.current.revision_of_version }} 版</b></div>
+      <div v-if="document.current?.reason"><span>修改说明</span><b>{{ document.current.reason }}</b></div>
+      <div><span>保存时间</span><b>{{ formatDateTime(document.current?.created_at_ms) }}</b></div>
+      <div><span>记录时间</span><b>{{ formatDateTime(document.occurred_at_ms) }}</b></div>
       <div v-if="document.sequence_no"><span>同类序号</span><b>#{{ document.sequence_no }}</b></div>
     </div>
 
@@ -74,7 +74,7 @@
     </template>
 
     <template v-if="citations.length > 0">
-      <div class="ca-section-title">引用来源（{{ citations.length }}）</div>
+      <div class="ca-section-title">内容依据（{{ citations.length }}）</div>
       <div v-for="(citation, index) in citations" :key="index" class="citation-item">
         <div class="ca-meta">{{ documentSectionLabel(citation.field) }}</div>
         <div class="ca-pre" style="font-size: 13px">{{ citation.quote || '—' }}</div>
@@ -90,7 +90,7 @@
         <div v-if="document.current?.model_provider"><span>模型提供方</span><b>{{ document.current.model_provider }}</b></div>
         <div v-if="document.current?.model_name"><span>模型名称</span><b>{{ document.current.model_name }}</b></div>
         <div v-if="document.current?.prompt_version"><span>Prompt 版本</span><b>{{ document.current.prompt_version }}</b></div>
-        <div v-if="document.current?.generation_task_id"><span>生成任务</span><b class="ca-mono">{{ document.current.generation_task_id }}</b></div>
+        <div v-if="document.current?.generation_task_id"><span>生成记录编号</span><b class="ca-mono">{{ document.current.generation_task_id }}</b></div>
         <div><span>模板</span><b class="ca-mono">{{ document.template_id || '—' }}</b></div>
         <div v-if="document.template_version"><span>模板版本</span><b>v{{ document.template_version }}</b></div>
         <template v-if="document.current?.signature">
@@ -98,7 +98,7 @@
           <div><span>内容哈希</span><b class="ca-mono">{{ document.current.signature.content_hash || '—' }}</b></div>
         </template>
         <div v-for="(citation, index) in citations" :key="`tech-citation-${index}`">
-          <span>引用 {{ index + 1 }}</span>
+          <span>依据 {{ index + 1 }}</span>
           <b class="ca-mono">{{ citation.field || '—' }} · {{ citation.evidence_id || '—' }}</b>
         </div>
       </div>

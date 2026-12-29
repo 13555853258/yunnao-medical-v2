@@ -7,7 +7,7 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      正式出院需先提交出院申请，再由另一位医生确认后生效。确认前系统会核对出院小结签署、病案首页确认、质控缺陷、未完成医嘱、费用结算与护理设备处置等条件。
+      正式出院需先提交出院申请，再由另一位医生确认后生效。确认前系统会核对出院小结签署、病案首页确认、检查问题、未完成医嘱、费用结算与护理设备处置等条件。
     </div>
     <div v-if="!canOperate" class="ca-dialog-warn">
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter?.status) }}”，不能新建、取消或确认出院申请，仅可查看历史记录。
@@ -530,9 +530,9 @@ const readinessItems = computed(() => {
     ),
     readinessItem(
       'defects',
-      '无阻断性质控缺陷',
+      '没有“必须先改”的检查问题',
       blockingDefects === null ? 'unknown' : blockingDefects.length === 0 ? 'pass' : 'warn',
-      countDetail('阻断性质控缺陷', blockingDefects, '质控缺陷读取失败，请刷新重试')
+      countDetail('必须先改的检查问题', blockingDefects, '检查问题读取失败，请刷新重试')
     ),
     readinessItem(
       'devices',

@@ -24,9 +24,9 @@ describe('AI 错误码与中文提示辅助', () => {
       MODEL_TIMEOUT: 'AI 模型响应超时，请稍后重试',
       MODEL_FAILED: 'AI 模型处理失败，请稍后重试',
       INVALID_MODEL_OUTPUT: 'AI 生成结果未通过格式或引用校验，请重新生成',
-      QC_MODEL_FAILED: 'AI 质控模型处理失败，请稍后重试'
+      QC_MODEL_FAILED: 'AI 检查处理失败，请稍后重试'
     })
-    expect(DOCUMENT_AI_ERROR_LABELS.QC_MODEL_DISABLED).toBe('AI 质控模型未配置或已停用')
+    expect(DOCUMENT_AI_ERROR_LABELS.QC_MODEL_DISABLED).toBe('AI 检查未配置或已停用')
   })
 
   it('isAiModelDisabled 同时识别错误码、英文消息与对象入参', () => {
@@ -56,19 +56,19 @@ describe('AI 错误码与中文提示辅助', () => {
     expect(documentAiErrorText('')).toBe('AI 处理失败，请稍后重试')
   })
 
-  it('qualityAiErrorText 对 AI 质控场景使用质控文案', () => {
-    expect(qualityAiErrorText('MODEL_DISABLED')).toBe('AI 质控模型未配置或已停用')
-    expect(qualityAiErrorText('MODEL_DISABLED', 'quality model is disabled')).toBe('AI 质控模型未配置或已停用')
-    expect(qualityAiErrorText('MODEL_FAILED')).toBe('AI 质控模型处理失败，请稍后重试')
-    expect(qualityAiErrorText('QC_MODEL_FAILED')).toBe('AI 质控模型处理失败，请稍后重试')
-    expect(qualityAiErrorText('', 'quality model failed')).toBe('AI 质控模型处理失败，请稍后重试')
-    expect(qualityAiErrorText('', '质控模型超时')).toBe('质控模型超时')
+  it('qualityAiErrorText 对 AI 检查场景使用检查文案', () => {
+    expect(qualityAiErrorText('MODEL_DISABLED')).toBe('AI 检查未配置或已停用')
+    expect(qualityAiErrorText('MODEL_DISABLED', 'quality model is disabled')).toBe('AI 检查未配置或已停用')
+    expect(qualityAiErrorText('MODEL_FAILED')).toBe('AI 检查处理失败，请稍后重试')
+    expect(qualityAiErrorText('QC_MODEL_FAILED')).toBe('AI 检查处理失败，请稍后重试')
+    expect(qualityAiErrorText('', 'quality model failed')).toBe('AI 检查处理失败，请稍后重试')
+    expect(qualityAiErrorText('', '检查模型超时')).toBe('检查模型超时')
     // 无错误码但英文 message 含 schema / invalid model output / citation 时归入格式校验类提示。
-    expect(qualityAiErrorText('', 'quality model output failed schema validation')).toBe('AI 质控结果未通过格式校验，请稍后重试')
-    expect(qualityAiErrorText('', 'model output failed citation validation')).toBe('AI 质控结果未通过格式校验，请稍后重试')
-    expect(qualityAiErrorText('', 'invalid model output')).toBe('AI 质控结果未通过格式校验，请稍后重试')
-    expect(qualityAiErrorText('', 'quality model rate limited the request')).toBe('AI 质控模型请求过于频繁，请稍后重试')
-    expect(qualityAiErrorText('', 'quality model timed out')).toBe('AI 质控模型响应超时，请稍后重试')
+    expect(qualityAiErrorText('', 'quality model output failed schema validation')).toBe('AI 检查结果未通过格式校验，请稍后重试')
+    expect(qualityAiErrorText('', 'model output failed citation validation')).toBe('AI 检查结果未通过格式校验，请稍后重试')
+    expect(qualityAiErrorText('', 'invalid model output')).toBe('AI 检查结果未通过格式校验，请稍后重试')
+    expect(qualityAiErrorText('', 'quality model rate limited the request')).toBe('AI 检查请求过于频繁，请稍后重试')
+    expect(qualityAiErrorText('', 'quality model timed out')).toBe('AI 检查响应超时，请稍后重试')
   })
 
   it('documentAiRequestErrorText 不暴露原始英文并提供中文兜底', () => {
@@ -128,7 +128,7 @@ describe('AI 就绪状态说明', () => {
     const disabledNotice = documentAiReadinessNotice({ ready: false, reason: 'MODEL_ENABLED_FALSE' })
     expect(disabledNotice).toContain('AI 生成不可用')
     expect(disabledNotice).toContain('模型未配置或未启用')
-    expect(disabledNotice).toContain('人工文书')
+    expect(disabledNotice).toContain('文书草稿')
     expect(disabledNotice).toContain('配置模型')
 
     const incompleteNotice = documentAiReadinessNotice({ ready: false, reason: 'MODEL_CONFIG_INCOMPLETE' })
@@ -137,8 +137,8 @@ describe('AI 就绪状态说明', () => {
     expect(documentAiReadinessNotice(undefined)).toBe('')
 
     const qualityNotice = qualityAiReadinessNotice({ ready: false, reason: 'MODEL_ENABLED_FALSE' })
-    expect(qualityNotice).toContain('AI 质控不可用')
-    expect(qualityNotice).toContain('确定性规则质控仍然有效')
+    expect(qualityNotice).toContain('AI 检查不可用')
+    expect(qualityNotice).toContain('基础规则检查仍然有效')
     expect(qualityNotice).toContain('管理员')
     expect(qualityAiReadinessNotice({ ready: true })).toBe('')
   })
@@ -146,7 +146,7 @@ describe('AI 就绪状态说明', () => {
 
 describe('既有文书标签辅助保持兼容', () => {
   it('任务状态与结果文书编号映射保持不变', () => {
-    expect(generationTaskStatusLabel('READY')).toBe('已生成')
+    expect(generationTaskStatusLabel('READY')).toBe('初稿已生成')
     expect(generationTaskStatusLabel('UNKNOWN')).toBe('处理中')
     expect(generationTaskResultDocumentId({ result_document_id: 'DOC_1', document_id: 'DOC_OLD' })).toBe('DOC_1')
     expect(generationTaskResultDocumentId({ document_id: 'DOC_OLD' })).toBe('DOC_OLD')

@@ -23,9 +23,9 @@ export const DOC_TYPE_LABELS = {
 
 export const DOCUMENT_STATUS_LABELS = {
   DRAFT: '草稿',
-  GENERATED: 'AI 已生成（待审核）',
-  QC_BLOCKED: '质控阻断',
-  READY_TO_SUBMIT: '可提交',
+  GENERATED: 'AI 初稿（待你核对）',
+  QC_BLOCKED: '待修改（检查未通过）',
+  READY_TO_SUBMIT: '检查通过，可提交',
   SUBMITTED: '已提交',
   SIGNED: '已签署',
   CONFIRMED: '已确认',
@@ -51,10 +51,10 @@ export const SUBMITTABLE_DOCUMENT_STATUSES = ['DRAFT', 'GENERATED', 'READY_TO_SU
 export const AI_EDITABLE_DOCUMENT_STATUSES = ['DRAFT', 'GENERATED']
 
 export const DOCUMENT_SOURCE_LABELS = {
-  MANUAL: '人工',
+  MANUAL: '医生填写',
   AI: 'AI 生成',
   IMPORT: '导入',
-  SYSTEM: '系统'
+  SYSTEM: '系统生成'
 }
 
 export const ENCOUNTER_STATUS_LABELS = {
@@ -233,9 +233,9 @@ export const ICD_PACKAGE_STATUS_LABELS = {
 }
 
 export const ADJUDICATION_DECISION_LABELS = {
-  CONFIRM: '确认缺陷成立',
-  DISMISS: '驳回缺陷（不成立）',
-  WAIVE: '豁免',
+  CONFIRM: '确认问题成立',
+  DISMISS: '驳回问题（不成立）',
+  WAIVE: '暂不修改',
   RESOLVE: '标记已解决'
 }
 
@@ -273,7 +273,7 @@ export function recipientRoleLabel(role) {
 
 export const ACTOR_ROLE_LABELS = {
   ...RECIPIENT_ROLE_LABELS,
-  AGENT: '智能体',
+  AGENT: 'AI 助手',
   PATIENT: '患者'
 }
 
@@ -283,16 +283,16 @@ export function actorRoleLabel(role) {
 }
 
 export const AGENT_TASK_KIND_LABELS = {
-  DOCTOR_INPATIENT_SUMMARY: '住院临床资料汇总',
-  DOCTOR_DOCUMENT_DRAFT: '生成未确认文书草稿',
-  DOCTOR_DOCUMENT_DRAFT_SAVE: '保存带来源的未确认草稿',
-  DOCTOR_TREATMENT_RECORD_WORKFLOW: '医生诊疗记录工作流',
+  DOCTOR_INPATIENT_SUMMARY: '汇总住院资料',
+  DOCTOR_DOCUMENT_DRAFT: '生成病历初稿',
+  DOCTOR_DOCUMENT_DRAFT_SAVE: '保存带来源的病历初稿',
+  DOCTOR_TREATMENT_RECORD_WORKFLOW: '诊疗记录整理',
   PATIENT_INPATIENT_SUMMARY: '患者住院资料汇总',
-  NURSING_TASK_DISPATCH: '护理任务派遣',
+  NURSING_TASK_DISPATCH: '护理任务派发',
   ADMIN_WARD_RUNTIME_BRIEF: '病区运行简报',
-  AUTHORIZED_CAPABILITY_ACTION: '授权能力操作',
+  AUTHORIZED_CAPABILITY_ACTION: '按授权执行操作',
   PATIENT_RECORD_RESPONSE: '患者病案答复',
-  PATIENT_SERVICE_REQUEST_SUBMIT: '患者服务请求提交'
+  PATIENT_SERVICE_REQUEST_SUBMIT: '提交患者服务请求'
 }
 
 export function agentTaskKindLabel(kind) {
@@ -313,7 +313,7 @@ export function agentCapabilityCreateLabel(capabilityId) {
 }
 
 export const AGENT_RISK_LEVEL_LABELS = {
-  L0: '只读（不写入）',
+  L0: '只查看，不修改病历',
   L1: '低风险',
   L2: '中风险',
   L3: '高风险'
@@ -337,13 +337,13 @@ export function agentRiskLevelTone(value) {
 }
 
 export const AGENT_RESULT_STATUS_LABELS = {
-  CANDIDATE: '候选结果（待确认）',
-  AUTHORITATIVE_SOURCE: '已基于授权资料生成（待医生核对）',
-  AUTHORITATIVE_READBACK: '已写入并回读校验',
-  AUTHORITATIVE_READ_ONLY: '只读查询完成',
-  TOOL_PLAN_EXECUTING: '正在执行工具计划',
-  DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW: '已生成草稿（需医生审核）',
-  TOOL_WORKFLOW_COMPLETED: '流程已完成'
+  CANDIDATE: '初稿待你确认',
+  AUTHORITATIVE_SOURCE: '已根据住院资料生成（待你核对）',
+  AUTHORITATIVE_READBACK: '已保存并核对无误',
+  AUTHORITATIVE_READ_ONLY: '只查看完成',
+  TOOL_PLAN_EXECUTING: '正在读取资料',
+  DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW: '初稿已生成（待你核对）',
+  TOOL_WORKFLOW_COMPLETED: '处理完成'
 }
 
 export function agentResultStatusLabel(value) {
@@ -353,14 +353,14 @@ export function agentResultStatusLabel(value) {
 }
 
 export const AGENT_UNAVAILABLE_REASON_LABELS = {
-  GOVERNANCE_PENDING: '待治理审批',
-  GOVERNANCE_APPROVAL_REQUIRED: '需完成治理审批',
-  NOT_YET_EFFECTIVE: '尚未生效',
+  GOVERNANCE_PENDING: '管理员尚未开放',
+  GOVERNANCE_APPROVAL_REQUIRED: '管理员尚未开放',
+  NOT_YET_EFFECTIVE: '尚未开放',
   EFFECTIVE_WINDOW_ENDED: '已过有效期',
-  CAPABILITY_DISABLED: '能力已停用',
-  DISABLED: '能力已停用',
-  R3_GATE_NOT_APPROVED: '尚未通过治理审批',
-  R6_L3_GATE_NOT_APPROVED: '尚未通过高风险治理审批'
+  CAPABILITY_DISABLED: '功能已停用',
+  DISABLED: '功能已停用',
+  R3_GATE_NOT_APPROVED: '管理员尚未开放',
+  R6_L3_GATE_NOT_APPROVED: '高风险功能尚未开放'
 }
 
 export function agentUnavailableReasonLabel(reason) {
@@ -375,59 +375,59 @@ export function agentUnavailableReasonLabel(reason) {
 }
 
 export const AGENT_ERROR_CODE_LABELS = {
-  NON_AUTHORITATIVE_RESULT: '结果尚未确认为正式结果',
-  TASK_KIND_NOT_AVAILABLE: '当前任务类型不可用',
-  L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION: '高风险任务已审核，等待医生确认',
-  L3_REVIEW_UNAVAILABLE: '高风险审核服务暂不可用',
+  NON_AUTHORITATIVE_RESULT: '结果尚未确认为正式记录',
+  TASK_KIND_NOT_AVAILABLE: '该功能暂不可用',
+  L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION: '高风险操作已审核，等待你确认',
+  L3_REVIEW_UNAVAILABLE: '高风险审核暂不可用',
   L3_REVIEW_REJECTED: '高风险审核未通过',
-  L3_HUMAN_REJECTED: '医生已拒绝高风险任务',
-  AUTHORIZATION_UNAVAILABLE: '任务授权不可用',
-  AUTHORIZATION_NOT_ACTIVE: '任务授权未生效',
-  AUTHORIZATION_CHANGED: '任务授权已变更',
-  AUTHORIZATION_DRAFT: '任务授权尚未生效',
-  AUTHORIZATION_PAUSED: '任务授权已暂停',
-  AUTHORIZATION_STOPPED: '任务授权已停止',
-  AUTHORIZATION_REVOKED: '任务授权已撤销',
-  AUTHORIZATION_FAILED: '任务授权失败',
-  AUTHORIZATION_EXPIRED: '任务授权已过期',
-  INVALID_PLAN: '任务计划无效',
-  SELF_REVIEW_FORBIDDEN: '不能由发起人自行审核',
-  RISK_REVIEW_PATH_REQUIRED: '高风险任务需要独立审核',
-  NON_READ_CAPABILITY_IN_RUNTIME_BRIEF: '任务包含非只读操作，无法执行',
-  CAPABILITY_UNAVAILABLE: '所需能力暂不可用',
-  CAPABILITY_FAILED: '能力调用失败',
+  L3_HUMAN_REJECTED: '你已拒绝这项高风险操作',
+  AUTHORIZATION_UNAVAILABLE: '授权暂不可用',
+  AUTHORIZATION_NOT_ACTIVE: '授权尚未生效',
+  AUTHORIZATION_CHANGED: '授权已变更',
+  AUTHORIZATION_DRAFT: '授权尚未生效',
+  AUTHORIZATION_PAUSED: '授权已暂停',
+  AUTHORIZATION_STOPPED: '授权已停止',
+  AUTHORIZATION_REVOKED: '授权已撤销',
+  AUTHORIZATION_FAILED: '授权失败',
+  AUTHORIZATION_EXPIRED: '授权已过期',
+  INVALID_PLAN: '处理步骤无效',
+  SELF_REVIEW_FORBIDDEN: '不能由发起人自己审核',
+  RISK_REVIEW_PATH_REQUIRED: '高风险操作需要独立审核',
+  NON_READ_CAPABILITY_IN_RUNTIME_BRIEF: '这项处理包含不能自动执行的操作',
+  CAPABILITY_UNAVAILABLE: '所需功能暂不可用',
+  CAPABILITY_FAILED: '功能调用失败',
   GENERATION_FAILED: '内容生成失败',
-  UNGROUNDED_CITATION: '生成结果缺少可核实的依据',
+  UNGROUNDED_CITATION: '生成内容缺少可核对的依据',
   RESULT_ENCODING_FAILED: '结果保存失败',
-  GOVERNANCE_STOPPED_OR_CHANGED: '治理配置已变更，任务已停止',
-  EMERGENCY_STOPPED_HOSPITAL: '医院已启动紧急停用',
-  EMERGENCY_STOPPED_CAPABILITY: '能力已紧急停用',
+  GOVERNANCE_STOPPED_OR_CHANGED: '规则已变更，处理已停止',
+  EMERGENCY_STOPPED_HOSPITAL: '医院已紧急停用',
+  EMERGENCY_STOPPED_CAPABILITY: '该功能已紧急停用',
   EMERGENCY_STOPPED_AUTHORIZATION: '授权已紧急停用',
-  EMERGENCY_STOPPED_TASK: '任务已紧急停用',
-  AGENT_FACT_RECONCILIATION_DRIFT: '执行结果与正式记录不一致，已停止',
-  INVALID_WORKFLOW_PLAN: '诊疗记录流程计划无效',
-  INVALID_WORKFLOW_CONFIG: '诊疗记录流程配置无效',
-  INVALID_TREATMENT_CONTEXT: '诊疗上下文无效或不可用',
-  TREATMENT_CONTEXT_UNAVAILABLE: '诊疗上下文暂不可用，请稍后重试',
-  TREATMENT_CONTEXT_FAILED: '诊疗上下文读取失败，请稍后重试',
-  TREATMENT_TOOL_UNAVAILABLE: '诊疗流程所需工具暂不可用，请稍后重试',
-  TREATMENT_TOOL_FAILED: '诊疗流程工具执行失败',
-  TREATMENT_TOOL_NON_AUTHORITATIVE: '工具执行结果尚未确认为正式结果',
+  EMERGENCY_STOPPED_TASK: '处理已紧急停止',
+  AGENT_FACT_RECONCILIATION_DRIFT: '处理结果与正式记录不一致，已停止',
+  INVALID_WORKFLOW_PLAN: '诊疗记录处理步骤无效',
+  INVALID_WORKFLOW_CONFIG: '诊疗记录处理配置无效',
+  INVALID_TREATMENT_CONTEXT: '诊疗资料无效或不可用',
+  TREATMENT_CONTEXT_UNAVAILABLE: '暂时读取不到诊疗资料，请稍后重试',
+  TREATMENT_CONTEXT_FAILED: '诊疗资料读取失败，请稍后重试',
+  TREATMENT_TOOL_UNAVAILABLE: '诊疗记录工具暂不可用，请稍后重试',
+  TREATMENT_TOOL_FAILED: '诊疗记录工具执行失败',
+  TREATMENT_TOOL_NON_AUTHORITATIVE: '处理结果尚未确认为正式记录',
   TREATMENT_RECORD_FAILED: '诊疗记录写入失败',
   TREATMENT_RECORD_RETRYABLE: '诊疗记录写入失败，可稍后重试',
-  TREATMENT_ARCHIVE_NON_AUTHORITATIVE: '归档结果尚未确认为正式结果',
-  DELEGATION_EXPIRED: '任务委托已过期，请重新发起任务',
+  TREATMENT_ARCHIVE_NON_AUTHORITATIVE: '归档结果尚未确认为正式记录',
+  DELEGATION_EXPIRED: '这次处理的授权已过期，请重新发起',
   DOCUMENT_TEMPLATE_UNAVAILABLE: '文书模板暂不可用',
-  TOOL_CALLER_UNAVAILABLE: '工具调用服务暂不可用',
-  TOOL_PLANNING_FAILED: '工具计划生成失败',
+  TOOL_CALLER_UNAVAILABLE: '处理服务暂不可用',
+  TOOL_PLANNING_FAILED: '处理步骤生成失败',
   MODEL_TOKEN_BUDGET_EXCEEDED: '模型用量超出限额',
   MODEL_COST_BUDGET_EXCEEDED: '模型费用超出限额',
   MODEL_DISABLED: 'AI 模型未配置或已停用',
   MODEL_RATE_LIMITED: 'AI 模型请求过于频繁，请稍后重试',
   MODEL_TIMEOUT: 'AI 模型响应超时，请稍后重试',
   MODEL_FAILED: 'AI 模型处理失败，请稍后重试',
-  TOOL_PLAN_REJECTED: '工具计划未通过校验',
-  ARCHIVE_GATE_BLOCKED: '归档条件未满足，草稿待医生审核'
+  TOOL_PLAN_REJECTED: '处理步骤未通过校验',
+  ARCHIVE_GATE_BLOCKED: '暂不能归档，初稿待你核对'
 }
 
 export function agentErrorCodeLabel(code) {
@@ -439,17 +439,17 @@ export function agentErrorCodeLabel(code) {
   const base = afterPriorFacts ? upper.slice(0, -suffix.length) : upper
   const label = AGENT_ERROR_CODE_LABELS[base]
   if (label) return afterPriorFacts ? `${label}（已有正式操作完成）` : label
-  if (upper.startsWith('AUTHORIZATION_')) return '任务授权状态异常'
-  if (upper.startsWith('EMERGENCY_STOPPED_')) return '任务已紧急停用'
-  if (upper.startsWith('DELEGATION_')) return '任务委托状态异常'
-  if (upper.startsWith('TREATMENT_')) return '诊疗记录流程处理失败'
+  if (upper.startsWith('AUTHORIZATION_')) return '授权状态异常'
+  if (upper.startsWith('EMERGENCY_STOPPED_')) return '处理已紧急停止'
+  if (upper.startsWith('DELEGATION_')) return '处理授权状态异常'
+  if (upper.startsWith('TREATMENT_')) return '诊疗记录处理失败'
   return '处理失败'
 }
 
-export const AGENT_ACTION_HUMAN_TAKEOVER = '人工接管'
+export const AGENT_ACTION_HUMAN_TAKEOVER = '转为我手动处理'
 
 export const AGENT_CONTROL_ACTION_LABELS = {
-  STOP: '停止任务',
+  STOP: '停止处理',
   TAKE_OVER: AGENT_ACTION_HUMAN_TAKEOVER,
   HUMAN_TAKEOVER: AGENT_ACTION_HUMAN_TAKEOVER,
   MANUAL_TAKEOVER: AGENT_ACTION_HUMAN_TAKEOVER
@@ -462,14 +462,14 @@ export function agentTaskActionText(action) {
 }
 
 export const AGENT_TASK_STATE_LABELS = {
-  CREATED: '已受理（待执行）',
-  RUNNING: '执行中',
-  WAITING_REVIEW: '等待独立审核',
-  WAITING_HUMAN: '等待真人确认',
+  CREATED: '已提交，等待处理',
+  RUNNING: 'AI 正在处理',
+  WAITING_REVIEW: '等待审核',
+  WAITING_HUMAN: '等待医生确认',
   COMPLETED: '已完成',
-  FAILED: '失败关闭',
+  FAILED: '处理失败',
   CANCELLED: '已取消',
-  HUMAN_TAKEOVER: '已人工接管'
+  HUMAN_TAKEOVER: '已转为手动处理'
 }
 
 export const AGENT_TASK_STATE_TONES = {
@@ -1251,16 +1251,16 @@ export const DEADLINE_STATUS_TONES = {
 }
 
 export const QUALITY_DETERMINISTIC_LABELS = {
-  PASS: '确定性规则通过',
-  FAIL: '确定性规则未通过'
+  PASS: '基础规则检查通过',
+  FAIL: '基础规则检查未通过'
 }
 
 export const AI_STATUS_LABELS = {
-  NOT_REQUESTED: '未请求 AI 质控',
-  PENDING: 'AI 质控排队中',
-  PROCESSING: 'AI 质控处理中',
-  READY: 'AI 质控已完成',
-  FAILED: 'AI 质控失败（不得视为通过）'
+  NOT_REQUESTED: '未进行 AI 检查',
+  PENDING: 'AI 检查排队中',
+  PROCESSING: 'AI 检查中',
+  READY: 'AI 检查完成',
+  FAILED: 'AI 检查失败（不能视为检查通过）'
 }
 
 export const AI_STATUS_TONES = {
@@ -1272,14 +1272,14 @@ export const AI_STATUS_TONES = {
 }
 
 export const DEFECT_SOURCE_LABELS = {
-  DETERMINISTIC: '确定性规则',
-  AI: 'AI 质控'
+  DETERMINISTIC: '基础规则检查',
+  AI: 'AI 检查'
 }
 
 export const DEFECT_SEVERITY_LABELS = {
-  BLOCKER: '阻断',
-  WARNING: '警告',
-  INFO: '提示'
+  BLOCKER: '必须先改',
+  WARNING: '建议修改',
+  INFO: '参考提示'
 }
 
 export const DEFECT_SEVERITY_TONES = {
@@ -1290,11 +1290,11 @@ export const DEFECT_SEVERITY_TONES = {
 
 export const DEFECT_STATUS_LABELS = {
   OPEN: '待处理',
-  NEEDS_DOCTOR_DECISION: '待医生裁决',
-  REMEDIATION_SUBMITTED: '已提交整改证据',
+  NEEDS_DOCTOR_DECISION: '待医生确认',
+  REMEDIATION_SUBMITTED: '已提交修改说明',
   RESOLVED: '已解决',
   DISMISSED: '已驳回',
-  WAIVED: '已豁免'
+  WAIVED: '已同意暂不修改'
 }
 
 export const DEFECT_STATUS_TONES = {
@@ -1309,9 +1309,9 @@ export const DEFECT_STATUS_TONES = {
 export const DEFECT_TERMINAL_STATUSES = ['RESOLVED', 'DISMISSED', 'WAIVED']
 
 export const ADJUDICATION_DECISIONS = [
-  { value: 'CONFIRM', label: '确认缺陷成立' },
-  { value: 'DISMISS', label: '驳回缺陷（不成立）' },
-  { value: 'WAIVE', label: '豁免（必须填写到期时间）' },
+  { value: 'CONFIRM', label: '确认问题成立' },
+  { value: 'DISMISS', label: '驳回问题（不成立）' },
+  { value: 'WAIVE', label: '暂不修改（必须填写到期时间）' },
   { value: 'RESOLVE', label: '标记已解决' }
 ]
 
@@ -1966,13 +1966,13 @@ const BACKEND_MESSAGE_MAP = {
   'document model rate limited the request': 'AI 文书生成模型请求过于频繁，请稍后重试',
   'document model failed': 'AI 文书生成模型处理失败，请稍后重试',
   'model output failed schema or citation validation': 'AI 生成结果未通过格式或引用校验，请重新生成',
-  'quality model is disabled or not configured': 'AI 质控模型未配置或已停用，请联系管理员配置模型后重试',
-  'quality model is disabled': 'AI 质控模型未配置或已停用，请联系管理员配置模型后重试',
-  'quality model rate limited the request': 'AI 质控模型请求过于频繁，请稍后重试',
-  'quality model timed out': 'AI 质控模型响应超时，请稍后重试',
-  'quality model output failed schema validation': 'AI 质控结果未通过格式校验，请稍后重试',
-  'quality model failed': 'AI 质控模型处理失败，请稍后重试',
-  'ai qc must use a task independent from document generation': 'AI 质控任务必须与文书生成任务相互独立，请重新发起质控',
+  'quality model is disabled or not configured': 'AI 检查未配置或已停用，请联系管理员配置模型后重试',
+  'quality model is disabled': 'AI 检查未配置或已停用，请联系管理员配置模型后重试',
+  'quality model rate limited the request': 'AI 检查请求过于频繁，请稍后重试',
+  'quality model timed out': 'AI 检查响应超时，请稍后重试',
+  'quality model output failed schema validation': 'AI 检查结果未通过格式校验，请稍后重试',
+  'quality model failed': 'AI 检查处理失败，请稍后重试',
+  'ai qc must use a task independent from document generation': 'AI 检查必须与初稿生成分开进行，请重新发起检查',
 
   // 质控、整改与裁决
   'invalid quality check request': '质控请求参数有误',

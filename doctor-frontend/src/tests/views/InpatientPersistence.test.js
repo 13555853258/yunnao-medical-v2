@@ -158,7 +158,7 @@ describe('质控与导出任务刷新后恢复', () => {
 
     const first = await mountWithSession(EncounterQuality, { encounter })
     await flushPromises()
-    await findButton(first, '发起住院级质控').trigger('click')
+    await findButton(first, '开始住院级检查').trigger('click')
     await flushPromises()
     expect(pollCallbacks.length).toBe(1)
 
@@ -172,13 +172,13 @@ describe('质控与导出任务刷新后恢复', () => {
     const second = await mountWithSession(EncounterQuality, { encounter })
     await flushPromises()
     expect(second.text()).toContain('RUN_P1')
-    expect(second.text()).toContain('AI 质控排队中')
+    expect(second.text()).toContain('AI 检查排队中')
     expect(pollCallbacks.length).toBe(2)
 
     await pollCallbacks[1]()
     await flushPromises()
     expect(api.getQualityRun).toHaveBeenCalledWith('RUN_P1')
-    expect(second.text()).toContain('AI 质控已完成')
+    expect(second.text()).toContain('AI 检查完成')
     expect(JSON.parse(localStorage.getItem(storageKey))[0]).toMatchObject({
       run_id: 'RUN_P1',
       ai_status: 'READY',

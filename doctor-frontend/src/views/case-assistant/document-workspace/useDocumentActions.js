@@ -39,15 +39,15 @@ export function useDocumentActions({
 
   function openSubmitDialog() {
     if (editor.versionConflict.value) {
-      ElMessage.warning('文书版本已变化，请先刷新最新版本信息并确认后再提交')
+      ElMessage.warning('文书已被更新，请先刷新最新内容并确认后再提交')
       return
     }
     if (editor.editorStale.value) {
-      ElMessage.warning('编辑区内容基于旧版本，请先载入最新版本内容后再提交')
+      ElMessage.warning('编辑区内容还是旧版本，请先载入最新版本内容后再提交')
       return
     }
     if (editor.dirty.value) {
-      ElMessage.warning('当前有未保存的修改，请先保存为新草稿版本后再提交')
+      ElMessage.warning('当前有未保存的修改，请先保存后再提交')
       return
     }
     submitReason.value = '提交审签'
@@ -86,15 +86,15 @@ export function useDocumentActions({
   function openSignDialog() {
     if (!document.value) return
     if (editor.versionConflict.value) {
-      ElMessage.warning('文书版本已变化，请先刷新最新版本信息并确认后再签署')
+      ElMessage.warning('文书已被更新，请先刷新最新内容并确认后再签署')
       return
     }
     if (editor.editorStale.value) {
-      ElMessage.warning('编辑区内容基于旧版本，请先载入最新版本内容后再签署')
+      ElMessage.warning('编辑区内容还是旧版本，请先载入最新版本内容后再签署')
       return
     }
     if (editor.dirty.value) {
-      ElMessage.warning('当前有未保存的修改，请先保存为新草稿版本后再签署')
+      ElMessage.warning('当前有未保存的修改，请先保存后再签署')
       return
     }
     signStatement.value = DEFAULT_SIGN_STATEMENT
@@ -176,9 +176,9 @@ export function useDocumentActions({
       }
 
       if (editor.dirty.value) {
-        ElMessage.success('已创建修订草稿。之前的修改仍未保存，请核对内容后继续。')
+        ElMessage.success('已创建修订稿。之前的修改仍未保存，请核对内容后继续。')
       } else {
-        ElMessage.success('已创建修订草稿，请修改后重新保存、质控、提交与签署')
+        ElMessage.success('已创建修订稿，请修改后重新保存、检查、提交和签署')
       }
       await Promise.all([loadVersions(), refreshDefects()])
     } catch (failure) {

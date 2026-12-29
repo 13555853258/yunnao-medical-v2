@@ -16,18 +16,18 @@
 
     <div v-if="aiStatus" class="ca-card ai-status-card" role="status">
       <div class="ai-status-head">
-        <strong>AI 能力状态</strong>
-        <span class="ca-meta">住院智能体助手可用（未配置模型时为模板/规则模式）</span>
+        <strong>AI 助手状态</strong>
+        <span class="ca-meta">AI 病历助手可用（未配置模型时使用固定模板/规则）</span>
       </div>
       <div class="ai-status-grid">
         <div class="ai-status-item">
-          <span class="ca-meta">AI 文书生成：</span>
+          <span class="ca-meta">AI 生成文书：</span>
           <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.document_generation)">
             {{ aiReadinessText(aiStatus.document_generation) }}
           </el-tag>
         </div>
         <div class="ai-status-item">
-          <span class="ca-meta">AI 质控：</span>
+          <span class="ca-meta">AI 检查文书：</span>
           <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.quality_ai)">
             {{ aiReadinessText(aiStatus.quality_ai) }}
           </el-tag>
@@ -394,7 +394,7 @@ const aiReadinessNoticeText = computed(() => {
   const notice = documentAiReadinessNotice(aiStatus.value?.document_generation)
   if (notice) return notice
   if (aiStatus.value?.quality_ai?.ready === false) {
-    return `AI 质控当前不可用：${aiReadinessText(aiStatus.value.quality_ai)}。确定性规则质控仍有效，人工文书可继续编辑；AI 来源文书需 AI 质控就绪后才能提交。`
+    return `AI 检查暂不可用：${aiReadinessText(aiStatus.value.quality_ai)}。基础规则检查仍然有效，人工文书可继续编辑；AI 生成的文书需 AI 检查就绪后才能提交。`
   }
   return ''
 })

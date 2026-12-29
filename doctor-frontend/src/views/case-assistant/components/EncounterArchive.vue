@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="ca-hint">
-      归档前会核对出院状态、必需文书签署、时限、病案首页确认、当前文书质控及阻断缺陷；核对通过后才能完成归档，归档后内容不可修改。
+      归档前会核对出院状态、必需文书签署、时限、病案首页确认、当前文书检查及“必须先改”的问题；核对通过后才能完成归档，归档后内容不可修改。
     </div>
 
     <div v-if="archiveError" class="ca-error" role="alert">
@@ -141,7 +141,7 @@
 
     <el-dialog v-model="archiveDialogVisible" title="归档病案" width="500px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        归档前核对：已办理出院、必需文书已签署、时限已完成、病案首页已确认、质控通过且无阻断缺陷。
+        归档前核对：已办理出院、必需文书已签署、时限已完成、病案首页已确认、文书检查通过且没有“必须先改”的问题。
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitArchive">
         <el-form-item label="归档原因（必填）" required>

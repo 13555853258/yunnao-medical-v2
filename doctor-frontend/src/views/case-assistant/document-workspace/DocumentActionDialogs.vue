@@ -1,6 +1,6 @@
 <template>
   <el-dialog v-model="submitVisible" title="提交文书" width="500px" :close-on-click-modal="false">
-    <div class="ca-dialog-tip">提交前会检查阻断缺陷与当前版本质控状态；请确认文书内容、质控结果和版本均为最新。</div>
+    <div class="ca-dialog-tip">提交前会检查当前版本是否通过检查、是否还有“必须先改”的问题；请确认内容、检查结果和版本都是最新的。</div>
     <el-form class="ca-dialog-form" label-position="top">
       <el-form-item label="提交原因（必填）" required>
         <el-input v-model="submitReason" maxlength="500" placeholder="例如 完成今日查房记录" />
@@ -13,9 +13,9 @@
   </el-dialog>
 
   <el-dialog v-model="signVisible" title="医生签署" width="560px" :close-on-click-modal="false">
-    <div class="ca-dialog-warn">签署后当前版本内容将锁定，不能直接编辑。签署记录会保存签署医生、签署时间和内容校验信息。</div>
+    <div class="ca-dialog-warn">签署后当前版本内容将锁定，不能再直接编辑。系统会保存签署医生、签署时间和内容校验信息。</div>
     <div v-if="dirty" class="ca-dialog-warn">
-      当前编辑区有未保存的修改，签署只针对已提交的当前版本，未保存的修改不会包含在签署内容中。请先保存并重新提交后再签署。
+      当前编辑区有未保存的修改。签署只针对已提交的当前版本，未保存的修改不会包含在签署内容中。请先保存并重新提交后再签署。
     </div>
     <el-form class="ca-dialog-form" label-position="top">
       <el-form-item label="签署声明（必填，最多 500 字）" required>
@@ -30,7 +30,7 @@
 
   <el-dialog v-model="revisionVisible" title="发起修订" width="500px" :close-on-click-modal="false">
     <div class="ca-dialog-tip">
-      将基于已签署的当前版本创建下一修订草稿；历史版本和签署记录会保留。新版本需要重新完成质控、提交与签署。
+      会基于已签署的当前版本生成一份修订稿；历史版本和签署记录都会保留。修订稿需要重新保存、检查、提交和签署。
     </div>
     <el-form class="ca-dialog-form" label-position="top">
       <el-form-item label="修订原因（必填）" required>
@@ -43,13 +43,13 @@
     </template>
   </el-dialog>
 
-  <el-dialog v-model="generationVisible" title="AI 生成文书草稿" width="580px" :close-on-click-modal="false">
+  <el-dialog v-model="generationVisible" title="AI 生成文书初稿" width="580px" :close-on-click-modal="false">
     <div class="ca-dialog-tip">
-      系统会在后台生成候选草稿，生成完成后仍需医生审核、修改，并完成质控、提交与签署；生成失败不会创建新的文书版本。
+      AI 会在后台写一份初稿并保存为新版本；生成后请你核对、修改，再检查、提交和签署。生成失败不会产生新版本。
     </div>
-    <div v-if="dirty" class="ca-dialog-warn">当前编辑区有未保存修改。AI 生成将基于当前已保存的版本创建下一版本，不包含未保存的修改。</div>
+    <div v-if="dirty" class="ca-dialog-warn">当前有未保存的修改。AI 只会基于已保存的版本生成下一版，不会包含未保存的内容。</div>
     <el-form class="ca-dialog-form" label-position="top">
-      <el-form-item label="医生补充要点（可选，最多 8000 字）">
+      <el-form-item label="想补充给 AI 的要点（选填）">
         <el-input
           v-model="generationNotes"
           type="textarea"
@@ -62,14 +62,14 @@
     </el-form>
     <template #footer>
       <el-button :disabled="generationSubmitting" @click="generationVisible = false">取消</el-button>
-      <el-button type="primary" :loading="generationSubmitting" @click="emit('confirm-generation')">创建生成任务</el-button>
+      <el-button type="primary" :loading="generationSubmitting" @click="emit('confirm-generation')">开始生成</el-button>
     </template>
   </el-dialog>
 
   <el-dialog v-model="versionPreviewVisible" title="查看历史版本" width="680px">
     <template v-if="versionPreview">
       <div class="ca-meta" style="margin-bottom: 10px">
-        v{{ versionPreview.version_no }} · {{ labelOf(DOCUMENT_SOURCE_LABELS, versionPreview.source_type) }}
+        第 {{ versionPreview.version_no }} 版 · {{ labelOf(DOCUMENT_SOURCE_LABELS, versionPreview.source_type) }}
         · {{ formatDateTime(versionPreview.created_at_ms) }}
         <span v-if="versionPreview.signed"> · 已签署</span>
       </div>
@@ -78,7 +78,7 @@
         <div class="doc-readonly ca-pre">{{ versionPreview.sections[section] || '（空）' }}</div>
       </div>
       <div v-if="versionPreview.narrative" class="doc-section">
-        <div class="doc-label">补充叙述</div>
+        <div class="doc-label">补充说明</div>
         <div class="doc-readonly ca-pre">{{ versionPreview.narrative }}</div>
       </div>
     </template>

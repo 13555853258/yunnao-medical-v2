@@ -15,7 +15,7 @@
           </div>
         </div>
         <p class="ca-login-desc">
-          使用医生账号登录病历助手，进入病案、医疗文书、质控与归档工作台。
+          使用医生账号登录病历助手，进入病案、医疗文书、检查与归档工作台。
         </p>
         <el-form class="ca-login-form" label-position="top" @submit.prevent="handleLogin">
           <el-form-item label="医生工号">

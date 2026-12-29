@@ -121,18 +121,18 @@ describe('EncounterDocuments 待归档补建出院小结', () => {
     const wrapper = mountComponent('DISCHARGED')
     await flushPromises()
 
-    expect(findButton(wrapper, '新建人工文书草稿').attributes('disabled')).toBeUndefined()
-    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '新建文书草稿').attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, 'AI 生成文书初稿').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('仅可人工补建缺失的出院小结')
-    expect(wrapper.text()).toContain('不能新建其他类型文书或发起 AI 生成')
+    expect(wrapper.text()).toContain('不能新建其他类型文书或 AI 生成初稿')
 
-    await findButton(wrapper, '新建人工文书草稿').trigger('click')
+    await findButton(wrapper, '新建文书草稿').trigger('click')
     await flushPromises()
 
     const dialog = wrapper.find('.test-dialog')
     expect(dialog.exists()).toBe(true)
-    expect(dialog.text()).toContain('当前页已有出院小结时会优先打开')
-    expect(dialog.text()).toContain('创建时系统会提示不能重复创建')
+    expect(dialog.text()).toContain('已出院待归档时，只能补建缺失的出院小结')
+    expect(dialog.text()).toContain('如果当前页已有出院小结，会优先帮你打开')
     expect(dialog.text()).not.toContain('服务端会拦截重复创建')
 
     const typeSelect = findDraftTypeSelect(dialog)
@@ -161,7 +161,7 @@ describe('EncounterDocuments 待归档补建出院小结', () => {
     const wrapper = mountComponent('DISCHARGED', [dischargeSummary])
     await flushPromises()
 
-    await findButton(wrapper, '新建人工文书草稿').trigger('click')
+    await findButton(wrapper, '新建文书草稿').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('.test-dialog').exists()).toBe(false)
@@ -182,7 +182,7 @@ describe('EncounterDocuments 待归档补建出院小结', () => {
     const wrapper = mountComponent('DISCHARGED')
     await flushPromises()
 
-    await findButton(wrapper, '新建人工文书草稿').trigger('click')
+    await findButton(wrapper, '新建文书草稿').trigger('click')
     await flushPromises()
     const dialog = wrapper.find('.test-dialog')
     await findButton(dialog, '创建草稿').trigger('click')
@@ -211,23 +211,23 @@ describe('EncounterDocuments AI 生成任务与来源保留', () => {
     api.createDocumentGenerationTask.mockResolvedValue({ task })
     const wrapper = mountComponent('IN_HOSPITAL')
     await flushPromises()
-    await findButton(wrapper, 'AI 生成文书草稿').trigger('click')
+    await findButton(wrapper, 'AI 生成文书初稿').trigger('click')
     await flushPromises()
     const dialog = wrapper.find('.test-dialog')
-    await findButton(dialog, '创建生成任务').trigger('click')
+    await findButton(dialog, '开始生成').trigger('click')
     await flushPromises()
     return wrapper
   }
 
-  it('READY 任务展示中文状态并使用 result_document_id 打开生成结果文书', async () => {
+  it('READY 任务展示中文状态并使用 result_document_id 打开初稿文书', async () => {
     const wrapper = await submitGenerationTask(readyTask)
 
-    expect(wrapper.text()).toContain('已生成')
-    expect(wrapper.text()).toContain('生成完成后仍需医生核对内容再提交、签署')
+    expect(wrapper.text()).toContain('初稿已生成')
+    expect(wrapper.text()).toContain('AI 已写好初稿并保存为新版本，请核对内容后再检查、提交和签署')
     expect(wrapper.text()).not.toContain('READY')
     expect(wrapper.text()).toContain('VER_RESULT_1')
 
-    const openButton = findButton(wrapper, '打开生成结果文书')
+    const openButton = findButton(wrapper, '打开初稿文书')
     expect(openButton).toBeTruthy()
     await openButton.trigger('click')
     await flushPromises()
@@ -249,8 +249,8 @@ describe('EncounterDocuments AI 生成任务与来源保留', () => {
       document_id: ''
     })
 
-    expect(wrapper.text()).toContain('生成完成后仍需医生核对内容再提交、签署')
-    expect(findButton(wrapper, '打开生成结果文书')).toBeFalsy()
+    expect(wrapper.text()).toContain('AI 已写好初稿并保存为新版本，请核对内容后再检查、提交和签署')
+    expect(findButton(wrapper, '打开初稿文书')).toBeFalsy()
   })
 
   it('从归档检索等入口进入住院工作台时，打开文书保留 from 来源参数', async () => {
@@ -262,7 +262,10 @@ describe('EncounterDocuments AI 生成任务与来源保留', () => {
     const wrapper = mountComponent('DISCHARGED', [dischargeSummaryWithModel])
     await flushPromises()
 
-    expect(wrapper.text()).toContain('模型：MedicalModel-Pro')
+    // 来源列不再突出展示模型名：正文只显示来源类型，模型名放在 title 提示中。
+    expect(wrapper.text()).not.toContain('模型：MedicalModel-Pro')
+    expect(wrapper.find('.doc-source-cell').attributes('title')).toContain('MedicalModel-Pro')
+    expect(wrapper.find('.doc-source-cell').text()).toBe('AI 生成')
 
     const openButton = findButton(wrapper, '打开')
     expect(openButton).toBeTruthy()
@@ -289,12 +292,88 @@ describe('EncounterDocuments AI 生成任务与来源保留', () => {
       }
     ])
     await flushPromises()
-    await findButton(wrapper, '新建人工文书草稿').trigger('click')
+    await findButton(wrapper, '新建文书草稿').trigger('click')
     await flushPromises()
 
     const dialog = wrapper.find('.test-dialog')
     expect(dialog.text()).toContain('章节：主诉、现病史、体格检查')
     expect(dialog.text()).not.toContain('chief_complaint')
+  })
+
+  it('文书列表以文书类型为主标题、自定义标题为副标题、编号弱化展示', async () => {
+    const docs = [
+      {
+        document_id: 'DOC_CUSTOM',
+        encounter_no: 'ENC_001',
+        doc_type: 'DAILY_PROGRESS_NOTE',
+        title: '今日查房记录',
+        current_version: 2,
+        status: 'DRAFT',
+        occurred_at_ms: 1700000000000,
+        updated_at_ms: 1700000500000,
+        current: { source_type: 'MANUAL' }
+      },
+      {
+        document_id: 'DOC_SAME_TITLE',
+        encounter_no: 'ENC_001',
+        doc_type: 'ADMISSION_RECORD',
+        title: '入院记录',
+        current_version: 1,
+        status: 'DRAFT',
+        occurred_at_ms: 1700000000000,
+        updated_at_ms: 1700000000000,
+        current: { source_type: 'MANUAL' }
+      }
+    ]
+    const wrapper = mountComponent('IN_HOSPITAL', docs)
+    await flushPromises()
+
+    const headerText = wrapper.find('.el-table__header-wrapper').text()
+    expect(headerText).toContain('文书')
+    expect(headerText).toContain('状态')
+    expect(headerText).toContain('当前版本')
+    expect(headerText).toContain('来源')
+    expect(headerText).toContain('记录时间 / 最近保存')
+    expect(headerText).not.toMatch(/(^|\s)类型(\s|$)/)
+
+    const rows = wrapper.findAll('.el-table__body-wrapper tbody tr')
+    expect(rows).toHaveLength(2)
+    const customRow = rows[0].text()
+    expect(customRow).toContain('日常病程记录')
+    expect(customRow).toContain('今日查房记录')
+    expect(customRow).toContain('编号 DOC_CUSTOM')
+    expect(customRow).not.toContain('今日查房记录 编号')
+    expect(customRow).toContain('最近保存')
+    expect(customRow).toContain('医生填写')
+
+    // 自定义标题与类型中文名相同时不重复显示副标题。
+    const sameTitleRow = rows[1].text()
+    expect(sameTitleRow.match(/入院记录/g)).toHaveLength(1)
+    expect(sameTitleRow).toContain('编号 DOC_SAME_TITLE')
+
+    // 页面说明使用通俗表述。
+    expect(wrapper.text()).toContain('这里管理本次住院的正式文书')
+    expect(wrapper.text()).toContain('签署后如需修改，请发起修订')
+  })
+
+  it('新建与 AI 初稿弹窗使用通俗短句与字段名称', async () => {
+    const wrapper = mountComponent('IN_HOSPITAL')
+    await flushPromises()
+    await findButton(wrapper, '新建文书草稿').trigger('click')
+    await flushPromises()
+    let dialog = wrapper.find('.test-dialog')
+    expect(dialog.text()).toContain('会按所选文书类型套用模板，创建一个空白草稿')
+    expect(dialog.text()).toContain('文书标题（选填，不填就用文书类型名）')
+    expect(dialog.text()).toContain('记录时间（选填，默认现在）')
+
+    await findButton(dialog, '取消').trigger('click')
+    await flushPromises()
+    await findButton(wrapper, 'AI 生成文书初稿').trigger('click')
+    await flushPromises()
+    dialog = wrapper.find('.test-dialog')
+    expect(dialog.text()).toContain('AI 会在后台写一份初稿并保存为新版本')
+    expect(dialog.text()).toContain('想补充给 AI 的要点（选填）')
+    expect(dialog.text()).toContain('开始生成')
   })
 })
 
@@ -303,19 +382,19 @@ describe('EncounterDocuments 其他住院状态限制保持不变', () => {
     const wrapper = mountComponent('ARCHIVED')
     await flushPromises()
 
-    expect(findButton(wrapper, '新建人工文书草稿').attributes('disabled')).toBeDefined()
-    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('不能新建人工草稿或发起 AI 生成')
+    expect(findButton(wrapper, '新建文书草稿').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, 'AI 生成文书初稿').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('不能新建文书草稿或 AI 生成初稿')
   })
 
   it('在院人工新建仍默认入院记录并展示全部文书类型', async () => {
     const wrapper = mountComponent('IN_HOSPITAL')
     await flushPromises()
 
-    expect(findButton(wrapper, '新建人工文书草稿').attributes('disabled')).toBeUndefined()
-    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, '新建文书草稿').attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, 'AI 生成文书初稿').attributes('disabled')).toBeUndefined()
 
-    await findButton(wrapper, '新建人工文书草稿').trigger('click')
+    await findButton(wrapper, '新建文书草稿').trigger('click')
     await flushPromises()
 
     const dialog = wrapper.find('.test-dialog')
@@ -337,11 +416,11 @@ describe('EncounterDocuments AI 就绪状态与错误提示', () => {
     await flushPromises()
 
     expect(api.getAssistantAiStatus).toHaveBeenCalled()
-    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeDefined()
-    expect(findButton(wrapper, '新建人工文书草稿').attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, 'AI 生成文书初稿').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, '新建文书草稿').attributes('disabled')).toBeUndefined()
     expect(wrapper.text()).toContain('AI 生成不可用')
     expect(wrapper.text()).toContain('模型未配置或未启用')
-    expect(wrapper.text()).toContain('人工文书')
+    expect(wrapper.text()).toContain('文书草稿')
     expect(wrapper.text()).toContain('配置模型')
   })
 
@@ -353,7 +432,7 @@ describe('EncounterDocuments AI 就绪状态与错误提示', () => {
     const wrapper = mountComponent('IN_HOSPITAL')
     await flushPromises()
 
-    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeDefined()
+    expect(findButton(wrapper, 'AI 生成文书初稿').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('AI 生成不可用')
     expect(wrapper.text()).toContain('模型配置不完整')
   })
@@ -363,7 +442,7 @@ describe('EncounterDocuments AI 就绪状态与错误提示', () => {
     const wrapper = mountComponent('IN_HOSPITAL')
     await flushPromises()
 
-    expect(findButton(wrapper, 'AI 生成文书草稿').attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, 'AI 生成文书初稿').attributes('disabled')).toBeUndefined()
     expect(wrapper.text()).not.toContain('ai status unavailable')
     expect(wrapper.text()).toContain('该住院记录暂无文书')
   })
@@ -376,9 +455,9 @@ describe('EncounterDocuments AI 就绪状态与错误提示', () => {
     )
     const wrapper = mountComponent('IN_HOSPITAL')
     await flushPromises()
-    await findButton(wrapper, 'AI 生成文书草稿').trigger('click')
+    await findButton(wrapper, 'AI 生成文书初稿').trigger('click')
     await flushPromises()
-    await findButton(wrapper, '创建生成任务').trigger('click')
+    await findButton(wrapper, '开始生成').trigger('click')
     await flushPromises()
 
     expect(ElMessage.error).toHaveBeenCalled()

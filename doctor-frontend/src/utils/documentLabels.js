@@ -2,7 +2,7 @@
 // 后端模板章节键为英文 snake_case（见迁移种子模板），页面统一通过 documentSectionLabel 展示中文临床标题，
 // 避免直接把英文键暴露给医生。
 
-import { translateCaseAssistantMessage } from './caseAssistant'
+import { DOC_TYPE_LABELS, translateCaseAssistantMessage } from './caseAssistant'
 
 export const DOCUMENT_SECTION_LABELS = {
   chief_complaint: '主诉',
@@ -44,9 +44,25 @@ export const GENERATION_TASK_STATUS_LABELS = {
   QUEUED: '排队中',
   PROCESSING: '生成中',
   RUNNING: '生成中',
-  READY: '已生成',
+  READY: '初稿已生成',
   FAILED: '生成失败',
   CANCELLED: '已取消'
+}
+
+/** 文书列表主标题统一使用文书类型中文名（如“日常病程记录”），不把编号或测试标题当主标题。 */
+export function documentTypeTitle(doc) {
+  const type = String(doc?.doc_type ?? '').trim()
+  if (!type) return '病历文书'
+  return DOC_TYPE_LABELS[type] || DOC_TYPE_LABELS[type.toUpperCase()] || '病历文书'
+}
+
+/** 仅当自定义标题非空且与文书类型中文名不同，才作为副标题展示；相同则不重复显示。 */
+export function documentCustomTitle(doc) {
+  const raw = String(doc?.title ?? '').trim()
+  if (!raw) return ''
+  const typeTitle = documentTypeTitle(doc)
+  if (raw === typeTitle) return ''
+  return raw
 }
 
 const CJK_PATTERN = /[\u3400-\u9fff]/
@@ -73,21 +89,21 @@ export function generationTaskResultVersionId(task) {
 }
 
 // ---------------------------------------------------------------------------
-// AI 文书生成 / AI 质控：统一错误码、中文提示与就绪状态说明
+// AI 文书生成初稿 / AI 文书检查：统一错误码、中文提示与就绪状态说明
 // ---------------------------------------------------------------------------
 
 export const DOCUMENT_AI_ERROR_LABELS = {
   MODEL_DISABLED: 'AI 模型未配置或已停用',
-  QC_MODEL_DISABLED: 'AI 质控模型未配置或已停用',
+  QC_MODEL_DISABLED: 'AI 检查未配置或已停用',
   MODEL_RATE_LIMITED: 'AI 模型请求过于频繁，请稍后重试',
   MODEL_TIMEOUT: 'AI 模型响应超时，请稍后重试',
   MODEL_FAILED: 'AI 模型处理失败，请稍后重试',
   INVALID_MODEL_OUTPUT: 'AI 生成结果未通过格式或引用校验，请重新生成',
-  QC_MODEL_FAILED: 'AI 质控模型处理失败，请稍后重试',
-  QC_MODEL_TIMEOUT: 'AI 质控模型响应超时，请稍后重试',
-  QC_MODEL_RATE_LIMITED: 'AI 质控模型请求过于频繁，请稍后重试',
-  QC_INVALID_MODEL_OUTPUT: 'AI 质控结果未通过格式校验，请稍后重试',
-  SELF_QC_FORBIDDEN: 'AI 质控任务必须与文书生成任务相互独立，请重新发起质控'
+  QC_MODEL_FAILED: 'AI 检查处理失败，请稍后重试',
+  QC_MODEL_TIMEOUT: 'AI 检查响应超时，请稍后重试',
+  QC_MODEL_RATE_LIMITED: 'AI 检查请求过于频繁，请稍后重试',
+  QC_INVALID_MODEL_OUTPUT: 'AI 检查结果未通过格式校验，请稍后重试',
+  SELF_QC_FORBIDDEN: 'AI 检查必须与初稿生成分开进行，请重新发起检查'
 }
 
 export const AI_READINESS_REASON_LABELS = {
@@ -261,12 +277,12 @@ export function documentAiReadinessNotice(status) {
   if (!isAiServiceNotReady(status)) return ''
   const reason = String(status?.reason ?? '').trim().toUpperCase()
   const reasonText = reason === 'MODEL_CONFIG_INCOMPLETE' ? '模型配置不完整' : '模型未配置或未启用'
-  return `AI 生成不可用：${reasonText}。仍可新建人工文书草稿并手工填写、编辑和保存；如需 AI 生成，请联系管理员配置模型后重试。`
+  return `AI 生成不可用：${reasonText}。仍可新建文书草稿并手工填写、编辑和保存；如需 AI 生成初稿，请联系管理员配置模型后重试。`
 }
 
 export function qualityAiReadinessNotice(status) {
   if (!isAiServiceNotReady(status)) return ''
   const reason = String(status?.reason ?? '').trim().toUpperCase()
   const reasonText = reason === 'MODEL_CONFIG_INCOMPLETE' ? '模型配置不完整' : '模型未配置或未启用'
-  return `AI 质控不可用：${reasonText}。确定性规则质控仍然有效，人工文书可继续编辑；AI 来源文书需 AI 质控就绪并完成质控后才能提交。请联系管理员配置模型后重试。`
+  return `AI 检查不可用：${reasonText}。基础规则检查仍然有效，人工文书可继续编辑；AI 生成的文书需 AI 检查就绪并完成检查后才能提交。请联系管理员配置模型后重试。`
 }

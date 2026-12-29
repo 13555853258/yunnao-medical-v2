@@ -66,9 +66,9 @@ describe('质控缺陷操作', () => {
     })
 
     const buttons = wrapper.findAll('button').map((button) => button.text())
-    expect(buttons.filter((label) => label.includes('提交整改证据')).length).toBe(2)
-    expect(buttons.filter((label) => label.includes('医生裁决')).length).toBe(1)
-    expect(wrapper.text()).toContain('确定性规则缺陷：修正文书后重新质控')
+    expect(buttons.filter((label) => label.includes('提交修改说明')).length).toBe(2)
+    expect(buttons.filter((label) => label.includes('医生确认')).length).toBe(1)
+    expect(wrapper.text()).toContain('基础规则问题：修改文书后重新检查')
   })
 
   it('已关闭的缺陷不显示操作按钮', () => {
@@ -81,8 +81,8 @@ describe('质控缺陷操作', () => {
       global: { plugins: [ElementPlus] }
     })
     const buttons = wrapper.findAll('button').map((button) => button.text())
-    expect(buttons.filter((label) => label.includes('提交整改证据')).length).toBe(0)
-    expect(buttons.filter((label) => label.includes('医生裁决')).length).toBe(0)
+    expect(buttons.filter((label) => label.includes('提交修改说明')).length).toBe(0)
+    expect(buttons.filter((label) => label.includes('医生确认')).length).toBe(0)
     expect(wrapper.text()).toContain('已关闭')
   })
 })

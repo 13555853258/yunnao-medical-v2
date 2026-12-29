@@ -45,18 +45,18 @@ export function useDocumentGeneration({
 
   function openGenerationDialog() {
     if (!canGenerate.value) {
-      ElMessage.warning('只有草稿或待审核状态的文书可以使用 AI 生成')
+      ElMessage.warning('只有草稿或 AI 初稿状态可以生成初稿')
       return
     }
     if (isGenerationDisabled()) {
-      ElMessage.warning(generationDisabledNotice() || 'AI 生成当前不可用，请继续人工编辑文书或联系管理员配置模型')
+      ElMessage.warning(generationDisabledNotice() || 'AI 生成初稿当前不可用，请继续人工编辑文书或联系管理员配置模型')
       return
     }
     if (generationActive.value) {
       if (generationAwaitingRefresh.value) {
-        ElMessage.warning('AI 生成任务状态尚未确认，请先点击任务卡片上的“刷新状态”，或点击“收起”后重新发起')
+        ElMessage.warning('AI 初稿状态还没确认，请先点击“刷新状态”，或点击“收起”后重新生成')
       } else {
-        ElMessage.warning('已有 AI 生成任务正在处理中，请等待任务完成或失败')
+        ElMessage.warning('已有一份初稿正在生成，请等它完成或失败')
       }
       return
     }
@@ -80,7 +80,7 @@ export function useDocumentGeneration({
     if (!taskId) return
     if (generationAttempts >= 90) {
       stopGenerationPolling()
-      ElMessage.info('AI 生成任务仍在处理中，请点击任务卡片上的“刷新状态”继续确认')
+      ElMessage.info('初稿还在生成中，请点击任务卡片上的“刷新状态”继续确认')
       return
     }
     generationAttempts += 1
@@ -100,7 +100,7 @@ export function useDocumentGeneration({
         }
       } catch (failure) {
         stopGenerationPolling()
-        ElMessage.error(`${documentAiRequestErrorText(failure, '查询 AI 生成任务失败')}，请点击任务卡片上的“刷新状态”重试`)
+        ElMessage.error(`${documentAiRequestErrorText(failure, '查询初稿生成进度失败')}，请点击任务卡片上的“刷新状态”重试`)
       }
     }, 2000)
   }
@@ -122,7 +122,7 @@ export function useDocumentGeneration({
         if (task?.status === 'READY') await reloadAfterGeneration()
       }
     } catch (failure) {
-      ElMessage.error(documentAiRequestErrorText(failure, '刷新 AI 生成任务失败'))
+      ElMessage.error(documentAiRequestErrorText(failure, '刷新初稿生成状态失败'))
     } finally {
       generationRefreshing.value = false
     }
@@ -132,7 +132,7 @@ export function useDocumentGeneration({
     if (generationSubmitting.value || !document.value) return
     if (isGenerationDisabled()) {
       generationVisible.value = false
-      ElMessage.warning(generationDisabledNotice() || 'AI 生成当前不可用，请继续人工编辑文书或联系管理员配置模型')
+      ElMessage.warning(generationDisabledNotice() || 'AI 生成初稿当前不可用，请继续人工编辑文书或联系管理员配置模型')
       return
     }
     const targetDocumentId = document.value.document_id
@@ -146,17 +146,17 @@ export function useDocumentGeneration({
       })
       if (isDisposed() || document.value?.document_id !== targetDocumentId) return
       const task = data?.task
-      if (!task?.task_id) throw new Error('未获取到生成任务编号，请稍后重试')
+      if (!task?.task_id) throw new Error('未获取到初稿编号，请稍后重试')
       stopGenerationPolling()
       generationAttempts = 0
       generationTask.value = task
       generationVisible.value = false
-      ElMessage.success('AI 生成任务已受理')
+      ElMessage.success('已开始生成初稿')
       if (['PENDING', 'PROCESSING'].includes(task.status)) scheduleGenerationPoll(task.task_id)
       else if (task.status === 'READY') await reloadAfterGeneration()
     } catch (failure) {
       if (isDisposed() || document.value?.document_id !== targetDocumentId) return
-      ElMessage.error(documentAiRequestErrorText(failure, '创建 AI 生成任务失败'))
+      ElMessage.error(documentAiRequestErrorText(failure, '生成初稿失败'))
     } finally {
       generationSubmitting.value = false
     }
@@ -172,7 +172,7 @@ export function useDocumentGeneration({
       if (editorStale.value) {
         ElMessage.warning('AI 已生成新版本，但当前编辑区有未保存修改，未自动覆盖；请载入最新版本内容后再编辑')
       } else {
-        ElMessage.success('AI 生成结果已载入，请审核内容并重新质控、提交与签署')
+        ElMessage.success('AI 初稿已载入，请核对修改后重新检查、提交和签署')
       }
     }
   }

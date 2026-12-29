@@ -214,6 +214,7 @@ describe('病历助手页面冒烟渲染', () => {
     expect(wrapper.text()).toContain('患者 张明（编号 P10001）')
     expect(wrapper.text()).toContain('病案号 CASE_001')
     expect(wrapper.text()).toContain('当前住院的基本信息与诊断摘要。')
+    expect(wrapper.text()).toContain('「病历文书」是入院记录、病程记录、出院小结等需要提交和签署的正式文书')
     expect(wrapper.text()).toContain('主治医生工号')
     expect(wrapper.text()).toContain('DOC_001')
     expect(wrapper.text()).toContain('发热 2 天')
@@ -447,7 +448,7 @@ describe('病历助手页面冒烟渲染', () => {
   it('住院工作台各标签页组件可正常渲染', async () => {
     const documents = mountPage(EncounterDocuments, { props: { encounter: encounterData } })
     await flushPromises()
-    expect(documents.text()).toContain('新建人工文书草稿')
+    expect(documents.text()).toContain('新建文书草稿')
     expect(documents.text()).toContain('该住院记录暂无文书')
 
     const deadlines = mountPage(EncounterDeadlines, { props: { encounter: encounterData } })
@@ -457,8 +458,8 @@ describe('病历助手页面冒烟渲染', () => {
 
     const quality = mountPage(EncounterQuality, { props: { encounter: encounterData } })
     await flushPromises()
-    expect(quality.text()).toContain('发起住院级质控')
-    expect(quality.text()).toContain('暂无质控缺陷')
+    expect(quality.text()).toContain('开始住院级检查')
+    expect(quality.text()).toContain('暂无检查问题')
 
     const homepage = mountPage(EncounterHomepage, { props: { encounter: encounterData } })
     await flushPromises()
@@ -532,8 +533,8 @@ describe('病历助手页面冒烟渲染', () => {
     await flushPromises()
     await clickExact(docPage, '提交文书')
     expect(docPage.text()).toContain('确认提交')
-    await clickExact(docPage, 'AI 生成草稿')
-    expect(docPage.text()).toContain('创建生成任务')
+    await clickExact(docPage, 'AI 生成初稿')
+    expect(docPage.text()).toContain('开始生成')
     docPage.unmount()
 
     const homepage = mountPage(EncounterHomepage, { props: { encounter: encounterData } })

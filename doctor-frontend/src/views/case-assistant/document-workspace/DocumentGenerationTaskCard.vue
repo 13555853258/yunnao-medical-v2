@@ -2,7 +2,7 @@
   <div class="ca-card" style="margin-top: 0">
     <div class="task-head">
       <div class="task-tags">
-        <strong>AI 文书生成任务</strong>
+        <strong>AI 文书初稿</strong>
         <el-tag size="small" effect="plain" :type="GENERATION_STATUS_TONES[generationTask.status] || 'info'">
           {{ generationTaskStatusLabel(generationTask.status) }}
         </el-tag>
@@ -21,16 +21,15 @@
           size="small"
           type="primary"
           @click="emit('reload')"
-        >载入 AI 生成结果</el-button>
+        >载入 AI 初稿</el-button>
         <el-button size="small" text @click="emit('clear')">收起</el-button>
       </div>
     </div>
     <div v-if="generationAwaitingRefresh" class="ca-warn" style="margin: 8px 0 0" role="alert">
-      自动刷新已暂停（任务可能仍未结束）。请点击“刷新状态”确认最新结果，或点击“收起”后重新发起新的生成任务。
+      自动刷新已暂停（可能还没处理完）。请点击“刷新状态”确认最新结果，或点击“收起”后重新生成。
     </div>
     <div v-if="generationTask.status === 'READY'" class="ca-hint" style="margin: 8px 0 0">
-      AI 已生成候选内容并创建新版本，生成完成后仍需医生核对内容再提交、签署。
-      <template v-if="resultVersionId">结果版本：<span class="ca-mono">{{ resultVersionId }}</span>。</template>
+      AI 已写好初稿并保存为新版本，请核对内容后再检查、提交和签署。
     </div>
     <div v-else-if="generationTask.status === 'FAILED'" class="ca-warn" style="margin: 8px 0 0">
       <div>生成失败：{{ failureText }}</div>
@@ -38,20 +37,20 @@
         本次未生成内容、未创建新版本；仍可人工新建/编辑文书；请联系管理员配置模型后重试。
       </div>
       <div v-else class="ca-meta" style="margin-top: 4px">
-        本次未生成内容、未创建新版本；可稍后重新发起生成任务，或先人工新建/编辑文书。如持续失败请联系管理员核对模型配置。
+        本次未生成内容、未创建新版本；可稍后重新生成，或先人工新建/编辑文书。如持续失败请联系管理员核对模型配置。
       </div>
     </div>
     <div v-else-if="generationTask.status === 'CANCELLED'" class="ca-meta" style="margin-top: 6px">
-      生成任务已取消，可重新发起生成。
+      已取消，可重新生成初稿。
     </div>
     <div v-else-if="isWaiting" class="ca-meta" style="margin-top: 6px">
-      任务已受理，等待处理…
+      已提交，等待处理…
     </div>
     <div v-else-if="isActive" class="ca-meta" style="margin-top: 6px">
-      AI 正在生成候选草稿，请稍候…
+      AI 正在写初稿，请稍候…
     </div>
     <div v-else class="ca-meta" style="margin-top: 6px">
-      任务处理中，请稍后刷新查看。
+      还在处理中，请稍后刷新查看。
     </div>
 
     <details class="ca-tech-details">

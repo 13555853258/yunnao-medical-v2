@@ -423,12 +423,12 @@ describe('医生通知展示转换', () => {
 describe('智能体任务展示转换', () => {
   it('风险等级、任务类型、状态与操作动作都有中文映射和兜底', () => {
     expect(AGENT_RISK_LEVEL_LABELS).toEqual({
-      L0: '只读（不写入）',
+      L0: '只查看，不修改病历',
       L1: '低风险',
       L2: '中风险',
       L3: '高风险'
     })
-    expect(agentRiskLevelLabel('L0')).toBe('只读（不写入）')
+    expect(agentRiskLevelLabel('L0')).toBe('只查看，不修改病历')
     expect(agentRiskLevelLabel('L1')).toBe('低风险')
     expect(agentRiskLevelLabel('L2')).toBe('中风险')
     expect(agentRiskLevelLabel('L3')).toBe('高风险')
@@ -436,43 +436,48 @@ describe('智能体任务展示转换', () => {
     expect(agentRiskLevelLabel('')).toBe('风险等级未说明')
     expect(agentRiskLevelLabel(null)).toBe('风险等级未说明')
 
-    expect(AGENT_TASK_KIND_LABELS.DOCTOR_INPATIENT_SUMMARY).toBe('住院临床资料汇总')
-    expect(agentTaskKindLabel('DOCTOR_INPATIENT_SUMMARY')).toBe('住院临床资料汇总')
-    expect(agentTaskKindLabel('DOCTOR_DOCUMENT_DRAFT_SAVE')).toBe('保存带来源的未确认草稿')
+    expect(AGENT_TASK_KIND_LABELS.DOCTOR_INPATIENT_SUMMARY).toBe('汇总住院资料')
+    expect(agentTaskKindLabel('DOCTOR_INPATIENT_SUMMARY')).toBe('汇总住院资料')
+    expect(agentTaskKindLabel('DOCTOR_DOCUMENT_DRAFT')).toBe('生成病历初稿')
+    expect(agentTaskKindLabel('DOCTOR_DOCUMENT_DRAFT_SAVE')).toBe('保存带来源的病历初稿')
     expect(agentTaskKindLabel('UNKNOWN_KIND')).toBe('病历助手任务')
     expect(agentTaskKindLabel('')).toBe('病历助手任务')
 
-    expect(agentTaskStateLabel('WAITING_HUMAN')).toBe('等待真人确认')
+    expect(agentTaskStateLabel('CREATED')).toBe('已提交，等待处理')
+    expect(agentTaskStateLabel('RUNNING')).toBe('AI 正在处理')
+    expect(agentTaskStateLabel('WAITING_HUMAN')).toBe('等待医生确认')
     expect(agentTaskStateLabel('COMPLETED')).toBe('已完成')
+    expect(agentTaskStateLabel('FAILED')).toBe('处理失败')
+    expect(agentTaskStateLabel('HUMAN_TAKEOVER')).toBe('已转为手动处理')
     expect(agentTaskStateLabel('WHATEVER')).toBe('状态未知')
     expect(agentTaskStateLabel('')).toBe('状态未知')
 
-    expect(agentTaskActionText('HUMAN_TAKEOVER')).toBe('人工接管')
-    expect(agentTaskActionText('MANUAL_TAKEOVER')).toBe('人工接管')
-    expect(agentTaskActionText('TAKE_OVER')).toBe('人工接管')
-    expect(agentTaskActionText('STOP')).toBe('停止任务')
+    expect(agentTaskActionText('HUMAN_TAKEOVER')).toBe('转为我手动处理')
+    expect(agentTaskActionText('MANUAL_TAKEOVER')).toBe('转为我手动处理')
+    expect(agentTaskActionText('TAKE_OVER')).toBe('转为我手动处理')
+    expect(agentTaskActionText('STOP')).toBe('停止处理')
     expect(agentTaskActionText('')).toBe('')
     expect(agentTaskActionText('SOMETHING_ELSE')).toBe('任务操作')
   })
 
   it('结果状态映射为中文，空值显示破折号，未知值不回显英文枚举', () => {
     expect(AGENT_RESULT_STATUS_LABELS).toMatchObject({
-      CANDIDATE: '候选结果（待确认）',
-      AUTHORITATIVE_SOURCE: '已基于授权资料生成（待医生核对）',
-      AUTHORITATIVE_READBACK: '已写入并回读校验',
-      AUTHORITATIVE_READ_ONLY: '只读查询完成',
-      TOOL_PLAN_EXECUTING: '正在执行工具计划',
-      DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW: '已生成草稿（需医生审核）',
-      TOOL_WORKFLOW_COMPLETED: '流程已完成'
+      CANDIDATE: '初稿待你确认',
+      AUTHORITATIVE_SOURCE: '已根据住院资料生成（待你核对）',
+      AUTHORITATIVE_READBACK: '已保存并核对无误',
+      AUTHORITATIVE_READ_ONLY: '只查看完成',
+      TOOL_PLAN_EXECUTING: '正在读取资料',
+      DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW: '初稿已生成（待你核对）',
+      TOOL_WORKFLOW_COMPLETED: '处理完成'
     })
-    expect(agentResultStatusLabel('CANDIDATE')).toBe('候选结果（待确认）')
-    expect(agentResultStatusLabel('AUTHORITATIVE_SOURCE')).toBe('已基于授权资料生成（待医生核对）')
+    expect(agentResultStatusLabel('CANDIDATE')).toBe('初稿待你确认')
+    expect(agentResultStatusLabel('AUTHORITATIVE_SOURCE')).toBe('已根据住院资料生成（待你核对）')
     expect(agentResultStatusLabel('AUTHORITATIVE_SOURCE')).not.toContain('已写入正式记录')
-    expect(agentResultStatusLabel('AUTHORITATIVE_READBACK')).toBe('已写入并回读校验')
-    expect(agentResultStatusLabel('AUTHORITATIVE_READ_ONLY')).toBe('只读查询完成')
-    expect(agentResultStatusLabel('TOOL_PLAN_EXECUTING')).toBe('正在执行工具计划')
-    expect(agentResultStatusLabel('DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW')).toBe('已生成草稿（需医生审核）')
-    expect(agentResultStatusLabel('TOOL_WORKFLOW_COMPLETED')).toBe('流程已完成')
+    expect(agentResultStatusLabel('AUTHORITATIVE_READBACK')).toBe('已保存并核对无误')
+    expect(agentResultStatusLabel('AUTHORITATIVE_READ_ONLY')).toBe('只查看完成')
+    expect(agentResultStatusLabel('TOOL_PLAN_EXECUTING')).toBe('正在读取资料')
+    expect(agentResultStatusLabel('DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW')).toBe('初稿已生成（待你核对）')
+    expect(agentResultStatusLabel('TOOL_WORKFLOW_COMPLETED')).toBe('处理完成')
     expect(agentResultStatusLabel('UNKNOWN_RESULT_STATUS')).toBe('其他状态')
     expect(agentResultStatusLabel('')).toBe('—')
     expect(agentResultStatusLabel(null)).toBe('—')
@@ -480,17 +485,17 @@ describe('智能体任务展示转换', () => {
 
   it('能力不可用原因覆盖治理、生效期、停用与版本取代', () => {
     expect(AGENT_UNAVAILABLE_REASON_LABELS).toMatchObject({
-      GOVERNANCE_PENDING: '待治理审批',
-      GOVERNANCE_APPROVAL_REQUIRED: '需完成治理审批',
-      NOT_YET_EFFECTIVE: '尚未生效',
+      GOVERNANCE_PENDING: '管理员尚未开放',
+      GOVERNANCE_APPROVAL_REQUIRED: '管理员尚未开放',
+      NOT_YET_EFFECTIVE: '尚未开放',
       EFFECTIVE_WINDOW_ENDED: '已过有效期',
-      CAPABILITY_DISABLED: '能力已停用'
+      CAPABILITY_DISABLED: '功能已停用'
     })
-    expect(agentUnavailableReasonLabel('GOVERNANCE_PENDING')).toBe('待治理审批')
-    expect(agentUnavailableReasonLabel('GOVERNANCE_APPROVAL_REQUIRED')).toBe('需完成治理审批')
-    expect(agentUnavailableReasonLabel('NOT_YET_EFFECTIVE')).toBe('尚未生效')
+    expect(agentUnavailableReasonLabel('GOVERNANCE_PENDING')).toBe('管理员尚未开放')
+    expect(agentUnavailableReasonLabel('GOVERNANCE_APPROVAL_REQUIRED')).toBe('管理员尚未开放')
+    expect(agentUnavailableReasonLabel('NOT_YET_EFFECTIVE')).toBe('尚未开放')
     expect(agentUnavailableReasonLabel('EFFECTIVE_WINDOW_ENDED')).toBe('已过有效期')
-    expect(agentUnavailableReasonLabel('CAPABILITY_DISABLED')).toBe('能力已停用')
+    expect(agentUnavailableReasonLabel('CAPABILITY_DISABLED')).toBe('功能已停用')
     expect(agentUnavailableReasonLabel('SUPERSEDED_BY_VERSION_2')).toBe('已被新版本 v2 取代')
     expect(agentUnavailableReasonLabel('SUPERSEDED_BY_VERSION_12')).toBe('已被新版本 v12 取代')
     expect(agentUnavailableReasonLabel('SOMETHING_UNKNOWN')).toBe('暂不可用')
@@ -500,32 +505,32 @@ describe('智能体任务展示转换', () => {
 
   it('任务错误码映射为中文说明，未知错误码不回显原始代码', () => {
     expect(AGENT_ERROR_CODE_LABELS).toMatchObject({
-      NON_AUTHORITATIVE_RESULT: '结果尚未确认为正式结果',
-      TASK_KIND_NOT_AVAILABLE: '当前任务类型不可用',
-      L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION: '高风险任务已审核，等待医生确认'
+      NON_AUTHORITATIVE_RESULT: '结果尚未确认为正式记录',
+      TASK_KIND_NOT_AVAILABLE: '该功能暂不可用',
+      L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION: '高风险操作已审核，等待你确认'
     })
-    expect(agentErrorCodeLabel('NON_AUTHORITATIVE_RESULT')).toBe('结果尚未确认为正式结果')
-    expect(agentErrorCodeLabel('TASK_KIND_NOT_AVAILABLE')).toBe('当前任务类型不可用')
-    expect(agentErrorCodeLabel('L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION')).toBe('高风险任务已审核，等待医生确认')
-    expect(agentErrorCodeLabel('NON_AUTHORITATIVE_RESULT_AFTER_PRIOR_FACTS')).toBe('结果尚未确认为正式结果（已有正式操作完成）')
-    expect(agentErrorCodeLabel('ARCHIVE_GATE_BLOCKED')).toBe('归档条件未满足，草稿待医生审核')
-    expect(agentErrorCodeLabel('EMERGENCY_STOPPED_TASK')).toBe('任务已紧急停用')
-    expect(agentErrorCodeLabel('AUTHORIZATION_SOMETHING')).toBe('任务授权状态异常')
+    expect(agentErrorCodeLabel('NON_AUTHORITATIVE_RESULT')).toBe('结果尚未确认为正式记录')
+    expect(agentErrorCodeLabel('TASK_KIND_NOT_AVAILABLE')).toBe('该功能暂不可用')
+    expect(agentErrorCodeLabel('L3_REVIEW_APPROVED_AWAITING_HUMAN_CONFIRMATION')).toBe('高风险操作已审核，等待你确认')
+    expect(agentErrorCodeLabel('NON_AUTHORITATIVE_RESULT_AFTER_PRIOR_FACTS')).toBe('结果尚未确认为正式记录（已有正式操作完成）')
+    expect(agentErrorCodeLabel('ARCHIVE_GATE_BLOCKED')).toBe('暂不能归档，初稿待你核对')
+    expect(agentErrorCodeLabel('EMERGENCY_STOPPED_TASK')).toBe('处理已紧急停止')
+    expect(agentErrorCodeLabel('AUTHORIZATION_SOMETHING')).toBe('授权状态异常')
     expect(agentErrorCodeLabel('COMPLETELY_UNKNOWN')).toBe('处理失败')
     expect(agentErrorCodeLabel('')).toBe('')
     expect(agentErrorCodeLabel(null)).toBe('')
 
     // 后端诊疗记录工作流与委托错误码均有中文说明，未知同前缀错误码走通用兜底。
-    expect(agentErrorCodeLabel('TREATMENT_TOOL_UNAVAILABLE')).toBe('诊疗流程所需工具暂不可用，请稍后重试')
+    expect(agentErrorCodeLabel('TREATMENT_TOOL_UNAVAILABLE')).toBe('诊疗记录工具暂不可用，请稍后重试')
     expect(agentErrorCodeLabel('TREATMENT_RECORD_FAILED')).toBe('诊疗记录写入失败')
     expect(agentErrorCodeLabel('TREATMENT_RECORD_RETRYABLE')).toBe('诊疗记录写入失败，可稍后重试')
-    expect(agentErrorCodeLabel('TREATMENT_ARCHIVE_NON_AUTHORITATIVE')).toBe('归档结果尚未确认为正式结果')
-    expect(agentErrorCodeLabel('TREATMENT_TOOL_NON_AUTHORITATIVE')).toBe('工具执行结果尚未确认为正式结果')
-    expect(agentErrorCodeLabel('TREATMENT_TOOL_FAILED')).toBe('诊疗流程工具执行失败')
-    expect(agentErrorCodeLabel('TREATMENT_CONTEXT_FAILED')).toBe('诊疗上下文读取失败，请稍后重试')
-    expect(agentErrorCodeLabel('DELEGATION_EXPIRED')).toBe('任务委托已过期，请重新发起任务')
-    expect(agentErrorCodeLabel('DELEGATION_SOMETHING')).toBe('任务委托状态异常')
-    expect(agentErrorCodeLabel('TREATMENT_SOMETHING_NEW')).toBe('诊疗记录流程处理失败')
+    expect(agentErrorCodeLabel('TREATMENT_ARCHIVE_NON_AUTHORITATIVE')).toBe('归档结果尚未确认为正式记录')
+    expect(agentErrorCodeLabel('TREATMENT_TOOL_NON_AUTHORITATIVE')).toBe('处理结果尚未确认为正式记录')
+    expect(agentErrorCodeLabel('TREATMENT_TOOL_FAILED')).toBe('诊疗记录工具执行失败')
+    expect(agentErrorCodeLabel('TREATMENT_CONTEXT_FAILED')).toBe('诊疗资料读取失败，请稍后重试')
+    expect(agentErrorCodeLabel('DELEGATION_EXPIRED')).toBe('这次处理的授权已过期，请重新发起')
+    expect(agentErrorCodeLabel('DELEGATION_SOMETHING')).toBe('处理授权状态异常')
+    expect(agentErrorCodeLabel('TREATMENT_SOMETHING_NEW')).toBe('诊疗记录处理失败')
   })
 
   it('模型未配置与无权访问错误有中文兜底，不暴露原始英文', () => {
@@ -533,21 +538,23 @@ describe('智能体任务展示转换', () => {
     expect(translateCaseAssistantMessage('', 40301)).toBe('当前账号无权执行此操作，请联系管理员或切换有权限的账号')
     expect(translateCaseAssistantMessage('document model is disabled or not configured')).toContain('AI 文书生成模型未配置或已停用')
     expect(translateCaseAssistantMessage('document model is disabled')).toContain('AI 文书生成模型')
-    expect(translateCaseAssistantMessage('quality model is disabled or not configured')).toContain('AI 质控模型未配置或已停用')
-    expect(translateCaseAssistantMessage('quality model is disabled')).toContain('AI 质控模型未配置或已停用')
+    expect(translateCaseAssistantMessage('quality model is disabled or not configured')).toContain('AI 检查未配置或已停用')
+    expect(translateCaseAssistantMessage('quality model is disabled')).toContain('AI 检查未配置或已停用')
     expect(translateCaseAssistantMessage('document model timed out')).toContain('响应超时')
     expect(translateCaseAssistantMessage('document model rate limited the request')).toContain('请求过于频繁')
     expect(translateCaseAssistantMessage('document model failed')).toContain('AI 文书生成模型处理失败')
-    expect(translateCaseAssistantMessage('quality model failed')).toContain('AI 质控模型处理失败')
-    expect(translateCaseAssistantMessage('quality model rate limited the request')).toContain('AI 质控模型请求过于频繁')
-    expect(translateCaseAssistantMessage('quality model timed out')).toContain('AI 质控模型响应超时')
-    expect(translateCaseAssistantMessage('quality model output failed schema validation')).toContain('AI 质控结果未通过格式校验')
-    expect(translateCaseAssistantMessage('Quality Model Timed Out')).toContain('AI 质控模型响应超时')
+    expect(translateCaseAssistantMessage('quality model failed')).toContain('AI 检查处理失败')
+    expect(translateCaseAssistantMessage('quality model rate limited the request')).toContain('AI 检查请求过于频繁')
+    expect(translateCaseAssistantMessage('quality model timed out')).toContain('AI 检查响应超时')
+    expect(translateCaseAssistantMessage('quality model output failed schema validation')).toContain('AI 检查结果未通过格式校验')
+    expect(translateCaseAssistantMessage('Quality Model Timed Out')).toContain('AI 检查响应超时')
   })
 
   it('操作人角色映射为中文，未知角色兜底为操作人', () => {
     expect(ACTOR_ROLE_LABELS.DOCTOR).toBe(RECIPIENT_ROLE_LABELS.DOCTOR)
+    expect(ACTOR_ROLE_LABELS.AGENT).toBe('AI 助手')
     expect(actorRoleLabel('DOCTOR')).toBe('医生')
+    expect(actorRoleLabel('AGENT')).toBe('AI 助手')
     expect(actorRoleLabel('NURSE')).toBe('护士')
     expect(actorRoleLabel('ADMIN')).toBe('管理员')
     expect(actorRoleLabel('ROBOT')).toBe('操作人')

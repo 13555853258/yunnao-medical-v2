@@ -53,7 +53,7 @@
       <el-tab-pane label="终末离院" name="terminal">
         <div class="ca-hint">
           死亡、转院或自动离院请通过终末离院办理：死亡与自动离院需填写第二复核医生，自动离院还需确认已告知风险并取得患者/家属同意，转院需填写接收机构确认信息。
-          办理后住院记录将关闭，不能再编辑住院信息、转床、发文书或质控。
+          办理后住院记录将关闭，不能再编辑住院信息、转床、发文书或做检查。
         </div>
         <div class="ca-toolbar">
           <el-button type="danger" plain :disabled="isClosed" @click="openTerminate">办理终末离院</el-button>

@@ -109,6 +109,10 @@
         </div>
       </div>
 
+      <div class="ca-hint workspace-tab-guide">
+        「病历文书」是入院记录、病程记录、出院小结等需要提交和签署的正式文书；「医嘱与记录」是日常医嘱、临床记录、生命体征和检查检验结果；「首页与归档」是病案首页、出院归档与导出。
+      </div>
+
       <div class="ca-card">
         <el-tabs v-model="activeTab" @tab-change="onTabChange">
           <el-tab-pane label="病历文书" name="documents" lazy>

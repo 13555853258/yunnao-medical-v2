@@ -221,22 +221,22 @@ export function useDocumentEditor({
   async function handleMutationVersionConflict() {
     versionConflict.value = true
     await loadDocument()
-    ElMessage.warning('文书版本已变化，已刷新最新状态，请核对后重新操作')
+    ElMessage.warning('文书已被更新，已刷新最新内容，请核对后重新操作')
   }
 
   async function saveDraft() {
     if (saving.value || !document.value || !canEdit.value) return
     const reason = saveReason.value.trim()
     if (!reason) {
-      ElMessage.warning('请填写保存原因')
+      ElMessage.warning('请填写这次修改了什么')
       return
     }
     if (versionConflict.value) {
-      ElMessage.warning('文书版本已变化，请先刷新最新版本信息并确认后再保存')
+      ElMessage.warning('文书已被更新，请先刷新最新内容并确认后再保存')
       return
     }
     if (editorStale.value) {
-      ElMessage.warning('编辑区内容基于旧版本，请先点击“载入最新版本内容”后再保存')
+      ElMessage.warning('编辑区内容还是旧版本，请先点击“载入最新版本内容”后再保存')
       return
     }
     if (!dirty.value) {
@@ -321,7 +321,7 @@ export function useDocumentEditor({
         saveReason.value = '人工修订文书内容'
       }
       // 若保存挂起期间已切到另一份文书，旧文书的保存结果只提示成功，不得改写新文书的基线、脏状态或提示。
-      ElMessage.success(`已保存为 v${updated.current_version}，系统已自动发起当前版本质控`)
+      ElMessage.success(`已保存为第 ${updated.current_version} 版，系统会自动检查这一版`)
       await Promise.all([loadVersions(), refreshDefects()])
     } catch (failure) {
       if (document.value?.document_id !== saveDocumentId) {
@@ -333,9 +333,9 @@ export function useDocumentEditor({
         editError.value = ''
         const ok = await loadDocument()
         if (ok) {
-          ElMessage.warning('文书版本已变化，已获取最新版本信息；你的输入仍保留，请先载入最新版本内容后再保存')
+          ElMessage.warning('文书已被更新，已获取最新内容；你的输入仍保留，请先载入最新版本内容后再保存')
         } else {
-          ElMessage.warning('文书版本已变化，你的输入已保留；请刷新最新版本信息后重新确认保存')
+          ElMessage.warning('文书已被更新，你的输入已保留；请刷新最新内容后重新确认保存')
         }
       } else {
         editError.value = failure?.message || '保存文书失败'

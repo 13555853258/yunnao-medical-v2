@@ -1,8 +1,8 @@
 <template>
   <div>
     <div class="ca-toolbar">
-      <el-button type="primary" :disabled="!canCreateManualDraft" @click="openDraftDialog">新建人工文书草稿</el-button>
-      <el-button plain :disabled="!canCreateNew || aiGenerationDisabled" @click="openGenerationDialog">AI 生成文书草稿</el-button>
+      <el-button type="primary" :disabled="!canCreateManualDraft" @click="openDraftDialog">新建文书草稿</el-button>
+      <el-button plain :disabled="!canCreateNew || aiGenerationDisabled" @click="openGenerationDialog">AI 生成文书初稿</el-button>
       <el-button :loading="loading" @click="loadDocuments">刷新</el-button>
       <span class="ca-toolbar-label">类型</span>
       <el-select v-model="filters.doc_type" clearable placeholder="全部类型" style="width: 170px" @change="search">
@@ -14,14 +14,18 @@
       </el-select>
     </div>
 
+    <div class="ca-hint">
+      这里管理本次住院的正式文书：可新建文书草稿或让 AI 生成初稿；每保存一次都会生成新版本，核对无误并通过检查后再提交、签署；签署后如需修改，请发起修订。
+    </div>
+
     <div v-if="aiGenerationNotice" class="ca-warn ai-generation-notice" role="status">
       {{ aiGenerationNotice }}
     </div>
     <div v-if="isDischarged" class="ca-warn">
-      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，仅可人工补建缺失的出院小结，不能新建其他类型文书或发起 AI 生成。已有出院小结仍可打开查看。
+      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，仅可人工补建缺失的出院小结，不能新建其他类型文书或 AI 生成初稿。已有出院小结仍可打开查看。
     </div>
     <div v-else-if="!canCreateNew" class="ca-warn">
-      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，不能新建人工草稿或发起 AI 生成；已有文书仍可打开查看（已签署文书可发起修订）。
+      当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，不能新建文书草稿或 AI 生成初稿；已有文书仍可打开查看（已签署文书可发起修订）。
     </div>
     <EncounterDocumentGenerationTask
       :task="generationTask"
@@ -35,16 +39,14 @@
     <div v-if="error" class="ca-error">{{ error }}</div>
 
     <el-table v-loading="loading" :data="documents" empty-text="该住院记录暂无文书">
-      <el-table-column label="文书标题" min-width="200">
+      <el-table-column label="文书" min-width="230">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDocument(row)">{{ row.title || labelOf(DOC_TYPE_LABELS, row.doc_type) }}</el-button>
-          <div class="ca-meta ca-mono">{{ row.document_id }}</div>
+          <el-button link type="primary" class="doc-main-title" @click="openDocument(row)">{{ documentTypeTitle(row) }}</el-button>
+          <div v-if="documentCustomTitle(row)" class="ca-meta doc-custom-title">{{ documentCustomTitle(row) }}</div>
+          <div class="ca-meta ca-mono doc-id-line">编号 {{ row.document_id || '—' }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="类型" min-width="120">
-        <template #default="{ row }">{{ labelOf(DOC_TYPE_LABELS, row.doc_type) }}</template>
-      </el-table-column>
-      <el-table-column label="状态" min-width="140">
+      <el-table-column label="状态" min-width="150">
         <template #default="{ row }">
           <el-tag size="small" effect="plain" :type="DOCUMENT_STATUS_TONES[row.status] || 'info'">
             {{ labelOf(DOCUMENT_STATUS_LABELS, row.status) }}
@@ -53,18 +55,23 @@
         </template>
       </el-table-column>
       <el-table-column label="当前版本" width="90">
-        <template #default="{ row }">v{{ row.current_version ?? '—' }}</template>
+        <template #default="{ row }">第 {{ row.current_version ?? '—' }} 版</template>
       </el-table-column>
       <el-table-column label="来源" min-width="110">
         <template #default="{ row }">
-          {{ labelOf(DOCUMENT_SOURCE_LABELS, row.current?.source_type) }}
-          <div v-if="row.current?.model_name" class="ca-meta">模型：{{ row.current.model_name }}</div>
+          <span
+            class="doc-source-cell"
+            :title="row.current?.model_name ? `生成模型：${row.current.model_name}` : undefined"
+          >{{ labelOf(DOCUMENT_SOURCE_LABELS, row.current?.source_type) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="发生 / 更新时间" min-width="160">
+      <el-table-column label="记录时间 / 最近保存" min-width="180">
+        <template #header>
+          <span title="记录时间：这份文书对应的实际记录时间；最近保存：最后一次保存或修改的时间">记录时间 / 最近保存</span>
+        </template>
         <template #default="{ row }">
-          <div>{{ formatDateTime(row.occurred_at_ms) }}</div>
-          <div class="ca-meta">更新 {{ formatDateTime(row.updated_at_ms) }}</div>
+          <div :title="`记录时间：${formatDateTime(row.occurred_at_ms)}`">{{ formatDateTime(row.occurred_at_ms) }}</div>
+          <div class="ca-meta" :title="`最近保存：${formatDateTime(row.updated_at_ms)}`">最近保存 {{ formatDateTime(row.updated_at_ms) }}</div>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="90" fixed="right">
@@ -76,12 +83,12 @@
 
     <CaPager v-model:page="page" v-model:limit="limit" :count="documents.length" :loading="loading" />
 
-    <el-dialog v-model="draftVisible" title="新建人工文书草稿" width="560px" :close-on-click-modal="false">
+    <el-dialog v-model="draftVisible" title="新建文书草稿" width="560px" :close-on-click-modal="false">
       <div v-if="isDischarged" class="ca-dialog-tip">
-        待归档住院记录只能人工补建缺失的出院小结。当前页已有出院小结时会优先打开；如已有出院小结但未显示在当前页，创建时系统会提示不能重复创建。
+        已出院待归档时，只能补建缺失的出院小结；如果当前页已有出院小结，会优先帮你打开。
       </div>
       <div v-else class="ca-dialog-tip">
-        草稿将按所选文书类型对应的已发布模板创建，初始为空内容。创建后可填写内容并保存为新版本。
+        会按所选文书类型套用模板，创建一个空白草稿；创建后填写内容并保存即可。
       </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="文书类型（必填）" required>
@@ -89,16 +96,16 @@
             <el-option v-for="type in draftTypeOptions" :key="type" :label="DOC_TYPE_LABELS[type]" :value="type" />
           </el-select>
           <div v-if="draftTemplate" class="ca-meta" style="margin-top: 4px">
-            当前发布模板：{{ draftTemplate.name }}（v{{ draftTemplate.version }}，时限 {{ draftTemplate.due_minutes }} 分钟）
+            当前模板：{{ draftTemplate.name }}（第 {{ draftTemplate.version }} 版，需在 {{ draftTemplate.due_minutes }} 分钟内完成）
             <template v-if="draftTemplateSectionLabels.length">，章节：{{ draftTemplateSectionLabels.join('、') }}</template>
           </div>
-          <div v-else class="ca-meta" style="margin-top: 4px">未找到该类型已发布的模板，暂时无法创建该类型文书。</div>
+          <div v-else class="ca-meta" style="margin-top: 4px">未找到该类型的可用模板，暂时无法创建。</div>
         </el-form-item>
-        <el-form-item label="标题（可选，留空使用默认标题）">
+        <el-form-item label="文书标题（选填，不填就用文书类型名）">
           <el-input v-model="draftForm.title" maxlength="128" />
         </el-form-item>
-        <el-form-item label="发生时间（可选，默认当前时间）">
-          <el-date-picker v-model="draftForm.occurred_at" type="datetime" placeholder="选择发生时间" style="width: 100%" />
+        <el-form-item label="记录时间（选填，默认现在）">
+          <el-date-picker v-model="draftForm.occurred_at" type="datetime" placeholder="选择记录时间" style="width: 100%" />
         </el-form-item>
         <el-form-item label="创建原因（必填）" required>
           <el-input v-model="draftForm.reason" maxlength="500" placeholder="例如 完成今日查房记录" />
@@ -110,9 +117,9 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="generationVisible" title="AI 生成文书草稿" width="600px" :close-on-click-modal="false">
+    <el-dialog v-model="generationVisible" title="AI 生成文书初稿" width="600px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        系统会在后台生成候选草稿，生成完成后仍需医生审核、修改，并完成质控、提交和签署；生成失败不会创建新的文书版本。
+        AI 会在后台写一份初稿并保存为新版本，生成后请核对、修改，再检查、提交和签署；生成失败不会产生新版本。
       </div>
       <div v-if="aiGenerationNotice" class="ca-warn" style="margin-bottom: 10px">{{ aiGenerationNotice }}</div>
       <el-form class="ca-dialog-form" label-position="top">
@@ -122,17 +129,17 @@
           </el-select>
         </el-form-item>
         <el-form-item label="基于已有文书（可选）">
-          <el-select v-model="generationForm.document_id" clearable placeholder="留空则由系统自动查找同类文书或新建" style="width: 100%">
+          <el-select v-model="generationForm.document_id" clearable placeholder="不选则由系统自动找同类文书，或新建一份" style="width: 100%">
             <el-option
               v-for="doc in generationCandidateDocuments"
               :key="doc.document_id"
-              :label="`${doc.title || labelOf(DOC_TYPE_LABELS, doc.doc_type)}（v${doc.current_version}，${labelOf(DOCUMENT_STATUS_LABELS, doc.status)}）`"
+              :label="`${documentTypeTitle(doc)}${documentCustomTitle(doc) ? ' · ' + documentCustomTitle(doc) : ''}（第 ${doc.current_version} 版，${labelOf(DOCUMENT_STATUS_LABELS, doc.status)}）`"
               :value="doc.document_id"
             />
           </el-select>
-          <div class="ca-meta" style="margin-top: 4px">仅草稿或 AI 待审核状态的同类文书可以由 AI 继续编辑；这里只列出当前页的文书，留空时系统会自动查找或新建。</div>
+          <div class="ca-meta" style="margin-top: 4px">只有草稿或 AI 初稿可以继续让 AI 修改；这里只列出当前页的文书，不选时系统会自动找同类文书或新建。</div>
         </el-form-item>
-        <el-form-item label="医生补充要点（可选，最多 8000 字）">
+        <el-form-item label="想补充给 AI 的要点（选填）">
           <el-input
             v-model="generationForm.clinician_notes"
             type="textarea"
@@ -145,7 +152,7 @@
       </el-form>
       <template #footer>
         <el-button :disabled="generationSubmitting" @click="generationVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="generationSubmitting" @click="submitGeneration">创建生成任务</el-button>
+        <el-button type="primary" :loading="generationSubmitting" @click="submitGeneration">开始生成</el-button>
       </template>
     </el-dialog>
   </div>
@@ -179,7 +186,9 @@ import {
 import {
   documentAiReadinessNotice,
   documentAiRequestErrorText,
+  documentCustomTitle,
   documentSectionLabel,
+  documentTypeTitle,
   isAiServiceNotReady
 } from '@/utils/documentLabels'
 import CaPager from './CaPager.vue'
@@ -412,18 +421,18 @@ function isDuplicateDischargeSummaryError(failure) {
 
 function openGenerationDialog() {
   if (!canCreateNew.value) {
-    ElMessage.warning('当前住院状态不允许发起 AI 生成任务')
+    ElMessage.warning('当前住院状态不能 AI 生成初稿')
     return
   }
   if (aiGenerationDisabled.value) {
-    ElMessage.warning(aiGenerationNotice.value || 'AI 生成当前不可用，请新建人工文书草稿并手工编辑')
+    ElMessage.warning(aiGenerationNotice.value || 'AI 生成初稿当前不可用，请新建文书草稿并手工编辑')
     return
   }
   if (generationTask.value && ['PENDING', 'PROCESSING'].includes(generationTask.value.status)) {
     if (!generationPolling.value) {
-      ElMessage.warning('AI 生成任务状态尚未确认，请先点击任务卡片上的“刷新状态”，或点击“收起”后重新发起')
+      ElMessage.warning('AI 初稿状态还没确认，请先点击“刷新状态”，或点击“收起”后重新生成')
     } else {
-      ElMessage.warning('已有 AI 生成任务正在处理中，请等待任务完成或失败后重新发起')
+      ElMessage.warning('已有一份初稿正在生成，请等它完成或失败后再试')
     }
     return
   }
@@ -454,7 +463,7 @@ function scheduleGenerationPoll() {
   if (!taskId) return
   if (generationAttempts >= 90) {
     stopGenerationPolling()
-    ElMessage.info('AI 生成任务仍在处理中，请点击任务卡片上的“刷新状态”继续确认')
+    ElMessage.info('初稿还在生成中，请点击任务卡片上的“刷新状态”继续确认')
     return
   }
   generationAttempts += 1
@@ -474,7 +483,7 @@ function scheduleGenerationPoll() {
       }
     } catch (failure) {
       stopGenerationPolling()
-      ElMessage.error(`${documentAiRequestErrorText(failure, '查询 AI 生成任务失败')}，请点击任务卡片上的“刷新状态”重试`)
+      ElMessage.error(`${documentAiRequestErrorText(failure, '查询初稿生成进度失败')}，请点击任务卡片上的“刷新状态”重试`)
     }
   }, 2000)
 }
@@ -496,7 +505,7 @@ async function refreshGenerationTask() {
       await loadDocuments()
     }
   } catch (failure) {
-    ElMessage.error(documentAiRequestErrorText(failure, '刷新 AI 生成任务失败'))
+    ElMessage.error(documentAiRequestErrorText(failure, '刷新初稿生成状态失败'))
   } finally {
     generationRefreshing.value = false
   }
@@ -505,11 +514,11 @@ async function refreshGenerationTask() {
 async function submitGeneration() {
   if (generationSubmitting.value) return
   if (!canCreateNew.value) {
-    ElMessage.warning('当前住院状态不允许发起 AI 生成任务')
+    ElMessage.warning('当前住院状态不能 AI 生成初稿')
     return
   }
   if (aiGenerationDisabled.value) {
-    ElMessage.warning(aiGenerationNotice.value || 'AI 生成当前不可用，请新建人工文书草稿并手工编辑')
+    ElMessage.warning(aiGenerationNotice.value || 'AI 生成初稿当前不可用，请新建文书草稿并手工编辑')
     return
   }
   if (!generationForm.doc_type) {
@@ -517,7 +526,7 @@ async function submitGeneration() {
     return
   }
   if (generationTask.value && ['PENDING', 'PROCESSING'].includes(generationTask.value.status)) {
-    ElMessage.warning('已有 AI 生成任务尚未完成，请先刷新状态确认结果或收起任务卡片')
+    ElMessage.warning('已有一份初稿还没生成完，请先刷新状态确认结果，或收起任务卡片')
     return
   }
   generationSubmitting.value = true
@@ -529,16 +538,16 @@ async function submitGeneration() {
       clinician_notes: generationForm.clinician_notes.trim() || undefined
     })
     const task = data?.task
-    if (!task?.task_id) throw new Error('未获取到生成任务编号，请稍后重试')
+    if (!task?.task_id) throw new Error('未获取到初稿编号，请稍后重试')
     stopGenerationPolling()
     generationAttempts = 0
     generationTask.value = task
     generationVisible.value = false
-    ElMessage.success('AI 生成任务已受理')
+    ElMessage.success('已开始生成初稿')
     if (['PENDING', 'PROCESSING'].includes(task.status)) scheduleGenerationPoll()
     else await loadDocuments()
   } catch (failure) {
-    ElMessage.error(documentAiRequestErrorText(failure, '创建 AI 生成任务失败'))
+    ElMessage.error(documentAiRequestErrorText(failure, '生成初稿失败'))
   } finally {
     generationSubmitting.value = false
   }

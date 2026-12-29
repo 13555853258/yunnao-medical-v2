@@ -30,7 +30,7 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
       defects.value = Array.isArray(data?.defects) ? data.defects : []
     } catch (failure) {
       if (seq !== defectsSeq || document.value?.document_id !== documentId) return
-      ElMessage.error(failure?.message || '加载文书缺陷失败')
+      ElMessage.error(failure?.message || '加载问题列表失败')
     } finally {
       if (seq === defectsSeq) defectsLoading.value = false
     }
@@ -51,7 +51,7 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
     if (isDisposed() || qualityTimer) return
     if (qualityAttempts >= 90) {
       stopQualityPolling()
-      ElMessage.info('AI 质控仍在处理中，请稍后点击“刷新状态”查看结果')
+      ElMessage.info('AI 检查还在进行中，请稍后点击“刷新状态”查看结果')
       return
     }
     qualityAttempts += 1
@@ -71,7 +71,7 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
         }
       } catch (failure) {
         stopQualityPolling()
-        ElMessage.error(failure?.message || '查询质控运行状态失败')
+        ElMessage.error(failure?.message || '查询检查进度失败')
       }
     }, 2000)
   }
@@ -98,7 +98,7 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
       }
     } catch (failure) {
       if (!qualityRun.value || qualityRun.value.run_id !== runId) return
-      ElMessage.error(failure?.message || '刷新质控状态失败')
+      ElMessage.error(failure?.message || '刷新检查状态失败')
     }
   }
 
@@ -115,17 +115,17 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
       })
       if (seq !== qualityCreateSeq || isDisposed() || document.value?.document_id !== documentId) return
       const run = data?.run
-      if (!run) throw new Error('未获取到质控结果，请稍后重试')
+      if (!run) throw new Error('未获取到检查结果，请稍后重试')
       stopQualityPolling()
       qualityAttempts = 0
       qualityRun.value = run
-      ElMessage.success('质控运行已创建')
+      ElMessage.success('已开始检查当前版本')
       if (['PENDING', 'PROCESSING'].includes(run.ai_status)) scheduleQualityPoll(run.run_id)
       await refreshDocumentState()
       await refreshDefects()
     } catch (failure) {
       if (seq !== qualityCreateSeq || isDisposed() || document.value?.document_id !== documentId) return
-      ElMessage.error(failure?.message || '发起质控失败')
+      ElMessage.error(failure?.message || '开始检查失败')
     } finally {
       if (seq === qualityCreateSeq) qualityCreating.value = false
     }

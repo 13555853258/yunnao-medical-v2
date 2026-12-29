@@ -142,11 +142,11 @@ describe('文书工作区交互', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('病案首页投影由「首页与归档 → 病案首页」统一维护')
+    expect(wrapper.text()).toContain('病案首页由「首页与归档 → 病案首页」统一维护，这里只能查看')
     expect(wrapper.find('.doc-editor').exists()).toBe(false)
     expect(findButton(wrapper, '保存为新草稿版本')).toBeFalsy()
     expect(findButton(wrapper, '提交文书')).toBeFalsy()
-    expect(findButton(wrapper, 'AI 生成草稿')).toBeFalsy()
+    expect(findButton(wrapper, 'AI 生成初稿')).toBeFalsy()
     expect(findButton(wrapper, '前往病案首页')).toBeTruthy()
   }, 30000)
 
@@ -160,6 +160,10 @@ describe('文书工作区交互', () => {
     const wrapper = await mountWorkspace()
     await flushPromises()
 
+    expect(wrapper.text()).toContain(
+      '每保存一次都会生成一个新版本，旧版本和已签署内容都会被保留、不会被覆盖。保存后系统会自动检查这一版；旧版本“已通过”的结果不会沿用到新版本，需要重新检查。'
+    )
+    expect(wrapper.text()).toContain('这次修改了什么（必填）')
     const textareas = wrapper.findAll('.doc-editor textarea')
     expect(textareas.length).toBe(3)
     await textareas[0].setValue('发热 3 天')
@@ -176,7 +180,7 @@ describe('文书工作区交互', () => {
       reason: '补充今日查房'
     })
     expect(wrapper.text()).toContain('当前版本 v2')
-    expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('v2'))
+    expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('第 2 版'))
   }, 30000)
 
   it('保存期间禁用编辑并在响应返回时保留请求期间输入，不覆盖草稿', async () => {
@@ -387,11 +391,14 @@ describe('文书工作区交互', () => {
     const wrapper = await mountWorkspace()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('质控阻断')
+    expect(wrapper.text()).toContain('待修改（检查未通过）')
+    expect(wrapper.text()).toContain('文书检查（当前版本）')
+    expect(wrapper.text()).toContain('提交前，当前版本必须先通过文书检查')
+    expect(findButton(wrapper, '刷新问题列表')).toBeTruthy()
     expect(findButton(wrapper, '提交文书')).toBeFalsy()
-    expect(findButton(wrapper, 'AI 生成草稿')).toBeFalsy()
+    expect(findButton(wrapper, 'AI 生成初稿')).toBeFalsy()
 
-    await findButton(wrapper, '对当前版本发起质控').trigger('click')
+    await findButton(wrapper, '检查当前版本').trigger('click')
     await flushPromises()
 
     expect(api.createQualityRun).toHaveBeenCalledWith({
@@ -535,7 +542,7 @@ describe('文书工作区交互', () => {
     await wrapper.findAll('.doc-editor textarea')[0].setValue('我的未保存草稿内容')
     expect(wrapper.text()).toContain('有未保存修改')
 
-    await findButton(wrapper, '刷新缺陷').trigger('click')
+    await findButton(wrapper, '刷新问题列表').trigger('click')
     await flushPromises()
 
     // 状态同版本变为已提交（只读）：草稿不消失，页面明确提示并保留内容
@@ -582,7 +589,7 @@ describe('文书工作区交互', () => {
     const editor = wrapper.findAll('.doc-editor textarea')
     await editor[0].setValue('发热 3 天')
     await editor[2].setValue('查房时补充的正文')
-    await findButton(wrapper, '刷新缺陷').trigger('click')
+    await findButton(wrapper, '刷新问题列表').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('已签署')
     expect(wrapper.text()).toContain('未保存的草稿内容')
@@ -626,7 +633,7 @@ describe('文书工作区交互', () => {
       const wrapper = await mountWorkspace()
       await flushPromises()
 
-      await findButton(wrapper, '对当前版本发起质控').trigger('click')
+      await findButton(wrapper, '检查当前版本').trigger('click')
       await flushPromises()
       expect(wrapper.text()).toContain('QRUN_1')
       expect(findButton(wrapper, '刷新状态')).toBeTruthy()
@@ -645,7 +652,7 @@ describe('文书工作区交互', () => {
       expect(api.getQualityRun).toHaveBeenLastCalledWith('QRUN_1')
 
       // 旧刷新请求挂起期间发起新的质控运行
-      await findButton(wrapper, '对当前版本发起质控').trigger('click')
+      await findButton(wrapper, '检查当前版本').trigger('click')
       await flushPromises()
       expect(api.createQualityRun).toHaveBeenCalledTimes(2)
       expect(wrapper.text()).toContain('QRUN_2')
@@ -732,14 +739,14 @@ describe('文书工作区交互', () => {
     await flushPromises()
 
     expect(api.getDocument).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('文书版本已变化')
+    expect(wrapper.text()).toContain('文书已被更新')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的本地修改')
 
     // 第一次点击：重新请求最新版本失败，不得用旧内容清掉冲突并丢弃草稿
     await findButton(wrapper, '放弃我的修改并载入最新版本内容').trigger('click')
     await flushPromises()
     expect(api.getDocument).toHaveBeenCalledTimes(3)
-    expect(wrapper.text()).toContain('文书版本已变化')
+    expect(wrapper.text()).toContain('文书已被更新')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的本地修改')
     expect(ElMessage.error).toHaveBeenCalledWith('仍然无法连接')
 
@@ -748,7 +755,7 @@ describe('文书工作区交互', () => {
     await flushPromises()
     expect(api.getDocument).toHaveBeenCalledTimes(4)
     expect(wrapper.text()).toContain('当前版本 v2')
-    expect(wrapper.text()).not.toContain('文书版本已变化')
+    expect(wrapper.text()).not.toContain('文书已被更新')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('最新版本内容')
   }, 30000)
 
@@ -761,13 +768,13 @@ describe('文书工作区交互', () => {
     await flushPromises()
 
     await wrapper.findAll('.doc-editor textarea')[0].setValue('本地未保存修改')
-    await findButton(wrapper, '刷新缺陷').trigger('click')
+    await findButton(wrapper, '刷新问题列表').trigger('click')
     await flushPromises()
 
     const signButton = findButton(wrapper, '医生签署')
     expect(signButton).toBeTruthy()
     expect(signButton.attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('当前有未保存的修改或版本冲突，请先保存或载入最新版本后再签署。')
+    expect(wrapper.text()).toContain('当前有未保存的修改，或文书已被更新；请先保存或载入最新内容后再签署。')
     await signButton.trigger('click')
     await flushPromises()
     expect(findButton(wrapper, '确认签署')).toBeFalsy()
@@ -832,10 +839,10 @@ describe('文书工作区交互', () => {
     await flushPromises()
 
     expect(api.getEncounter).toHaveBeenCalledWith('ENC_001')
-    expect(wrapper.text()).toContain('住院病案已归档，质控缺陷只读。')
+    expect(wrapper.text()).toContain('住院病案已归档，检查结果和问题列表只读。')
     expect(wrapper.text()).toContain('AI 质控缺陷示例')
-    expect(findButton(wrapper, '提交整改证据')).toBeFalsy()
-    expect(findButton(wrapper, '医生裁决')).toBeFalsy()
+    expect(findButton(wrapper, '提交修改说明')).toBeFalsy()
+    expect(findButton(wrapper, '医生确认')).toBeFalsy()
   }, 30000)
 
   it('快速切换文书时较早请求的迟到响应不会覆盖当前文书内容', async () => {
@@ -981,13 +988,13 @@ describe('文书工作区交互', () => {
     await flushPromises()
 
     expect(api.getAssistantAiStatus).toHaveBeenCalled()
-    const aiButton = findButton(wrapper, 'AI 生成草稿')
+    const aiButton = findButton(wrapper, 'AI 生成初稿')
     expect(aiButton).toBeTruthy()
     expect(aiButton.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('AI 生成不可用')
-    expect(wrapper.text()).toContain('仍可新建人工文书草稿')
-    expect(wrapper.text()).toContain('AI 质控不可用')
-    expect(wrapper.text()).toContain('确定性规则质控仍然有效')
+    expect(wrapper.text()).toContain('仍可新建文书草稿')
+    expect(wrapper.text()).toContain('AI 检查不可用')
+    expect(wrapper.text()).toContain('基础规则检查仍然有效')
   }, 30000)
 
   it('AI 状态接口失败时 AI 生成草稿保持可点，不阻塞文书工作区', async () => {
@@ -995,7 +1002,7 @@ describe('文书工作区交互', () => {
     const wrapper = await mountWorkspace()
     await flushPromises()
 
-    const aiButton = findButton(wrapper, 'AI 生成草稿')
+    const aiButton = findButton(wrapper, 'AI 生成初稿')
     expect(aiButton.attributes('disabled')).toBeUndefined()
     expect(wrapper.text()).not.toContain('status service failed')
     expect(wrapper.text()).not.toContain('AI 生成不可用')
@@ -1009,9 +1016,9 @@ describe('文书工作区交互', () => {
     )
     const wrapper = await mountWorkspace()
     await flushPromises()
-    await findButton(wrapper, 'AI 生成草稿').trigger('click')
+    await findButton(wrapper, 'AI 生成初稿').trigger('click')
     await flushPromises()
-    await findButton(wrapper, '创建生成任务').trigger('click')
+    await findButton(wrapper, '开始生成').trigger('click')
     await flushPromises()
 
     expect(ElMessage.error).toHaveBeenCalled()
@@ -1118,7 +1125,7 @@ describe('文书卡片信息展示', () => {
     })
     expect(ready.text()).toContain('已生成')
     expect(ready.text()).not.toContain('READY')
-    expect(ready.find('.ca-hint').text()).toContain('生成完成后仍需医生核对内容再提交、签署')
+    expect(ready.find('.ca-hint').text()).toContain('AI 已写好初稿并保存为新版本，请核对内容后再检查、提交和签署')
     expect(ready.find('.ca-hint').text()).not.toContain('DOC_9')
     const readyTech = ready.find('details.ca-tech-details')
     expect(readyTech.attributes('open')).toBeUndefined()
@@ -1170,7 +1177,7 @@ describe('文书卡片信息展示', () => {
     expect(tech.text()).toContain('document model is disabled or not configured')
   })
 
-  it('AI 质控 FAILED 且 ai_error_code=MODEL_DISABLED 时展示中文引导，技术信息保留原始错误码', () => {
+  it('AI 检查失败且 ai_error_code=MODEL_DISABLED 时展示中文引导，技术信息保留原始错误码', () => {
     const wrapper = mount(DocumentQualityCard, {
       props: {
         document: makeDocument({ status: 'GENERATED' }),
@@ -1185,10 +1192,10 @@ describe('文书卡片信息展示', () => {
       global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
     })
     const warn = wrapper.find('.ai-quality-failure')
-    expect(warn.text()).toContain('AI 质控模型未配置或已停用')
-    expect(warn.text()).toContain('确定性规则仍有效')
-    expect(warn.text()).toContain('人工文书可继续编辑')
-    expect(warn.text()).toContain('AI 质控 READY')
+    expect(warn.text()).toContain('AI 检查未配置或已停用')
+    expect(warn.text()).toContain('基础规则检查结果仍然有效')
+    expect(warn.text()).toContain('人工文书可以继续编辑')
+    expect(warn.text()).toContain('AI 检查就绪')
     expect(warn.text()).toContain('联系管理员配置模型')
     expect(warn.text()).not.toContain('quality model is disabled')
 
@@ -1198,7 +1205,7 @@ describe('文书卡片信息展示', () => {
     expect(tech.text()).toContain('quality model is disabled')
   })
 
-  it('AI 质控失败但缺少错误码时给出改良兜底说明而非只提示重试', () => {
+  it('AI 检查失败但缺少错误码时给出改良兜底说明而非只提示重试', () => {
     const wrapper = mount(DocumentQualityCard, {
       props: {
         document: makeDocument({ status: 'GENERATED' }),
@@ -1208,9 +1215,9 @@ describe('文书卡片信息展示', () => {
       global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
     })
     const warn = wrapper.find('.ai-quality-failure')
-    expect(warn.text()).toContain('不得视为质控通过')
-    expect(warn.text()).toContain('确定性规则仍有效')
-    expect(warn.text()).toContain('AI 质控 READY')
+    expect(warn.text()).toContain('不能视为检查通过')
+    expect(warn.text()).toContain('基础规则检查结果仍然有效')
+    expect(warn.text()).toContain('AI 检查就绪')
     expect(warn.text()).toContain('联系管理员')
   })
 })

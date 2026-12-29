@@ -1,21 +1,21 @@
 <template>
   <div>
     <div class="ca-toolbar">
-      <el-button type="primary" :loading="creating" :disabled="isReadOnly" @click="startEncounterQuality">发起住院级质控</el-button>
-      <el-button :loading="defectsLoading" @click="loadDefects">刷新缺陷</el-button>
-      <span class="ca-toolbar-label">缺陷状态</span>
+      <el-button type="primary" :loading="creating" :disabled="isReadOnly" @click="startEncounterQuality">开始住院级检查</el-button>
+      <el-button :loading="defectsLoading" @click="loadDefects">刷新问题列表</el-button>
+      <span class="ca-toolbar-label">问题状态</span>
       <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 200px" @change="searchDefects">
         <el-option v-for="(label, value) in DEFECT_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
-      <span class="ca-meta">住院级质控检查出院完整性、时限、签署与病案首页规则；单份文书的当前版本质控请在文书页发起。</span>
+      <span class="ca-meta">住院级检查会核对出院完整性、时限、签署和病案首页要求；单份文书的检查请在文书页进行。</span>
     </div>
     <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}</div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
     <div class="ca-meta" style="margin-top: 8px">
-      质控运行记录按当前医生和住院记录保存，刷新页面后自动恢复；文书正文不会被保存。
+      检查记录按当前医生和住院记录保存在本机，刷新页面后自动恢复；不会保存文书正文。
     </div>
-    <div v-if="runs.length > 0" class="ca-section-title">质控运行记录</div>
+    <div v-if="runs.length > 0" class="ca-section-title">检查记录</div>
     <div v-for="run in runs" :key="run.run_id" class="run-card">
       <div class="run-head">
         <div class="run-tags">
@@ -25,7 +25,7 @@
           <el-tag size="small" effect="plain" :type="AI_STATUS_TONES[run.ai_status] || 'info'">
             {{ labelOf(AI_STATUS_LABELS, run.ai_status) }}
           </el-tag>
-          <span class="ca-meta">阻断缺陷 {{ run.blocker_count ?? 0 }} · 缺陷总数 {{ run.defect_count ?? 0 }}</span>
+          <span class="ca-meta">必须先改 {{ run.blocker_count ?? 0 }} · 问题总数 {{ run.defect_count ?? 0 }}</span>
         </div>
         <span class="ca-meta">
           {{ formatDateTime(run.created_at_ms) }}
@@ -42,12 +42,12 @@
       </div>
       <details class="ca-tech-details">
         <summary>技术信息（仅供核对）</summary>
-        <div class="ca-meta">质控运行编号 <span class="ca-mono">{{ run.run_id }}</span></div>
+        <div class="ca-meta">检查记录编号 <span class="ca-mono">{{ run.run_id }}</span></div>
         <template v-if="run.document_id">
           <div class="ca-meta">文书编号 <span class="ca-mono">{{ run.document_id }}</span></div>
         </template>
         <template v-if="run.ai_task_id">
-          <div class="ca-meta">AI 任务编号 <span class="ca-mono">{{ run.ai_task_id }}</span></div>
+          <div class="ca-meta">AI 处理编号 <span class="ca-mono">{{ run.ai_task_id }}</span></div>
         </template>
         <template v-if="run.document_version">
           <div class="ca-meta">文书版本 第 {{ run.document_version }} 版</div>
@@ -60,18 +60,18 @@
         </template>
       </details>
       <div v-if="run.ai_status === 'FAILED'" class="ca-warn ai-quality-failure" style="margin: 8px 0 0">
-        <div>AI 质控任务失败：{{ runFailureText(run) }}（这不代表质控通过）</div>
+        <div>AI 检查未完成：{{ runFailureText(run) }}（不能视为检查通过）</div>
         <div v-if="runAiModelDisabled(run)" class="ca-meta" style="margin-top: 4px">
-          确定性规则仍有效；人工文书可继续编辑与提交；AI 来源文书需 AI 质控 READY 并完成质控后才能提交；请联系管理员配置模型后再试。
+          基础规则检查结果仍然有效；人工文书可以继续编辑和提交；AI 生成的文书要等 AI 检查就绪并完成后才能提交；请联系管理员配置模型后再试。
         </div>
         <div v-else class="ca-meta" style="margin-top: 4px">
-          确定性规则仍有效，但 AI 质控未完成不能视为质控通过；请核对模型配置或联系管理员后再重新发起住院级质控，或由医生人工核查。
+          基础规则检查结果仍然有效，但 AI 检查还没完成，不能视为检查通过；请核对模型配置或联系管理员后再重新检查，或由医生人工核对。
         </div>
       </div>
     </div>
 
-    <div class="ca-section-title">质控缺陷{{ statusFilter ? `（${labelOf(DEFECT_STATUS_LABELS, statusFilter)}）` : '' }}</div>
-    <div v-if="defectsLoading" class="ca-empty">正在加载缺陷…</div>
+    <div class="ca-section-title">检查问题{{ statusFilter ? `（${labelOf(DEFECT_STATUS_LABELS, statusFilter)}）` : '' }}</div>
+    <div v-if="defectsLoading" class="ca-empty">正在加载问题…</div>
     <QualityDefectList v-else :defects="defects" :archived="isReadOnly" @updated="loadDefects" />
 
     <CaPager
@@ -117,13 +117,13 @@ const creating = ref(false)
 const defects = ref([])
 const defectsLoading = ref(false)
 const error = ref('')
-// DISCHARGED 仍需完成住院级质控与缺陷整改后才能归档，只有归档或终末状态（死亡/转院/自动离院）只读。
+// DISCHARGED 仍需完成住院级检查与问题处理才能归档，只有归档或终末状态（死亡/转院/自动离院）只读。
 const isReadOnly = computed(() =>
   props.encounter?.status === 'ARCHIVED' || TERMINAL_ENCOUNTER_STATUSES.includes(props.encounter?.status)
 )
 const readOnlyMessage = computed(() => props.encounter?.status === 'ARCHIVED'
-  ? '住院病案已归档，不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。'
-  : `住院记录已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），不能发起新的住院级质控；历史缺陷只读，不能提交整改证据或医生裁决。`)
+  ? '住院病案已归档，不能开始新的住院级检查；历史问题只读，不能提交修改说明或医生确认。'
+  : `住院记录已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），不能开始新的住院级检查；历史问题只读，不能提交修改说明或医生确认。`)
 const statusFilter = ref('')
 const defectsPage = ref(1)
 const defectsLimit = ref(20)
@@ -154,7 +154,7 @@ const PERSISTED_RUN_FIELDS = [
 
 function runFailureText(run) {
   const hasDetail = Boolean(String(run?.ai_error_code || '').trim() || String(run?.ai_error_message || '').trim())
-  if (!hasDetail) return 'AI 质控未完成'
+  if (!hasDetail) return 'AI 检查未完成'
   return qualityAiErrorText(run.ai_error_code, run.ai_error_message)
 }
 
@@ -239,7 +239,7 @@ function schedulePoll(runId) {
   const attempts = pollAttempts.get(runId) || 0
   if (attempts >= MAX_POLL_ATTEMPTS) {
     stopPolling(runId)
-    ElMessage.info('AI 质控仍在处理中，请稍后点击“刷新状态”查看结果')
+    ElMessage.info('AI 检查还在进行中，请稍后点击“刷新状态”查看结果')
     return
   }
   pollAttempts.set(runId, attempts + 1)
@@ -263,7 +263,7 @@ function schedulePoll(runId) {
     } catch (failure) {
       if (disposed || epoch !== identityEpoch) return
       stopPolling(runId)
-      ElMessage.error(failure?.message || '查询质控运行状态失败')
+      ElMessage.error(failure?.message || '查询检查进度失败')
     }
   }, 2000)
   timers.set(runId, timer)
@@ -284,7 +284,7 @@ async function refreshRun(runId) {
     }
   } catch (failure) {
     if (disposed || epoch !== identityEpoch) return
-    ElMessage.error(failure?.message || '刷新质控状态失败')
+    ElMessage.error(failure?.message || '刷新检查状态失败')
   }
 }
 
@@ -292,8 +292,8 @@ async function startEncounterQuality() {
   if (creating.value) return
   if (isReadOnly.value) {
     ElMessage.warning(props.encounter?.status === 'ARCHIVED'
-      ? '住院病案已归档，不能发起新的质控'
-      : '住院记录已关闭，不能发起新的质控')
+      ? '住院病案已归档，不能开始新的住院级检查'
+      : '住院记录已关闭，不能开始新的住院级检查')
     return
   }
   creating.value = true
@@ -303,9 +303,9 @@ async function startEncounterQuality() {
     const data = await createQualityRun({ encounter_no: props.encounter.encounter_no })
     if (disposed || epoch !== identityEpoch) return
     const run = data?.run
-    if (!run) throw new Error('未获取到质控运行结果，请重试')
+    if (!run) throw new Error('未获取到检查结果，请重试')
     updateRun(run)
-    ElMessage.success('质控运行已创建')
+    ElMessage.success('已开始住院级检查')
     if (['PENDING', 'PROCESSING'].includes(run.ai_status)) {
       pollAttempts.set(run.run_id, 0)
       schedulePoll(run.run_id)
@@ -313,7 +313,7 @@ async function startEncounterQuality() {
     await loadDefects()
   } catch (failure) {
     if (disposed || epoch !== identityEpoch) return
-    error.value = failure?.message || '发起质控失败'
+    error.value = failure?.message || '开始检查失败'
     ElMessage.error(error.value)
   } finally {
     creating.value = false
@@ -336,7 +336,7 @@ async function loadDefects() {
     defects.value = Array.isArray(data?.defects) ? data.defects : []
   } catch (failure) {
     if (disposed || seq !== defectsSeq) return
-    ElMessage.error(failure?.message || '加载质控缺陷失败')
+    ElMessage.error(failure?.message || '加载问题列表失败')
   } finally {
     if (seq === defectsSeq) defectsLoading.value = false
   }

@@ -32,19 +32,19 @@
       <div v-if="fatalError" class="ca-error" role="alert">{{ fatalError }}</div>
 
       <div v-if="isHomepageProjection" class="ca-warn" role="alert">
-        病案首页投影由「首页与归档 → 病案首页」统一维护，普通文书工作区仅提供只读查看。
+        病案首页由「首页与归档 → 病案首页」统一维护，这里只能查看。
         <el-button size="small" type="primary" plain style="margin-left: 8px" @click="openHomepage">前往病案首页</el-button>
       </div>
 
       <div v-if="versionConflict" class="ca-warn" role="alert">
-        文书版本已变化（可能其他医生刚保存或 AI 已生成新版本）。你的编辑内容已保留，没有覆盖任何数据。
+        文书已被更新（可能其他医生刚保存，或 AI 已生成新版本）。你的修改已保留，没有覆盖任何数据。
         <el-button size="small" type="warning" plain style="margin-left: 8px" :loading="loading" @click="refreshDocument">
-          刷新最新版本信息
+          刷新最新内容
         </el-button>
         <el-button size="small" plain :loading="loading" @click="resetEditorFromCurrent">放弃我的修改并载入最新版本内容</el-button>
       </div>
       <div v-if="editorStale" class="ca-hint" role="alert">
-        系统已有新版本 v{{ staleVersion }}，当前编辑区仍基于旧版本内容。为避免覆盖他人或 AI 的修改，保存已暂停。
+        系统已有新版本 v{{ staleVersion }}，当前编辑区还是旧版本内容。为避免覆盖他人或 AI 的修改，保存已暂停。
         请先点击
         <el-button size="small" text type="primary" :disabled="loading" @click="resetEditorFromCurrent">载入最新版本内容</el-button>
         （会覆盖编辑区当前内容），再重新编辑或保存。
