@@ -118,6 +118,21 @@ it('opens a previous encounter without starting a new appointment', async () => 
   expect(push).toHaveBeenCalledWith('/outpatient/ENC_1')
 })
 
+it('starts a checked-in booked appointment even when a preloaded encounter already exists', async () => {
+  gateway
+    .mockResolvedValueOnce({ total: 1, appointments: [{ appointment_id: 'APPT_SEEDED',
+      encounter_id: 'ENC_1', status: 'BOOKED', checked_in_at_ms: 1000 }] })
+    .mockResolvedValueOnce({ items: [] })
+    .mockResolvedValueOnce(encounter)
+  await render(Queue)
+  await wrapper.get('td button').trigger('click')
+  await flushPromises()
+  expect(gateway).toHaveBeenCalledWith(root + '/appointments/APPT_SEEDED/start', {
+    method: 'POST', requestId: expect.any(String),
+  })
+  expect(push).toHaveBeenCalledWith('/outpatient/ENC_1')
+})
+
 it('submits all six fields at the saved version and locks signed records', async () => {
   const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
   gateway
