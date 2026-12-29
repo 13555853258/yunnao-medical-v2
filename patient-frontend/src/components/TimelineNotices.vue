@@ -38,7 +38,9 @@ watch(() => props.patient, id => {
     alerts.value = mergeTimeline([], entries).filter(row => row.notice && !read.has(row.key))
     timer = setTimeout(refresh, 60000)
   }
-  void refresh()
+  // Give the current visit priority over the three background reads.
+  // Leaving home before the gateway burst refills cancels them altogether.
+  timer = setTimeout(refresh, 2000)
 }, { immediate: true })
 onUnmounted(stop)
 </script>
