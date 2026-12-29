@@ -8,6 +8,7 @@ import {
   documentAiErrorText,
   documentAiReadinessNotice,
   documentAiRequestErrorText,
+  documentSectionLabel,
   generationTaskResultDocumentId,
   generationTaskStatusLabel,
   isAiModelDisabled,
@@ -141,6 +142,22 @@ describe('AI 就绪状态说明', () => {
     expect(qualityNotice).toContain('基础规则检查仍然有效')
     expect(qualityNotice).toContain('管理员')
     expect(qualityAiReadinessNotice({ ready: true })).toBe('')
+  })
+})
+
+describe('文书章节与非章节引用字段中文映射', () => {
+  it('常见非章节引用字段显示为可读中文而不是“其他内容”', () => {
+    expect(documentSectionLabel('encounter')).toBe('住院信息')
+    expect(documentSectionLabel('current_version')).toBe('当前版本')
+    expect(documentSectionLabel('document')).toBe('病历文书')
+    expect(documentSectionLabel('document_version')).toBe('文书版本')
+    expect(documentSectionLabel('archive')).toBe('归档病案')
+    expect(documentSectionLabel('record')).toBe('临床记录')
+    expect(documentSectionLabel('order')).toBe('医嘱')
+    expect(documentSectionLabel('CURRENT_VERSION')).toBe('当前版本')
+    // 既有映射不被覆盖。
+    expect(documentSectionLabel('chief_complaint')).toBe('主诉')
+    expect(documentSectionLabel('observation')).toBe('病情观察')
   })
 })
 

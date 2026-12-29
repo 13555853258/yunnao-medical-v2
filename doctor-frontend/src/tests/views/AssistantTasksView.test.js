@@ -272,7 +272,9 @@ describe('AI 病历助手页面', () => {
         summary: '住院资料摘要',
         citations: [
           { type: 'encounter', id: 'EVID_1', field: 'chief_complaint', quote: '发热 2 天' },
-          { type: 'document', id: 'DOC_9', field: 'present_illness' }
+          { type: 'document', id: 'DOC_9', field: 'present_illness' },
+          { type: 'encounter', id: 'EVID_2', field: 'encounter' },
+          { type: 'encounter', id: 'EVID_3', field: 'current_version' }
         ]
       }),
       steps_json: '[{"capability_id":"doctor.inpatient_clinical.read","status":"COMPLETED"}]'
@@ -321,18 +323,24 @@ describe('AI 病历助手页面', () => {
     expect(primary).toContain('初稿待你确认')
     expect(primary).toContain('结果摘要')
     expect(primary).toContain('住院资料摘要')
-    expect(primary).toContain('内容依据（2）')
+    expect(primary).toContain('内容依据（4）')
     expect(primary).toContain('类型：住院资料')
     expect(primary).toContain('字段：主诉')
+    expect(primary).toContain('类型：住院资料 · 字段：住院信息')
+    expect(primary).toContain('字段：当前版本')
     expect(primary).toContain('发热 2 天')
     expect(primary).toContain('类型：病历文书')
     expect(primary).toContain('字段：现病史')
+    expect(primary).not.toContain('其他内容')
     expect(primary).not.toContain('EVID_1')
     expect(primary).not.toContain('DOC_9')
+    expect(primary).not.toContain('EVID_2')
+    expect(primary).not.toContain('EVID_3')
     expect(primary).not.toContain('encounter')
     expect(primary).not.toContain('document')
     expect(primary).not.toContain('chief_complaint')
     expect(primary).not.toContain('present_illness')
+    expect(primary).not.toContain('current_version')
     expect(primary).not.toContain('TASK_CITE')
     expect(primary).not.toContain('CANDIDATE')
     expect(primary).not.toContain('DOCTOR')
@@ -355,6 +363,11 @@ describe('AI 病历助手页面', () => {
       '类型 document',
       '编号 DOC_9',
       '字段 present_illness',
+      '类型 encounter',
+      '编号 EVID_2',
+      '字段 encounter',
+      '编号 EVID_3',
+      '字段 current_version',
       '住院资料摘要'
     ]) {
       expect(techText).toContain(expected)

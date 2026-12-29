@@ -36,7 +36,15 @@ export const DOCUMENT_SECTION_LABELS = {
   participants: '参与抢救人员',
   course: '病程记录',
   summary: '摘要',
-  allergies: '过敏史'
+  allergies: '过敏史',
+  // 非章节类的常见引用字段（AI 助手“内容依据”等场景），避免显示为“其他内容”。
+  encounter: '住院信息',
+  current_version: '当前版本',
+  document: '病历文书',
+  document_version: '文书版本',
+  archive: '归档病案',
+  record: '临床记录',
+  order: '医嘱'
 }
 
 export const GENERATION_TASK_STATUS_LABELS = {
