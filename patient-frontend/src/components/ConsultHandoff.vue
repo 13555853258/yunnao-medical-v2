@@ -1,10 +1,12 @@
 <template>
   <view class="handoff">
     <view class="header">
-      <text class="heading">转真人问诊</text>
-      <button class="link" :disabled="busy" @tap="emit('cancel')">返回 AI 问诊</button>
+      <view class="row">
+        <text class="heading">转真人问诊</text>
+        <button class="secondary" :disabled="busy" @tap="emit('cancel')">返回 AI 问诊</button>
+      </view>
+      <text class="muted">请核对要发给医生的主诉和图片。新建真人问诊后，原 AI 问诊会保留。</text>
     </view>
-    <text class="intro">将新建一次真人问诊，原 AI 问诊会保留。请核对要发给医生的主诉和图片。</text>
 
     <view class="panel">
       <view class="row">
@@ -182,32 +184,61 @@ function confirm() {
 </script>
 
 <style scoped>
-.handoff { box-sizing: border-box; min-height: calc(100vh - var(--window-top, 0px)); max-width: 720px; margin: 0 auto; padding: 24rpx 24rpx calc(32rpx + env(safe-area-inset-bottom)); background: var(--yn-hover); color: var(--yn-ink); font-size: 27rpx; line-height: 1.55; }
-.header, .row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.heading { padding-left: 12rpx; border-left: 6rpx solid var(--yn-teal-mark); line-height: 1.2; font-size: 30rpx; font-weight: 700; }
-.header .heading { font-size: 36rpx; }
-.panel { margin-top: 18rpx; background: var(--yn-paper); border: 1rpx solid var(--yn-line); border-radius: 8rpx; padding: 18rpx 22rpx; }
+.handoff {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: calc(100vh - var(--window-top, 0px));
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 28rpx 28rpx calc(32rpx + env(safe-area-inset-bottom));
+  background: var(--yn-canvas);
+  color: var(--yn-ink);
+  font-size: 27rpx;
+  line-height: 1.55;
+}
+.header, .panel {
+  padding: 24rpx;
+  border: 1rpx solid var(--yn-line);
+  border-radius: 12rpx;
+  background: var(--yn-paper);
+}
+.panel { margin-top: 24rpx; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.heading { line-height: 1.3; font-size: 30rpx; font-weight: 750; }
+.header .heading { font-size: 40rpx; font-weight: 800; }
+.header .muted, .doctor .muted, .chosen .muted { margin-top: 8rpx; }
 .intro, .muted, .error { display: block; font-size: 24rpx; color: var(--yn-muted); }
-.intro, .error { margin: 14rpx 0; }
-.error { color: #a33123; }
-.summary { width: 100%; height: 220rpx; padding: 14rpx 0; font-size: 28rpx; }
-button { margin: 0; border-radius: 6rpx; background: transparent; color: inherit; font-size: 26rpx; line-height: 1.55; }
+.intro, .error { margin: 20rpx 0; }
+.error { padding: 16rpx; border-radius: 10rpx; background: #fff2f0; color: #a33123; }
+.summary, .search {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 16rpx 0;
+  border: 1rpx solid var(--yn-line);
+  border-radius: 10rpx;
+  background: var(--yn-paper);
+}
+.summary { height: 180rpx; padding: 14rpx 18rpx; font-size: 28rpx; }
+button { margin: 0; border-radius: 10rpx; background: transparent; color: inherit; font-size: 26rpx; line-height: 1.55; }
 button::after { border: none; }
-.link { padding: 12rpx 0; color: var(--yn-teal-mark); }
-.doctor, .select-image { padding: 14rpx; text-align: left; border: 1rpx solid var(--yn-line); }
+.secondary { padding: 10rpx 18rpx; border: 1rpx solid var(--yn-teal-mark); color: var(--yn-teal-text); }
+.link { padding: 6rpx 0; color: var(--yn-teal-mark); }
+.doctor, .select-image { padding: 18rpx; text-align: left; border: 1rpx solid var(--yn-line); }
 .doctor { margin-top: 12rpx; }
-.chosen { width: 100%; padding: 16rpx; text-align: left; background: var(--yn-teal-light); }
-.change { flex: none; color: var(--yn-teal-ink); }
-.search { margin-top: 10rpx; padding: 0 18rpx; background: var(--yn-hover); border-radius: 8rpx; }
+.chosen { width: 100%; margin-top: 16rpx; padding: 18rpx; text-align: left; border: 1rpx solid var(--yn-teal-border); background: var(--yn-teal-light); }
+.change { flex: none; color: var(--yn-teal-text); }
+.search { padding: 0 18rpx; }
 .search input { flex: 1; min-width: 0; height: 76rpx; font-size: 26rpx; }
 .departments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; margin-top: 16rpx; }
-.department { display: flex; align-items: center; gap: 6rpx; padding: 14rpx 10rpx; min-height: 76rpx; border: 1rpx solid var(--yn-line); text-align: left; }
+.department { display: flex; align-items: center; gap: 6rpx; padding: 14rpx 12rpx; min-height: 76rpx; border: 1rpx solid var(--yn-line); text-align: left; }
 .department .muted { flex: none; margin-left: auto; font-size: 22rpx; }
 .arrow { flex: none; width: 24rpx; height: 24rpx; }
 .results { max-height: 36vh; }
 .hint { margin-top: 16rpx; text-align: center; }
-.active { border-color: var(--yn-teal-mark); background: var(--yn-teal-light); }
+.active { border-color: var(--yn-teal-mark); background: var(--yn-teal-mark); color: var(--yn-accent-ink); }
+.active .muted { color: inherit; }
+.active .arrow { filter: brightness(0) invert(1); }
 .photo { border-top: 1rpx solid var(--yn-rail); }
-.confirm { line-height: 84rpx; color: white; font-weight: 650; font-size: 30rpx; background: var(--yn-accent); }
-.confirm[disabled] { background: #e5eae7; color: var(--yn-muted); }
+.confirm { line-height: 84rpx; color: var(--yn-accent-ink); font-weight: 650; font-size: 30rpx; background: var(--yn-accent); }
+.confirm[disabled] { background: var(--yn-neutral); color: var(--yn-muted); }
 </style>
