@@ -3,6 +3,7 @@ import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, r
 import { ElMessage } from 'element-plus'
 import { gateway, decision, reportText } from '../../api/online'
 import { genderLabel } from '../../utils/clinical'
+import ExamSuggestionInput from '../../components/ExamSuggestionInput.vue'
 import PrescriptionDrugSearch from '../../components/PrescriptionDrugSearch.vue'
 import DoctorAssist from '../../components/DoctorAssist.vue'
 import OnlineThread from '../../components/OnlineThread.vue'
@@ -319,9 +320,7 @@ async function submit() {
             </label>
             <template v-else-if="draft.kind === 'ADVISE_EXAM'">
               <label>初步判断<input required v-model.trim="draft.judgment" /></label>
-              <label
-                >检查项目<input required v-model.trim="draft.exams" placeholder="多项用逗号分隔"
-              /></label>
+              <ExamSuggestionInput v-model="draft.exams" required />
               <label>检查注意事项<textarea required v-model.trim="draft.examAdvice"></textarea></label>
             </template>
             <template v-else>
