@@ -18,13 +18,35 @@
           <dd class="mono">{{ created.patient_id || visit?.patient_id || '—' }}</dd>
           <dt>状态</dt>
           <dd>{{ statusText }}</dd>
+          <dt>床位</dt>
+          <dd>{{ reservedBedText }}</dd>
           <dt>来源就诊</dt>
           <dd class="mono">{{ created.source_encounter_id || visit?.encounter_id || '—' }}</dd>
         </dl>
         <p class="transfer-tip">
-          住院病案已自动建立或复用。请前往「住院管理 → 待入院」为该患者预留床位并确认入院。
+          {{
+            created.reserved_bed_id
+              ? '住院病案已自动建立或复用，并已预留床位。请前往「住院管理 → 待入院」确认入院并补全入院信息。'
+              : '住院病案已自动建立或复用。请前往「住院管理 → 待入院」为该患者预留床位并确认入院。'
+          }}
         </p>
+        <div class="transfer-import">
+          <div>
+            <strong>把门诊病历与健康档案带入住院病案</strong>
+            <p class="transfer-meta">
+              生成导入候选并核对差异后选择采纳字段；已签门诊就诊会进入住院病案的既往就诊。
+            </p>
+          </div>
+          <el-button :disabled="!created.case_no" @click="importVisible = true"
+            >导入门诊/健康档案资料</el-button
+          >
+        </div>
       </div>
+      <CaseImportDialog
+        v-model="importVisible"
+        :case-no="created.case_no || ''"
+        :patient-id="created.patient_id || visit?.patient_id || ''"
+      />
     </template>
     <template v-else>
       <div class="transfer-tip">
@@ -78,6 +100,34 @@
               :disabled="submitting"
             />
           </el-form-item>
+          <el-form-item label="同时预留床位（可选）">
+            <el-select
+              v-model="form.bed_id"
+              clearable
+              filterable
+              placeholder="不选则进入等待床位队列"
+              style="width: 100%"
+              :loading="loadingBeds"
+              :disabled="submitting || !form.ward_id"
+            >
+              <el-option
+                v-for="bed in availableBeds"
+                :key="bed.bed_id"
+                :label="bedLabel(bed)"
+                :value="bed.bed_id"
+              />
+            </el-select>
+            <div v-if="bedError" class="transfer-meta">{{ bedError }}</div>
+            <div
+              v-else-if="form.ward_id && !loadingBeds && !availableBeds.length"
+              class="transfer-meta"
+            >
+              该病区当前没有空闲床位，可先登记并进入等待床位队列。
+            </div>
+            <div v-else-if="form.ward_id" class="transfer-meta">
+              选填：预留后转住院成功即为“已预留床位”，可直接前往住院管理确认入院；床位性别等限制以服务端校验为准。
+            </div>
+          </el-form-item>
           <el-form-item label="优先级（必填）" required>
             <el-select v-model="form.priority" style="width: 100%" :disabled="submitting">
               <el-option
@@ -130,7 +180,9 @@
     <template #footer>
       <template v-if="created">
         <el-button @click="close">关闭</el-button>
-        <el-button type="primary" @click="goInpatient">前往住院管理</el-button>
+        <el-button type="primary" @click="goInpatient">
+          {{ created.reserved_bed_id ? '前往确认入院' : '前往住院管理' }}
+        </el-button>
       </template>
       <template v-else>
         <el-button :disabled="submitting" @click="close">取消</el-button>
@@ -151,8 +203,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { createPreAdmission, listWards } from '@/api/caseAssistant'
+import { createPreAdmission, listBeds, listWards } from '@/api/caseAssistant'
+import CaseImportDialog from '@/views/case-assistant/components/CaseImportDialog.vue'
 import {
+  GENDER_LABELS_MAP,
   INPATIENT_PRIORITY_OPTIONS,
   PRE_ADMISSION_STATUS_LABELS,
   PRIORITY_LABELS,
@@ -169,13 +223,19 @@ const router = useRouter()
 
 const wards = ref([])
 const loadingWards = ref(false)
+const beds = ref([])
+const bedNames = ref({})
+const loadingBeds = ref(false)
+const bedError = ref('')
 const facilityLoaded = ref(false)
 const loadError = ref('')
 const error = ref('')
 const submitting = ref(false)
 const created = ref(null)
+const importVisible = ref(false)
 const form = reactive({
   ward_id: '',
+  bed_id: '',
   department: '',
   priority: 'NORMAL',
   admission_reason: '',
@@ -185,8 +245,12 @@ const form = reactive({
 })
 let request
 let loadSeq = 0
+let bedLoadSeq = 0
 
 const enabledWards = computed(() => wards.value.filter((ward) => ward.enabled !== false))
+const availableBeds = computed(() =>
+  beds.value.filter((bed) => String(bed.status || 'AVAILABLE').toUpperCase() === 'AVAILABLE')
+)
 const statusText = computed(() => {
   if (!created.value) return '—'
   return (
@@ -195,11 +259,26 @@ const statusText = computed(() => {
     '—'
   )
 })
+const reservedBedText = computed(() => {
+  const bedId = created.value?.reserved_bed_id
+  if (!bedId) {
+    return created.value?.status === 'WAITING' ? '等待床位分配' : '—'
+  }
+  return bedNames.value[bedId] ? `${bedNames.value[bedId]}（${bedId}）` : bedId
+})
+
+function bedLabel(bed) {
+  const gender = labelOf(GENDER_LABELS_MAP, bed.allowed_gender) || '不限性别'
+  const isolation = bed.isolation_kind ? ` · ${bed.isolation_kind}` : ''
+  const demo = bed.demo ? ' · 演示' : ''
+  return `${bed.room_no || '—'} 房 ${bed.bed_no || '—'} 床 · ${gender}${isolation}${demo}`
+}
 
 function resetForm() {
   const visit = props.visit || {}
   const diagnosis = String(visit.diagnosis || '').trim().slice(0, 1000)
   form.ward_id = ''
+  form.bed_id = ''
   form.department = String(visit.department || '')
   form.priority = 'NORMAL'
   form.admission_reason = diagnosis
@@ -207,6 +286,12 @@ function resetForm() {
   form.expected_admitted_at = null
   form.attention = ''
   error.value = ''
+  bedError.value = ''
+  bedLoadSeq += 1
+  beds.value = []
+  bedNames.value = {}
+  loadingBeds.value = false
+  importVisible.value = false
   request = undefined
 }
 
@@ -248,6 +333,35 @@ watch(
 function onWardChange(wardId) {
   const ward = wards.value.find((item) => item.ward_id === wardId)
   if (ward?.department) form.department = ward.department
+  form.bed_id = ''
+  loadBeds(wardId)
+}
+
+async function loadBeds(wardId) {
+  const seq = ++bedLoadSeq
+  beds.value = []
+  bedError.value = ''
+  if (!wardId) {
+    loadingBeds.value = false
+    return
+  }
+  loadingBeds.value = true
+  try {
+    const data = await listBeds({ ward_id: wardId, status: 'AVAILABLE', limit: 100 })
+    if (seq !== bedLoadSeq || form.ward_id !== wardId) return
+    const list = Array.isArray(data?.beds) ? data.beds : []
+    beds.value = list
+    const names = { ...bedNames.value }
+    list.forEach((bed) => {
+      if (bed?.bed_id) names[bed.bed_id] = `${bed.room_no || '—'} 房 ${bed.bed_no || '—'} 床`
+    })
+    bedNames.value = names
+  } catch (failure) {
+    if (seq !== bedLoadSeq || form.ward_id !== wardId) return
+    bedError.value = `空闲床位加载失败（${failure?.message || '请稍后重试'}），可不选床位直接登记等待队列`
+  } finally {
+    if (seq === bedLoadSeq) loadingBeds.value = false
+  }
 }
 
 function close() {
@@ -293,6 +407,7 @@ async function submit() {
     source_encounter_id: encounterId,
     department,
     ward_id: wardId,
+    ...(form.bed_id ? { bed_id: form.bed_id } : {}),
     admission_reason: reason,
     preliminary_diagnosis: form.preliminary_diagnosis.trim() || undefined,
     expected_admitted_at_ms: toEpochMs(form.expected_admitted_at) || 0,
@@ -314,7 +429,11 @@ async function submit() {
     }
     request = undefined
     emit('created', created.value)
-    ElMessage.success('门诊转住院登记成功，请前往住院管理继续办理入院')
+    ElMessage.success(
+      created.value.reserved_bed_id
+        ? '门诊转住院登记成功并已预留床位，请前往住院管理确认入院'
+        : '门诊转住院登记成功，请前往住院管理继续办理入院'
+    )
   } catch (failure) {
     error.value = failure?.message || '转住院登记失败，请稍后重试'
   } finally {
@@ -374,6 +493,26 @@ async function submit() {
   color: #7a8a7e;
   font-size: 12px;
   line-height: 1.5;
+}
+.transfer-import {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  padding: 10px 12px;
+  border: 1px solid #d7e5da;
+  border-radius: 3px;
+  background: #fafcfb;
+}
+.transfer-import strong {
+  display: block;
+  color: #35553d;
+  font-size: 13px;
+}
+.transfer-import .transfer-meta {
+  margin: 4px 0 0;
 }
 .transfer-result h3 {
   margin: 0 0 12px;

@@ -8,6 +8,33 @@
   color: var(--yn-teal-text);
   text-decoration: none;
 }
+.transfer-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid #b9dcc3;
+  border-radius: 4px;
+  background: #f1faf3;
+  color: #28503a;
+  font-size: 13px;
+}
+.transfer-banner strong {
+  color: #1f6b3d;
+}
+.transfer-banner.closed {
+  border-color: #e2d6b8;
+  background: #fdf8ec;
+  color: #6b5520;
+}
+.transfer-banner.closed strong {
+  color: #7a5c12;
+}
+.transfer-banner .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
 .identity,
 .signed {
   display: grid;

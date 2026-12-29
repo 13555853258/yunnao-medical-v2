@@ -61,7 +61,6 @@ export const ENCOUNTER_STATUS_LABELS = {
   PRE_ADMISSION: '已登记未入院',
   ADMITTED: '已入院',
   IN_HOSPITAL: '在院',
-  DISCHARGE_PENDING: '出院流程中',
   DISCHARGED: '已出院（待归档）',
   ARCHIVED: '已归档',
   DECEASED: '已死亡',
@@ -73,7 +72,6 @@ export const ENCOUNTER_STATUS_TONES = {
   PRE_ADMISSION: 'info',
   ADMITTED: 'warning',
   IN_HOSPITAL: 'success',
-  DISCHARGE_PENDING: 'warning',
   DISCHARGED: 'info',
   ARCHIVED: 'success',
   DECEASED: 'danger',
@@ -123,7 +121,7 @@ export const PATIENT_GENDER_LABELS = PATIENT_GENDER_OPTIONS.reduce((map, item) =
   return map
 }, {})
 
-export const ACTIVE_ENCOUNTER_STATUSES = ['ADMITTED', 'IN_HOSPITAL', 'DISCHARGE_PENDING']
+export const ACTIVE_ENCOUNTER_STATUSES = ['ADMITTED', 'IN_HOSPITAL']
 export const CLOSED_ENCOUNTER_STATUSES = ['DISCHARGED', 'ARCHIVED', 'DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']
 // 终末离院状态（不含 DISCHARGED）：病案首页与住院级质控在 DISCHARGED 后仍可整改直至归档。
 export const TERMINAL_ENCOUNTER_STATUSES = ['DECEASED', 'TRANSFERRED', 'LEFT_AGAINST_ADVICE']
@@ -2014,6 +2012,7 @@ const BACKEND_MESSAGE_MAP = {
   'reservation expiry must be within seven days': '床位预留有效期必须在七天以内',
   'patient already has an active pre-admission': '该患者已存在有效的预入院记录，请先在预入院列表处理',
   'patient already has an active admission': '该患者已存在在院/有效住院记录，不能重复入院',
+  'outpatient encounter already has an inpatient registration': '该门诊就诊已登记预入院或已入院，不能重复转住院；请前往住院管理查看',
   'pre-admission cannot reserve a bed': '当前预入院状态不能预留床位',
   'pre-admission has no active bed reservation': '预入院尚未预留有效床位，请先预留床位',
   'pre-admission version conflict': '预入院信息已变化，请刷新后重新确认',

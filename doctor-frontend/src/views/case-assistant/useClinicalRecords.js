@@ -1,10 +1,11 @@
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   createDoctorRecord,
   listDoctorRecords,
   transitionDoctorRecord
 } from '@/api/inpatient'
+import { catalog as fetchExamCatalog } from '@/api/outpatient-exams'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import {
   CLOSED_ENCOUNTER_STATUSES,
@@ -142,6 +143,8 @@ export function useClinicalRecords({ encounter }) {
     items: '',
     summary: '',
     indication: '',
+    exam_item_id: '',
+    exam_name: '',
     // 知情同意
     consent_type: 'SURGERY',
     title: '',
@@ -180,6 +183,8 @@ export function useClinicalRecords({ encounter }) {
       items: '',
       summary: '',
       indication: '',
+      exam_item_id: '',
+      exam_name: '',
       consent_type: 'SURGERY',
       title: '',
       statement: '',
@@ -197,7 +202,56 @@ export function useClinicalRecords({ encounter }) {
       notes: ''
     })
     createVisible.value = true
+    loadExamCatalogIfNeeded()
   }
+
+  // 住院检查申请目录：与门诊/检查调度共用 exam-catalog，目录不可用时仍可手工填写并提交。
+  const examCatalog = ref([])
+  const examCatalogLoading = ref(false)
+  const examCatalogError = ref('')
+  let examCatalogLoaded = false
+  let examCatalogSeq = 0
+
+  async function loadExamCatalog() {
+    const seq = ++examCatalogSeq
+    examCatalogLoading.value = true
+    examCatalogError.value = ''
+    try {
+      const data = await fetchExamCatalog()
+      if (seq !== examCatalogSeq) return
+      const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
+      examCatalog.value = items.filter((item) => item && item.code && item.name)
+      examCatalogLoaded = true
+    } catch (failure) {
+      if (seq !== examCatalogSeq) return
+      examCatalogError.value =
+        failure?.message || '检查项目目录暂不可用，可手工填写项目名称后继续申请'
+    } finally {
+      if (seq === examCatalogSeq) examCatalogLoading.value = false
+    }
+  }
+
+  function loadExamCatalogIfNeeded() {
+    if (!examCatalogLoaded && !examCatalogLoading.value) loadExamCatalog()
+  }
+
+  function onExamItemChange(code) {
+    const item = examCatalog.value.find((entry) => entry.code === code)
+    createForm.exam_name = item?.name || ''
+  }
+
+  watch(
+    () => [createVisible.value, createType.value, createForm.request_kind],
+    () => {
+      if (
+        createVisible.value &&
+        createType.value === 'CLINICAL_REQUEST' &&
+        createForm.request_kind === 'IMAGING'
+      ) {
+        loadExamCatalogIfNeeded()
+      }
+    }
+  )
 
   function businessNo(prefix) {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.toUpperCase()
@@ -246,15 +300,31 @@ export function useClinicalRecords({ encounter }) {
         return { error: '通用临床记录仅支持检验（LAB）或影像检查（IMAGING）申请；手术、输血等请使用专科面板' }
       }
       if (!createForm.summary.trim()) return { error: '请填写申请内容摘要' }
+      const items = splitListInput(createForm.items)
+      const isImaging = createForm.request_kind === 'IMAGING'
+      const examItemId = isImaging ? String(createForm.exam_item_id || '').trim() : ''
+      const catalogItem = examItemId
+        ? examCatalog.value.find((item) => item.code === examItemId)
+        : null
+      const examName = String(
+        catalogItem?.name ||
+          createForm.exam_name ||
+          items.join('、') ||
+          createForm.summary.trim()
+      )
+        .trim()
+        .slice(0, 120)
       return {
         prefix: 'REQ',
         priority: createForm.priority,
         data: {
           request_kind: createForm.request_kind,
-          items: splitListInput(createForm.items),
+          items,
           summary: createForm.summary.trim(),
           indication: createForm.indication.trim(),
-          notes
+          notes,
+          ...(examItemId ? { exam_item_id: examItemId } : {}),
+          ...(examName ? { exam_name: examName } : {})
         }
       }
     }
@@ -419,6 +489,8 @@ export function useClinicalRecords({ encounter }) {
     action: '',
     reason: '',
     data_json: '',
+    disposition: '',
+    wasted_volume_ml: null,
     secondary_actor_id: '',
     effective_at: null
   })
@@ -442,17 +514,13 @@ export function useClinicalRecords({ encounter }) {
         review_result: ''
       }, null, 2)
     }
-    if (action === 'DISCARD') {
-      return JSON.stringify({ disposition: '', returned_or_wasted_volume_ml: 0 }, null, 2)
-    }
-    if (action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(record?.resource_type)) {
-      return JSON.stringify({ disposition: '' }, null, 2)
-    }
     return ''
   }
 
   function onTransitionActionChange() {
     if (!transitionTarget.value) return
+    transitionForm.disposition = ''
+    transitionForm.wasted_volume_ml = null
     transitionForm.data_json = actionDataTemplate(transitionTarget.value, transitionForm.action)
   }
 
@@ -469,6 +537,8 @@ export function useClinicalRecords({ encounter }) {
     transitionTarget.value = record
     transitionForm.action = actions[0]
     transitionForm.reason = ''
+    transitionForm.disposition = ''
+    transitionForm.wasted_volume_ml = null
     transitionForm.secondary_actor_id = ''
     transitionForm.effective_at = null
     transitionForm.data_json = actionDataTemplate(record, actions[0])
@@ -511,12 +581,30 @@ export function useClinicalRecords({ encounter }) {
         return null
       }
     }
-    if (transitionForm.action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(transitionTarget.value.resource_type)) {
-      const disposition = String(parsedData?.disposition || '').trim()
+    const resourceType = transitionTarget.value.resource_type
+    const isDiscard = transitionForm.action === 'DISCARD'
+    const needsDisposition =
+      isDiscard || (transitionForm.action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(resourceType))
+    if (needsDisposition) {
+      const disposition =
+        transitionForm.disposition.trim() || String(parsedData?.disposition || '').trim()
       if (!disposition) {
-        transitionError.value = '关闭该记录时，请在补充说明数据中填写处置结果（disposition）'
+        transitionError.value = isDiscard
+          ? '废弃/退回血液制品时，请在“处置说明”中填写处置结果'
+          : '关闭该记录时，请在“处置说明”中填写处置结果'
         return null
       }
+      const merged = { ...(parsedData || {}), disposition }
+      if (isDiscard) {
+        const volume = Number(transitionForm.wasted_volume_ml)
+        if (!Number.isFinite(volume) || volume <= 0) {
+          transitionError.value = '废弃/退回血液制品时，请填写退回或废弃血量（大于 0）'
+          return null
+        }
+        merged.returned_or_wasted_volume_ml = volume
+      }
+      parsedData = merged
+      dataJson = JSON.stringify(merged)
     }
     transitioning.value = true
     try {
@@ -565,6 +653,11 @@ export function useClinicalRecords({ encounter }) {
     createError,
     createType,
     createForm,
+    examCatalog,
+    examCatalogLoading,
+    examCatalogError,
+    loadExamCatalog,
+    onExamItemChange,
     openCreate,
     submitCreate,
     transitionVisible,

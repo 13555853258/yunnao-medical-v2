@@ -24,6 +24,11 @@ vi.mock('../api/online', async (importOriginal) => ({
   ...(await importOriginal()),
   gateway: vi.fn(),
 }))
+vi.mock('@/api/caseAssistant', async (importOriginal) => ({
+  ...(await importOriginal()),
+  listPreAdmissions: vi.fn(),
+}))
+import { listPreAdmissions } from '@/api/caseAssistant'
 
 const root = '/ai-triage/doctor'
 const appointments = [
@@ -96,6 +101,8 @@ async function render() {
 beforeEach(() => {
   gateway.mockReset()
   push.mockReset()
+  listPreAdmissions.mockReset()
+  listPreAdmissions.mockResolvedValue({ pre_admissions: [] })
   route.path = '/outpatient'
   route.query = {}
 })
@@ -289,4 +296,60 @@ it('shows queue status on the row while keeping appointment states and unchecked
   expect(buttonWithText(rowFor('APPT_UNREGISTERED'), '接诊')).toBeUndefined()
 
   expect(statusCell('APPT_IN_PROGRESS')).toBe('接诊中')
+})
+
+it('shows transferred tag for completed visits and offers transfer or inpatient entry', async () => {
+  const rows = [
+    {
+      ...appointments[0],
+      appointment_id: 'APPT_DONE',
+      patient_id: 'P1',
+      status: 'COMPLETED',
+      encounter_id: 'ENC_DONE',
+    },
+    {
+      ...appointments[1],
+      appointment_id: 'APPT_DONE2',
+      patient_id: 'P2',
+      status: 'COMPLETED',
+      encounter_id: 'ENC_DONE2',
+    },
+  ]
+  gateway.mockImplementation((path) => {
+    if (path === root + '/appointments?scope=today&limit=20&offset=0')
+      return Promise.resolve({ total: rows.length, appointments: rows })
+    if (path === root + '/call-queue') return Promise.resolve({ items: [] })
+    throw Error('unexpected request ' + path)
+  })
+  listPreAdmissions.mockImplementation(async ({ patient_id }) => ({
+    pre_admissions:
+      patient_id === 'P1'
+        ? [
+            {
+              pre_admission_no: 'PRE_1',
+              status: 'RESERVED',
+              source: 'OUTPATIENT',
+              source_encounter_id: 'ENC_DONE',
+              patient_id: 'P1',
+            },
+          ]
+        : [],
+  }))
+  await render()
+  await flushPromises()
+
+  expect(rowFor('APPT_DONE').text()).toContain('已转住院')
+  expect(rowFor('APPT_DONE').text()).toContain('已预留床位')
+  await buttonWithText(rowFor('APPT_DONE'), '查看住院').trigger('click')
+  expect(push).toHaveBeenCalledWith({
+    path: '/inpatient',
+    query: { tab: 'pending', patient_id: 'P1' },
+  })
+
+  expect(rowFor('APPT_DONE2').text()).not.toContain('已转住院')
+  await buttonWithText(rowFor('APPT_DONE2'), '转住院').trigger('click')
+  expect(push).toHaveBeenCalledWith({
+    path: '/outpatient/ENC_DONE2',
+    query: { transfer: '1' },
+  })
 })

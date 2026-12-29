@@ -81,8 +81,53 @@
             </el-select>
             <div class="ca-meta" style="margin-top: 4px">通用入口仅支持检验/影像申请；手术、输血、会诊请使用对应专科面板。</div>
           </el-form-item>
+          <el-form-item
+            v-if="form.request_kind === 'IMAGING'"
+            label="检查项目目录（建议选择）"
+            class="rec-grid-full"
+          >
+            <el-select
+              v-model="form.exam_item_id"
+              filterable
+              clearable
+              placeholder="从检查项目目录选择，便于检查调度与检验工作台同步"
+              style="width: 100%"
+              :loading="examCatalogLoading"
+              :disabled="creating"
+              @change="$emit('exam-item-change', $event)"
+            >
+              <el-option
+                v-for="item in examCatalog"
+                :key="item.code"
+                :label="`${item.name}（${item.code}）${item.price_cents != null ? ' · ￥' + (Number(item.price_cents) / 100).toFixed(2) : ''}`"
+                :value="item.code"
+              />
+            </el-select>
+            <div v-if="examCatalogError" class="ca-meta" style="margin-top: 4px">
+              {{ examCatalogError }}
+              <el-button link type="primary" size="small" :disabled="examCatalogLoading" @click="$emit('retry-catalog')">重试</el-button>
+            </div>
+            <div v-else class="ca-meta" style="margin-top: 4px">
+              选择目录项目后会写入检查项目编码（exam_item_id）与名称，用于检查排程同步与检验端显示；目录不可用时可在下方手工填写项目名称。
+            </div>
+          </el-form-item>
+          <el-form-item
+            v-if="form.request_kind === 'IMAGING'"
+            label="检查项目名称（目录不可用时手填，可选）"
+            class="rec-grid-full"
+          >
+            <el-input
+              v-model="form.exam_name"
+              maxlength="120"
+              placeholder="例如 胸部 CT 平扫"
+              :disabled="creating || Boolean(form.exam_item_id)"
+            />
+          </el-form-item>
           <el-form-item label="申请项目（可选，每行或逗号分隔）">
             <el-input v-model="form.items" type="textarea" :rows="2" placeholder="例如 血常规、C反应蛋白" :disabled="creating" />
+            <div class="ca-meta" style="margin-top: 4px">
+              {{ form.request_kind === 'LAB' ? '检验项目清单会作为检验端工作台的显示名称（exam_name）。' : '可补充具体部位或说明。' }}
+            </div>
           </el-form-item>
           <el-form-item label="申请内容摘要（必填）" required class="rec-grid-full">
             <el-input v-model="form.summary" maxlength="2000" placeholder="例如 发热待查，申请胸部 CT 平扫" :disabled="creating" />
@@ -218,9 +263,12 @@ defineProps({
   type: { type: String, default: 'ORDER' },
   form: { type: Object, required: true },
   creating: { type: Boolean, default: false },
-  error: { type: String, default: '' }
+  error: { type: String, default: '' },
+  examCatalog: { type: Array, default: () => [] },
+  examCatalogLoading: { type: Boolean, default: false },
+  examCatalogError: { type: String, default: '' }
 })
-defineEmits(['update:modelValue', 'update:type', 'submit'])
+defineEmits(['update:modelValue', 'update:type', 'exam-item-change', 'retry-catalog', 'submit'])
 
 const createTypes = CLINICAL_CREATE_TYPES
 const ROUTE_OPTIONS = [

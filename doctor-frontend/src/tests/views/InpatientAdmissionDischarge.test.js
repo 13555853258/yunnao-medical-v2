@@ -334,13 +334,22 @@ describe('正式出院（出院申请 + 双人确认）', () => {
       updated_at_ms: 1700000000000
     }
     const requestedV2 = { ...requestedV1, version: 2 }
-    inpatientApi.listDoctorRecords
-      .mockResolvedValueOnce({ records: [requestedV1] })
-      .mockResolvedValueOnce({ records: [requestedV2] })
-      .mockResolvedValue({ records: [{ ...requestedV2, status: 'CANCELLED', version: 3 }] })
+    let stage = 'v1'
+    inpatientApi.listDoctorRecords.mockImplementation(async (params = {}) => {
+      if (params?.resource_type !== 'DISCHARGE_APPLICATION') return { records: [] }
+      if (stage === 'v1') return { records: [requestedV1] }
+      if (stage === 'v2') return { records: [requestedV2] }
+      return { records: [{ ...requestedV2, status: 'CANCELLED', version: 3 }] }
+    })
     inpatientApi.transitionDoctorRecord
-      .mockRejectedValueOnce(Object.assign(new Error('出院申请版本已变化，请刷新后重新确认'), { code: 40901 }))
-      .mockResolvedValueOnce({ record: { ...requestedV2, status: 'CANCELLED', version: 3 } })
+      .mockImplementationOnce(async () => {
+        stage = 'v2'
+        throw Object.assign(new Error('出院申请版本已变化，请刷新后重新确认'), { code: 40901 })
+      })
+      .mockImplementationOnce(async () => {
+        stage = 'cancelled'
+        return { record: { ...requestedV2, status: 'CANCELLED', version: 3 } }
+      })
 
     const wrapper = mountDialog()
     await flushPromises()
@@ -379,12 +388,15 @@ describe('正式出院（出院申请 + 双人确认）', () => {
       data_json: '{"reason":"拟出院"}',
       updated_at_ms: 1700000000000
     }
-    inpatientApi.listDoctorRecords
-      .mockResolvedValueOnce({ records: [requested] })
-      .mockResolvedValueOnce({ records: [] })
-    inpatientApi.transitionDoctorRecord.mockRejectedValueOnce(
-      Object.assign(new Error('出院申请版本已变化'), { code: 40901 })
-    )
+    let stage = 'active'
+    inpatientApi.listDoctorRecords.mockImplementation(async (params = {}) => {
+      if (params?.resource_type !== 'DISCHARGE_APPLICATION') return { records: [] }
+      return { records: stage === 'active' ? [requested] : [] }
+    })
+    inpatientApi.transitionDoctorRecord.mockImplementationOnce(async () => {
+      stage = 'gone'
+      throw Object.assign(new Error('出院申请版本已变化'), { code: 40901 })
+    })
 
     const wrapper = mountDialog()
     await flushPromises()
@@ -409,12 +421,15 @@ describe('正式出院（出院申请 + 双人确认）', () => {
       data_json: '{"reason":"拟出院","device_disposition_confirmed":true}',
       updated_at_ms: 1700000000000
     }
-    inpatientApi.listDoctorRecords
-      .mockResolvedValueOnce({ records: [requested] })
-      .mockResolvedValueOnce({ records: [] })
-    inpatientApi.transitionDoctorRecord.mockRejectedValueOnce(
-      Object.assign(new Error('出院申请或住院周期版本已变化'), { code: 40901 })
-    )
+    let stage = 'active'
+    inpatientApi.listDoctorRecords.mockImplementation(async (params = {}) => {
+      if (params?.resource_type !== 'DISCHARGE_APPLICATION') return { records: [] }
+      return { records: stage === 'active' ? [requested] : [] }
+    })
+    inpatientApi.transitionDoctorRecord.mockImplementationOnce(async () => {
+      stage = 'gone'
+      throw Object.assign(new Error('出院申请或住院周期版本已变化'), { code: 40901 })
+    })
 
     const wrapper = mountDialog()
     await flushPromises()

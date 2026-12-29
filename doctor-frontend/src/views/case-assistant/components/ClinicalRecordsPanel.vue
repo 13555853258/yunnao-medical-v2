@@ -101,7 +101,12 @@
       :form="createForm"
       :creating="creating"
       :error="createError"
+      :exam-catalog="examCatalog"
+      :exam-catalog-loading="examCatalogLoading"
+      :exam-catalog-error="examCatalogError"
       @update:type="openCreate($event)"
+      @exam-item-change="onExamItemChange"
+      @retry-catalog="loadExamCatalog"
       @submit="submitCreate"
     />
 
@@ -136,9 +141,31 @@
           <el-form-item label="操作原因（必填）" required>
             <el-input v-model="transitionForm.reason" maxlength="500" placeholder="例如 已核对患者身份，开始执行" :disabled="transitioning" />
           </el-form-item>
-          <el-form-item label="补充说明数据（选填，高级）" class="rec-grid-full">
+          <el-form-item v-if="showDispositionInput" :label="dispositionLabel" required class="rec-grid-full">
+            <el-input
+              v-model="transitionForm.disposition"
+              type="textarea"
+              :rows="2"
+              maxlength="500"
+              :placeholder="dispositionPlaceholder"
+              :disabled="transitioning"
+            />
+            <div class="ca-meta" style="margin-top: 4px">
+              处置结果会写入记录的 disposition 字段；关闭危急值/安全事件或废弃输血制品时必填。
+            </div>
+          </el-form-item>
+          <el-form-item v-if="transitionForm.action === 'DISCARD'" label="退回 / 废弃血量（ml，必填）" required>
+            <el-input-number
+              v-model="transitionForm.wasted_volume_ml"
+              :min="0"
+              :step="10"
+              :disabled="transitioning"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="其他补充说明数据（选填，高级 JSON）" class="rec-grid-full">
             <el-input v-model="transitionForm.data_json" type="textarea" :rows="4" placeholder='例如 {"reviewer_id":"DOC_001","reviewed_at_ms":1700000000000,"review_result":"同意"}；留空表示不追加数据' :disabled="transitioning" />
-            <div class="ca-meta" style="margin-top: 4px">通常无需填写；如需填写，请按模板提供 JSON。</div>
+            <div class="ca-meta" style="margin-top: 4px">通常无需填写；如需填写，请按模板提供 JSON 对象。</div>
           </el-form-item>
         </div>
       </el-form>
@@ -171,6 +198,7 @@ import ClinicalRecordCreateDialog from './ClinicalRecordCreateDialog.vue'
 import {
   CLINICAL_CREATE_TYPES,
   CLINICAL_RESOURCE_FILTERS,
+  SAFETY_RECORD_TYPES,
   useClinicalRecords
 } from '../useClinicalRecords'
 
@@ -183,6 +211,21 @@ const resourceFilters = CLINICAL_RESOURCE_FILTERS
 const statusFilters = CLINICAL_RECORD_STATUS_FILTERS
 const createOption = ref('ORDER')
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
+const showDispositionInput = computed(
+  () =>
+    transitionForm.action === 'DISCARD' ||
+    (transitionForm.action === 'CLOSE' &&
+      Boolean(transitionTarget.value) &&
+      SAFETY_RECORD_TYPES.includes(transitionTarget.value.resource_type))
+)
+const dispositionLabel = computed(() =>
+  transitionForm.action === 'DISCARD' ? '处置说明（废弃 / 退回原因，必填）' : '处置说明（必填）'
+)
+const dispositionPlaceholder = computed(() =>
+  transitionForm.action === 'DISCARD'
+    ? '例如 血袋破损，已按规范退回血库并记录'
+    : '例如 复查血钾 4.2 mmol/L，已解除警报并完成交班'
+)
 
 const {
   records,
@@ -200,6 +243,11 @@ const {
   createError,
   createType,
   createForm,
+  examCatalog,
+  examCatalogLoading,
+  examCatalogError,
+  loadExamCatalog,
+  onExamItemChange,
   openCreate,
   submitCreate,
   transitionVisible,

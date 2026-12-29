@@ -21,6 +21,15 @@ vi.mock('@/api/caseAssistant', async (importOriginal) => {
   return mocked
 })
 
+vi.mock('@/api/inpatient', async (importOriginal) => {
+  const actual = await importOriginal()
+  const mocked = {}
+  Object.keys(actual).forEach((key) => {
+    mocked[key] = vi.fn()
+  })
+  return mocked
+})
+
 import * as api from '@/api/caseAssistant'
 import InpatientHomeView from '@/views/case-assistant/InpatientHomeView.vue'
 
@@ -218,6 +227,42 @@ describe('住院管理首页（统一住院入口）', () => {
 
     expect(patientDialog.text()).toContain('未找到该患者，或当前账号暂无该患者的病案管理权限')
     expect(wrapper.text()).not.toContain('新建预入院')
+    wrapper.unmount()
+  })
+
+  it('待入院列表展示门诊来源回链，支持本地关键词筛选，并可直接导入门诊/健康档案资料', async () => {
+    api.listPreAdmissions.mockResolvedValue({
+      pre_admissions: [
+        {
+          ...preAdmissions[0],
+          pre_admission_no: 'PRE_OUT',
+          source: 'OUTPATIENT',
+          source_encounter_id: 'ENC_VISIT_1',
+        },
+        { ...preAdmissions[0], pre_admission_no: 'PRE_DIRECT', case_no: 'CASE_2', patient_id: 'P10002', source: 'DIRECT', source_encounter_id: '' }
+      ]
+    })
+    const wrapper = await mountHub()
+
+    expect(wrapper.text()).toContain('门诊就诊号')
+    expect(wrapper.text()).toContain('ENC_VISIT_1')
+    expect(wrapper.text()).toContain('通知')
+    await findButton(wrapper, '查看门诊病历').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/outpatient/ENC_VISIT_1')
+
+    const keywordInput = wrapper.find('input[placeholder="筛选预入院号 / 病案号 / 姓名 / 门诊就诊号 / 科室"]')
+    await keywordInput.setValue('李华')
+    expect(wrapper.text()).not.toContain('PRE_OUT')
+    expect(wrapper.text()).toContain('PRE_DIRECT')
+    await keywordInput.setValue('ENC_VISIT_1')
+    expect(wrapper.text()).toContain('PRE_OUT')
+    expect(wrapper.text()).not.toContain('PRE_DIRECT')
+    await keywordInput.setValue('')
+
+    await findButton(wrapper, '导入资料').trigger('click')
+    await flushPromises()
+    expect(api.getCase).toHaveBeenCalledWith('CASE_1')
+    expect(document.body.textContent).toContain('从健康档案导入')
     wrapper.unmount()
   })
 })

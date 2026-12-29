@@ -17,6 +17,22 @@
     <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
     <div v-if="cancelError" class="ca-dialog-error" role="alert">{{ cancelError }}</div>
 
+    <div class="dis-readiness">
+      <div class="ca-section-title" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+        <span>出院前检查</span>
+        <el-button size="small" text type="primary" :loading="readiness.loading" @click="loadReadiness">刷新检查</el-button>
+        <span class="ca-meta">基于当前已加载数据预检，最终以服务端门禁为准</span>
+      </div>
+      <div v-if="readiness.loading && !readiness.loaded" class="ca-meta">正在检查出院前条件…</div>
+      <div v-else class="readiness-list">
+        <div v-for="item in readinessItems" :key="item.key" class="readiness-item">
+          <el-tag size="small" :type="item.tone" effect="plain">{{ item.badge }}</el-tag>
+          <span class="readiness-label">{{ item.label }}</span>
+          <span class="ca-meta readiness-detail">{{ item.detail }}</span>
+        </div>
+      </div>
+    </div>
+
     <div class="ca-section-title" style="display: flex; align-items: center; gap: 8px">
       <span>出院申请记录</span>
       <el-button size="small" text type="primary" :loading="loading" @click="loadApplications">刷新</el-button>
@@ -138,7 +154,12 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
+  listDocuments,
+  listQualityDefects
+} from '@/api/caseAssistant'
+import {
   createDoctorRecord,
+  listDoctorCareDevices,
   listDoctorRecords,
   transitionDoctorRecord
 } from '@/api/inpatient'
@@ -177,7 +198,7 @@ const cancelForm = reactive({ reason: '' })
 let createAttempt = null
 
 const canOperate = computed(() =>
-  ['ADMITTED', 'IN_HOSPITAL', 'DISCHARGE_PENDING'].includes(props.encounter?.status)
+  ['ADMITTED', 'IN_HOSPITAL'].includes(props.encounter?.status)
 )
 const activeApplication = computed(() =>
   applications.value.find((item) => item.status === 'REQUESTED') || null
@@ -291,7 +312,7 @@ async function submitCreate() {
     createAttempt = null
     if (!data?.record) throw new Error('未获取到出院申请记录，请重试')
     ElMessage.success('出院申请已创建，请完成出院前各项核对后由第二位医生确认')
-    await loadApplications()
+    await Promise.all([loadApplications(), loadReadiness()])
   } catch (failure) {
     if (failure?.code === 40901) await handleConflict('出院申请状态已变化', createError)
     else createError.value = failure?.message || '创建出院申请失败'
@@ -366,12 +387,187 @@ async function submitCancel() {
   }
 }
 
+// 出院前预检：仅聚合医生端可读取的数据用于提示，最终仍以服务端出院门禁为准。
+const readiness = reactive({
+  loading: false,
+  loaded: false,
+  documentsOk: false,
+  recordsOk: false,
+  defectsOk: false,
+  devicesOk: false,
+  documents: [],
+  records: [],
+  defects: [],
+  activeDevices: []
+})
+let readinessSeq = 0
+
+async function loadReadiness() {
+  const encounterNo = props.encounter?.encounter_no
+  if (!encounterNo) return
+  const seq = ++readinessSeq
+  readiness.loading = true
+  const [documentsRes, recordsRes, defectsRes, devicesRes] = await Promise.allSettled([
+    listDocuments({ encounter_no: encounterNo, limit: 100, offset: 0 }),
+    listDoctorRecords({ encounter_no: encounterNo, limit: 100, offset: 0 }),
+    listQualityDefects({ encounter_no: encounterNo, limit: 100, offset: 0 }),
+    listDoctorCareDevices({ encounter_no: encounterNo, status: 'ACTIVE', limit: 100, offset: 0 })
+  ])
+  if (seq !== readinessSeq) return
+  readiness.documentsOk =
+    documentsRes.status === 'fulfilled' && Array.isArray(documentsRes.value?.documents)
+  readiness.documents = readiness.documentsOk ? documentsRes.value.documents : []
+  readiness.recordsOk = recordsRes.status === 'fulfilled' && Array.isArray(recordsRes.value?.records)
+  readiness.records = readiness.recordsOk ? recordsRes.value.records : []
+  readiness.defectsOk = defectsRes.status === 'fulfilled' && Array.isArray(defectsRes.value?.defects)
+  readiness.defects = readiness.defectsOk ? defectsRes.value.defects : []
+  readiness.devicesOk = devicesRes.status === 'fulfilled' && Array.isArray(devicesRes.value?.devices)
+  readiness.activeDevices = readiness.devicesOk ? devicesRes.value.devices : []
+  readiness.loaded = true
+  readiness.loading = false
+}
+
+const READINESS_FINISHED_RECORD_TYPES = {
+  ORDER: '医嘱',
+  ORDER_GROUP: '成组医嘱',
+  ORDER_SET: '医嘱套餐',
+  MEDICATION_ORDER: '药品医嘱',
+  MEDICATION_ADMINISTRATION: '给药记录',
+  CLINICAL_REQUEST: '临床申请',
+  SPECIMEN: '标本'
+}
+const READINESS_FINISHED_STATUSES = [
+  'COMPLETED',
+  'STOPPED',
+  'CANCELLED',
+  'REPORTED',
+  'CLOSED',
+  'VOIDED',
+  'REVERSED',
+  'SETTLED'
+]
+const READINESS_SAFETY_TYPES = ['CRITICAL_VALUE', 'SAFETY_EVENT', 'ISOLATION', 'ADVERSE_EVENT']
+const READINESS_OPEN_DEFECT_STATUSES = ['OPEN', 'NEEDS_DOCTOR_DECISION', 'REMEDIATION_SUBMITTED']
+
+function readinessItem(key, label, state, detail) {
+  const badgeMap = { pass: '通过', warn: '待处理', unknown: '未确认', info: '提示' }
+  const toneMap = { pass: 'success', warn: 'warning', unknown: 'info', info: 'info' }
+  return { key, label, detail, tone: toneMap[state] || 'info', badge: badgeMap[state] || '提示' }
+}
+
+const readinessItems = computed(() => {
+  const upper = (value) => String(value || '').toUpperCase()
+  const hasSignedSummary =
+    readiness.documentsOk &&
+    readiness.documents.some(
+      (doc) => upper(doc?.doc_type) === 'DISCHARGE_SUMMARY' && ['SIGNED', 'CONFIRMED'].includes(upper(doc?.status))
+    )
+  const hasConfirmedHomepage =
+    readiness.documentsOk &&
+    readiness.documents.some(
+      (doc) => upper(doc?.doc_type) === 'HOMEPAGE' && ['SIGNED', 'CONFIRMED'].includes(upper(doc?.status))
+    )
+  const unfinished = readiness.recordsOk
+    ? readiness.records.filter(
+        (record) =>
+          READINESS_FINISHED_RECORD_TYPES[upper(record?.resource_type)] &&
+          !READINESS_FINISHED_STATUSES.includes(upper(record?.status))
+      )
+    : null
+  const unresolvedSafety = readiness.recordsOk
+    ? readiness.records.filter(
+        (record) =>
+          READINESS_SAFETY_TYPES.includes(upper(record?.resource_type)) &&
+          !['CLOSED', 'CANCELLED'].includes(upper(record?.status))
+      )
+    : null
+  const blockingDefects = readiness.defectsOk
+    ? readiness.defects.filter(
+        (defect) =>
+          Boolean(defect?.blocking) && READINESS_OPEN_DEFECT_STATUSES.includes(upper(defect?.status))
+      )
+    : null
+  const activeDeviceCount = readiness.devicesOk ? readiness.activeDevices.length : null
+  const deviceDispositionConfirmed = activeApplication.value
+    ? activeDeviceDispositionConfirmed.value
+    : Boolean(createForm.device_disposition_confirmed)
+
+  const countDetail = (label, list, unknownText) =>
+    list === null ? unknownText : list.length === 0 ? `无${label}` : `存在 ${list.length} 项未完成/待处理${label}`
+
+  return [
+    readinessItem(
+      'discharge-summary',
+      '出院小结已签署',
+      !readiness.documentsOk ? 'unknown' : hasSignedSummary ? 'pass' : 'warn',
+      !readiness.documentsOk
+        ? '文书列表读取失败，请刷新重试或直接尝试提交'
+        : hasSignedSummary
+          ? '已存在已签署的出院小结'
+          : '尚未签署出院小结（DISCHARGE_SUMMARY）'
+    ),
+    readinessItem(
+      'homepage',
+      '病案首页已确认',
+      !readiness.documentsOk ? 'unknown' : hasConfirmedHomepage ? 'pass' : 'warn',
+      !readiness.documentsOk
+        ? '文书列表读取失败，请刷新重试或直接尝试提交'
+        : hasConfirmedHomepage
+          ? '病案首页已确认/签署'
+          : '病案首页尚未确认（可在“首页与归档”中确认）'
+    ),
+    readinessItem(
+      'unfinished',
+      '无未完成医嘱 / 申请 / 标本',
+      unfinished === null ? 'unknown' : unfinished.length === 0 ? 'pass' : 'warn',
+      countDetail('医嘱/申请/标本', unfinished, '临床记录读取失败，请刷新重试')
+    ),
+    readinessItem(
+      'safety',
+      '无未解决危急值 / 安全事件',
+      unresolvedSafety === null ? 'unknown' : unresolvedSafety.length === 0 ? 'pass' : 'warn',
+      countDetail('危急值/安全事件', unresolvedSafety, '临床记录读取失败，请刷新重试')
+    ),
+    readinessItem(
+      'defects',
+      '无阻断性质控缺陷',
+      blockingDefects === null ? 'unknown' : blockingDefects.length === 0 ? 'pass' : 'warn',
+      countDetail('阻断性质控缺陷', blockingDefects, '质控缺陷读取失败，请刷新重试')
+    ),
+    readinessItem(
+      'devices',
+      '活动护理设备离院处置',
+      activeDeviceCount === null
+        ? 'unknown'
+        : activeDeviceCount === 0
+          ? 'pass'
+          : deviceDispositionConfirmed
+            ? 'pass'
+            : 'warn',
+      activeDeviceCount === null
+        ? '护理设备读取失败，请刷新重试'
+        : activeDeviceCount === 0
+          ? '当前无活动约束/管路等护理设备'
+          : deviceDispositionConfirmed
+            ? `存在 ${activeDeviceCount} 项活动护理设备，已确认离院处置`
+            : `存在 ${activeDeviceCount} 项活动护理设备，请在出院申请中勾选离院处置确认`
+    ),
+    readinessItem(
+      'billing',
+      '费用结算状态',
+      'info',
+      '医生端不展示费用结算状态；若存在未结清费用，服务端会拒绝确认出院，请先由收费/结算流程完成结算。'
+    )
+  ]
+})
+
 watch(
   () => [props.modelValue, props.encounter?.encounter_no],
   ([visible]) => {
     if (!visible) return
     resetForms()
     loadApplications()
+    loadReadiness()
   },
   { immediate: true }
 )
@@ -381,6 +577,15 @@ watch(
 .dis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .dis-grid-full { grid-column: 1 / -1; }
 .dis-actions { display: flex; justify-content: flex-end; }
+.dis-readiness { margin-bottom: 14px; padding: 10px 12px; border: 1px solid #e1e8e2; border-radius: 4px; background: #fafcfa; }
+.readiness-list { display: grid; gap: 6px; }
+.readiness-item { display: grid; grid-template-columns: 62px 170px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13px; }
+.readiness-label { color: #35553d; font-weight: 600; }
+.readiness-detail { line-height: 1.5; }
+@media (max-width: 640px) {
+  .readiness-item { grid-template-columns: 62px minmax(0, 1fr); }
+  .readiness-detail { grid-column: 1 / -1; }
+}
 .dis-cancel-row { display: flex; gap: 10px; align-items: center; }
 .ca-tech-details { margin-top: 4px; color: #68716b; font-size: 12px; line-height: 1.6; }
 .ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }

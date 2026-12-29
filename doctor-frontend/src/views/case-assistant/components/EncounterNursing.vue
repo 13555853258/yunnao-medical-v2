@@ -147,7 +147,7 @@ const assignVisible = ref(false)
 const assignTarget = ref(null)
 
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
-// 后端 CreateNursingTask 仅允许 IN_HOSPITAL / ADMITTED；DISCHARGE_PENDING 等状态只读。
+// 后端 CreateNursingTask 仅允许 IN_HOSPITAL / ADMITTED；已出院、归档及其他关闭状态只读。
 const canOperate = computed(() => ['ADMITTED', 'IN_HOSPITAL'].includes(props.encounter?.status))
 
 let tasksSeq = 0

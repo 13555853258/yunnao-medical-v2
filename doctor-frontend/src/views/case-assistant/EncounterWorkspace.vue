@@ -30,13 +30,24 @@
           </p>
         </div>
         <div class="ca-page-actions">
+          <InpatientNotificationsBell :ward-id="encounter.ward_id || ''" />
           <el-button :loading="loading" @click="loadEncounter">刷新</el-button>
           <el-button plain @click="openProfileDialog">病案资料</el-button>
+          <el-button plain @click="openImportDialog">导入门诊资料</el-button>
           <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openEditDialog">编辑住院信息</el-button>
           <el-button plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openTransferDialog">转床</el-button>
           <el-button type="primary" plain :disabled="isClosed" :title="isClosed ? closedReason : ''" @click="openDischargeDialog">办理出院</el-button>
           <span v-if="isClosed" class="ca-meta" style="flex-basis: 100%; text-align: right">{{ closedReason }}</span>
         </div>
+      </div>
+
+      <div v-if="admissionSource" class="ca-meta" style="margin: -4px 0 12px">
+        来源：{{ labelOf(PRE_ADMISSION_SOURCE_LABELS, admissionSource.source) }} · 预入院号
+        <span class="ca-mono">{{ admissionSource.pre_admission_no || '—' }}</span>
+        <template v-if="admissionSource.source_encounter_id">
+          · 门诊就诊号 <span class="ca-mono">{{ admissionSource.source_encounter_id }}</span>
+          <el-button link type="primary" size="small" @click="openOutpatientSource">查看门诊病历</el-button>
+        </template>
       </div>
 
       <div v-if="fatalError" class="ca-error">{{ fatalError }}</div>
@@ -212,6 +223,15 @@
       @saved="handleProfileSaved"
       @refresh-requested="reloadProfileCase"
     />
+
+    <CaseImportDialog
+      v-if="encounter?.case_no"
+      v-model="importVisible"
+      :case-no="encounter.case_no"
+      :case-data="caseData"
+      :patient-id="encounter.patient_id"
+      @updated="handleCaseImported"
+    />
   </div>
 </template>
 
@@ -219,7 +239,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getCase, getEncounter, listBeds, listWards } from '@/api/caseAssistant'
+import { getCase, getEncounter, listBeds, listPreAdmissions, listWards } from '@/api/caseAssistant'
 import {
   CONDITION_LEVEL_OPTIONS,
   CLOSED_ENCOUNTER_STATUSES,
@@ -227,16 +247,20 @@ import {
   ENCOUNTER_STATUS_TONES,
   GENDER_LABELS_MAP,
   NURSING_LEVEL_LABELS,
+  PRE_ADMISSION_SOURCE_LABELS,
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
 import { casePatientName, encounterBackTarget } from '@/utils/recordDisplay'
+import { findAdmissionSource } from '@/utils/outpatientTransfer'
 import EncounterDocuments from './components/EncounterDocuments.vue'
 import EncounterClinical from './components/EncounterClinical.vue'
 import EncounterHomepage from './components/EncounterHomepage.vue'
 import EncounterArchive from './components/EncounterArchive.vue'
 import EncounterDischargeDialog from './components/EncounterDischargeDialog.vue'
 import CaseProfileDialog from './components/CaseProfileDialog.vue'
+import CaseImportDialog from './components/CaseImportDialog.vue'
+import InpatientNotificationsBell from './components/InpatientNotificationsBell.vue'
 import { useEncounterActions } from './useEncounterActions'
 
 const props = defineProps({
@@ -287,6 +311,43 @@ const loading = ref(false)
 const fatalError = ref('')
 const facility = reactive({ wards: {}, beds: {} })
 const profileDialogVisible = ref(false)
+const admissionSource = ref(null)
+const importVisible = ref(false)
+let admissionSourceSeq = 0
+
+async function loadAdmissionSource(target) {
+  const seq = ++admissionSourceSeq
+  admissionSource.value = null
+  if (!target?.encounter_no || !target?.patient_id) return
+  try {
+    const data = await listPreAdmissions({ patient_id: target.patient_id, limit: 100 })
+    if (seq !== admissionSourceSeq) return
+    admissionSource.value = findAdmissionSource(data?.pre_admissions, target.encounter_no)
+  } catch {
+    // 来源信息仅作展示，读取失败不阻塞住院工作台。
+    if (seq === admissionSourceSeq) admissionSource.value = null
+  }
+}
+
+function openOutpatientSource() {
+  const encounterId = String(admissionSource.value?.source_encounter_id || '').trim()
+  if (!encounterId) return
+  router.push(`/outpatient/${encodeURIComponent(encounterId)}`)
+}
+
+function openImportDialog() {
+  if (!encounter.value?.case_no) {
+    ElMessage.warning('当前住院记录没有关联病案')
+    return
+  }
+  importVisible.value = true
+}
+
+function handleCaseImported(updated) {
+  if (!updated) return
+  caseData.value = updated
+  patientName.value = casePatientName(updated)
+}
 
 const isArchived = computed(() => encounter.value?.status === 'ARCHIVED')
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(encounter.value?.status))
@@ -405,6 +466,7 @@ async function loadEncounter() {
       fatalError.value = '未获取到住院信息，请稍后重试'
     } else {
       loadPatientName(encounter.value.case_no)
+      loadAdmissionSource(encounter.value)
     }
   } catch (failure) {
     if (seq !== encounterSeq) return
@@ -472,6 +534,8 @@ watch(
     encounter.value = null
     patientName.value = ''
     patientNameSeq += 1
+    admissionSourceSeq += 1
+    admissionSource.value = null
     loadEncounter()
   }
 )

@@ -587,14 +587,13 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     expect(wrapper.text()).toContain('RUN_DISCHARGED')
   })
 
-  it('DISCHARGE_PENDING 下护理任务只读：禁用新建与改派并提示仅已入院/在院可派发', async () => {
+  it('已出院待归档状态护理任务只读：禁用新建与改派并提示仅已入院/在院可派发', async () => {
     inpatientApi.listDoctorNursingTasks.mockResolvedValue({ tasks: [nursingTask] })
     const wrapper = mountComponent(EncounterNursing, {
-      props: { encounter: { ...activeEncounter, status: 'DISCHARGE_PENDING' } }
+      props: { encounter: { ...activeEncounter, status: 'DISCHARGED' } }
     })
     await flushPromises()
-    expect(wrapper.text()).toContain('仅可查看护理任务，不能新建或改派（仅已入院/在院状态可派发）')
-    expect(wrapper.text()).toContain('出院流程中')
+    expect(wrapper.text()).toContain('当前住院记录已处于终末或归档状态，护理任务只读，不能新建或改派。')
     const newTaskButton = findButton(wrapper, '新建护理任务')
     expect(newTaskButton.attributes('disabled')).toBeDefined()
     expect(findButton(wrapper, '改派')).toBeFalsy()

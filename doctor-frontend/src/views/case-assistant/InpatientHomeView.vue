@@ -6,6 +6,7 @@
         <p>按待入院、在院和已出院查看患者；进入患者页后完成病历文书、医嘱记录、护理与归档。</p>
       </div>
       <div class="ca-page-actions">
+        <InpatientNotificationsBell />
         <el-button :loading="refreshing" @click="refreshAll">刷新</el-button>
         <el-button plain @click="wardDialogVisible = true">病区/床位设置</el-button>
         <el-button type="primary" @click="openNewPatientDialog">新建住院</el-button>
@@ -29,6 +30,12 @@
               @keyup.enter="search"
               @clear="search"
             />
+            <el-input
+              v-model="pendingKeyword"
+              class="ca-grow"
+              placeholder="筛选预入院号 / 病案号 / 姓名 / 门诊就诊号 / 科室"
+              clearable
+            />
             <el-select v-model="statusFilter" clearable placeholder="全部待入院状态" style="width: 170px" @change="search">
               <el-option v-for="(label, value) in activeStatusOptions" :key="value" :label="label" :value="value" />
             </el-select>
@@ -36,7 +43,7 @@
               <el-option v-for="ward in wards" :key="ward.ward_id" :label="ward.name" :value="ward.ward_id" />
             </el-select>
             <el-button type="primary" plain :loading="preLoading" @click="search">查询</el-button>
-            <el-button @click="resetPreFilters">重置</el-button>
+            <el-button @click="resetPendingFilters">重置</el-button>
           </div>
 
           <div v-if="preError" class="ca-error" role="alert">{{ preError }}</div>
@@ -50,6 +57,10 @@
                 </div>
                 <div class="ca-meta">
                   病案号 <span class="ca-mono">{{ row.case_no || '—' }}</span>
+                </div>
+                <div v-if="row.source === 'OUTPATIENT' && row.source_encounter_id" class="ca-meta">
+                  门诊就诊号 <span class="ca-mono">{{ row.source_encounter_id }}</span>
+                  <el-button link type="primary" size="small" @click="openOutpatientRecord(row.source_encounter_id)">查看门诊病历</el-button>
                 </div>
               </template>
             </el-table-column>
@@ -88,7 +99,7 @@
                 <div class="ca-meta">v{{ row.version }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="255" fixed="right">
+            <el-table-column label="操作" width="330" fixed="right">
               <template #default="{ row }">
                 <div class="pre-actions">
                   <el-button
@@ -104,6 +115,7 @@
                     @click="openReserve(row)"
                   >预留床位</el-button>
                   <el-button size="small" plain @click="openProfile(row.case_no)">病案资料</el-button>
+                  <el-button size="small" plain :disabled="!row.case_no" @click="openImport(row)">导入资料</el-button>
                   <el-button size="small" plain @click="openCancel(row)">取消</el-button>
                 </div>
               </template>
@@ -290,6 +302,13 @@
       @saved="handleProfileSaved"
       @refresh-requested="reloadProfileCase"
     />
+
+    <CaseImportDialog
+      v-model="importVisible"
+      :case-no="importCaseNo"
+      :patient-id="importPatientId"
+      @updated="handleCaseImported"
+    />
   </div>
 </template>
 
@@ -317,6 +336,8 @@ import PreAdmissionCreateDialog from './components/PreAdmissionCreateDialog.vue'
 import PreAdmissionActionDialogs from './components/PreAdmissionActionDialogs.vue'
 import WardBedDialog from './components/WardBedDialog.vue'
 import CaseProfileDialog from './components/CaseProfileDialog.vue'
+import CaseImportDialog from './components/CaseImportDialog.vue'
+import InpatientNotificationsBell from './components/InpatientNotificationsBell.vue'
 import { usePreAdmission } from './usePreAdmission'
 
 const route = useRoute()
@@ -402,9 +423,36 @@ const reserveBeds = computed(() => {
   )
 })
 
-const activePreAdmissions = computed(() =>
-  preAdmissions.value.filter((item) => ACTIVE_PRE_STATUSES.includes(item?.status))
-)
+const pendingKeyword = ref('')
+const activePreAdmissions = computed(() => {
+  const list = preAdmissions.value.filter((item) => ACTIVE_PRE_STATUSES.includes(item?.status))
+  const keyword = pendingKeyword.value.trim().toLowerCase()
+  if (!keyword) return list
+  return list.filter((row) =>
+    [
+      row.pre_admission_no,
+      row.case_no,
+      row.patient_id,
+      patientNames.value[row.patient_id],
+      row.source_encounter_id,
+      row.department,
+      row.admission_reason,
+      row.preliminary_diagnosis,
+      wards.value.find((item) => item.ward_id === row.preferred_ward_id)?.name
+    ].some((value) => String(value || '').toLowerCase().includes(keyword))
+  )
+})
+
+function resetPendingFilters() {
+  pendingKeyword.value = ''
+  resetPreFilters()
+}
+
+function openOutpatientRecord(encounterId) {
+  const target = String(encounterId || '').trim()
+  if (!target) return
+  router.push(`/outpatient/${encodeURIComponent(target)}`)
+}
 
 // 新建住院第一步：选定/建立患者病案
 const newPatientVisible = ref(false)
@@ -546,12 +594,19 @@ async function loadEncounters() {
 
 async function loadCaseNames() {
   try {
-    const data = await listCases({ limit: 100, offset: 0 })
     const map = {}
-    ;(data?.cases || []).forEach((item) => {
-      const name = casePatientName(item)
-      if (item?.patient_id && name) map[item.patient_id] = name
-    })
+    let offset = 0
+    // 逐页拉取病案姓名，避免患者数量超过 100 时列表只显示患者编号。
+    for (let page = 0; page < 10; page += 1) {
+      const data = await listCases({ limit: 100, offset })
+      const items = Array.isArray(data?.cases) ? data.cases : []
+      items.forEach((item) => {
+        const name = casePatientName(item)
+        if (item?.patient_id && name) map[item.patient_id] = name
+      })
+      offset += items.length
+      if (items.length < 100) break
+    }
     patientNames.value = map
   } catch {
     // 姓名仅作展示，加载失败不阻塞列表。
@@ -618,6 +673,25 @@ async function reloadProfileCase() {
 
 function handleProfileSaved(updated) {
   if (updated) profileCaseData.value = updated
+  loadCaseNames()
+}
+
+// 从健康档案/门诊病历导入资料（候选差异确认后写入病案）
+const importVisible = ref(false)
+const importCaseNo = ref('')
+const importPatientId = ref('')
+
+function openImport(row) {
+  if (!row?.case_no) {
+    ElMessage.warning('当前预入院记录没有关联病案号')
+    return
+  }
+  importCaseNo.value = row.case_no
+  importPatientId.value = row.patient_id || ''
+  importVisible.value = true
+}
+
+function handleCaseImported() {
   loadCaseNames()
 }
 

@@ -260,7 +260,15 @@ async function loadDocuments() {
       offset: offsetValue
     })
     if (seq !== documentsSeq) return
-    documents.value = Array.isArray(data?.documents) ? data.documents : []
+    const list = Array.isArray(data?.documents) ? data.documents : []
+    // 病案首页并入文书后，旧版后端会在列表里重复返回同一首页投影；按 document_id 去重避免重复行。
+    const seen = new Set()
+    documents.value = list.filter((doc) => {
+      const key = doc?.document_id || `${doc?.doc_type || ''}:${doc?.encounter_no || ''}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
   } catch (failure) {
     if (seq !== documentsSeq) return
     error.value = failure?.message || '加载文书列表失败'
