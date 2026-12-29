@@ -515,8 +515,8 @@ export function usePreAdmission({ initialCaseNo = '', initialPatientId = '', onA
     admitForm.responsible_nursing_resource = ''
     admitForm.nursing_level = 'LEVEL_2'
     admitForm.condition_level = '稳定'
-    admitForm.chief_complaint = row.preliminary_diagnosis || ''
-    admitForm.admission_diagnosis = row.preliminary_diagnosis || ''
+    admitForm.chief_complaint = row.preliminary_diagnosis || row.admission_reason || ''
+    admitForm.admission_diagnosis = row.preliminary_diagnosis || row.admission_reason || ''
     admitForm.effective_admitted_at = null
     admitForm.reason = '正式入院'
     admitError.value = ''

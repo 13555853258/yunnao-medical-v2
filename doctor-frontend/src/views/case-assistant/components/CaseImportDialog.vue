@@ -82,13 +82,6 @@ watch(
   { immediate: true }
 )
 
-watch(
-  () => [props.caseNo, props.patientId],
-  () => {
-    if (props.modelValue) load()
-  }
-)
-
 function onUpdated(updated) {
   if (updated) {
     currentCase.value = { ...(currentCase.value || {}), ...updated }
