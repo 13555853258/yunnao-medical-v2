@@ -1,14 +1,11 @@
 <template>
   <div class="blood-safety">
     <div class="ca-section-title">输血核对（独立双人）</div>
-    <div class="ca-hint">
-      输血核对仅可绑定已发血且已填写血袋编号的输血申请；完成核对必须由独立第二执行者操作，
-      血袋编号锁定为绑定申请发血记录中的血袋编号。开始输注前系统会校验核对记录与血袋号一致。
-    </div>
     <div class="ca-toolbar">
       <el-button size="small" type="primary" :disabled="disabled || selectableTransfusions.length === 0" @click="openCreate">登记输血核对</el-button>
       <el-button size="small" :loading="checksLoading" @click="loadChecks">刷新</el-button>
       <span class="ca-meta">核对记录 {{ visibleChecks.length }} 条</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="输血核对说明" text="输血核对仅可绑定已发血且已填写血袋编号的输血申请；完成核对必须由独立第二执行者操作，血袋编号锁定为绑定申请发血记录中的血袋编号。开始输注前系统会校验核对记录与血袋号一致。" />
     </div>
     <div v-if="selectableTransfusions.length === 0" class="ca-meta">
       当前暂无可登记核对的输血申请：请先完成输血申请发血并取得血袋编号。
@@ -59,7 +56,10 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="登记输血核对" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">登记后核对单状态为待处理，需再填写四项确认、血袋号与独立第二执行者完成核对。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="登记输血核对说明" text="登记后核对单状态为待处理，需再填写四项确认、血袋号与独立第二执行者完成核对。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <el-form-item label="绑定输血申请（必填）" required>
@@ -86,7 +86,10 @@
       <div v-if="completeTarget" class="ca-dialog-tip">
         核对单 <span class="ca-mono">{{ completeTarget.record_id }}</span> · 绑定输血申请 {{ transfusionLabel(completeTarget.source_id) }} · v{{ completeTarget.version }}
       </div>
-      <div class="ca-dialog-tip">血袋号锁定为绑定输血申请的发血记录，不能手工改写；不一致时开始输注将无法通过核对。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="完成输血核对说明" text="血袋号锁定为绑定输血申请的发血记录，不能手工改写；不一致时开始输注将无法通过核对。" />
+      </div>
       <div v-if="completeBagIssue" class="ca-warn">{{ completeBagIssue }}</div>
       <div v-if="completeError" class="ca-dialog-error" role="alert">{{ completeError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitComplete">
@@ -131,6 +134,7 @@ import {
 } from '@/utils/caseAssistant'
 import { bloodProductTypeLabel } from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true },

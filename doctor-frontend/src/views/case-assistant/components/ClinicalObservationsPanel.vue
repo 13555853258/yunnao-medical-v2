@@ -1,8 +1,5 @@
 <template>
   <div>
-    <div class="ca-hint">
-      记录生命体征、护理评估、出入量与病情观察。异常与风险等级由系统按体温、心率、呼吸、血压、血氧等指标数值自动判定，医生可补充观察说明。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">记录观察 / 生命体征</el-button>
       <el-select v-model="categoryFilter" clearable placeholder="全部分类" style="width: 170px" @change="search">
@@ -10,6 +7,7 @@
       </el-select>
       <el-button :loading="loading" @click="loadObservations">刷新</el-button>
       <span class="ca-meta">早期预警评分需要近 24 小时体温、心率、呼吸、血氧和收缩压数据。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="观察与生命体征说明" :text="OBSERVATIONS_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
@@ -69,9 +67,12 @@
     <CaPager v-model:page="page" v-model:limit="limit" :count="observations.length" :loading="loading" may-have-more />
 
     <el-dialog v-model="createVisible" title="记录观察 / 生命体征" width="660px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        体温、心率、呼吸、血压、血氧等指标请从常用指标中选择并填写数值，以便早期预警评分识别。
-        异常与风险等级由系统按指标数值自动判定，无需医生手工选择或标记。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip
+          label="记录观察说明"
+          text="体温、心率、呼吸、血压、血氧等指标请从常用指标中选择并填写数值，以便早期预警评分识别。异常与风险等级由系统按指标数值自动判定，无需医生手工选择或标记。"
+        />
       </div>
       <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
@@ -141,6 +142,9 @@ import {
 } from '@/utils/caseAssistant'
 import { clinicalErrorMessage, clinicalLabelOr } from '@/utils/clinicalLabels'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
+
+const OBSERVATIONS_GUIDE_TEXT = '记录生命体征、护理评估、出入量与病情观察。异常与风险等级由系统按体温、心率、呼吸、血压、血氧等指标数值自动判定，医生可补充观察说明。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

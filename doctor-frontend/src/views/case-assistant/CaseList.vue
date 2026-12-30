@@ -98,8 +98,9 @@
     </div>
 
     <el-dialog v-model="createVisible" title="新建住院病案" width="480px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        同一患者只需建立一份病案；重复创建会直接打开已有病案。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="新建住院病案说明" text="同一患者只需建立一份病案；重复创建会直接打开已有病案。" />
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <el-form-item label="患者编号（必填）" required>
@@ -129,6 +130,7 @@ import {
   profileValueText
 } from '@/utils/caseAssistant'
 import CaPager from './components/CaPager.vue'
+import CaHelpTip from './components/CaHelpTip.vue'
 
 const router = useRouter()
 

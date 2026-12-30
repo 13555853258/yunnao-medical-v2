@@ -1,14 +1,11 @@
 <template>
   <div class="surg-safety">
     <div class="ca-section-title">手术安全核查与知情同意</div>
-    <div class="ca-hint">
-      手术安全核查需绑定到具体手术申请；完成核查必须由独立第二执行者操作，且需关联已确认的手术知情同意记录。
-      患者确认知情同意后，此处才会出现可选记录。
-    </div>
     <div class="ca-toolbar">
       <el-button size="small" type="primary" :disabled="disabled || selectableSurgeries.length === 0" @click="openCreate">登记安全核查</el-button>
       <el-button size="small" :loading="checksLoading || consentsLoading" @click="reload">刷新</el-button>
       <span class="ca-meta">已确认手术知情同意 {{ surgeryConsents.length }} 份 · 核查记录 {{ visibleChecks.length }} 条</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="手术安全核查说明" text="手术安全核查需绑定到具体手术申请；完成核查必须由独立第二执行者操作，且需关联已确认的手术知情同意记录。患者确认知情同意后，此处才会出现可选记录。" />
     </div>
     <div v-if="checksError || consentsError" class="ca-error" role="alert">{{ checksError || consentsError }}</div>
     <el-table v-loading="checksLoading" :data="visibleChecks" empty-text="暂无手术安全核查记录">
@@ -57,7 +54,10 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="登记手术安全核查" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">登记后核查单状态为待处理，需再填写四项确认、知情同意记录与独立第二执行者完成核查。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="登记手术安全核查说明" text="登记后核查单状态为待处理，需再填写四项确认、知情同意记录与独立第二执行者完成核查。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <el-form-item label="绑定手术申请（必填）" required>
@@ -134,6 +134,7 @@ import {
   recordDataOf
 } from '@/utils/caseAssistant'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true },

@@ -1,9 +1,5 @@
 <template>
   <div>
-    <div class="ca-hint">
-      出入量按北京时间自然日汇总入量与出量记录；早期预警评分依据近 24 小时生命体征计算，高风险时会自动生成升级护理任务。
-    </div>
-
     <div class="ca-toolbar">
       <span class="ca-toolbar-label">出入量时间范围</span>
       <el-date-picker
@@ -16,6 +12,7 @@
       />
       <el-button type="primary" plain :loading="fluidLoading" @click="loadFluid">汇总出入量</el-button>
       <el-button type="primary" :loading="ewsLoading" :disabled="isClosed" @click="calculateEws">计算早期预警评分</el-button>
+      <CaHelpTip class="ca-help-toolbar-end" label="出入量与早期预警说明" text="出入量按北京时间自然日汇总入量与出量记录；早期预警评分依据近 24 小时生命体征计算，高风险时会自动生成升级护理任务。" />
     </div>
     <div v-if="fluidError" class="ca-error" role="alert">{{ fluidError }}</div>
 
@@ -86,6 +83,7 @@ import {
   prettyJsonText
 } from '@/utils/caseAssistant'
 import { clinicalErrorMessage, clinicalLabelOr, ewsComponentLabel } from '@/utils/clinicalLabels'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

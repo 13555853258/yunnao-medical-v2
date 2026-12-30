@@ -1,13 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），会诊申请只读。</div>
-    <div class="ca-hint">
-      发起会诊后可指派会诊医生、接受或拒绝会诊、提交会诊意见并关闭；接受会诊时，如已指定受邀医生，仅该医生可接受。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">发起会诊</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
       <span class="ca-meta">仅展示本次住院的院内会诊申请。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="院内会诊说明" :text="CONSULTATION_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无会诊申请">
@@ -78,7 +76,10 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="发起院内会诊" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">提交后状态为已申请，可继续指派受邀医生、接受、提交会诊意见并关闭。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="发起院内会诊说明" text="提交后状态为已申请，可继续指派受邀医生、接受、提交会诊意见并关闭。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -181,6 +182,9 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
+
+const CONSULTATION_GUIDE_TEXT = '发起会诊后可指派会诊医生、接受或拒绝会诊、提交会诊意见并关闭；接受会诊时，如已指定受邀医生，仅该医生可接受。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

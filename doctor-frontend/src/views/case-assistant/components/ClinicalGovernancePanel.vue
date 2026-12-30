@@ -31,13 +31,11 @@
       </el-tab-pane>
 
       <el-tab-pane label="主治医生交接" name="handover">
-        <div class="ca-hint">
-          发起交接后，需由目标医生本人登录并确认后生效；确认前仍由原主治医生负责。
-        </div>
         <div class="ca-toolbar">
           <el-button type="primary" :disabled="isClosed" @click="openChange">发起主治医生交接</el-button>
           <el-button plain :disabled="isClosed" @click="openAccept">确认交接（目标医生）</el-button>
           <span class="ca-meta">当前主治医生 <span class="ca-mono">{{ encounter.attending_doctor_id || '—' }}</span></span>
+          <CaHelpTip class="ca-help-toolbar-end" label="主治医生交接说明" text="发起交接后，需由目标医生本人登录并确认后生效；确认前仍由原主治医生负责。" />
         </div>
         <div v-if="changeResult" class="ca-card" style="padding: 12px 14px; margin-bottom: 12px">
           <strong>最近发起的交接</strong>
@@ -51,13 +49,10 @@
       </el-tab-pane>
 
       <el-tab-pane label="终末离院" name="terminal">
-        <div class="ca-hint">
-          死亡、转院或自动离院请通过终末离院办理：死亡与自动离院需填写第二复核医生，自动离院还需确认已告知风险并取得患者/家属同意，转院需填写接收机构确认信息。
-          办理后住院记录将关闭，不能再编辑住院信息、转床、发文书或做检查。
-        </div>
         <div class="ca-toolbar">
           <el-button type="danger" plain :disabled="isClosed" @click="openTerminate">办理终末离院</el-button>
           <span class="ca-meta">当前状态：{{ clinicalLabelOr(ENCOUNTER_STATUS_LABELS, encounter.status, '状态未知') }}</span>
+          <CaHelpTip class="ca-help-toolbar-end" label="终末离院说明" text="死亡、转院或自动离院请通过终末离院办理：死亡与自动离院需填写第二复核医生，自动离院还需确认已告知风险并取得患者/家属同意，转院需填写接收机构确认信息。办理后住院记录将关闭，不能再编辑住院信息、转床、发文书或做检查。" />
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -117,7 +112,10 @@
 
     <!-- 确认交接 -->
     <el-dialog v-model="acceptVisible" title="确认主治医生交接（目标医生本人）" width="520px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">请由目标医生本人核对交接单后确认；确认后主治医生变更生效。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="确认主治医生交接说明" text="请由目标医生本人核对交接单后确认；确认后主治医生变更生效。" />
+      </div>
       <div v-if="acceptError" class="ca-dialog-error" role="alert">{{ acceptError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitAccept">
         <el-form-item label="交接单编号（必填）" required>
@@ -136,7 +134,10 @@
 
     <!-- 终末离院 -->
     <el-dialog v-model="terminateVisible" title="办理终末离院" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">终末离院提交后不可撤销；确认后住院记录将关闭并生成终末记录。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="办理终末离院说明" text="终末离院提交后不可撤销；确认后住院记录将关闭并生成终末记录。" />
+      </div>
       <div v-if="terminateError" class="ca-dialog-error" role="alert">{{ terminateError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitTerminate">
         <div class="gov-grid">
@@ -198,6 +199,7 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 import { clinicalErrorMessage, clinicalLabelOr } from '@/utils/clinicalLabels'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

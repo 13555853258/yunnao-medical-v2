@@ -3,11 +3,6 @@
     <div v-if="isClosed" class="ca-warn">
       住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter?.status) }}），临床记录只读，不能新建记录或执行操作。
     </div>
-    <div class="ca-hint">
-      医嘱、药品医嘱、通用临床申请（仅检验/影像）、知情同意与患者确认项由医生在此创建和推进；会诊、手术、输血由专科面板专用入口维护，出院申请见专用出院弹窗，费用与结算不在此入口维护。
-      如记录已被他人更新，系统会提示刷新后重试，不会覆盖他人修改。
-    </div>
-
     <div class="ca-toolbar">
       <el-select v-model="createOption" style="width: 160px" :disabled="creating">
         <el-option
@@ -37,6 +32,7 @@
       <el-button type="primary" plain :loading="loading" @click="search">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
+      <CaHelpTip class="ca-help-toolbar-end" label="临床记录说明" :text="RECORDS_GUIDE_TEXT" />
     </div>
 
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
@@ -194,7 +190,10 @@ import {
 } from '@/utils/caseAssistant'
 import { CLINICAL_RECORD_STATUS_FILTERS } from '@/utils/encounterLabels'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
 import ClinicalRecordCreateDialog from './ClinicalRecordCreateDialog.vue'
+
+const RECORDS_GUIDE_TEXT = '医嘱、药品医嘱、通用临床申请（仅检验/影像）、知情同意与患者确认项由医生在此创建和推进；会诊、手术、输血由专科面板专用入口维护，出院申请见专用出院弹窗，费用与结算不在此入口维护。如记录已被他人更新，系统会提示刷新后重试，不会覆盖他人修改。'
 import {
   CLINICAL_CREATE_TYPES,
   CLINICAL_RESOURCE_FILTERS,

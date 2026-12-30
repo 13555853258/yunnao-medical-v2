@@ -358,6 +358,7 @@ describe('便捷医嘱：口头医嘱、用药重整与医嘱套餐', () => {
       template_record_id: 'IREC_TPL'
     })
     expect(wrapper.text()).toContain('最近一次展开返回 2 条记录')
+    expect(wrapper.find('.ca-hint').text()).toContain('最近一次展开返回 2 条记录')
     expect(wrapper.text()).toContain('社区获得性肺炎套餐')
     expect(wrapper.text()).toContain('本次住院已展开的套餐（1）')
     wrapper.unmount()

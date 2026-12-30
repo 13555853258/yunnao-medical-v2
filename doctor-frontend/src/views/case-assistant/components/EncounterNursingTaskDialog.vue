@@ -1,8 +1,11 @@
 <template>
   <el-dialog v-model="visible" title="新建护理任务" width="640px" :close-on-click-modal="false">
-    <div class="ca-dialog-tip">
-      任务会进入护士站执行队列。负责人可选，填写时需为该病区具备护理执行资格的护士；
-      勾选双人核对后，执行完成时需由另一位工作人员核对。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip
+        label="新建护理任务说明"
+        text="任务会进入护士站执行队列。负责人可选，填写时需为该病区具备护理执行资格的护士；勾选双人核对后，执行完成时需由另一位工作人员核对。"
+      />
     </div>
     <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitTask">
@@ -80,6 +83,7 @@ import {
   labelOf,
   toEpochMs
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const STATION_STORAGE_PREFIX = 'case_assistant_nurse_station_id'
 const store = useCaseAssistantStore()

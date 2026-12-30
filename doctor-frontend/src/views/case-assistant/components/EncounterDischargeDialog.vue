@@ -6,8 +6,9 @@
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="ca-dialog-tip">
-      正式出院需先提交出院申请，再由另一位医生确认后生效。确认前系统会核对出院小结签署、病案首页确认、检查问题、未完成医嘱、费用结算与护理设备处置等条件。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip label="出院申请与确认说明" text="正式出院需先提交出院申请，再由另一位医生确认后生效。确认前系统会核对出院小结签署、病案首页确认、检查问题、未完成医嘱、费用结算与护理设备处置等条件。" />
     </div>
     <div v-if="!canOperate" class="ca-dialog-warn">
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter?.status) }}”，不能新建、取消或确认出院申请，仅可查看历史记录。
@@ -175,6 +176,7 @@ import {
   parseJsonObject,
   toEpochMs
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

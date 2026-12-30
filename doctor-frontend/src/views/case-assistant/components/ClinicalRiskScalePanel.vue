@@ -1,12 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），风险量表评估只读。</div>
-    <div class="ca-hint">
-      选择量表并填写各条目分值，系统会自动计算总分与风险等级，并生成观察记录；中高风险会按护士站配置生成复评或预防护理任务。
-    </div>
-
     <section class="rs-card">
-      <div class="ca-section-title">新增量表评估</div>
+      <div class="ca-section-title">
+        新增量表评估
+        <CaHelpTip class="ca-help-toolbar-end" label="风险量表评估说明" text="选择量表并填写各条目分值，系统会自动计算总分与风险等级，并生成观察记录；中高风险会按护士站配置生成复评或预防护理任务。" />
+      </div>
       <div v-if="createError" class="ca-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="rs-grid">
@@ -135,6 +134,7 @@ import {
   prettyJsonText,
   toEpochMs
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

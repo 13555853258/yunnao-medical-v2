@@ -6,9 +6,12 @@
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="ca-dialog-tip">
-      模板发布后即可用于展开，可包含 1–50 条医嘱或药品医嘱；展开时会一次生成套餐及全部子项。
-      暂不支持临床申请条目：此类条目展开后无法继续推进并会阻断出院，请改用临床记录页签单独创建检验/影像申请。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip
+        label="创建医嘱套餐模板说明"
+        text="模板发布后即可用于展开，可包含 1–50 条医嘱或药品医嘱；展开时会一次生成套餐及全部子项。暂不支持临床申请条目：此类条目展开后无法继续推进并会阻断出院，请改用临床记录页签单独创建检验/影像申请。"
+      />
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
@@ -90,6 +93,7 @@ import {
   PRIORITY_LABELS
 } from '@/utils/caseAssistant'
 import { ROUTE_OPTIONS } from '@/utils/specialtyLabels'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false }

@@ -1,14 +1,12 @@
 <template>
   <div>
-    <div class="ca-hint">
-      文书时限在入院时生成并维护，是否逾期及剩余时间以记录生成时间为准计算。点击“刷新”获取最新的剩余时间。
-    </div>
     <div class="ca-toolbar">
       <span class="ca-toolbar-label">状态</span>
       <el-select v-model="status" clearable placeholder="全部状态" style="width: 180px" @change="search">
         <el-option v-for="(label, value) in DEADLINE_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
       <el-button :loading="loading" @click="load">刷新</el-button>
+      <CaHelpTip class="ca-help-toolbar-end" label="文书时限说明" text="文书时限在入院时生成并维护，是否逾期及剩余时间以记录生成时间为准计算。点击“刷新”获取最新的剩余时间。" />
     </div>
     <div v-if="error" class="ca-error">{{ error }}</div>
 
@@ -73,6 +71,7 @@ import {
   labelOf
 } from '@/utils/caseAssistant'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

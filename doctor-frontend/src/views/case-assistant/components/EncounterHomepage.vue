@@ -11,9 +11,7 @@
           <h3>尚未生成病案首页</h3>
           <p>该住院记录还没有病案首页。病案首页需由医生从已确认的住院数据生成，再核对并确认主要诊断与出院诊断。</p>
         </div>
-      </div>
-      <div class="ca-hint">
-        病案首页是归档前的必要核对项：未生成并确认首页时，住院记录不能归档。
+        <CaHelpTip label="病案首页说明" text="病案首页是归档前的必要核对项：未生成并确认首页时，住院记录不能归档。" />
       </div>
       <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}，不能生成病案首页。</div>
       <el-button type="primary" :disabled="isReadOnly" @click="openRefreshDialog">从已确认住院数据生成病案首页</el-button>
@@ -34,6 +32,7 @@
         <el-button type="primary" plain :disabled="isReadOnly" @click="openConfirmDialog">确认主要诊断与出院诊断</el-button>
         <el-button :disabled="isReadOnly" @click="openRefreshDialog">从已确认住院数据刷新首页</el-button>
         <el-button :loading="loading" @click="loadHomepage">刷新显示</el-button>
+        <CaHelpTip class="ca-help-toolbar-end" label="外部系统显示说明" text="手术、操作、处方和费用暂未接入外部系统，未提供时显示“未接入”；人工补录时需将来源标记为“人工导入”。" />
       </div>
 
       <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}，不能修改、刷新、确认诊断或维护 ICD 映射。</div>
@@ -65,9 +64,6 @@
         <div v-else class="ca-meta">诊断列表：—</div>
       </div>
       <div v-else class="ca-meta">尚未确认主要诊断与出院诊断，归档前需要医生确认。</div>
-      <div class="ca-hint" style="margin-top: 10px">
-        手术、操作、处方和费用暂未接入外部系统，未提供时显示“未接入”；人工补录时需将来源标记为“人工导入”。
-      </div>
 
       <EncounterHomepageIcd
         :encounter="encounter"
@@ -88,8 +84,9 @@
 
     <!-- 确认诊断 -->
     <el-dialog v-model="confirmVisible" title="确认主要诊断与出院诊断" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        确认后首页状态变为“已确认”，主要诊断与诊断列表将用于病案首页与归档。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="确认诊断说明" text="确认后首页状态变为“已确认”，主要诊断与诊断列表将用于病案首页与归档。" />
       </div>
       <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitConfirm">
@@ -111,8 +108,12 @@
 
     <!-- 生成 / 刷新病案首页 -->
     <el-dialog v-model="refreshVisible" :title="homepage ? '刷新病案首页' : '生成病案首页'" width="480px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        {{ homepage ? '将从已确认的住院数据重新填充首页自动字段，并生成新的首页版本。' : '将从已确认的住院数据生成该住院记录的病案首页，随后可核对并确认主要诊断与出院诊断。' }}
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip
+          :label="homepage ? '刷新病案首页说明' : '生成病案首页说明'"
+          :text="homepage ? '将从已确认的住院数据重新填充首页自动字段，并生成新的首页版本。' : '将从已确认的住院数据生成该住院记录的病案首页，随后可核对并确认主要诊断与出院诊断。'"
+        />
       </div>
       <div v-if="refreshError" class="ca-dialog-error" role="alert">{{ refreshError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitRefresh">
@@ -150,6 +151,7 @@ import {
   homepageFieldState,
   labelOf
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 import EncounterHomepageEditDialog from './EncounterHomepageEditDialog.vue'
 import EncounterHomepageIcd from './EncounterHomepageIcd.vue'
 

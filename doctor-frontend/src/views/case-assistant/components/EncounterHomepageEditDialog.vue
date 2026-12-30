@@ -1,7 +1,11 @@
 <template>
   <el-dialog v-model="visible" title="编辑病案首页字段" width="720px" :close-on-click-modal="false">
-    <div class="ca-dialog-tip">
-      仅可编辑首页字段；保存后首页状态回到“草稿”，需要重新确认诊断。手术、操作、处方、费用暂未接入外部系统，可人工补录并标记为“人工导入”，或保持“缺失”。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip
+        label="编辑病案首页字段说明"
+        text="仅可编辑首页字段；保存后首页状态回到“草稿”，需要重新确认诊断。手术、操作、处方、费用暂未接入外部系统，可人工补录并标记为“人工导入”，或保持“缺失”。"
+      />
     </div>
     <div v-if="editConflict" class="ca-dialog-warn" role="alert">
       病案首页版本已变化，当前修改尚未保存。请先点击“刷新首页”载入最新内容；刷新后表单将重置为最新值，需要重新核对并修改后再保存。
@@ -65,6 +69,7 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 import { HOMEPAGE_EDIT_FIELD_LABELS } from '@/utils/encounterLabels'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

@@ -1,14 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），MDT 记录只读。</div>
-    <div class="ca-hint">
-      多学科讨论（MDT）创建后进入进行中状态；仅成员名单内的医生可提交意见与关闭讨论。
-      每名成员只能提交一次意见，至少两名独立成员提交意见后才可汇总共同意见并关闭。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建 MDT</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
       <span class="ca-meta">成员意见与关闭操作需要当前登录医生在成员名单内。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="多学科讨论说明" :text="MDT_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无 MDT 讨论">
@@ -90,7 +87,10 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="创建多学科讨论（MDT）" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">至少填写两名参与成员工号（逗号或换行分隔），且各位成员不能重复；计划时间必须晚于当前时间。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="创建 MDT 说明" text="至少填写两名参与成员工号（逗号或换行分隔），且各位成员不能重复；计划时间必须晚于当前时间。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -182,6 +182,9 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
+
+const MDT_GUIDE_TEXT = '多学科讨论（MDT）创建后进入进行中状态；仅成员名单内的医生可提交意见与关闭讨论。每名成员只能提交一次意见，至少两名独立成员提交意见后才可汇总共同意见并关闭。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

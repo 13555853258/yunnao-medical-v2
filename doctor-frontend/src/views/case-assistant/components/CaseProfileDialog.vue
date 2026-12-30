@@ -6,9 +6,12 @@
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="ca-dialog-tip">
-      保存会生成新的病案版本。过敏史、慢病史、预防接种史列表留空时，请选择“明确为无”或“来源未提供”；文本或身份字段留空将标记为“来源未提供”并清除对应内容。
-      若希望保留来源状态，请不要修改该字段。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip
+        label="编辑病案资料说明"
+        text="保存会生成新的病案版本。过敏史、慢病史、预防接种史列表留空时，请选择“明确为无”或“来源未提供”；文本或身份字段留空将标记为“来源未提供”并清除对应内容。若希望保留来源状态，请不要修改该字段。"
+      />
     </div>
     <div class="ca-meta" style="margin-bottom: 10px">
       患者编号：<span class="ca-mono">{{ caseData.patient_id || '—' }}</span>
@@ -117,6 +120,7 @@ import {
   splitListInput,
   translateCaseAssistantMessage
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

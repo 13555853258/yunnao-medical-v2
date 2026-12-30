@@ -1,9 +1,9 @@
 <template>
-  <div>
+  <div class="defect-list">
     <div v-if="!historical" class="defect-help-row">
       <CaHelpTip label="文书检查问题说明" :text="DEFECT_HELP_TEXT" />
     </div>
-    <div v-else class="defect-help-row">
+    <div v-else class="defect-help-row defect-help-note">
       <span class="ca-meta">历史版本问题仅供查看，不能操作。</span>
     </div>
     <div v-if="defects.length === 0" class="ca-empty">暂无检查问题</div>
@@ -84,7 +84,10 @@
     </div>
 
     <el-dialog v-if="ignoreVisible" v-model="ignoreVisible" title="忽略 AI 检查问题" width="520px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-tip">确认是 AI 误报后，该问题不再阻断提交，并保留审计记录。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="忽略 AI 检查问题说明" text="确认是 AI 误报后，该问题不再阻断提交，并保留审计记录。" />
+      </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="问题">{{ ignoreTarget?.message || '—' }}</el-form-item>
         <el-form-item label="忽略理由（必填，最多 1000 字）" required>
@@ -98,7 +101,10 @@
     </el-dialog>
 
     <el-dialog v-if="resolveVisible" v-model="resolveVisible" title="确认已修改并解决" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-tip">请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="确认已修改并解决说明" text="请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文。" />
+      </div>
       <div v-if="resolveError" class="ca-dialog-error" role="alert">{{ resolveError }}</div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="问题">{{ resolveTarget?.message || '—' }}</el-form-item>
@@ -302,8 +308,12 @@ async function submitResolve() {
 </script>
 
 <style scoped>
-.defect-help-row { display: flex; justify-content: flex-end; align-items: center; min-height: 20px; margin-bottom: 4px; }
+.defect-list { position: relative; }
+.defect-help-row { margin: 0; }
+.defect-help-row:not(.defect-help-note) { position: absolute; top: 12px; right: 14px; z-index: 2; line-height: 0; }
+.defect-help-note { margin-bottom: 4px; }
 .defect-item { margin-bottom: 12px; padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fff; }
+.defect-help-row:not(.defect-help-note) + .defect-item .defect-head { padding-right: 26px; }
 .defect-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .defect-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .defect-message { margin-bottom: 4px; color: #242724; font-size: 14px; font-weight: 600; line-height: 1.6; }

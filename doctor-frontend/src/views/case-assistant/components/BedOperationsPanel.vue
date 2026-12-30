@@ -62,8 +62,8 @@
             <el-option v-for="(label, value) in CLEANING_STATUS_LABELS" :key="value" :label="label" :value="value" />
           </el-select>
           <el-button :loading="cleanLoading" @click="loadCleaningTasks">刷新</el-button>
+          <CaHelpTip class="ca-help-toolbar-end" label="床位清洁任务说明" text="出院确认后原床位进入“待清洁”并自动生成清洁任务；完成清洁后床位恢复可用。" />
         </div>
-        <div class="ca-hint">出院确认后原床位进入“待清洁”并自动生成清洁任务；完成清洁后床位恢复可用。</div>
         <div v-if="cleanError" class="ca-error" role="alert">{{ cleanError }}</div>
         <el-table v-loading="cleanLoading" :data="cleanTasks" empty-text="暂无床位清洁任务">
           <el-table-column label="任务 / 床位" min-width="180">
@@ -150,8 +150,9 @@
     </el-tabs>
 
     <el-dialog v-model="completeVisible" title="完成床位清洁" width="480px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        确认后任务变为“已完成”，床位“{{ completeTarget ? bedName(completeTarget.bed_id) : '—' }}”恢复可用。请先确认清洁工作已实际完成。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">床位：{{ completeTarget ? bedName(completeTarget.bed_id) : '—' }}</span>
+        <CaHelpTip label="完成床位清洁说明" text="确认后任务变为“已完成”，床位恢复可用。请先确认清洁工作已实际完成。" />
       </div>
       <div v-if="completeError" class="ca-dialog-error" role="alert">{{ completeError }}</div>
       <el-form class="ca-dialog-form" label-position="top">
@@ -179,6 +180,7 @@ import {
   labelOf
 } from '@/utils/caseAssistant'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
 import { useBedOperations } from '../useBedOperations'
 
 const props = defineProps({

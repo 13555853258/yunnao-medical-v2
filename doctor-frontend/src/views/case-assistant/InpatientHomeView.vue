@@ -261,8 +261,9 @@
 
     <!-- 新建住院第一步：确定患者病案 -->
     <el-dialog v-model="newPatientVisible" title="新建住院：第一步 选择患者" width="500px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        输入患者编号建立或打开病案，下一步填写预入院登记。患者已有病案时会直接复用，不会重复建档。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="新建住院选择患者说明" text="输入患者编号建立或打开病案，下一步填写预入院登记。患者已有病案时会直接复用，不会重复建档。" />
       </div>
       <div v-if="newPatientError" class="ca-dialog-error" role="alert">{{ newPatientError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitNewPatient">

@@ -11,8 +11,9 @@
       预入院号 <span class="ca-mono">{{ reserveTarget.pre_admission_no }}</span> ·
       病区 {{ wardName(reserveTarget.preferred_ward_id) }} · 当前版本 v{{ reserveTarget.version }}
     </div>
-    <div class="ca-dialog-tip">
-      仅显示目标病区当前空闲的床位。预留成功后状态变为“已预留床位”，需在有效期内确认入院。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip label="预留床位说明" text="仅显示目标病区当前空闲的床位。预留成功后状态变为“已预留床位”，需在有效期内确认入院。" />
     </div>
     <div v-if="reserveError" class="ca-dialog-error" role="alert">{{ reserveError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit-reserve')">
@@ -63,8 +64,9 @@
       床位 {{ admitBedText }} ·
       版本 v{{ admitTarget.version }}
     </div>
-    <div class="ca-dialog-tip">
-      确认后将占用已预留床位，并生成住院号、入院记录与首次病程记录。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip label="确认正式入院说明" text="确认后将占用已预留床位，并生成住院号、入院记录与首次病程记录。" />
     </div>
     <div v-if="admitError" class="ca-dialog-error" role="alert">{{ admitError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit-admit')">
@@ -143,6 +145,7 @@ import {
   NURSING_LEVEL_LABELS,
   labelOf
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   wards: { type: Array, default: () => [] },
