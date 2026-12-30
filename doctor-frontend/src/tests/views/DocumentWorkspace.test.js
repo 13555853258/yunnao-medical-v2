@@ -2374,6 +2374,38 @@ describe('文书卡片信息展示', () => {
     quality.stopQualityPolling()
   })
 
+  it('startDocumentQuality 不被旧版本遗留的已完成运行阻止创建当前版本检查', async () => {
+    const document = ref(makeDocument({ version: 2 }))
+    const quality = useDocumentQuality({
+      document,
+      isDisposed: () => false,
+      refreshDocumentState: vi.fn()
+    })
+    api.listQualityDefects.mockResolvedValue({ defects: [] })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [] })
+    const freshRun = makeQualityRun({
+      runId: 'QRUN_V2',
+      aiStatus: 'PROCESSING',
+      documentVersion: 2,
+      documentVersionId: 'VER_2'
+    })
+    api.createQualityRun.mockResolvedValue({ run: freshRun })
+    quality.qualityRun.value = makeQualityRun({
+      runId: 'QRUN_V1',
+      aiStatus: 'READY',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'COMPLETED'
+    })
+    await quality.startDocumentQuality()
+    expect(api.createQualityRun).toHaveBeenCalledWith({
+      encounter_no: 'ENC_001',
+      document_id: 'DOC_001'
+    })
+    expect(quality.qualityRun.value.run_id).toBe('QRUN_V2')
+    quality.stopQualityPolling()
+  })
+
   it('保存新版本后自动加载后端已创建的检查运行，不再清空为未检查', async () => {
     api.updateDocumentVersion.mockResolvedValue({
       document: makeDocument({

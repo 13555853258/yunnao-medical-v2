@@ -353,13 +353,15 @@ export function useDocumentQuality({
     if (qualityCreating.value || !document.value) return
     if (document.value.status === 'ARCHIVED') return
     const current = qualityRun.value
+    // 只有属于当前版本的运行才跳过创建；旧版本遗留的 run 不能阻止当前版本重新检查。
+    const currentMatchesVersion = Boolean(current) && isRunCurrent.value
     // 当前版本已有进行中的 AI 检查：不重复创建运行，只刷新并继续轮询。
-    if (current && isActiveRun(current)) {
+    if (currentMatchesVersion && isActiveRun(current)) {
       await refreshQualityRun()
       return
     }
     // 当前版本已成功完成检查：不重复创建运行，只刷新缺陷与检查记录。
-    if (current && ['READY', 'NOT_REQUESTED'].includes(current.ai_status)) {
+    if (currentMatchesVersion && ['READY', 'NOT_REQUESTED'].includes(current.ai_status)) {
       await Promise.all([refreshDefects(), refreshQualityRuns()])
       return
     }
