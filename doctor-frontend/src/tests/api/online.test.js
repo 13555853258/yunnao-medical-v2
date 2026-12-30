@@ -73,3 +73,23 @@ describe('online consultation', () => {
     expect(() => decision({ kind: 'PRESCRIBE', items: [] })).toThrow('请添加药品')
   })
 })
+
+it('leaves room for AI generation without extending ordinary doctor reads', async () => {
+  const timer = vi.spyOn(AbortSignal, 'timeout')
+  const send = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ code: 0, data: {} }) })
+  vi.stubGlobal('fetch', send)
+  try {
+    await gateway('/doctor/sessions/S/assist', { method: 'POST' })
+    expect(timer).toHaveBeenLastCalledWith(55_000)
+    await gateway('/ai-triage/doctor/encounters/E/assist', { method: 'POST' })
+    expect(timer).toHaveBeenLastCalledWith(55_000)
+    await gateway('/doctor/sessions')
+    expect(timer).toHaveBeenLastCalledWith(20_000)
+    const controller = new AbortController()
+    await gateway('/ai-triage/doctor/encounters/E/completions', { signal: controller.signal })
+    expect(send.mock.calls.at(-1)[1].signal).toBe(controller.signal)
+  } finally {
+    timer.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

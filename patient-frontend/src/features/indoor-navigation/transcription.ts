@@ -9,7 +9,7 @@ export function transcribeNavigationAudio(filePath: string): Promise<string> {
       url: API_BASE_URL + '/v1/ai-triage/navigation/transcriptions',
       filePath,
       name: 'file',
-      timeout: 30_000,
+      timeout: 38_000,
       header: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       success: ({ statusCode, data }) => {
         if (uni.getStorageSync(PATIENT_TOKEN_KEY) !== token) {
@@ -31,7 +31,11 @@ export function transcribeNavigationAudio(filePath: string): Promise<string> {
           reject(new Error('语音识别接口尚未部署，请联系管理员更新网关和语音服务。'))
           return
         }
-        if (statusCode === 503 || statusCode === 502 || statusCode === 504 || result?.code === 50301) {
+        if (statusCode === 504 || result?.code === 50401) {
+          reject(new Error('语音识别超时，请重试或手动选择地点。'))
+          return
+        }
+        if (statusCode === 503 || statusCode === 502 || result?.code === 50301) {
           reject(new Error('语音识别服务尚未配置或暂不可用，请稍后重试或手动选择地点。'))
           return
         }

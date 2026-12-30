@@ -114,7 +114,7 @@ export function useDoctorCopilot({ visit, form, chart, saving, conflict, complet
     if (manual) dismissed.clear()
     const current = new AbortController()
     controller = current
-    const timeout = setTimeout(() => current.abort(), 25000)
+    const timeout = setTimeout(() => current.abort(), 38_000)
     busy.value = true
     message.value = ''
     const live = () => controller === current && ready.value
@@ -143,7 +143,8 @@ export function useDoctorCopilot({ visit, form, chart, saving, conflict, complet
         enabled.value = false
         message.value = '病历版本已变更，请核对最新病历'
       } else {
-        message.value = '补全未完成，可重试或继续手动填写'
+        message.value = current.signal.aborted || error.code === 50401
+          ? '病历补全超时，可重试或继续手动填写' : '补全未完成，可重试或继续手动填写'
       }
     }).finally(() => {
       clearTimeout(timeout)

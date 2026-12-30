@@ -19,7 +19,7 @@ describe('navigation transcription deployment errors', () => {
     await expect(transcribeNavigationAudio('wxfile://voice.mp3')).resolves.toBe('我要去采血处')
     expect(uni.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
       url: expect.stringMatching(/\/v1\/ai-triage\/navigation\/transcriptions$/), name: 'file',
-      filePath: 'wxfile://voice.mp3', timeout: 30_000,
+      filePath: 'wxfile://voice.mp3', timeout: 38_000,
       header: { Accept: 'application/json', Authorization: 'Bearer patient-session' },
     }))
   })
@@ -32,7 +32,11 @@ describe('navigation transcription deployment errors', () => {
     respond(404, body)
     await expect(transcribeNavigationAudio('voice.mp3')).rejects.toThrow('语音识别接口尚未部署')
   })
-  it.each([502, 503, 504])('explains an unavailable or unconfigured provider (%s)', async status => {
+  it('distinguishes a timeout from a service configuration failure', async () => {
+    respond(504, { code: 50401, msg: 'timeout' })
+    await expect(transcribeNavigationAudio('voice.mp3')).rejects.toThrow('语音识别超时')
+  })
+  it.each([502, 503])('explains an unavailable or unconfigured provider (%s)', async status => {
     respond(status, { code: 50301, msg: 'upstream unavailable' })
     await expect(transcribeNavigationAudio('voice.mp3')).rejects.toThrow('语音识别服务尚未配置或暂不可用')
   })

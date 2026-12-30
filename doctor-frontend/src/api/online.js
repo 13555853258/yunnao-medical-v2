@@ -11,7 +11,7 @@ export async function gateway(path, { method = 'GET', data, requestId, image = f
     method,
     headers,
     body: JSON.stringify(data),
-    signal: signal ?? AbortSignal.timeout(20000),
+    signal: signal ?? AbortSignal.timeout(path.endsWith('/assist') ? 55_000 : 20_000),
   })
   if (stream && response.ok && response.headers.get('content-type')?.startsWith('application/x-ndjson'))
     return response.body

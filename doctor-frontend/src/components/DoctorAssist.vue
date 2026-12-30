@@ -80,7 +80,8 @@ async function generate() {
       : '/ai-triage/doctor/encounters/' + encodeURIComponent(props.visit.encounter_id)
     result.value = await gateway(path + '/assist', { method: 'POST', data: JSON.parse(snapshot) })
   } catch (e) {
-    error.value = e.name === 'TimeoutError' ? '请求超时，请稍后重试或手动填写病历。' : e.message
+    error.value = e.name === 'TimeoutError' || e.code === 50401
+      ? 'AI 生成超时，已保留当前输入。请重试或继续手动填写。' : e.message
   } finally {
     busy.value = false
   }
