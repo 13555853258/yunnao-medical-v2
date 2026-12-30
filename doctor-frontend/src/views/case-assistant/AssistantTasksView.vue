@@ -1,6 +1,6 @@
 <template>
   <div class="ca-page">
-    <router-link class="ca-back-link" :to="backTarget.to">{{ backTarget.label }}</router-link>
+    <router-link class="ca-back" :to="backTarget.to">{{ backTarget.label }}</router-link>
     <div class="ca-page-head">
       <div>
         <h1>AI 病历助手</h1>
@@ -1013,8 +1013,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.ca-back-link { display: inline-block; margin-bottom: 8px; color: #167346; font-size: 13px; text-decoration: none; }
-.ca-back-link:hover { text-decoration: underline; }
 .ai-context-hint { margin-bottom: 12px; }
 .assistant-workbench {
   display: grid;
