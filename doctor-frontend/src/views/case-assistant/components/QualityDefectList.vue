@@ -41,7 +41,7 @@
           <template v-else-if="archived">
             <span class="ca-meta">病案已归档，问题只读</span>
           </template>
-          <template v-else-if="isAiBlocking(defect)">
+          <template v-else-if="isAiAdjudicable(defect)">
             <el-button size="small" plain @click="openIgnore(defect)">AI 误报，忽略此条</el-button>
             <el-button size="small" type="primary" plain @click="openResolve(defect)">已修改，确认解决</el-button>
           </template>
@@ -141,7 +141,7 @@ import {
 } from '@/utils/caseAssistant'
 import CaHelpTip from './CaHelpTip.vue'
 
-const DEFECT_HELP_TEXT = '基础规则问题：请修改文书正文并保存新版本，系统会自动重新检查并关闭；AI 建议（非阻断）仅供参考，不影响提交；AI 阻断问题请选择“AI 误报，忽略此条”或“已修改，确认解决”。AI 检查没有完成时，不能当作检查通过。'
+const DEFECT_HELP_TEXT = '基础规则问题：请修改文书正文并保存新版本，系统会自动重新检查并关闭；AI 建议和 AI 阻断问题都由你决定：可点击“AI 误报，忽略此条”或“已修改，确认解决”，确认后该问题会从当前列表移入“已处理的问题”，不会由 AI 自动关闭。AI 检查没有完成时，不能当作检查通过。'
 
 const props = defineProps({
   defects: { type: Array, default: () => [] },
@@ -170,6 +170,11 @@ function isAiBlocking(defect) {
   return defect?.source === 'AI' && Boolean(defect?.blocking) && !isTerminal(defect?.status)
 }
 
+// 后端允许对任意未关闭的 AI 缺陷做裁决（不限阻断与非阻断），前端按钮条件与之一致。
+function isAiAdjudicable(defect) {
+  return defect?.source === 'AI' && !isTerminal(defect?.status)
+}
+
 function defectStatusText(defect) {
   if (props.historical) {
     return labelOf(DEFECT_STATUS_LABELS, defect?.status)
@@ -181,7 +186,11 @@ function defectStatusText(defect) {
     return defect.blocking ? '需修改文书（阻断提交）' : '建议修改（不影响提交）'
   }
   if (defect?.source === 'AI') {
-    if (!defect.blocking) return 'AI 建议（仅供参考，不影响提交）'
+    if (!defect.blocking) {
+      return defect.status === 'REMEDIATION_SUBMITTED'
+        ? '已提交说明，待确认解决'
+        : 'AI 建议（不影响提交）'
+    }
     if (defect.status === 'REMEDIATION_SUBMITTED') return '已提交说明，待确认解决（阻断提交）'
     return '需你判断（阻断提交）'
   }
@@ -193,8 +202,8 @@ function defectStatusTone(defect) {
   if (isTerminal(defect?.status)) return DEFECT_STATUS_TONES[defect.status] || 'info'
   if (defect?.source === 'DETERMINISTIC') return defect.blocking ? 'danger' : 'warning'
   if (defect?.source === 'AI') {
-    if (!defect.blocking) return 'info'
-    return defect.status === 'REMEDIATION_SUBMITTED' ? 'warning' : 'danger'
+    if (defect.status === 'REMEDIATION_SUBMITTED') return 'warning'
+    return defect.blocking ? 'danger' : 'info'
   }
   return DEFECT_STATUS_TONES[defect?.status] || 'info'
 }
