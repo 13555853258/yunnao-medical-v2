@@ -392,7 +392,7 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     expect(routeOf(encounterLink)).toEqual({
       name: 'CaseAssistantEncounter',
       params: { encounterNo: 'ENC_1' },
-      query: { tab: 'clinical', from: 'notifications' }
+      query: { tab: 'records', from: 'notifications' }
     })
     const primaryText = primaryTextWithoutDetails(wrapper)
     expect(primaryText).not.toContain('DOCTOR')
@@ -477,7 +477,7 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     expect(routeOf(mainLinks[0])).toEqual({
       name: 'CaseAssistantEncounter',
       params: { encounterNo: 'ENC_1' },
-      query: { tab: 'clinical', from: 'notifications' }
+      query: { tab: 'records', from: 'notifications' }
     })
     const primaryText = primaryTextWithoutDetails(wrapper)
     for (const rawValue of ['DOCTOR', 'DOC_001', 'TEMPERATURE_C', 'OBSERVATION', 'CONSULTATION', 'IREC_CONS_1', 'OBS_1']) {
@@ -499,7 +499,7 @@ describe('住院专科流程：会诊、MDT 与医生通知', () => {
     expect(routeOf(workbenchLink)).toEqual({
       name: 'CaseAssistantEncounter',
       params: { encounterNo: 'ENC_1' },
-      query: { tab: 'clinical', from: 'notifications' }
+      query: { tab: 'records', from: 'notifications' }
     })
     const techDetails = expandedCell.find('details.ca-tech-details')
     expect(techDetails.exists()).toBe(true)

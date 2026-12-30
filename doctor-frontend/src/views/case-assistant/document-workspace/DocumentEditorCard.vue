@@ -46,7 +46,7 @@
       </div>
       <div class="ca-toolbar" style="margin-bottom: 0">
         <el-button type="primary" :loading="saving" :disabled="saving || editorStale || versionConflict" @click="emit('save')">保存为新草稿版本</el-button>
-        <span class="ca-meta">当前是第 {{ document.current_version }} 版；保存成功后会生成第 {{ document.current_version + 1 }} 版。</span>
+        <span class="ca-meta">当前是第 {{ document.current_version }} 版；保存成功后会生成新的草稿版本并保留历史版本。</span>
       </div>
       <div v-if="editError" class="ca-error" style="margin: 10px 0 0">{{ editError }}</div>
     </div>

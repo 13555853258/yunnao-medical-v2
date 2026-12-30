@@ -667,10 +667,31 @@ describe('M12 入院/出院冲突恢复', () => {
       query: {
         encounter_no: 'ENC_1',
         patient_id: 'P10001',
-        from: 'encounter'
+        from: 'encounter',
+        from_tab: 'documents'
       }
     })
     wrapper.unmount()
+  })
+
+  it('EncounterWorkspace 从其他页签点 AI 助手时携带当前页签 as from_tab', async () => {
+    mockRoute.query = { tab: 'homepage' }
+    const wrapper = mountEncounterWorkspace()
+    await flushPromises()
+    const button = findButton(wrapper, 'AI 助手')
+    expect(button).toBeTruthy()
+    await button.trigger('click')
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      name: 'InpatientAgentTasks',
+      query: {
+        encounter_no: 'ENC_1',
+        patient_id: 'P10001',
+        from: 'encounter',
+        from_tab: 'homepage'
+      }
+    })
+    wrapper.unmount()
+    mockRoute.query = {}
   })
 
   it('EncounterWorkspace 顶部操作区按通知/患者操作/住院操作分为三组且按钮顺序稳定', async () => {

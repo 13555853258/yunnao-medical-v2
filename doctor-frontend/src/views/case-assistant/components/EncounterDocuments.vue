@@ -77,16 +77,22 @@
           <div class="ca-meta" :title="`最近保存：${formatDateTime(row.updated_at_ms)}`">最近保存 {{ formatDateTime(row.updated_at_ms) }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="90" fixed="right">
+      <el-table-column label="操作" width="160" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDocument(row)">打开</el-button>
+          <el-button
+            v-if="canDeleteDocument(row)"
+            link
+            type="danger"
+            @click="openDeleteDialog(row)"
+          >删除草稿</el-button>
         </template>
       </el-table-column>
     </el-table>
 
     <CaPager v-model:page="page" v-model:limit="limit" :count="documents.length" :loading="loading" />
 
-    <el-dialog v-model="draftVisible" title="新建文书草稿" width="560px" :close-on-click-modal="false">
+    <el-dialog v-if="draftVisible" v-model="draftVisible" title="新建文书草稿" width="560px" :close-on-click-modal="false">
       <div class="ca-dialog-help-row">
         <span class="ca-meta">新建说明</span>
         <CaHelpTip label="新建文书草稿说明" :text="draftDialogHelpText" />
@@ -118,7 +124,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="generationVisible" title="AI 生成文书初稿" width="600px" :close-on-click-modal="false">
+    <el-dialog v-if="generationVisible" v-model="generationVisible" title="AI 生成文书初稿" width="600px" :close-on-click-modal="false">
       <div class="ca-dialog-help-row">
         <span class="ca-meta">生成说明</span>
         <CaHelpTip label="AI 生成文书初稿说明" :text="GENERATION_DIALOG_HELP_TEXT" />
@@ -156,6 +162,17 @@
         <el-button type="primary" :loading="generationSubmitting" @click="submitGeneration">开始生成</el-button>
       </template>
     </el-dialog>
+
+    <DeleteDocumentDraftDialog
+      v-model:visible="deleteVisible"
+      :document="deleteTarget"
+      :title="deleteTarget?.title || ''"
+      :doc-type="deleteTarget?.doc_type || ''"
+      :current-version="deleteTarget?.current_version ?? ''"
+      :busy="deleteBusy"
+      :error="deleteError"
+      @confirm="confirmDeleteDraft"
+    />
   </div>
 </template>
 
@@ -166,6 +183,7 @@ import { ElMessage } from 'element-plus'
 import {
   createDocumentDraft,
   createDocumentGenerationTask,
+  deleteDocumentDraft,
   getAssistantAiStatus,
   getDocumentGenerationTask,
   listDocumentTemplates,
@@ -185,6 +203,8 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 import {
+  canDeleteDocumentDraft,
+  deleteDocumentDraftErrorText,
   documentAiReadinessNotice,
   documentAiRequestErrorText,
   documentCustomTitle,
@@ -194,6 +214,7 @@ import {
 } from '@/utils/documentLabels'
 import CaPager from './CaPager.vue'
 import CaHelpTip from './CaHelpTip.vue'
+import DeleteDocumentDraftDialog from './DeleteDocumentDraftDialog.vue'
 import EncounterDocumentGenerationTask from './EncounterDocumentGenerationTask.vue'
 
 const DOCUMENTS_GUIDE_TEXT = '这里管理本次住院的正式文书：可新建文书草稿或让 AI 生成初稿；每保存一次都会生成新版本，核对无误并通过检查后再提交、签署；签署后如需修改，请发起修订。'
@@ -227,6 +248,16 @@ const generationPolling = ref(false)
 let generationTimer = null
 let generationAttempts = 0
 let disposed = false
+
+const deleteVisible = ref(false)
+const deleteBusy = ref(false)
+const deleteError = ref('')
+const deleteTarget = ref(null)
+let deleteSeq = 0
+
+const generationActive = computed(() =>
+  Boolean(generationTask.value && ['PENDING', 'PROCESSING'].includes(generationTask.value.status))
+)
 
 const canCreateNew = computed(() => !CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
 const isDischarged = computed(() => props.encounter?.status === 'DISCHARGED')
@@ -425,6 +456,67 @@ async function submitDraft() {
 function isDuplicateDischargeSummaryError(failure) {
   const message = `${failure?.rawMessage || ''} ${failure?.message || ''}`.toLowerCase()
   return message.includes('document already exists for this encounter and type') || message.includes('该住院记录已存在相同文书')
+}
+
+function canDeleteDocument(row) {
+  return canDeleteDocumentDraft(row, {
+    encounterStatus: props.encounter?.status || '',
+    generationActive: generationActive.value
+  })
+}
+
+function openDeleteDialog(row) {
+  if (!canDeleteDocument(row)) {
+    ElMessage.warning('只有未提交、未签署且未归档的文书草稿可以删除')
+    return
+  }
+  deleteSeq += 1
+  deleteTarget.value = row
+  deleteError.value = ''
+  deleteVisible.value = true
+}
+
+async function confirmDeleteDraft(reason) {
+  if (deleteBusy.value || !deleteTarget.value) return
+  const reasonText = String(reason || '').trim()
+  if (!reasonText) {
+    ElMessage.warning('请填写删除原因')
+    return
+  }
+  const target = deleteTarget.value
+  const seq = ++deleteSeq
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    await deleteDocumentDraft(target.document_id, {
+      expected_version: target.current_version,
+      reason: reasonText
+    })
+    if (seq !== deleteSeq || disposed) return
+    deleteVisible.value = false
+    deleteTarget.value = null
+    ElMessage.success('已删除文书草稿')
+    if (documents.value.length <= 1 && page.value > 1) {
+      page.value -= 1
+    } else {
+      await loadDocuments()
+    }
+  } catch (failure) {
+    if (seq !== deleteSeq || disposed) return
+    if (failure?.code === 40901) {
+      deleteError.value = '文书版本已变化（版本冲突），已刷新最新列表；请核对后再操作。'
+      ElMessage.error(deleteError.value)
+      deleteVisible.value = false
+      await loadDocuments()
+    } else {
+      const message = deleteDocumentDraftErrorText(failure)
+      deleteError.value = message
+      ElMessage.error(message)
+      await loadDocuments()
+    }
+  } finally {
+    if (seq === deleteSeq) deleteBusy.value = false
+  }
 }
 
 function openGenerationDialog() {

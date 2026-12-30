@@ -1,6 +1,6 @@
 <template>
   <div class="ca-page">
-    <button type="button" class="ca-back" @click="goBack">← 返回住院工作台</button>
+    <button type="button" class="ca-back" @click="goBack">← 返回患者页</button>
 
     <div v-if="loading && !document" class="ca-card"><div class="ca-empty">正在加载文书…</div></div>
     <div v-else-if="fatalError && !document" class="ca-card">
@@ -25,7 +25,13 @@
         </div>
         <div class="ca-page-actions">
           <el-button :loading="loading" @click="refreshDocument">刷新</el-button>
-          <el-button v-if="effectiveCanRevise" plain @click="openRevisionDialog">发起修订</el-button>
+          <el-button
+            v-if="effectiveCanRevise"
+            plain
+            :disabled="generationActive"
+            :title="generationActive ? 'AI 生成任务进行中，请等待完成后再发起修订' : ''"
+            @click="openRevisionDialog"
+          >发起修订</el-button>
         </div>
       </div>
 
@@ -77,6 +83,10 @@
             :defects-loading="defectsLoading"
             :archived="isArchived"
             :quality-ai-status="qualityAiStatus"
+            :current-version-id="currentVersionId"
+            :is-run-current="isRunCurrent"
+            :current-version-defects="currentVersionDefects"
+            :historical-defects="historicalDefects"
             @refresh-defects="handleDefectsUpdated"
             @start-quality="handleStartQuality"
             @refresh-quality="refreshQualityRun"
@@ -89,18 +99,24 @@
             :document="document"
             :can-edit="effectiveCanEdit"
             :can-submit="effectiveCanSubmit"
+            :can-submit-and-sign="effectiveCanSubmitAndSign"
             :can-revise="effectiveCanRevise"
             :can-generate="effectiveCanGenerate"
+            :can-generate-revision="effectiveCanGenerateRevision"
             :generation-active="generationActive"
             :ai-generation-disabled="aiGenerationDisabled"
             :ai-generation-notice="aiGenerationNotice"
+            :can-delete="canDeleteDocument"
             :dirty="dirty"
             :editor-stale="editorStale"
             :version-conflict="versionConflict"
             @submit="openSubmitDialog"
+            @submit-sign="openSubmitAndSignDialog"
             @sign="openSignDialog"
             @revision="openRevisionDialog"
             @generate="openGenerationDialog"
+            @generate-revision="openRevisionGenerationDialog"
+            @delete="openDeleteDialog"
           />
 
           <DocumentVersionHistory
@@ -119,6 +135,8 @@
         :generation-task="generationTask"
         :generation-refreshing="generationRefreshing"
         :generation-awaiting-refresh="generationAwaitingRefresh"
+        :mode="generationTaskMode"
+        :document-version="document.current_version"
         @refresh="refreshGenerationTask"
         @reload="reloadAfterGeneration"
         @clear="clearGenerationTask"
@@ -128,6 +146,9 @@
       <DocumentActionDialogs
         v-model:submit-visible="submitVisible"
         v-model:submit-reason="submitReason"
+        v-model:submit-sign-visible="submitSignVisible"
+        v-model:submit-sign-reason="submitSignReason"
+        v-model:submit-sign-statement="submitSignStatement"
         v-model:sign-visible="signVisible"
         v-model:sign-statement="signStatement"
         v-model:revision-visible="revisionVisible"
@@ -139,12 +160,28 @@
         :signing="signing"
         :revising="revising"
         :generation-submitting="generationSubmitting"
+        :submit-sign-phase="submitSignPhase"
+        :submit-sign-busy="submitSignBusy"
+        :generation-mode="generationMode"
+        :document-version="document.current_version"
         :dirty="dirty"
         :version-preview="versionPreview"
         @confirm-submit="confirmSubmit"
+        @confirm-submit-sign="confirmSubmitAndSign"
         @confirm-sign="confirmSign"
         @confirm-revision="confirmRevision"
         @confirm-generation="confirmGeneration"
+      />
+
+      <DeleteDocumentDraftDialog
+        v-model:visible="deleteVisible"
+        :document="document"
+        :title="document.title || ''"
+        :doc-type="document.doc_type || ''"
+        :current-version="document.current_version"
+        :busy="deleteBusy"
+        :error="deleteError"
+        @confirm="confirmDeleteDraft"
       />
     </template>
   </div>
@@ -154,7 +191,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getAssistantAiStatus, getEncounter, listDocumentVersions } from '@/api/caseAssistant'
+import {
+  deleteDocumentDraft,
+  getAssistantAiStatus,
+  getEncounter,
+  listDocumentVersions
+} from '@/api/caseAssistant'
 import {
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_STATUS_TONES,
@@ -162,9 +204,12 @@ import {
   labelOf
 } from '@/utils/caseAssistant'
 import {
+  canDeleteDocumentDraft,
+  deleteDocumentDraftErrorText,
   documentAiReadinessNotice,
   isAiServiceNotReady
 } from '@/utils/documentLabels'
+import DeleteDocumentDraftDialog from './components/DeleteDocumentDraftDialog.vue'
 import DocumentActionDialogs from './document-workspace/DocumentActionDialogs.vue'
 import DocumentActionsCard from './document-workspace/DocumentActionsCard.vue'
 import DocumentEditorCard from './document-workspace/DocumentEditorCard.vue'
@@ -317,6 +362,10 @@ const {
   qualityPolling,
   defects,
   defectsLoading,
+  currentVersionId,
+  isRunCurrent,
+  currentVersionDefects,
+  historicalDefects,
   handleDefectsUpdated,
   refreshQualityRun,
   startDocumentQuality
@@ -333,7 +382,9 @@ const generation = useDocumentGeneration({
   stopQualityPolling: quality.stopQualityPolling,
   clearQualityRun: quality.clearQualityRun,
   isGenerationDisabled: () => aiGenerationDisabled.value,
-  generationDisabledNotice: () => aiGenerationNotice.value
+  generationDisabledNotice: () => aiGenerationNotice.value,
+  isArchived: () => isArchived.value,
+  isHomepage: () => isHomepageProjection.value
 })
 
 const {
@@ -342,10 +393,14 @@ const {
   generationRefreshing,
   generationNotes,
   generationTask,
+  generationMode,
+  generationTaskMode,
   canGenerate,
+  canGenerateRevision,
   generationActive,
   generationAwaitingRefresh,
   openGenerationDialog,
+  openRevisionGenerationDialog,
   clearGenerationTask,
   refreshGenerationTask,
   confirmGeneration,
@@ -359,7 +414,8 @@ const actions = useDocumentActions({
   quality,
   loadVersions,
   refreshDefects: quality.refreshDefects,
-  isDisposed: () => disposed
+  isDisposed: () => disposed,
+  isGenerationActive: () => generationActive.value
 })
 
 const {
@@ -368,6 +424,11 @@ const {
   revising,
   submitVisible,
   submitReason,
+  submitSignVisible,
+  submitSignPhase,
+  submitSignReason,
+  submitSignStatement,
+  submitSignBusy,
   signVisible,
   signStatement,
   revisionVisible,
@@ -378,6 +439,8 @@ const {
   canRevise,
   openSubmitDialog,
   confirmSubmit,
+  openSubmitAndSignDialog,
+  confirmSubmitAndSign,
   openSignDialog,
   confirmSign,
   openRevisionDialog,
@@ -392,14 +455,84 @@ function handleStartQuality() {
 
 const effectiveCanEdit = computed(() => canEdit.value && !isHomepageProjection.value)
 const effectiveCanSubmit = computed(() => canSubmit.value && !isHomepageProjection.value)
+const effectiveCanSubmitAndSign = computed(() => canSubmit.value && !isHomepageProjection.value)
 const effectiveCanGenerate = computed(() => canGenerate.value && !isHomepageProjection.value)
+const effectiveCanGenerateRevision = computed(() => canGenerateRevision.value && !isHomepageProjection.value)
 const effectiveCanRevise = computed(() => canRevise.value && !isHomepageProjection.value)
+
+const deleteVisible = ref(false)
+const deleteBusy = ref(false)
+const deleteError = ref('')
+let deleteSeq = 0
+
+const canDeleteDocument = computed(() =>
+  canDeleteDocumentDraft(document.value, {
+    encounterStatus: encounterArchived.value ? 'ARCHIVED' : '',
+    generationActive: generationActive.value
+  })
+)
+
+function openDeleteDialog() {
+  if (!document.value || !canDeleteDocument.value) {
+    ElMessage.warning('只有未提交、未签署且未归档的草稿可以删除')
+    return
+  }
+  deleteSeq += 1
+  deleteError.value = ''
+  deleteVisible.value = true
+}
+
+async function confirmDeleteDraft(reason) {
+  if (deleteBusy.value || !document.value) return
+  const reasonText = String(reason || '').trim()
+  if (!reasonText) {
+    ElMessage.warning('请填写删除原因')
+    return
+  }
+  const targetId = document.value.document_id
+  const expectedVersion = document.value.current_version
+  const seq = ++deleteSeq
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    await deleteDocumentDraft(targetId, { expected_version: expectedVersion, reason: reasonText })
+    if (disposed || props.documentId !== targetId) return
+    deleteVisible.value = false
+    ElMessage.success('已删除文书草稿')
+    const query = { tab: 'documents' }
+    if (route.query?.from) query.from = route.query.from
+    router.push({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: props.encounterNo },
+      query
+    })
+  } catch (failure) {
+    if (disposed || props.documentId !== targetId) return
+    if (failure?.code === 40901) {
+      deleteError.value = '文书版本已变化（版本冲突），已刷新最新内容；请核对后再操作。'
+      ElMessage.error(deleteError.value)
+      deleteVisible.value = false
+      await refreshDocument()
+    } else {
+      const message = deleteDocumentDraftErrorText(failure)
+      deleteError.value = message
+      ElMessage.error(message)
+      await refreshDocument()
+    }
+  } finally {
+    if (seq === deleteSeq) deleteBusy.value = false
+  }
+}
 
 watch(
   [() => props.encounterNo, () => props.documentId],
   () => {
     versionsSeq += 1
     versionsLoading.value = false
+    deleteSeq += 1
+    deleteVisible.value = false
+    deleteError.value = ''
+    deleteBusy.value = false
     actions.resetForDocument()
     quality.stopQualityPolling()
     generation.stopGenerationPolling()

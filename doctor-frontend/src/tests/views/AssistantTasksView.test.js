@@ -127,7 +127,7 @@ describe('AI 病历助手页面', () => {
     api.listAgentTasks.mockResolvedValue({ tasks: [] })
   })
 
-  it('展示汇总行动卡片与正式初稿引导卡片，技术能力目录默认折叠且主区域不含技术字段', async () => {
+  it('仅展示汇总住院资料行动卡片，不再展示正式初稿引导卡片，技术能力目录默认折叠且主区域不含技术字段', async () => {
     const wrapper = mount(AssistantTasksView, {
       global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
     })
@@ -151,12 +151,10 @@ describe('AI 病历助手页面', () => {
     expect(cards[0].attributes('disabled')).toBeUndefined()
     expect(wrapper.text()).not.toContain('只生成未确认初稿，不会自动写入正式病历')
 
-    const guideCard = wrapper.find('.action-guide-card')
-    expect(guideCard.exists()).toBe(true)
-    expect(guideCard.text()).toContain('需要生成正式文书初稿？')
-    expect(guideCard.text()).toContain('请到患者页「病历文书」使用「AI 生成文书初稿」，生成的初稿会保存为文书新版本，再由你核对、修改、检查和签署。')
-    expect(guideCard.text()).toContain('请从住院管理进入患者页 → 病历文书')
-    expect(guideCard.findAll('button').some((button) => button.text().trim() === '前往该患者病历文书')).toBe(false)
+    expect(wrapper.find('.action-guide-card').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('需要生成正式文书初稿')
+    expect(wrapper.text()).not.toContain('前往该患者病历文书')
+    expect(cards.some((card) => card.text().includes('需要生成正式文书初稿'))).toBe(false)
 
     // 主区域（不含折叠技术信息）不暴露 capability_id、风险等级、治理字段等平台术语。
     const primary = primaryTextWithoutDetails(wrapper)
@@ -240,24 +238,53 @@ describe('AI 病历助手页面', () => {
     wrapper.unmount()
   })
 
-  it('有患者上下文时引导卡片可跳转该患者病历文书', async () => {
-    const wrapper = mount(AssistantTasksView, {
+  it('从患者页进入时返回入口回到该患者页并保留来源页签，无来源时返回住院管理', async () => {
+    const fromRecords = mount(AssistantTasksView, {
+      props: {
+        initialEncounterNo: 'ENC_1',
+        initialPatientId: 'P10001',
+        initialFrom: 'encounter',
+        initialFromTab: 'records'
+      },
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    const recordsBack = fromRecords.findAll('a').find((link) => link.text().trim() === '← 返回患者页')
+    expect(recordsBack).toBeTruthy()
+    expect(routeOf(recordsBack)).toEqual({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'records' }
+    })
+    fromRecords.unmount()
+
+    const fromDefault = mount(AssistantTasksView, {
+      props: {
+        initialEncounterNo: 'ENC_1',
+        initialPatientId: 'P10001',
+        initialFrom: 'encounter'
+      },
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    const documentsBack = fromDefault.findAll('a').find((link) => link.text().trim() === '← 返回患者页')
+    expect(documentsBack).toBeTruthy()
+    expect(routeOf(documentsBack)).toEqual({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: 'ENC_1' },
+      query: { tab: 'documents' }
+    })
+    fromDefault.unmount()
+
+    const fromHome = mount(AssistantTasksView, {
       props: { initialEncounterNo: 'ENC_1', initialPatientId: 'P10001' },
       global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
     })
     await flushPromises()
-
-    const guideCard = wrapper.find('.action-guide-card')
-    expect(guideCard.exists()).toBe(true)
-    const goButton = findButton(guideCard, '前往该患者病历文书')
-    expect(goButton).toBeTruthy()
-    await goButton.trigger('click')
-    expect(mockRouterPush).toHaveBeenCalledWith({
-      name: 'CaseAssistantEncounter',
-      params: { encounterNo: 'ENC_1' },
-      query: { tab: 'documents', from: 'agent-tasks' }
-    })
-    wrapper.unmount()
+    const homeBack = fromHome.findAll('a').find((link) => link.text().trim() === '← 返回住院管理')
+    expect(homeBack).toBeTruthy()
+    expect(routeOf(homeBack)).toEqual({ name: 'InpatientHome' })
+    fromHome.unmount()
   })
 
   it('清空补充要求后仍以默认要求提交汇总任务', async () => {
@@ -339,7 +366,7 @@ describe('AI 病历助手页面', () => {
     expect(routeOf(tableLink)).toEqual({
       name: 'CaseAssistantEncounter',
       params: { encounterNo: 'ENC_1' },
-      query: { tab: 'clinical', from: 'agent-tasks' }
+      query: { tab: 'records', from: 'agent-tasks' }
     })
 
     await findButton(wrapper, '查看详情').trigger('click')

@@ -386,14 +386,17 @@ function goBack() {
 
 function goAgentTasks() {
   if (!encounter.value) return
-  router.push({
-    name: 'InpatientAgentTasks',
-    query: {
-      encounter_no: encounter.value.encounter_no,
-      patient_id: encounter.value.patient_id,
-      from: 'encounter'
-    }
-  })
+  // 归档页签下再细分病案首页/出院归档，返回时需带回具体子页签；其余页签直接使用当前页签。
+  const currentTab = activeTab.value === 'archive'
+    ? (archiveTab.value || 'archive')
+    : (activeTab.value || 'documents')
+  const query = {
+    encounter_no: encounter.value.encounter_no,
+    patient_id: encounter.value.patient_id,
+    from: 'encounter',
+    from_tab: currentTab
+  }
+  router.push({ name: 'InpatientAgentTasks', query })
 }
 
 async function loadPatientName(caseNo) {

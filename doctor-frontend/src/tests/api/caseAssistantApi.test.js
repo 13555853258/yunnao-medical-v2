@@ -31,6 +31,7 @@ import {
   listQualityDefects,
   normalizeLegacyCaseGender,
   searchArchives,
+  deleteDocumentDraft,
   signDocument,
   submitDocument,
   updateDocumentVersion,
@@ -323,6 +324,12 @@ describe('caseAssistant API 层路径与参数', () => {
     expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents/DOC_1/sign', {
       method: 'POST',
       data: { expected_version: 3, statement: '本人已核对' }
+    })
+
+    await deleteDocumentDraft('DOC_1', { expected_version: 2, reason: '重复创建的草稿' })
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents/DOC_1/delete-draft', {
+      method: 'POST',
+      data: { expected_version: 2, reason: '重复创建的草稿' }
     })
   })
 

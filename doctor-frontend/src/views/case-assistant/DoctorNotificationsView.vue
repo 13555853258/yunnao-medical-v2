@@ -218,7 +218,7 @@ function encounterRoute(row) {
   return {
     name: 'CaseAssistantEncounter',
     params: { encounterNo: row.encounter_no },
-    query: { tab: 'clinical', from: 'notifications' }
+    query: { tab: 'records', from: 'notifications' }
   }
 }
 

@@ -75,11 +75,23 @@ describe('住院管理路由', () => {
     expect(typeof agentRecord.props.default).toBe('function')
     expect(agentRecord.props.default({ query: { encounter_no: 'ENC_1', patient_id: 'P10001' } })).toEqual({
       initialEncounterNo: 'ENC_1',
-      initialPatientId: 'P10001'
+      initialPatientId: 'P10001',
+      initialFrom: '',
+      initialFromTab: ''
+    })
+    expect(agentRecord.props.default({
+      query: { encounter_no: 'ENC_1', patient_id: 'P10001', from: 'encounter', from_tab: 'records' }
+    })).toEqual({
+      initialEncounterNo: 'ENC_1',
+      initialPatientId: 'P10001',
+      initialFrom: 'encounter',
+      initialFromTab: 'records'
     })
     expect(agentRecord.props.default({ query: {} })).toEqual({
       initialEncounterNo: '',
-      initialPatientId: ''
+      initialPatientId: '',
+      initialFrom: '',
+      initialFromTab: ''
     })
   })
 

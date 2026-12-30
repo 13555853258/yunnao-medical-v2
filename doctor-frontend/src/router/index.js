@@ -17,7 +17,9 @@ const inpatientChildren = [
     component: () => import('../views/case-assistant/AssistantTasksView.vue'),
     props: (route) => ({
       initialEncounterNo: typeof route.query?.encounter_no === 'string' ? route.query.encounter_no : '',
-      initialPatientId: typeof route.query?.patient_id === 'string' ? route.query.patient_id : ''
+      initialPatientId: typeof route.query?.patient_id === 'string' ? route.query.patient_id : '',
+      initialFrom: typeof route.query?.from === 'string' ? route.query.from : '',
+      initialFromTab: typeof route.query?.from_tab === 'string' ? route.query.from_tab : ''
     }),
     meta: { title: '住院 AI 助手' }
   },

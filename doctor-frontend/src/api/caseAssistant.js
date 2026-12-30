@@ -368,6 +368,13 @@ export function reviseDocument(documentId, { expected_version, reason }) {
   return post(`${ROOT}/documents/${enc(documentId)}/revise`, { expected_version, reason })
 }
 
+export function deleteDocumentDraft(documentId, { expected_version, reason }) {
+  return gatewayRequest(`${ROOT}/documents/${enc(documentId)}/delete-draft`, {
+    method: 'POST',
+    data: cleanPayload({ expected_version, reason })
+  })
+}
+
 export function listDocumentDeadlines({ encounter_no, status, limit, offset } = {}) {
   return gatewayRequest(
     withQuery(`${ROOT}/document-deadlines`, { encounter_no, status, limit, offset })

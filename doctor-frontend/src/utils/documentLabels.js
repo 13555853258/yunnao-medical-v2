@@ -294,3 +294,42 @@ export function qualityAiReadinessNotice(status) {
   const reasonText = reason === 'MODEL_CONFIG_INCOMPLETE' ? '模型配置不完整' : '模型未配置或未启用'
   return `AI 检查不可用：${reasonText}。基础规则检查仍然有效，人工文书可继续编辑；AI 生成的文书需 AI 检查就绪并完成检查后才能提交。请联系管理员配置模型后重试。`
 }
+
+// ---------------------------------------------------------------------------
+// 删除文书草稿：可删条件与错误文案
+// ---------------------------------------------------------------------------
+
+export const DELETABLE_DOCUMENT_DRAFT_STATUSES = ['DRAFT', 'GENERATED', 'QC_BLOCKED', 'READY_TO_SUBMIT']
+
+/**
+ * 仅未提交、无已签历史版本的草稿可删；病案首页投影、已归档病案和生成任务进行中不可删。
+ */
+export function canDeleteDocumentDraft(doc, { encounterStatus = '', generationActive = false } = {}) {
+  if (!doc || typeof doc !== 'object' || generationActive) return false
+  const status = String(doc.status || '').trim()
+  if (!DELETABLE_DOCUMENT_DRAFT_STATUSES.includes(status)) return false
+  if (doc.current?.signed) return false
+  const docType = String(doc.doc_type || '').trim()
+  const documentId = String(doc.document_id || '').trim()
+  if (docType === 'HOMEPAGE' || documentId.startsWith('HOME_')) return false
+  if (status === 'ARCHIVED' || String(encounterStatus || '').trim() === 'ARCHIVED') return false
+  return true
+}
+
+/** 后端因“含已签历史版本”拒绝删除时给出明确中文指引，其余失败保留后端消息兜底。 */
+export function deleteDocumentDraftErrorText(failure, fallback = '删除文书草稿失败') {
+  const message = String(failure?.message ?? '').trim()
+  const raw = String(failure?.rawMessage ?? '').trim()
+  const combined = `${message} ${raw}`.toLowerCase()
+  const signedHistory =
+    combined.includes('已签署的历史版本') ||
+    combined.includes('已签历史版本') ||
+    (combined.includes('历史版本') && combined.includes('签')) ||
+    (combined.includes('signed') && (combined.includes('version') || combined.includes('history') || combined.includes('historical'))) ||
+    combined.includes('signed_version') ||
+    combined.includes('signed-history')
+  if (signedHistory) {
+    return '该文书包含已签署的历史版本，不能删除；请继续修订并重新提交签署。'
+  }
+  return message || raw || fallback
+}

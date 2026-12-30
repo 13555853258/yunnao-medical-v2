@@ -1,12 +1,25 @@
 <template>
   <div class="ca-card">
     <div class="ca-card-head">
-      <div><h3>文书状态与操作</h3></div>
+      <div>
+        <div class="actions-title-row">
+          <h3>文书状态与操作</h3>
+          <CaHelpTip label="提交与签署说明" text="提交＝确认当前版本内容进入签署环节并锁定；签署＝医生正式电子签名，会记录签署人、时间和内容哈希。" />
+        </div>
+      </div>
     </div>
     <div class="side-actions">
       <el-button
-        v-if="canSubmit"
+        v-if="canSubmitAndSign"
         type="primary"
+        style="width: 100%"
+        :disabled="dirty || editorStale || versionConflict"
+        @click="emit('submit-sign')"
+      >提交并签署</el-button>
+      <el-button
+        v-if="canSubmit"
+        :type="canSubmitAndSign ? 'default' : 'primary'"
+        :plain="canSubmitAndSign"
         style="width: 100%"
         :disabled="dirty || editorStale || versionConflict"
         @click="emit('submit')"
@@ -28,9 +41,11 @@
         v-if="canRevise"
         plain
         style="width: 100%"
+        :disabled="generationActive"
+        :title="generationActive ? 'AI 生成任务进行中，请等待完成后再发起修订' : ''"
         @click="emit('revision')"
       >{{ document.status === 'ARCHIVED' ? '归档后修订' : '发起修订' }}</el-button>
-      <div v-if="canGenerate && aiGenerationNotice" class="ca-warn ai-generation-notice" role="status">
+      <div v-if="(canGenerate || canGenerateRevision) && aiGenerationNotice" class="ca-warn ai-generation-notice" role="status">
         {{ aiGenerationNotice }}
       </div>
       <el-button
@@ -40,6 +55,20 @@
         :disabled="generationActive || aiGenerationDisabled"
         @click="emit('generate')"
       >AI 生成初稿{{ generationActive ? '（正在生成）' : '' }}</el-button>
+      <template v-if="canGenerateRevision || (canRevise && document.status === 'ARCHIVED')">
+        <el-button
+          v-if="canGenerateRevision"
+          plain
+          type="primary"
+          style="width: 100%"
+          :disabled="generationActive || aiGenerationDisabled"
+          @click="emit('generate-revision')"
+        >AI 生成修订稿{{ generationActive ? '（正在生成）' : '' }}</el-button>
+        <template v-else>
+          <el-button plain disabled style="width: 100%">AI 生成修订稿</el-button>
+          <span class="ca-meta">归档病案不可 AI 修订，请使用“归档后修订”。</span>
+        </template>
+      </template>
     </div>
     <div class="ca-meta" style="margin-top: 10px">
       <template v-if="canEdit">可编辑：保存新版本后，再完成检查、提交与签署。</template>
@@ -103,6 +132,12 @@
         </div>
       </div>
     </details>
+
+    <template v-if="canDelete">
+      <div class="ca-section-title danger-title">危险操作</div>
+      <div class="ca-meta">删除后该文书的所有版本、检查记录与 AI 生成记录都会一并清除且无法恢复。</div>
+      <el-button type="danger" plain style="width: 100%; margin-top: 8px" @click="emit('delete')">删除草稿</el-button>
+    </template>
   </div>
 </template>
 
@@ -110,22 +145,26 @@
 import { computed } from 'vue'
 import { DOCUMENT_SOURCE_LABELS, formatDateTime, labelOf } from '@/utils/caseAssistant'
 import { documentSectionLabel } from '@/utils/documentLabels'
+import CaHelpTip from '../components/CaHelpTip.vue'
 
 const props = defineProps({
   document: { type: Object, required: true },
   canEdit: { type: Boolean, default: false },
   canSubmit: { type: Boolean, default: false },
+  canSubmitAndSign: { type: Boolean, default: false },
   canRevise: { type: Boolean, default: false },
   canGenerate: { type: Boolean, default: false },
+  canGenerateRevision: { type: Boolean, default: false },
   generationActive: { type: Boolean, default: false },
   aiGenerationDisabled: { type: Boolean, default: false },
   aiGenerationNotice: { type: String, default: '' },
+  canDelete: { type: Boolean, default: false },
   dirty: { type: Boolean, default: false },
   editorStale: { type: Boolean, default: false },
   versionConflict: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['submit', 'sign', 'revision', 'generate'])
+const emit = defineEmits(['submit', 'submit-sign', 'sign', 'revision', 'generate', 'generate-revision', 'delete'])
 
 const citations = computed(() => {
   const list = props.document?.current?.citations
@@ -134,6 +173,9 @@ const citations = computed(() => {
 </script>
 
 <style scoped>
+.actions-title-row { display: flex; align-items: center; gap: 6px; }
+.danger-title { color: #9c2a2a; }
+.danger-title::before { background: #9c2a2a; }
 .side-actions { display: flex; flex-direction: column; gap: 8px; }
 .side-actions .el-button { margin-left: 0; }
 .side-info { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }

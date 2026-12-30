@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   createQualityRun,
@@ -17,6 +17,43 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
   const defects = ref([])
   const defectsLoading = ref(false)
   let defectsSeq = 0
+
+  const currentVersionId = computed(() => document.value?.current?.version_id || '')
+  const isRunCurrent = computed(() => {
+    const run = qualityRun.value
+    if (!run) return false
+    if (run.document_version_id !== undefined && run.document_version_id !== null && run.document_version_id !== '') {
+      return run.document_version_id === currentVersionId.value
+    }
+    if (run.document_version !== undefined && run.document_version !== null) {
+      return Number(run.document_version) === Number(document.value?.current_version)
+    }
+    return true
+  })
+  const currentVersionDefects = computed(() => {
+    const list = Array.isArray(defects.value) ? defects.value : []
+    const versionId = currentVersionId.value
+    const run = qualityRun.value
+    const runId = run?.run_id
+    const runHasVersionId = run?.document_version_id !== undefined &&
+      run?.document_version_id !== null &&
+      run?.document_version_id !== ''
+    return list.filter((defect) => {
+      const defectVersionId = defect?.document_version_id
+      if (defectVersionId !== undefined && defectVersionId !== null && defectVersionId !== '') {
+        return Boolean(versionId) && defectVersionId === versionId
+      }
+      if (!defect?.run_id) return false
+      if (runId && defect.run_id === runId) return true
+      // 检查运行已绑定版本文档时，缺少版本号的旧缺陷无法证明属于历史版本，保留在当前区避免遗漏；
+      // 检查运行本身也缺少版本号（旧运行）时，只按运行编号归属当前区。
+      return runHasVersionId
+    })
+  })
+  const historicalDefects = computed(() => {
+    const current = new Set(currentVersionDefects.value)
+    return (Array.isArray(defects.value) ? defects.value : []).filter((defect) => !current.has(defect))
+  })
 
   async function refreshDefects() {
     const target = document.value
@@ -153,6 +190,10 @@ export function useDocumentQuality({ document, isDisposed, refreshDocumentState 
     qualityPolling,
     defects,
     defectsLoading,
+    currentVersionId,
+    isRunCurrent,
+    currentVersionDefects,
+    historicalDefects,
     refreshDefects,
     handleDefectsUpdated,
     stopQualityPolling,

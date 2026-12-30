@@ -1,7 +1,10 @@
 <template>
   <div>
-    <div class="defect-help-row">
+    <div v-if="!historical" class="defect-help-row">
       <CaHelpTip label="文书检查问题说明" :text="DEFECT_HELP_TEXT" />
+    </div>
+    <div v-else class="defect-help-row">
+      <span class="ca-meta">历史版本问题仅供查看，不能操作。</span>
     </div>
     <div v-if="defects.length === 0" class="ca-empty">暂无检查问题</div>
 
@@ -17,16 +20,21 @@
           <el-tag size="small" effect="plain" :type="defectStatusTone(defect)">
             {{ defectStatusText(defect) }}
           </el-tag>
-          <el-tag v-if="isAiBlocking(defect)" size="small" type="danger" effect="dark">必须先改（阻断提交）</el-tag>
-          <el-tag
-            v-else-if="defect.source === 'DETERMINISTIC' && defect.blocking && !isTerminal(defect.status)"
-            size="small"
-            type="danger"
-            effect="dark"
-          >必须先改</el-tag>
-          <span v-if="isOldVersion(defect)" class="ca-chip">属于旧版本，需要重新检查</span>
+          <template v-if="historical">
+            <el-tag size="small" effect="plain" type="info">历史版本，仅供查看</el-tag>
+          </template>
+          <template v-else>
+            <el-tag v-if="isAiBlocking(defect)" size="small" type="danger" effect="dark">必须先改（阻断提交）</el-tag>
+            <el-tag
+              v-else-if="defect.source === 'DETERMINISTIC' && defect.blocking && !isTerminal(defect.status)"
+              size="small"
+              type="danger"
+              effect="dark"
+            >必须先改</el-tag>
+            <span v-if="isOldVersion(defect)" class="ca-chip">属于旧版本，需要重新检查</span>
+          </template>
         </div>
-        <div class="ca-inline-actions">
+        <div v-if="!historical" class="ca-inline-actions">
           <template v-if="isTerminal(defect.status)">
             <span class="ca-meta">已关闭</span>
           </template>
@@ -41,7 +49,7 @@
       </div>
 
       <div class="defect-message">{{ defect.message || '（无描述）' }}</div>
-      <div v-if="defect.source === 'DETERMINISTIC' && !isTerminal(defect.status)" class="ca-meta defect-fix-hint">
+      <div v-if="!historical && defect.source === 'DETERMINISTIC' && !isTerminal(defect.status)" class="ca-meta defect-fix-hint">
         {{ deterministicHint(defect) }}
       </div>
       <div v-if="defect.suggestion" class="ca-meta">建议：{{ defect.suggestion }}</div>
@@ -75,7 +83,7 @@
       </details>
     </div>
 
-    <el-dialog v-model="ignoreVisible" title="忽略 AI 检查问题" width="520px" append-to-body :close-on-click-modal="false" class="ca-dialog">
+    <el-dialog v-if="ignoreVisible" v-model="ignoreVisible" title="忽略 AI 检查问题" width="520px" append-to-body :close-on-click-modal="false" class="ca-dialog">
       <div class="ca-dialog-tip">确认是 AI 误报后，该问题不再阻断提交，并保留审计记录。</div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="问题">{{ ignoreTarget?.message || '—' }}</el-form-item>
@@ -89,7 +97,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="resolveVisible" title="确认已修改并解决" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
+    <el-dialog v-if="resolveVisible" v-model="resolveVisible" title="确认已修改并解决" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
       <div class="ca-dialog-tip">请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文。</div>
       <div v-if="resolveError" class="ca-dialog-error" role="alert">{{ resolveError }}</div>
       <el-form class="ca-dialog-form" label-position="top">
@@ -132,7 +140,8 @@ const DEFECT_HELP_TEXT = '基础规则问题：请修改文书正文并保存新
 const props = defineProps({
   defects: { type: Array, default: () => [] },
   currentVersionId: { type: String, default: '' },
-  archived: { type: Boolean, default: false }
+  archived: { type: Boolean, default: false },
+  historical: { type: Boolean, default: false }
 })
 const emit = defineEmits(['updated'])
 
@@ -156,6 +165,9 @@ function isAiBlocking(defect) {
 }
 
 function defectStatusText(defect) {
+  if (props.historical) {
+    return labelOf(DEFECT_STATUS_LABELS, defect?.status)
+  }
   if (isTerminal(defect?.status)) {
     return labelOf(DEFECT_STATUS_LABELS, defect.status)
   }
@@ -171,6 +183,7 @@ function defectStatusText(defect) {
 }
 
 function defectStatusTone(defect) {
+  if (props.historical) return DEFECT_STATUS_TONES[defect?.status] || 'info'
   if (isTerminal(defect?.status)) return DEFECT_STATUS_TONES[defect.status] || 'info'
   if (defect?.source === 'DETERMINISTIC') return defect.blocking ? 'danger' : 'warning'
   if (defect?.source === 'AI') {
@@ -191,7 +204,14 @@ function isOldVersion(defect) {
   return Boolean(props.currentVersionId && defect.document_version_id && defect.document_version_id !== props.currentVersionId)
 }
 
+function isHistoricalBlocked() {
+  if (!props.historical) return false
+  ElMessage.warning('历史版本问题仅供查看，不能操作')
+  return true
+}
+
 function openIgnore(defect) {
+  if (isHistoricalBlocked()) return
   if (props.archived) {
     ElMessage.warning('住院病案已归档，问题只读，不能忽略')
     return
@@ -202,6 +222,7 @@ function openIgnore(defect) {
 }
 
 async function submitIgnore() {
+  if (isHistoricalBlocked()) return
   if (props.archived) {
     ElMessage.warning('住院病案已归档，问题只读，不能忽略')
     return
@@ -229,6 +250,7 @@ async function submitIgnore() {
 }
 
 function openResolve(defect) {
+  if (isHistoricalBlocked()) return
   if (props.archived) {
     ElMessage.warning('住院病案已归档，问题只读，不能确认解决')
     return
@@ -241,6 +263,7 @@ function openResolve(defect) {
 }
 
 async function submitResolve() {
+  if (isHistoricalBlocked()) return
   if (props.archived) {
     ElMessage.warning('住院病案已归档，问题只读，不能确认解决')
     return

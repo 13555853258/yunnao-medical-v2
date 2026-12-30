@@ -1,6 +1,6 @@
 <template>
   <div class="ca-page">
-    <button type="button" class="ca-back" @click="router.push({ name: 'CaseAssistantCases' })">← 返回病案列表</button>
+    <button type="button" class="ca-back" @click="router.push({ name: 'InpatientHome' })">← 返回住院管理</button>
 
     <div v-if="loading && !caseData" class="ca-card"><div class="ca-empty">正在加载病案…</div></div>
     <div v-else-if="fatalError && !caseData" class="ca-card">

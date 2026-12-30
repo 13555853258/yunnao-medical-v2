@@ -1,6 +1,6 @@
 <template>
   <div class="ca-page">
-    <router-link class="ca-back-link" :to="{ name: 'InpatientHome' }">← 返回住院管理</router-link>
+    <router-link class="ca-back-link" :to="backTarget.to">{{ backTarget.label }}</router-link>
     <div class="ca-page-head">
       <div>
         <h1>AI 病历助手</h1>
@@ -44,29 +44,11 @@
             </el-tag>
           </div>
           <div class="action-desc">{{ action.description }}</div>
-          <div class="action-foot">
+          <div class="action-tags">
             <el-tag size="small" effect="plain" type="info">{{ action.tag }}</el-tag>
             <span v-if="!action.enabled" class="ca-warn-text">暂不可用：{{ action.reason }}</span>
           </div>
         </button>
-        <div class="action-card action-guide-card">
-          <div class="action-head">
-            <strong>需要生成正式文书初稿？</strong>
-          </div>
-          <div class="action-desc">
-            请到患者页「病历文书」使用「AI 生成文书初稿」，生成的初稿会保存为文书新版本，再由你核对、修改、检查和签署。
-          </div>
-          <div class="action-foot">
-            <el-button
-              v-if="initialEncounterNo"
-              size="small"
-              type="primary"
-              plain
-              @click="goEncounterDocuments"
-            >前往该患者病历文书</el-button>
-            <span v-else class="ca-meta">请从住院管理进入患者页 → 病历文书</span>
-          </div>
-        </div>
       </div>
       <details class="ca-tech-details cap-tech-details">
         <summary>技术信息（能力目录，仅供核对）</summary>
@@ -332,7 +314,6 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   controlAgentTask,
@@ -361,10 +342,24 @@ import AssistantTaskCreateDialog from './components/AssistantTaskCreateDialog.vu
 
 const props = defineProps({
   initialEncounterNo: { type: String, default: '' },
-  initialPatientId: { type: String, default: '' }
+  initialPatientId: { type: String, default: '' },
+  initialFrom: { type: String, default: '' },
+  initialFromTab: { type: String, default: '' }
 })
 
-const router = useRouter()
+const backTarget = computed(() => {
+  if (props.initialFrom === 'encounter' && props.initialEncounterNo) {
+    return {
+      to: {
+        name: 'CaseAssistantEncounter',
+        params: { encounterNo: props.initialEncounterNo },
+        query: { tab: props.initialFromTab || 'documents' }
+      },
+      label: '← 返回患者页'
+    }
+  }
+  return { to: { name: 'InpatientHome' }, label: '← 返回住院管理' }
+})
 
 const patientContextText = computed(() => {
   const parts = []
@@ -472,15 +467,6 @@ function openCreateFor(kind) {
   createVisible.value = true
 }
 
-function goEncounterDocuments() {
-  if (!props.initialEncounterNo) return
-  router?.push({
-    name: 'CaseAssistantEncounter',
-    params: { encounterNo: props.initialEncounterNo },
-    query: { tab: 'documents', from: 'agent-tasks' }
-  })
-}
-
 const CITATION_TYPE_LABELS = {
   encounter: '住院资料',
   document: '病历文书'
@@ -509,7 +495,7 @@ function encounterRoute(row) {
   return {
     name: 'CaseAssistantEncounter',
     params: { encounterNo: row.encounter_no },
-    query: { tab: 'clinical', from: 'agent-tasks' }
+    query: { tab: 'records', from: 'agent-tasks' }
   }
 }
 
@@ -849,7 +835,7 @@ onBeforeUnmount(() => {
 .ca-back-link { display: inline-block; margin-bottom: 8px; color: #167346; font-size: 13px; text-decoration: none; }
 .ca-back-link:hover { text-decoration: underline; }
 .ai-context-hint { margin-bottom: 12px; }
-.action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .action-card {
   display: flex;
   flex-direction: column;
@@ -865,13 +851,11 @@ onBeforeUnmount(() => {
 }
 .action-card:hover:not(:disabled) { border-color: #287c39; box-shadow: 0 2px 8px rgba(40, 124, 57, 0.12); }
 .action-card.disabled { border-color: #e1e7e2; background: #f7f8f7; color: #68716b; cursor: not-allowed; }
-.action-guide-card { border-color: #dfe3df; background: #fafcfa; cursor: default; }
-.action-guide-card:hover { border-color: #dfe3df; box-shadow: none; }
 .action-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .action-head strong { font-size: 15px; }
 .action-desc { font-size: 13px; line-height: 1.65; color: #34443a; }
 .action-card.disabled .action-desc { color: #7c8b80; }
-.action-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.action-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
 .cap-tech-details { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e1e7e2; color: #68716b; font-size: 12px; }
 .cap-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 .cap-tech-item { margin-top: 8px; padding: 8px 10px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; line-height: 1.65; }

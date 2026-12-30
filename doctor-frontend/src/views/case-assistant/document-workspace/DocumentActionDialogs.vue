@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="submitVisible" title="提交文书" width="500px" :close-on-click-modal="false">
+  <el-dialog v-if="submitVisible" v-model="submitVisible" title="提交文书" width="500px" :close-on-click-modal="false">
     <div class="ca-dialog-help-row">
       <span class="ca-meta">提交说明</span>
       <CaHelpTip label="提交文书说明" text="提交前会检查当前版本是否通过检查、是否还有“必须先改”的问题；请确认内容、检查结果和版本都是最新的。" />
@@ -15,7 +15,33 @@
     </template>
   </el-dialog>
 
-  <el-dialog v-model="signVisible" title="医生签署" width="560px" :close-on-click-modal="false">
+  <el-dialog v-if="submitSignVisible" v-model="submitSignVisible" title="提交并签署" width="560px" :close-on-click-modal="false">
+    <div class="ca-dialog-warn">签署后当前版本内容将锁定，不能再直接编辑。系统会先提交文书，再用你的签署声明完成签署。</div>
+    <div v-if="submitSignPhase === 'SIGN_PENDING'" class="ca-dialog-warn">
+      文书已提交，签署尚未完成，请点击“重试签署”完成。
+    </div>
+    <el-form class="ca-dialog-form" label-position="top">
+      <el-form-item label="提交原因（必填）" required>
+        <el-input
+          v-model="submitSignReason"
+          maxlength="500"
+          placeholder="例如 完成今日查房记录"
+          :disabled="submitSignBusy || submitSignPhase === 'SIGN_PENDING'"
+        />
+      </el-form-item>
+      <el-form-item label="签署声明（必填，最多 500 字）" required>
+        <el-input v-model="submitSignStatement" type="textarea" :rows="3" maxlength="500" show-word-limit :disabled="submitSignBusy" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button :disabled="submitSignBusy" @click="submitSignVisible = false">取消</el-button>
+      <el-button type="primary" :loading="submitSignBusy" @click="emit('confirm-submit-sign')">
+        {{ submitSignPhase === 'SIGN_PENDING' ? '重试签署' : '确认提交并签署' }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-if="signVisible" v-model="signVisible" title="医生签署" width="560px" :close-on-click-modal="false">
     <div class="ca-dialog-warn">签署后当前版本内容将锁定，不能再直接编辑。系统会保存签署医生、签署时间和内容校验信息。</div>
     <div v-if="dirty" class="ca-dialog-warn">
       当前编辑区有未保存的修改。签署只针对已提交的当前版本，未保存的修改不会包含在签署内容中。请先保存并重新提交后再签署。
@@ -31,7 +57,7 @@
     </template>
   </el-dialog>
 
-  <el-dialog v-model="revisionVisible" title="发起修订" width="500px" :close-on-click-modal="false">
+  <el-dialog v-if="revisionVisible" v-model="revisionVisible" title="发起修订" width="500px" :close-on-click-modal="false">
     <div class="ca-dialog-help-row">
       <span class="ca-meta">修订说明</span>
       <CaHelpTip label="发起修订说明" text="会基于已签署的当前版本生成一份修订稿；历史版本和签署记录都会保留。修订稿需要重新保存、检查、提交和签署。" />
@@ -47,10 +73,16 @@
     </template>
   </el-dialog>
 
-  <el-dialog v-model="generationVisible" title="AI 生成文书初稿" width="580px" :close-on-click-modal="false">
+  <el-dialog
+    v-if="generationVisible"
+    v-model="generationVisible"
+    :title="isRevisionMode ? 'AI 生成修订稿' : 'AI 生成文书初稿'"
+    width="580px"
+    :close-on-click-modal="false"
+  >
     <div class="ca-dialog-help-row">
-      <span class="ca-meta">生成说明</span>
-      <CaHelpTip label="AI 生成文书初稿说明" text="AI 会在后台写一份初稿并保存为新版本；生成后请你核对、修改，再检查、提交和签署。生成失败不会产生新版本。" />
+      <span class="ca-meta">{{ isRevisionMode ? '修订说明' : '生成说明' }}</span>
+      <CaHelpTip :label="isRevisionMode ? 'AI 生成修订稿说明' : 'AI 生成文书初稿说明'" :text="generationHelpText" />
     </div>
     <div v-if="dirty" class="ca-dialog-warn">当前有未保存的修改。AI 只会基于已保存的版本生成下一版，不会包含未保存的内容。</div>
     <el-form class="ca-dialog-form" label-position="top">
@@ -67,11 +99,13 @@
     </el-form>
     <template #footer>
       <el-button :disabled="generationSubmitting" @click="generationVisible = false">取消</el-button>
-      <el-button type="primary" :loading="generationSubmitting" @click="emit('confirm-generation')">开始生成</el-button>
+      <el-button type="primary" :loading="generationSubmitting" @click="emit('confirm-generation')">
+        {{ isRevisionMode ? '开始生成修订稿' : '开始生成' }}
+      </el-button>
     </template>
   </el-dialog>
 
-  <el-dialog v-model="versionPreviewVisible" title="查看历史版本" width="680px">
+  <el-dialog v-if="versionPreviewVisible" v-model="versionPreviewVisible" title="查看历史版本" width="680px">
     <template v-if="versionPreview">
       <div class="ca-meta" style="margin-bottom: 10px">
         第 {{ versionPreview.version_no }} 版 · {{ labelOf(DOCUMENT_SOURCE_LABELS, versionPreview.source_type) }}
@@ -94,12 +128,16 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { DOCUMENT_SOURCE_LABELS, formatDateTime, labelOf } from '@/utils/caseAssistant'
 import { documentSectionLabel } from '@/utils/documentLabels'
 import CaHelpTip from '../components/CaHelpTip.vue'
 
 const submitVisible = defineModel('submitVisible', { type: Boolean, default: false })
 const submitReason = defineModel('submitReason', { type: String, default: '' })
+const submitSignVisible = defineModel('submitSignVisible', { type: Boolean, default: false })
+const submitSignReason = defineModel('submitSignReason', { type: String, default: '' })
+const submitSignStatement = defineModel('submitSignStatement', { type: String, default: '' })
 const signVisible = defineModel('signVisible', { type: Boolean, default: false })
 const signStatement = defineModel('signStatement', { type: String, default: '' })
 const revisionVisible = defineModel('revisionVisible', { type: Boolean, default: false })
@@ -108,16 +146,30 @@ const generationVisible = defineModel('generationVisible', { type: Boolean, defa
 const generationNotes = defineModel('generationNotes', { type: String, default: '' })
 const versionPreviewVisible = defineModel('versionPreviewVisible', { type: Boolean, default: false })
 
-defineProps({
+const props = defineProps({
   submitting: { type: Boolean, default: false },
   signing: { type: Boolean, default: false },
   revising: { type: Boolean, default: false },
   generationSubmitting: { type: Boolean, default: false },
+  submitSignPhase: { type: String, default: 'SUBMIT' },
+  submitSignBusy: { type: Boolean, default: false },
+  generationMode: { type: String, default: 'DRAFT' },
+  documentVersion: { type: [Number, String], default: '' },
   dirty: { type: Boolean, default: false },
   versionPreview: { type: Object, default: null }
 })
 
-const emit = defineEmits(['confirm-submit', 'confirm-sign', 'confirm-revision', 'confirm-generation'])
+const emit = defineEmits(['confirm-submit', 'confirm-submit-sign', 'confirm-sign', 'confirm-revision', 'confirm-generation'])
+
+const isRevisionMode = computed(() => props.generationMode === 'REVISION')
+const generationHelpText = computed(() => {
+  if (!isRevisionMode.value) {
+    return 'AI 会在后台写一份初稿并保存为新版本；生成后请你核对、修改，再检查、提交和签署。生成失败不会产生新版本。'
+  }
+  const version = Number(props.documentVersion)
+  const nextLabel = Number.isFinite(version) && version > 0 ? `第 ${version + 1} 版` : '下一版本'
+  return `AI 会基于已授权资料重新生成下一版本（${nextLabel}）修订稿；原已签署版本会保留，生成后请核对、检查、提交并重新签署。`
+})
 </script>
 
 <style scoped>
