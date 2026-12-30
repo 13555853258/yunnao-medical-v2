@@ -18,7 +18,7 @@ export async function streamNote(id, data, signal, receive) {
         if (!line.trim()) continue
         const event = JSON.parse(line)
         if (event.done) return
-        if (event.error) throw Object.assign(Error('补全未完成'), { code: event.error === 'stale' ? 40901 : 50301 })
+        if (event.error) throw Object.assign(Error('补全未完成'), { code: event.error === 'stale' ? 40901 : event.error === 'timeout' ? 50401 : 50301 })
         receive(event)
       }
     }

@@ -84,6 +84,7 @@ export function recognizeMedicinePhoto(filePath: string): Promise<MedicineRecogn
   return new Promise((resolve, reject) => {
     uni.uploadFile({
       url: `${API_BASE_URL}${root}/recognitions`,
+      timeout: 55_000,
       filePath,
       name: 'file',
       header: { Accept: 'application/json', Authorization: `Bearer ${token}` },
@@ -101,7 +102,8 @@ export function recognizeMedicinePhoto(filePath: string): Promise<MedicineRecogn
         }
         reject(new Error(result?.msg || '药盒照片识别失败，请直接输入药品名称搜索。'))
       },
-      fail: () => reject(new Error('无法上传药盒照片，请检查网络或直接输入药品名称搜索。')),
+      fail: error => reject(new Error(error.errMsg?.toLowerCase().includes('timeout')
+        ? '药盒识别超时，请重试或直接输入药品名称。' : '无法上传药盒照片，请检查网络或直接输入药品名称搜索。')),
     })
   })
 }

@@ -264,6 +264,7 @@ export function transcribeGatewayTriageAudio(filePath: string): Promise<string> 
   return new Promise((resolve, reject) => {
     uni.uploadFile({
       url: API_BASE_URL + triageUrl + '/transcriptions',
+      timeout: 38_000,
       filePath,
       name: 'file',
       header: { Accept: 'application/json', Authorization: `Bearer ${token}` },
@@ -287,7 +288,8 @@ export function transcribeGatewayTriageAudio(filePath: string): Promise<string> 
         }
         reject(new Error(result?.msg || '语音转写暂时不可用。'))
       },
-      fail: () => reject(new Error('无法上传录音，请检查网络。')),
+      fail: error => reject(new Error(error.errMsg?.toLowerCase().includes('timeout')
+        ? '语音识别超时，请重试或继续打字。' : '无法上传录音，请检查网络。')),
     })
   })
 }
@@ -297,7 +299,7 @@ export async function confirmGatewayTriage(sessionId: string, slotId: string) {
     url: triageUrl + '/confirm',
     method: 'POST',
     data: { session_id: sessionId, slot_id: slotId },
-    timeout: 15000,
+    timeout: 55_000,
   }))
 }
 

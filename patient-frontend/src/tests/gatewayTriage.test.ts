@@ -112,7 +112,7 @@ describe('联合网关导诊和挂号', () => {
       { text: '演示追问', session_id: triageSessionId },
       { session_id: triageSessionId, slot_id: 'SLOT_SELECTED' },
     ])
-    expect(requestMock.mock.calls[2][0].timeout).toBe(15000)
+    expect(requestMock.mock.calls[2][0].timeout).toBe(55_000)
     expect(confirmed.booking).toMatchObject({ id: 'APPT_BOOKED', timeSlot: '上午' })
   })
 
@@ -207,7 +207,7 @@ describe('联合网关导诊和挂号', () => {
     await page.get('.confirmation-panel .primary').trigger('tap')
     await flushPromises()
 
-    expect(requestMock.mock.calls[1][0].timeout).toBe(15000)
+    expect(requestMock.mock.calls[1][0].timeout).toBe(55_000)
     expect(page.text()).toContain('确认挂号请求超时')
     expect(page.text()).toContain('重试确认')
     expect(page.text()).not.toContain('导诊助手正在处理')

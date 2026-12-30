@@ -64,6 +64,11 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
   const authenticated = options.auth !== false
   const token = authenticated ? (uni.getStorageSync(PATIENT_TOKEN_KEY) as string) : ''
   const method = options.method ?? 'GET'
+  const inference = method === 'POST' && (
+    /^\/v1\/consult\/(triage|sessions(?:\/[^/]+\/(?:chat|exam-results))?)$/.test(options.url) ||
+    /^\/v1\/ai-triage\/(messages|health-chat|medicines\/questions|appointments\/[^/]+\/previsit\/suggest)$/.test(options.url)
+  )
+  const timeout = options.timeout ?? (inference ? 55_000 : undefined)
   const header: Record<string, string> = { Accept: 'application/json' }
   if (token) header.Authorization = `Bearer ${token}`
   if (options.requestId) header['X-Request-ID'] = options.requestId
@@ -75,7 +80,7 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
       method,
       data: options.data,
       header,
-      timeout: options.timeout,
+      timeout,
       success: (response) => {
         const result = response.data as GatewayResult<T> | null
         if (authenticated && (response.statusCode === 401 || result?.code === 40101)) {
@@ -92,8 +97,9 @@ export function requestGateway<T>(options: RequestOptions): Promise<T> {
         reject(Object.assign(new Error(result?.msg || '联合网关请求失败，请稍后重试'), { code: result?.code }))
       },
       fail: (error) => {
-        if (options.timeout && error.errMsg?.toLowerCase().includes('timeout')) {
-          reject(new Error(options.timeoutMessage || '确认挂号请求超时，请点击“重试确认”查询预约结果。'))
+        if (timeout && error.errMsg?.toLowerCase().includes('timeout')) {
+          const message = inference ? 'AI 请求超时，请稍后重试。' : '确认挂号请求超时，请点击“重试确认”查询预约结果。'
+          reject(Object.assign(new Error(options.timeoutMessage || message), { code: 50401 }))
           return
         }
         reject(new Error('无法连接联合网关，请检查服务地址和网络'))

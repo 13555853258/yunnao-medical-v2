@@ -91,3 +91,18 @@ describe('patient requests through the unified gateway', () => {
     expect(uni.request).not.toHaveBeenCalled()
   })
 })
+
+it('gives model requests a longer deadline without using the registration error message', async () => {
+  for (const url of ['/v1/consult/sessions', '/v1/consult/sessions/S/chat', '/v1/consult/sessions/S/exam-results',
+    '/v1/ai-triage/health-chat', '/v1/ai-triage/appointments/A/previsit/suggest', '/v1/ai-triage/medicines/questions']) {
+    requestMock.mockImplementationOnce(options => {
+      options.fail?.({ errMsg: 'request:fail timeout' } as UniApp.GeneralCallbackResult)
+      return {} as UniApp.RequestTask
+    })
+    await expect(requestGateway({ url, method: 'POST' })).rejects.toMatchObject({ code: 50401, message: 'AI 请求超时，请稍后重试。' })
+    expect(requestMock.mock.calls.at(-1)?.[0].timeout).toBe(55_000)
+  }
+  respond(200, { code: 0, data: {} })
+  await requestGateway({ url: '/v1/ai-triage/health-chat' })
+  expect(requestMock.mock.calls.at(-1)?.[0].timeout).toBeUndefined()
+})
