@@ -135,6 +135,7 @@
   font-size: 15px;
   font-weight: 500;
   line-height: 1;
+  text-decoration: none;
   cursor: pointer;
   transition: border-color .15s ease, background-color .15s ease, color .15s ease;
 }
