@@ -286,7 +286,7 @@ export function useDocumentQuality({
         }
       } catch (failure) {
         if (seq !== qualityRunsSeq || isDisposed() || document.value?.document_id !== documentId) return
-        qualityRunsError.value = '加载检查记录失败'
+        qualityRunsError.value = '检查记录加载失败，请点击“刷新问题列表”重试'
       } finally {
         if (seq === qualityRunsSeq && !runsRetryTimer) qualityRunsLoading.value = false
       }
@@ -313,7 +313,7 @@ export function useDocumentQuality({
       }
     } catch (failure) {
       if (seq !== qualityRunsSeq || document.value?.document_id !== documentId) return
-      qualityRunsError.value = '加载检查记录失败'
+      qualityRunsError.value = '检查记录加载失败，请点击“刷新问题列表”重试'
     } finally {
       if (seq === qualityRunsSeq && !runsRetryTimer) qualityRunsLoading.value = false
     }

@@ -152,6 +152,7 @@
         </div>
         <details v-if="effectiveClosedDefects.length" class="quality-closed-defects">
           <summary>已处理的问题（{{ effectiveClosedDefects.length }}）</summary>
+          <div class="ca-meta" style="margin: 8px 0 6px">以下问题由你确认忽略或解决后自动收进这里，仅供查看，不影响提交和计数。</div>
           <div style="margin-top: 8px">
             <QualityDefectList
               :defects="effectiveClosedDefects"
@@ -196,7 +197,7 @@ import {
 import QualityDefectList from '../components/QualityDefectList.vue'
 import CaHelpTip from '../components/CaHelpTip.vue'
 
-const QUALITY_CHECK_HELP_TEXT = '提交前，当前版本必须先通过文书检查；AI 生成的内容还要等 AI 检查完成。如果有“必须先改”的问题，就不能提交。'
+const QUALITY_CHECK_HELP_TEXT = '提交前，当前版本必须先通过文书检查；AI 生成的内容还要等 AI 检查完成。如果有“必须先改”的问题，就不能提交。你点“AI 误报，忽略此条”或“已修改，确认解决”并确认后，系统会自动把该问题从当前列表移到“已处理的问题”，不需要手动移动，也不是 AI 自行关闭的。'
 const ACTIVE_AI_STATUSES = ['PENDING', 'PROCESSING']
 
 const props = defineProps({
