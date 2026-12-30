@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import ElementPlus, { ElDatePicker } from 'element-plus'
+import ElementPlus, { ElDatePicker, ElMessage, ElOption, ElSelect } from 'element-plus'
 
 const mockRouterPush = vi.hoisted(() => vi.fn())
 vi.mock('vue-router', () => ({
@@ -15,10 +15,22 @@ vi.mock('@/api/agentTasks', () => ({
   controlAgentTask: vi.fn()
 }))
 
+vi.mock('@/api/caseAssistant', async (importOriginal) => {
+  const actual = await importOriginal()
+  const mocked = {}
+  Object.keys(actual).forEach((key) => {
+    mocked[key] = vi.fn()
+  })
+  return mocked
+})
+
 import * as api from '@/api/agentTasks'
+import * as caseApi from '@/api/caseAssistant'
 import { doctorTokenKey } from '@/api/caseAssistantGateway'
 import AssistantTasksView from '@/views/case-assistant/AssistantTasksView.vue'
 import AssistantTaskCreateDialog from '@/views/case-assistant/components/AssistantTaskCreateDialog.vue'
+import AssistantCapabilityFlow from '@/views/case-assistant/components/AssistantCapabilityFlow.vue'
+import AssistantDocumentActionDialog from '@/views/case-assistant/components/AssistantDocumentActionDialog.vue'
 
 const capabilities = [
   {
@@ -40,6 +52,44 @@ const capabilities = [
     unavailable_reason: 'GOVERNANCE_PENDING'
   }
 ]
+
+const treatmentReadCapability = {
+  capability_id: 'doctor.treatment_context.read',
+  capability_version: 1,
+  display_name: '读取诊疗上下文',
+  description: '读取住院诊疗上下文',
+  risk_level: 'L0',
+  enabled: true,
+  unavailable_reason: ''
+}
+const treatmentGenerateCapability = {
+  capability_id: 'doctor.treatment_record.generate',
+  capability_version: 1,
+  display_name: '生成诊疗记录草稿',
+  description: '基于已授权资料生成诊疗记录草稿',
+  risk_level: 'L1',
+  enabled: true,
+  unavailable_reason: ''
+}
+const archiveCapability = {
+  capability_id: 'doctor.inpatient.archive',
+  capability_version: 1,
+  display_name: '住院病案归档',
+  description: '办理住院病案归档',
+  risk_level: 'L1',
+  enabled: true,
+  unavailable_reason: ''
+}
+const workflowCapabilities = [
+  capabilities[0],
+  treatmentReadCapability,
+  treatmentGenerateCapability,
+  archiveCapability
+]
+const aiReadyStatus = {
+  document_generation: { enabled: true, ready: true, reason: 'READY' },
+  quality_ai: { enabled: true, ready: true, reason: 'READY' }
+}
 
 const baseTask = {
   task_id: 'TASK_1',
@@ -84,13 +134,23 @@ function findDialog(root, keyword) {
   return dialog
 }
 
-function findFormInput(root, label) {
+function findFormItem(root, label) {
   const item = root.findAll('.el-form-item').find((formItem) => {
     const labelEl = formItem.find('.el-form-item__label')
     return labelEl.exists() && labelEl.text().trim() === label
   })
   if (!item) throw new Error(`找不到表单项：${label}`)
-  return item.find('input, textarea')
+  return item
+}
+
+function findFormInput(root, label) {
+  return findFormItem(root, label).find('input, textarea')
+}
+
+function stageByKey(root, key) {
+  const stage = root.find(`[data-stage="${key}"]`)
+  if (!stage.exists()) throw new Error(`找不到流程阶段：${key}`)
+  return stage
 }
 
 const RouterLinkStub = {
@@ -125,30 +185,73 @@ describe('AI 病历助手页面', () => {
     mockRouterPush.mockReset()
     api.listAgentCapabilities.mockResolvedValue({ capabilities })
     api.listAgentTasks.mockResolvedValue({ tasks: [] })
+    caseApi.getAssistantAiStatus.mockResolvedValue(aiReadyStatus)
+    caseApi.listDocuments.mockResolvedValue({ documents: [] })
+    caseApi.listQualityDefects.mockResolvedValue({ defects: [] })
   })
 
-  it('仅展示汇总住院资料行动卡片，不再展示正式初稿引导卡片，技术能力目录默认折叠且主区域不含技术字段', async () => {
+  it('展示按流程分组的能力入口与 AI 模型状态，技术能力目录默认折叠且主区域不含技术字段', async () => {
     const wrapper = mount(AssistantTasksView, {
       global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
     })
     await flushPromises()
 
     expect(wrapper.find('h1').text()).toBe('AI 病历助手')
-    expect(wrapper.text()).toContain('AI 可以帮你汇总住院资料，并在这里查看处理进度。')
-    expect(wrapper.text()).toContain('汇总结果仅供你核对参考，不会写入或修改正式病历')
-    expect(wrapper.text()).toContain('AI 能帮你做什么')
+    expect(wrapper.text()).toContain('汇总病情、整理和检查病历文书都可以交给 AI 助手。AI 生成的是草稿或建议，需要你核对；提交和签署由你本人完成。')
+    expect(wrapper.find('h3').text()).toBe('点击使用 AI 能力')
+    expect(wrapper.text()).toContain('点一下卡片就能开始；AI 给出的内容需要你核对。')
+    // 旧版能力区标题与说明文案不再出现（拼接校验，避免仓库中残留旧文案字面量）。
+    expect(wrapper.text()).not.toContain('AI 能帮你' + '做什么')
+    expect(wrapper.text()).not.toContain('AI 只会在' + '你授权的范围内工作')
+    expect(wrapper.text()).not.toContain('汇总结果' + '需要你核对')
     expect(wrapper.text()).not.toContain('可用能力')
     expect(wrapper.text()).not.toContain('创建智能体任务')
     expect(wrapper.text()).not.toContain('业务内能力')
     expect(wrapper.text()).not.toContain('暂不开放独立创建')
     expect(wrapper.text()).toContain('暂无 AI 处理记录')
 
+    const status = wrapper.find('.cap-ai-status')
+    expect(status.exists()).toBe(true)
+    expect(status.text()).toContain('AI 写稿模型：')
+    expect(status.text()).toContain('AI 检查模型：')
+    expect(status.text()).toContain('已就绪')
+
+    const stages = wrapper.findAll('.cap-stage')
+    expect(stages).toHaveLength(6)
+    expect(stages.map((stage) => stage.find('.cap-step').text())).toEqual([
+      '先了解', '第 1 步', '第 2 步', '由你完成', '第 3 步', '第 4 步'
+    ])
+    expect(stages.map((stage) => stage.find('.cap-stage-title').text())).toEqual([
+      '先了解患者情况', '写草稿', '查文书', '核对、提交并签署', '改已签文书', '归档'
+    ])
+    expect(stages.map((stage) => stage.find('.cap-stage-hint').text())).toEqual([
+      '只看资料，不会改病历',
+      '先让 AI 写草稿，内容都需要你核对',
+      'AI 写出的初稿要先通过检查才能提交；检查出的问题由你决定怎么处理',
+      'AI 不会替你签署；检查通过后由你本人核对、提交和签署',
+      '已签署的文书需要修改时，让 AI 生成下一版修订稿，旧签名和旧版本保留',
+      '归档要求全部满足才会办理；不满足时会停下来告诉你缺什么'
+    ])
+    const signStage = stageByKey(wrapper, 'sign')
+    expect(signStage.findAll('button.action-card')).toHaveLength(0)
+    expect(signStage.find('.cap-human-node').text()).toContain('由你完成')
+    expect(signStage.find('.cap-human-node').text()).toContain('AI 不会替你签署')
+
+    // 当前能力目录只开放了汇总只读能力：6 张卡片中 4 张可用（整理诊疗记录 / 归档置灰）。
     const cards = wrapper.findAll('button.action-card')
-    expect(cards).toHaveLength(1)
-    expect(cards[0].text()).toContain('汇总住院资料')
-    expect(cards[0].text()).toContain('把住院期间的病历、医嘱、检查结果汇总成一页，方便快速了解病情')
-    expect(cards[0].text()).toContain('只查看，不会修改病历')
-    expect(cards[0].attributes('disabled')).toBeUndefined()
+    expect(cards).toHaveLength(6)
+    const summaryCard = findActionCard(wrapper, '汇总住院资料')
+    expect(summaryCard.text()).toContain('把住院期间的病历、医嘱、检查结果整理成一页，方便你快速了解病情')
+    expect(summaryCard.text()).toContain('只查看，不会修改病历')
+    expect(summaryCard.attributes('disabled')).toBeUndefined()
+    for (const keyword of ['整理诊疗记录', '检查并办理归档']) {
+      const card = findActionCard(wrapper, keyword)
+      expect(card.attributes('disabled')).toBeDefined()
+      expect(card.text()).toContain('暂不可用：管理员尚未开放')
+    }
+    for (const keyword of ['AI 写文书初稿', 'AI 检查文书', 'AI 修订已签署文书']) {
+      expect(findActionCard(wrapper, keyword).attributes('disabled')).toBeUndefined()
+    }
     expect(wrapper.text()).not.toContain('只生成未确认初稿，不会自动写入正式病历')
 
     expect(wrapper.find('.action-guide-card').exists()).toBe(false)
@@ -158,15 +261,22 @@ describe('AI 病历助手页面', () => {
 
     // 主区域（不含折叠技术信息）不暴露 capability_id、风险等级、治理字段等平台术语。
     const primary = primaryTextWithoutDetails(wrapper)
-    expect(primary).not.toContain('doctor.inpatient_clinical.read')
-    expect(primary).not.toContain('doctor.document.unconfirmed_draft.save')
-    expect(primary).not.toContain('L0')
-    expect(primary).not.toContain('L1')
-    expect(primary).not.toContain('风险等级')
-    expect(primary).not.toContain('风险：')
-    expect(primary).not.toContain('能力编号')
-    expect(primary).not.toContain('治理')
-    expect(primary).not.toContain('版本 v')
+    for (const forbidden of [
+      'doctor.inpatient_clinical.read',
+      'doctor.document.unconfirmed_draft.save',
+      'doctor.treatment_context.read',
+      'doctor.treatment_record.generate',
+      'doctor.inpatient.archive',
+      'L0',
+      'L1',
+      '风险等级',
+      '风险：',
+      '能力编号',
+      '治理',
+      '版本 v'
+    ]) {
+      expect(primary).not.toContain(forbidden)
+    }
 
     const tech = wrapper.find('details.cap-tech-details')
     expect(tech.exists()).toBe(true)
@@ -605,9 +715,18 @@ describe('AI 病历助手页面', () => {
     sessionStorage.clear()
   })
 
-  it('功能暂不可用时行动卡片置灰并显示中文原因，原始治理字段仅保留在技术信息', async () => {
+  it('功能暂不可用或 AI 模型未就绪时对应卡片置灰并显示中文原因，原始治理字段仅保留在技术信息', async () => {
     api.listAgentCapabilities.mockResolvedValue({
-      capabilities: [{ ...capabilities[0], enabled: false, unavailable_reason: 'GOVERNANCE_PENDING' }]
+      capabilities: [
+        { ...capabilities[0], enabled: false, unavailable_reason: 'GOVERNANCE_PENDING' },
+        { ...treatmentReadCapability, enabled: false, unavailable_reason: 'GOVERNANCE_PENDING' },
+        treatmentGenerateCapability,
+        { ...archiveCapability, enabled: false, unavailable_reason: 'CAPABILITY_DISABLED' }
+      ]
+    })
+    caseApi.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { ready: false, reason: 'MODEL_CONFIG_INCOMPLETE' },
+      quality_ai: { ready: false, reason: 'MODEL_ENABLED_FALSE' }
     })
     const wrapper = mount(AssistantTasksView, {
       global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
@@ -615,24 +734,334 @@ describe('AI 病历助手页面', () => {
     await flushPromises()
 
     const cards = wrapper.findAll('button.action-card')
-    expect(cards).toHaveLength(1)
-    for (const card of cards) {
+    expect(cards).toHaveLength(6)
+    for (const keyword of ['汇总住院资料', '整理诊疗记录', '检查并办理归档']) {
+      const card = findActionCard(wrapper, keyword)
       expect(card.attributes('disabled')).toBeDefined()
-      expect(card.text()).toContain('暂不可用')
-      expect(card.text()).toContain('管理员尚未开放')
-      expect(card.text()).not.toContain('GOVERNANCE_PENDING')
-      expect(card.text()).not.toContain('doctor.inpatient_clinical.read')
+      expect(card.text()).toContain('暂不可用：管理员尚未开放')
     }
+    for (const keyword of ['AI 写文书初稿', 'AI 修订已签署文书']) {
+      const card = findActionCard(wrapper, keyword)
+      expect(card.attributes('disabled')).toBeDefined()
+      expect(card.text()).toContain('暂不可用：配置不完整')
+    }
+    const qualityCard = findActionCard(wrapper, 'AI 检查文书')
+    expect(qualityCard.attributes('disabled')).toBeUndefined()
+    expect(qualityCard.text()).toContain('AI 检查模型未就绪，本次只能做基础规则检查')
+    for (const card of cards) {
+      expect(card.text()).not.toContain('GOVERNANCE_PENDING')
+      expect(card.text()).not.toContain('CAPABILITY_DISABLED')
+      expect(card.text()).not.toContain('MODEL_CONFIG_INCOMPLETE')
+      expect(card.text()).not.toContain('doctor.')
+    }
+    const status = wrapper.find('.cap-ai-status').text()
+    expect(status).toContain('配置不完整')
+    expect(status).toContain('未配置或未启用')
+
     const primary = primaryTextWithoutDetails(wrapper)
     expect(primary).not.toContain('GOVERNANCE_PENDING')
+    expect(primary).not.toContain('CAPABILITY_DISABLED')
+    expect(primary).not.toContain('MODEL_CONFIG_INCOMPLETE')
+    expect(primary).not.toContain('MODEL_ENABLED_FALSE')
     const techText = wrapper.find('details.cap-tech-details').text()
     expect(techText).toContain('GOVERNANCE_PENDING')
     expect(techText).toContain('doctor.inpatient_clinical.read')
     expect(techText).toContain('enabled=false')
+    expect(techText).toContain('CAPABILITY_DISABLED')
 
-    await cards[0].trigger('click')
+    const warningSpy = vi.spyOn(ElMessage, 'warning').mockImplementation(() => {})
+    try {
+      await cards[0].trigger('click')
+      await flushPromises()
+      expect(wrapper.findAll('.el-dialog').some((dialog) => dialog.text().includes('用 AI 助手新建处理'))).toBe(false)
+      // 直接触发流程事件时，禁用卡片也不打开弹窗并提示中文原因。
+      wrapper.findComponent(AssistantCapabilityFlow).vm.$emit('use', 'summary')
+      await flushPromises()
+      expect(warningSpy).toHaveBeenCalledWith('暂不可用：管理员尚未开放')
+      expect(wrapper.findAll('.el-dialog').some((dialog) => dialog.text().includes('用 AI 助手新建处理'))).toBe(false)
+    } finally {
+      warningSpy.mockRestore()
+    }
+    wrapper.unmount()
+  })
+
+  it('开放诊疗记录相关能力后整理诊疗记录与归档可点，并按事项预选创建弹窗', async () => {
+    api.listAgentCapabilities.mockResolvedValue({ capabilities: workflowCapabilities })
+    const created = {
+      ...baseTask,
+      task_id: 'TASK_WF_NEW',
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW'
+    }
+    api.createAgentTask.mockResolvedValue({ task: created })
+    api.getAgentTask.mockResolvedValue({ task: created })
+
+    const treatmentWrapper = mount(AssistantTasksView, {
+      props: { initialEncounterNo: 'ENC_1', initialPatientId: 'P10001' },
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
     await flushPromises()
-    expect(wrapper.findAll('.el-dialog').some((dialog) => dialog.text().includes('用 AI 助手新建处理'))).toBe(false)
+    for (const keyword of ['汇总住院资料', '整理诊疗记录', 'AI 写文书初稿', 'AI 检查文书', 'AI 修订已签署文书', '检查并办理归档']) {
+      expect(findActionCard(treatmentWrapper, keyword).attributes('disabled')).toBeUndefined()
+    }
+    await findActionCard(treatmentWrapper, '整理诊疗记录').trigger('click')
+    await flushPromises()
+    const treatmentDialog = findDialog(treatmentWrapper, '用 AI 助手新建处理')
+    expect(treatmentDialog.text()).toContain('诊疗记录整理')
+    expect(treatmentDialog.text()).toContain('要做什么（必填）')
+    expect(treatmentDialog.text()).not.toContain('汇总住院资料（只读）')
+    expect(treatmentDialog.text()).not.toContain('doctor.')
+    const treatmentSelect = findFormItem(treatmentDialog, '要做什么（必填）').findComponent(ElSelect)
+    expect(treatmentSelect.props('modelValue')).toBe('INPATIENT_PROGRESS_V1')
+    expect(findFormInput(treatmentDialog, '患者编号（必填）').element.value).toBe('P10001')
+    expect(findFormInput(treatmentDialog, '住院号（必填）').element.value).toBe('ENC_1')
+    treatmentWrapper.unmount()
+
+    const archiveWrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    await findActionCard(archiveWrapper, '检查并办理归档').trigger('click')
+    await flushPromises()
+    const archiveDialog = findDialog(archiveWrapper, '用 AI 助手新建处理')
+    expect(archiveDialog.text()).toContain('诊疗记录整理')
+    expect(archiveDialog.text()).toContain('要做什么（必填）')
+    expect(archiveDialog.text()).not.toContain('doctor.')
+    const archiveSelect = findFormItem(archiveDialog, '要做什么（必填）').findComponent(ElSelect)
+    expect(archiveSelect.props('modelValue')).toBe('ARCHIVE_SIGNED_RECORD_V1')
+    const selectedOption = archiveWrapper.findAllComponents(ElOption)
+      .find((option) => option.props('value') === 'ARCHIVE_SIGNED_RECORD_V1')
+    expect(selectedOption.props('label')).toBe('检查并办理归档（不生成新文书）')
+    await findFormInput(archiveDialog, '患者编号（必填）').setValue('P10001')
+    await findFormInput(archiveDialog, '住院号（必填）').setValue('ENC_1')
+    await findButton(archiveDialog, '开始处理').trigger('click')
+    await flushPromises()
+    expect(api.createAgentTask).toHaveBeenCalledTimes(1)
+    const payload = api.createAgentTask.mock.calls[0][0]
+    expect(payload).toMatchObject({
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      patient_id: 'P10001',
+      encounter_no: 'ENC_1',
+      goal: '整理本次住院的诊疗记录'
+    })
+    expect(JSON.parse(payload.input_json)).toEqual({
+      rule_id: 'ARCHIVE_SIGNED_RECORD_V1',
+      mode: 'ARCHIVE_ONLY'
+    })
+    archiveWrapper.unmount()
+  })
+
+  it('AI 写稿模型未就绪时写稿与修订卡片禁用，AI 检查模型未就绪时检查卡片仍可点并给出提示', async () => {
+    api.listAgentCapabilities.mockResolvedValue({ capabilities: workflowCapabilities })
+    caseApi.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { ready: false, reason: 'MODEL_ENABLED_FALSE' },
+      quality_ai: { ready: false, reason: 'MODEL_CONFIG_INCOMPLETE' }
+    })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+
+    const status = wrapper.find('.cap-ai-status').text()
+    expect(status).toContain('AI 写稿模型：')
+    expect(status).toContain('未配置或未启用')
+    expect(status).toContain('AI 检查模型：')
+    expect(status).toContain('配置不完整')
+    for (const keyword of ['AI 写文书初稿', 'AI 修订已签署文书']) {
+      const card = findActionCard(wrapper, keyword)
+      expect(card.attributes('disabled')).toBeDefined()
+      expect(card.text()).toContain('暂不可用：未配置或未启用')
+    }
+    const qualityCard = findActionCard(wrapper, 'AI 检查文书')
+    expect(qualityCard.attributes('disabled')).toBeUndefined()
+    expect(qualityCard.text()).toContain('AI 检查模型未就绪，本次只能做基础规则检查')
+    await qualityCard.trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, 'AI 检查文书')
+    expect(dialog.exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('AI 状态接口失败或返回空时静默降级：不显示状态标签且所有能力入口保持可用', async () => {
+    api.listAgentCapabilities.mockResolvedValue({ capabilities: workflowCapabilities })
+    caseApi.getAssistantAiStatus.mockRejectedValueOnce(new Error('ai status unavailable'))
+    const failed = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    expect(failed.find('.cap-ai-status').exists()).toBe(false)
+    for (const keyword of ['汇总住院资料', 'AI 写文书初稿', '整理诊疗记录', 'AI 检查文书', 'AI 修订已签署文书', '检查并办理归档']) {
+      expect(findActionCard(failed, keyword).attributes('disabled')).toBeUndefined()
+    }
+    const primary = primaryTextWithoutDetails(failed)
+    expect(primary).not.toContain('ai status unavailable')
+    expect(primary).not.toContain('READY')
+    expect(primary).not.toContain('MODEL_')
+    failed.unmount()
+
+    caseApi.getAssistantAiStatus.mockResolvedValueOnce(null)
+    const empty = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    expect(empty.find('.cap-ai-status').exists()).toBe(false)
+    expect(findActionCard(empty, 'AI 写文书初稿').attributes('disabled')).toBeUndefined()
+    expect(findActionCard(empty, 'AI 修订已签署文书').attributes('disabled')).toBeUndefined()
+    expect(findActionCard(empty, 'AI 检查文书').attributes('disabled')).toBeUndefined()
+    empty.unmount()
+  })
+
+  it('点击 AI 写文书初稿、AI 检查文书、AI 修订已签署文书分别打开对应弹窗，打开文书时跳转文书页', async () => {
+    for (const [keyword, title, fieldLabel] of [
+      ['AI 写文书初稿', 'AI 写文书初稿', '文书类型（必填）'],
+      ['AI 检查文书', 'AI 检查文书', '选择文书（必填）'],
+      ['AI 修订已签署文书', 'AI 修订已签署文书', '选择已签署文书（必填）']
+    ]) {
+      const wrapper = mount(AssistantTasksView, {
+        global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+      })
+      await flushPromises()
+      await findActionCard(wrapper, keyword).trigger('click')
+      await flushPromises()
+      const dialog = findDialog(wrapper, title)
+      expect(dialog.text()).toContain(fieldLabel)
+      const actionDialog = wrapper.findComponent(AssistantDocumentActionDialog)
+      expect(actionDialog.props('modelValue')).toBe(true)
+      actionDialog.vm.$emit('openDocument', { encounterNo: 'ENC_1', documentId: 'DOC_9' })
+      await flushPromises()
+      expect(mockRouterPush).toHaveBeenCalledWith({
+        name: 'CaseAssistantDocument',
+        params: { encounterNo: 'ENC_1', documentId: 'DOC_9' }
+      })
+      mockRouterPush.mockReset()
+      wrapper.unmount()
+    }
+  })
+
+  it('诊疗记录整理任务详情展示中文处理结果：草稿、基础检查、归档受阻提示，并可打开草稿', async () => {
+    const workflowTask = {
+      ...baseTask,
+      task_id: 'TASK_WF_DETAIL',
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      state: 'WAITING_HUMAN',
+      version: 5,
+      result_status: 'DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW',
+      error_code: 'ARCHIVE_GATE_BLOCKED',
+      encounter_no: 'ENC_88',
+      result_json: JSON.stringify({
+        output: JSON.stringify({
+          workflow_status: 'HUMAN_ACTION_REQUIRED',
+          tool_results: {
+            'doctor.treatment_record.generate': {
+              document: {
+                document_id: 'DOC_88',
+                doc_type: 'DAILY_PROGRESS_NOTE',
+                title: '今日病程',
+                current_version: 2,
+                status: 'DRAFT'
+              },
+              quality_run: { run_id: 'QC_88', deterministic_status: 'FAIL', blocker_count: 2, defect_count: 3 }
+            },
+            'doctor.inpatient.archive': { archive_blocked: true, reason: 'unsigned discharge summary' }
+          }
+        }),
+        draft: true
+      }),
+      steps_json: '[]'
+    }
+    api.listAgentTasks.mockResolvedValue({ tasks: [workflowTask] })
+    api.getAgentTask.mockResolvedValue({ task: workflowTask })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    expect(wrapper.find('.el-table').text()).toContain('诊疗记录整理')
+
+    await findButton(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    const detailDialog = findDialog(wrapper, 'AI 处理详情')
+    const primary = primaryTextWithoutDetails(detailDialog)
+    expect(primary).toContain('结果摘要')
+    expect(primary).toContain('归档要求还没满足，已停下来等你处理')
+    expect(primary).toContain('生成的草稿')
+    expect(primary).toContain('日常病程记录 · 今日病程')
+    expect(primary).toContain('草稿')
+    expect(primary).toContain('第 2 版')
+    expect(primary).toContain('基础检查未通过')
+    expect(primary).toContain('待改问题 2 项')
+    expect(primary).toContain('共发现 3 项问题')
+    for (const forbidden of [
+      'doctor.treatment_record.generate',
+      'doctor.inpatient.archive',
+      'workflow_status',
+      'HUMAN_ACTION_REQUIRED',
+      'unsigned discharge summary',
+      'DOC_88',
+      'ARCHIVE_GATE_BLOCKED',
+      'tool_results'
+    ]) {
+      expect(primary).not.toContain(forbidden)
+    }
+    const techText = detailDialog.find('details.ca-tech-details').text()
+    expect(techText).toContain('doctor.treatment_record.generate')
+    expect(techText).toContain('DOC_88')
+    expect(techText).toContain('ARCHIVE_GATE_BLOCKED')
+
+    await findButton(detailDialog, '打开这份草稿').trigger('click')
+    await flushPromises()
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_88', documentId: 'DOC_88' }
+    })
+    wrapper.unmount()
+  })
+
+  it('诊疗记录整理已完成的任务详情展示基础检查通过与已完成归档', async () => {
+    const completed = {
+      ...baseTask,
+      task_id: 'TASK_WF_DONE',
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      state: 'COMPLETED',
+      result_status: 'TOOL_WORKFLOW_COMPLETED',
+      encounter_no: 'ENC_99',
+      result_json: JSON.stringify({
+        output: JSON.stringify({
+          workflow_status: 'COMPLETED',
+          tool_results: {
+            'doctor.treatment_record.generate': {
+              document: {
+                document_id: 'DOC_99',
+                doc_type: 'DISCHARGE_SUMMARY',
+                current_version: 1,
+                status: 'GENERATED'
+              },
+              quality_run: { run_id: 'QC_99', blocker_count: 0 }
+            },
+            'doctor.inpatient.archive': {
+              archive: { archive_id: 'ARC_99', snapshot_version: 1, status: 'ARCHIVED' }
+            }
+          }
+        })
+      }),
+      steps_json: '[]'
+    }
+    api.listAgentTasks.mockResolvedValue({ tasks: [completed] })
+    api.getAgentTask.mockResolvedValue({ task: completed })
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    await findButton(wrapper, '查看详情').trigger('click')
+    await flushPromises()
+    const detailDialog = findDialog(wrapper, 'AI 处理详情')
+    const primary = primaryTextWithoutDetails(detailDialog)
+    expect(primary).toContain('出院小结')
+    expect(primary).toContain('AI 初稿（待你核对）')
+    expect(primary).toContain('第 1 版')
+    expect(primary).toContain('基础检查通过')
+    expect(primary).toContain('待改问题 0 项')
+    expect(primary).toContain('已完成归档')
+    expect(primary).not.toContain('归档要求还没满足')
+    expect(primary).not.toContain('doctor.')
     wrapper.unmount()
   })
 
