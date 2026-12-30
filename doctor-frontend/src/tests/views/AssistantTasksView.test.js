@@ -1218,7 +1218,7 @@ describe('AI 病历助手页面', () => {
     wrapper.unmount()
   })
 
-  it('对话提案允许后创建任务并打开处理详情，任务列表同步更新，原有能力区保持不变', async () => {
+  it('对话提案允许后创建任务，留在主界面并在卡片展示处理中，不自动弹详情；点击查看处理详情才打开详情', async () => {
     const created = {
       ...baseTask,
       task_id: 'TASK_CHAT_INT',
@@ -1288,14 +1288,61 @@ describe('AI 病历助手页面', () => {
       input_json: '{"limit":20}'
     })
     expect(api.createAgentTask.mock.calls[0][0].requestId).toBeTruthy()
-    const detailDialog = findDialog(wrapper, 'AI 处理详情')
-    expect(detailDialog.text()).toContain('汇总住院资料')
-    expect(detailDialog.text()).toContain('汇总本次住院的临床资料，供医生快速了解病情')
+
+    // 不自动打开“AI 处理详情”弹窗：医生留在主界面看到调用结果提示与“查看处理详情”按钮。
+    expect(wrapper.find('.det-head').exists()).toBe(false)
+    expect(api.getAgentTask).not.toHaveBeenCalled()
     const tableText = wrapper.find('.el-table').text()
     expect(tableText).toContain('汇总住院资料')
     expect(tableText).toContain('ENC_1')
     expect(proposalCard.text()).toContain('已允许')
+    expect(proposalCard.text()).toContain('处理中，完成后会在这里直接显示结果…')
+    expect(proposalCard.findAll('button').some((button) => button.text().trim() === '查看处理详情')).toBe(true)
     expect(primaryTextWithoutDetails(wrapper)).not.toContain('DOCTOR_INPATIENT_SUMMARY')
+
+    // 只有医生主动点击“查看处理详情”（open-task）才调用 openDetail 打开详情弹窗。
+    await findButton(proposalCard, '查看处理详情').trigger('click')
+    await flushPromises()
+    expect(api.getAgentTask).toHaveBeenCalledWith('TASK_CHAT_INT')
+    const detailDialog = findDialog(wrapper, 'AI 处理详情')
+    expect(detailDialog.text()).toContain('汇总住院资料')
+    expect(detailDialog.text()).toContain('汇总本次住院的临床资料，供医生快速了解病情')
+    wrapper.unmount()
+  })
+
+  it('对话助手与能力区采用左右两栏工作台布局，任务列表保持下方通栏且原有页面约束不变', async () => {
+    const wrapper = mount(AssistantTasksView, {
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+
+    const workbench = wrapper.find('.assistant-workbench')
+    expect(workbench.exists()).toBe(true)
+    const chatColumn = workbench.find('.assistant-workbench-chat')
+    const capabilityColumn = workbench.find('.assistant-workbench-capabilities')
+    expect(chatColumn.exists()).toBe(true)
+    expect(capabilityColumn.exists()).toBe(true)
+    expect(chatColumn.findComponent(AssistantChatPanel).exists()).toBe(true)
+    expect(chatColumn.find('.assistant-chat-card').exists()).toBe(true)
+    expect(capabilityColumn.find('.cap-groups').exists()).toBe(true)
+    expect(capabilityColumn.findAll('button.action-card')).toHaveLength(6)
+    // 对话卡片与能力区在工作台内并排，任务列表在工作台之外的下方。
+    expect(workbench.findAll('.ca-card')).toHaveLength(2)
+    expect(workbench.find('.el-table').exists()).toBe(false)
+    expect(wrapper.find('.el-table').exists()).toBe(true)
+    expect(wrapper.findAll('.ca-card').length).toBeGreaterThanOrEqual(3)
+
+    // 原有页面约束保持：标题层级、6 张行动卡片、技术信息默认折叠、主区域无技术词。
+    expect(wrapper.find('h1').text()).toBe('AI 病历助手')
+    expect(wrapper.find('h3').text()).toBe('点击使用 AI 能力')
+    expect(wrapper.findAll('button.action-card')).toHaveLength(6)
+    const tech = wrapper.find('details.cap-tech-details')
+    expect(tech.exists()).toBe(true)
+    expect(tech.attributes('open')).toBeUndefined()
+    const primary = primaryTextWithoutDetails(wrapper)
+    for (const forbidden of ['doctor.', 'L0', 'L1', '风险等级', '能力编号', '治理', '版本 v', '可用能力']) {
+      expect(primary).not.toContain(forbidden)
+    }
     wrapper.unmount()
   })
 

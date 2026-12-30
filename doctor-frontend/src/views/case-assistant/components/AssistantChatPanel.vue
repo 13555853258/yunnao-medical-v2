@@ -5,7 +5,16 @@
         <h2>和 AI 助手说说你想做什么</h2>
         <p>普通问题直接回答；需要调用功能时，会先显示参数并等你允许。</p>
       </div>
-      <CaHelpTip label="对话助手说明" :text="CHAT_HELP_TEXT" />
+      <div class="chat-head-actions">
+        <CaHelpTip label="对话助手说明" :text="CHAT_HELP_TEXT" />
+        <el-button
+          class="chat-reset-btn"
+          size="small"
+          plain
+          :disabled="isResetDisabled"
+          @click="resetConversation"
+        >重置对话</el-button>
+      </div>
     </div>
 
     <div class="chat-context">
@@ -83,6 +92,23 @@
       <div v-if="sending" class="chat-pending" role="status">AI 正在思考…</div>
     </div>
 
+    <div
+      v-if="entries.length > 0 && suggestions.length && !sending"
+      class="chat-suggestions"
+      role="group"
+      aria-label="AI 推荐下一步"
+    >
+      <span class="ca-meta">下一步可以试试：</span>
+      <button
+        v-for="suggestion in suggestions"
+        :key="suggestion"
+        type="button"
+        class="chat-suggestion-btn"
+        :disabled="sending"
+        @click="handleQuickPrompt(suggestion)"
+      >{{ suggestion }}</button>
+    </div>
+
     <div v-if="error" class="ca-error chat-error" role="alert">
       <span class="chat-error-text">{{ error }}</span>
       <el-button
@@ -149,6 +175,7 @@ const emit = defineEmits(['task-created', 'open-task', 'open-document'])
 const patientIdInput = ref(String(props.patientId || '').trim())
 const encounterNoInput = ref(String(props.encounterNo || '').trim())
 const entries = ref([])
+const suggestions = ref([])
 const draft = ref('')
 const sending = ref(false)
 const error = ref('')
@@ -160,6 +187,12 @@ let chatSeq = 0
 let disposed = false
 
 const canRetryChat = computed(() => Boolean(lastFailedMessage.value) && !sending.value)
+const isResetDisabled = computed(() =>
+  entries.value.length === 0 &&
+  suggestions.value.length === 0 &&
+  !error.value &&
+  !draft.value.trim()
+)
 
 function nextEntryId() {
   entrySeq += 1
@@ -174,11 +207,14 @@ function scrollToBottom() {
   })
 }
 
+// 清空当前对话、建议、错误与草稿，并作废进行中的请求；保留患者编号/住院号输入不变。
 function resetConversation() {
   chatSeq += 1
   entries.value = []
+  suggestions.value = []
   error.value = ''
   lastFailedMessage.value = ''
+  draft.value = ''
   sending.value = false
 }
 
@@ -232,6 +268,7 @@ async function sendMessage(rawMessage, { pushUser = true } = {}) {
     pushMessage('user', message)
     draft.value = ''
   }
+  suggestions.value = []
   sending.value = true
   error.value = ''
   lastFailedMessage.value = ''
@@ -244,7 +281,7 @@ async function sendMessage(rawMessage, { pushUser = true } = {}) {
       history
     })
     if (disposed || seq !== chatSeq) return
-    const { reply, proposals } = normalizeAssistantChatResponse(data)
+    const { reply, proposals, suggestions: nextSuggestions } = normalizeAssistantChatResponse(data)
     if (reply) pushMessage('assistant', reply)
     for (const proposal of proposals) {
       entries.value.push({ id: nextEntryId(), type: 'proposal', proposal })
@@ -252,6 +289,7 @@ async function sendMessage(rawMessage, { pushUser = true } = {}) {
     if (!reply && proposals.length === 0) {
       pushMessage('assistant', '我没有找到合适的回答，请换个说法再试。')
     }
+    suggestions.value = nextSuggestions
     scrollToBottom()
   } catch (failure) {
     if (disposed || seq !== chatSeq) return
@@ -301,7 +339,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .assistant-chat-card { margin-bottom: 16px; }
 .chat-card-head { flex-wrap: wrap; align-items: flex-start; }
-.chat-card-head > div { flex: 1 1 320px; min-width: 0; }
+.chat-card-head > div:first-child { flex: 1 1 320px; min-width: 0; }
+.chat-head-actions { display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 6px; margin-left: auto; }
+.chat-reset-btn { flex: 0 0 auto; }
 .chat-context {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -356,6 +396,28 @@ onBeforeUnmount(() => {
 .chat-text { color: #242724; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-note { margin-top: 4px; color: #8a938c; font-size: 11.5px; line-height: 1.4; }
 .chat-pending { margin-top: 8px; color: #68716b; font-size: 12.5px; }
+.chat-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 10px;
+}
+.chat-suggestion-btn {
+  padding: 4px 10px;
+  border: 1px solid #cfe0d3;
+  border-radius: 14px;
+  background: #f3f9f5;
+  color: #167346;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.chat-suggestion-btn:hover:not(:disabled) { border-color: #287c39; background: #e8f4ec; }
+.chat-suggestion-btn:disabled { color: #98a39b; cursor: not-allowed; }
 .chat-error {
   display: flex;
   flex-wrap: wrap;
@@ -370,6 +432,7 @@ onBeforeUnmount(() => {
 .chat-footnote { margin: 8px 0 0; }
 @media (max-width: 640px) {
   .chat-context { grid-template-columns: minmax(0, 1fr); }
+  .chat-head-actions { flex-wrap: wrap; }
   .chat-composer { flex-direction: column; align-items: stretch; }
   .chat-send-btn { width: 100%; }
   .chat-bubble { max-width: 94%; }

@@ -15,55 +15,61 @@
       {{ patientContextText }}
     </div>
 
-    <AssistantChatPanel
-      :patient-id="initialPatientId"
-      :encounter-no="initialEncounterNo"
-      @task-created="handleCreated"
-      @open-task="openDetail"
-      @open-document="handleOpenDocument"
-    />
+    <div class="assistant-workbench">
+      <div class="assistant-workbench-chat">
+        <AssistantChatPanel
+          :patient-id="initialPatientId"
+          :encounter-no="initialEncounterNo"
+          @task-created="handleChatTaskCreated"
+          @open-task="openDetail"
+          @open-document="handleOpenDocument"
+        />
+      </div>
 
-    <div class="ca-card">
-      <div class="ca-card-head cap-card-head">
-        <div>
-          <h3>点击使用 AI 能力</h3>
-          <p>点一下卡片就能开始；AI 给出的内容需要你核对。</p>
-        </div>
-        <div v-if="aiStatus" class="cap-ai-status" role="status">
-          <span class="cap-ai-status-item">
-            <span class="ca-meta">AI 写稿模型：</span>
-            <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.document_generation)">
-              {{ aiReadinessText(aiStatus.document_generation) }}
-            </el-tag>
-          </span>
-          <span class="cap-ai-status-item">
-            <span class="ca-meta">AI 检查模型：</span>
-            <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.quality_ai)">
-              {{ aiReadinessText(aiStatus.quality_ai) }}
-            </el-tag>
-          </span>
-        </div>
-      </div>
-      <div v-if="capError" class="ca-error" role="alert">
-        {{ capError }}
-        <el-button size="small" text type="primary" @click="retryCapabilities">重试</el-button>
-      </div>
-      <div v-if="capLoading && capabilities.length === 0" class="ca-empty">正在加载 AI 功能…</div>
-      <AssistantCapabilityFlow v-else :groups="capabilityGroups" @use="handleUseAction" />
-      <details class="ca-tech-details cap-tech-details">
-        <summary>技术信息（能力目录，仅供核对）</summary>
-        <div v-if="sortedCapabilities.length === 0" class="ca-meta" style="margin-top: 6px">暂无能力目录数据</div>
-        <div v-for="cap in sortedCapabilities" :key="`${cap.capability_id}-${cap.capability_version}`" class="cap-tech-item">
-          <div class="ca-meta">能力编号：<span class="ca-mono">{{ cap.capability_id || '—' }}</span></div>
-          <div class="ca-meta">
-            名称：{{ cap.display_name || '—' }} · 版本：v{{ capabilityVersion(cap) || '—' }}
-            · enabled={{ cap.enabled ? 'true' : 'false' }}
+      <div class="assistant-workbench-capabilities">
+        <div class="ca-card">
+          <div class="ca-card-head cap-card-head">
+            <div>
+              <h3>点击使用 AI 能力</h3>
+              <p>点一下卡片就能开始；AI 给出的内容需要你核对。</p>
+            </div>
+            <div v-if="aiStatus" class="cap-ai-status" role="status">
+              <span class="cap-ai-status-item">
+                <span class="ca-meta">AI 写稿模型：</span>
+                <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.document_generation)">
+                  {{ aiReadinessText(aiStatus.document_generation) }}
+                </el-tag>
+              </span>
+              <span class="cap-ai-status-item">
+                <span class="ca-meta">AI 检查模型：</span>
+                <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.quality_ai)">
+                  {{ aiReadinessText(aiStatus.quality_ai) }}
+                </el-tag>
+              </span>
+            </div>
           </div>
-          <div class="ca-meta">风险等级：{{ cap.risk_level || '—' }}（{{ agentRiskLevelLabel(cap.risk_level) }}）</div>
-          <div class="ca-meta">不可用原因：{{ cap.unavailable_reason || '—' }}</div>
-          <div v-if="cap.description" class="ca-meta">说明：{{ cap.description }}</div>
+          <div v-if="capError" class="ca-error" role="alert">
+            {{ capError }}
+            <el-button size="small" text type="primary" @click="retryCapabilities">重试</el-button>
+          </div>
+          <div v-if="capLoading && capabilities.length === 0" class="ca-empty">正在加载 AI 功能…</div>
+          <AssistantCapabilityFlow v-else :groups="capabilityGroups" @use="handleUseAction" />
+          <details class="ca-tech-details cap-tech-details">
+            <summary>技术信息（能力目录，仅供核对）</summary>
+            <div v-if="sortedCapabilities.length === 0" class="ca-meta" style="margin-top: 6px">暂无能力目录数据</div>
+            <div v-for="cap in sortedCapabilities" :key="`${cap.capability_id}-${cap.capability_version}`" class="cap-tech-item">
+              <div class="ca-meta">能力编号：<span class="ca-mono">{{ cap.capability_id || '—' }}</span></div>
+              <div class="ca-meta">
+                名称：{{ cap.display_name || '—' }} · 版本：v{{ capabilityVersion(cap) || '—' }}
+                · enabled={{ cap.enabled ? 'true' : 'false' }}
+              </div>
+              <div class="ca-meta">风险等级：{{ cap.risk_level || '—' }}（{{ agentRiskLevelLabel(cap.risk_level) }}）</div>
+              <div class="ca-meta">不可用原因：{{ cap.unavailable_reason || '—' }}</div>
+              <div v-if="cap.description" class="ca-meta">说明：{{ cap.description }}</div>
+            </div>
+          </details>
         </div>
-      </details>
+      </div>
     </div>
 
     <div class="ca-card">
@@ -799,6 +805,16 @@ function handleCreated(task) {
   openDetail(task)
 }
 
+// 对话提案确认后只把新任务并入列表并刷新，不自动弹窗；医生点“查看处理详情”才打开详情。
+function handleChatTaskCreated(task) {
+  if (!task?.task_id) return
+  stopTaskPoll()
+  tasksSeq += 1
+  tasksLoading.value = false
+  upsertTask(task, { remember: true })
+  void loadTasks()
+}
+
 function openControl(action) {
   controlAction.value = action
   controlReason.value = ''
@@ -1000,6 +1016,20 @@ onBeforeUnmount(() => {
 .ca-back-link { display: inline-block; margin-bottom: 8px; color: #167346; font-size: 13px; text-decoration: none; }
 .ca-back-link:hover { text-decoration: underline; }
 .ai-context-hint { margin-bottom: 12px; }
+.assistant-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+.assistant-workbench-chat,
+.assistant-workbench-capabilities { min-width: 0; }
+.assistant-workbench .ca-card { margin-bottom: 0; }
+.assistant-workbench-chat .assistant-chat-card { margin-bottom: 0; }
+@media (max-width: 1100px) {
+  .assistant-workbench { grid-template-columns: minmax(0, 1fr); }
+}
 .cap-card-head { flex-wrap: wrap; }
 .cap-ai-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .cap-ai-status-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

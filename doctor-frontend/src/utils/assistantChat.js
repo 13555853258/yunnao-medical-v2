@@ -1,7 +1,10 @@
 // 住院 AI 助手对话式交互：响应规范化、提案参数中文化、最近对话历史与错误提示。
 // 纯函数，面向医生展示：不把 action_key、task_kind、capability_id、rule_id 等内部枚举直接呈现给医生。
 
-import { DOC_TYPE_LABELS } from './caseAssistant'
+import {
+  DOC_TYPE_LABELS,
+  agentResultStatusLabel
+} from './caseAssistant'
 import { assistantActionCopy } from './assistantCapabilities'
 import { documentAiRequestErrorText } from './documentLabels'
 
@@ -86,9 +89,26 @@ export function normalizeProposal(raw, index = 0) {
   }
 }
 
+/** 规范化 AI 推荐的下一步建议：仅保留非空字符串，去重并最多 4 条；非数组返回 []。 */
+export function normalizeSuggestions(raw) {
+  if (!Array.isArray(raw)) return []
+  const result = []
+  const seen = new Set()
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const text = item.trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    result.push(text)
+    if (result.length >= 4) break
+  }
+  return result
+}
+
 /**
- * 规范化对话接口响应：容错缺失/异常字段，返回 { reply, proposals }。
- * proposals 中仅保留 6 个已知动作（summary / treatment / archive / generate / quality / revise）。
+ * 规范化对话接口响应：容错缺失/异常字段，返回 { reply, proposals, suggestions }。
+ * proposals 中仅保留 6 个已知动作（summary / treatment / archive / generate / quality / revise）；
+ * suggestions 为后端返回的 2-4 条下一步建议（过滤、去重、最多 4 条）。
  */
 export function normalizeAssistantChatResponse(raw) {
   const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
@@ -99,7 +119,8 @@ export function normalizeAssistantChatResponse(raw) {
     const proposal = normalizeProposal(item, index)
     if (proposal) proposals.push(proposal)
   })
-  return { reply, proposals }
+  const suggestions = normalizeSuggestions(data.suggestions)
+  return { reply, proposals, suggestions }
 }
 
 function docTypeLabelOf(docType) {
@@ -199,6 +220,152 @@ export function buildChatHistory(entries, limit = ASSISTANT_CHAT_HISTORY_LIMIT) 
     result.push({ role, content })
   }
   return result.slice(-max)
+}
+
+const TASK_RESULT_FALLBACK_TEXT = '处理已完成，请查看处理详情核对结果。'
+
+function parseResultObject(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw
+  if (typeof raw !== 'string') return null
+  const text = raw.trim()
+  if (!text) return null
+  try {
+    const parsed = JSON.parse(text)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function resultTextFromValue(value, parseJsonString = false) {
+  if (typeof value === 'string') {
+    const raw = value.trim()
+    if (!raw) return ''
+    if (parseJsonString && (raw.startsWith('{') || raw.startsWith('[') || raw.startsWith('"'))) {
+      try {
+        const parsed = JSON.parse(raw)
+        if (typeof parsed === 'string') return parsed.trim()
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          for (const key of ['summary', 'text', 'content', 'message', 'output']) {
+            const nested = resultTextFromValue(parsed[key], key === 'output')
+            if (nested) return nested
+          }
+          return ''
+        }
+      } catch {
+        // 不是合法 JSON，按纯文本展示
+      }
+    }
+    return raw
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const key of ['summary', 'text', 'content', 'message', 'title']) {
+      const nested = resultTextFromValue(value[key], key === 'output')
+      if (nested) return nested
+    }
+  }
+  return ''
+}
+
+function toNonNegativeInt(value) {
+  if (value === undefined || value === null || value === '') return null
+  const num = Number(value)
+  if (!Number.isFinite(num)) return null
+  return Math.max(0, Math.floor(num))
+}
+
+function workflowDocumentTitle(document) {
+  const rawTitle = toText(document?.title)
+  const docTypeLabel = docTypeLabelOf(document?.doc_type)
+  if (docTypeLabel && rawTitle && rawTitle !== docTypeLabel) return `${docTypeLabel} · ${rawTitle}`
+  return docTypeLabel || rawTitle || '病历文书'
+}
+
+function summarizeWorkflowResult(data, result, citationsCount) {
+  const output = parseResultObject(result.output) || {}
+  const toolResults = parseJsonObject(output.tool_results)
+  const generate = parseJsonObject(toolResults['doctor.treatment_record.generate'])
+  const archiveResult = parseJsonObject(toolResults['doctor.inpatient.archive'])
+  const document = parseJsonObject(generate.document)
+  const qualityRun = parseJsonObject(generate.quality_run)
+  const archive = parseJsonObject(archiveResult.archive)
+  const workflowStatus = toText(output.workflow_status).toUpperCase()
+  const errorCode = toText(data.error_code).toUpperCase()
+  const archiveBlocked = Boolean(archiveResult.archive_blocked) ||
+    errorCode === 'ARCHIVE_GATE_BLOCKED' ||
+    workflowStatus === 'HUMAN_ACTION_REQUIRED'
+  const archived = archiveResult.archived === true || Object.keys(archive).length > 0
+  const parts = []
+
+  const hasDocument = Object.keys(document).length > 0
+  const hasQuality = Object.keys(qualityRun).length > 0
+  if (hasDocument || hasQuality) {
+    const segments = []
+    if (hasDocument) {
+      const versionRaw = document.current_version ?? document.version
+      const versionText = versionRaw !== undefined && versionRaw !== null && versionRaw !== ''
+        ? `（第 ${versionRaw} 版）`
+        : ''
+      segments.push(`已生成《${workflowDocumentTitle(document)}》草稿${versionText}`)
+    }
+    if (hasQuality) {
+      const deterministic = toText(qualityRun.deterministic_status).toUpperCase()
+      const blockerCount = toNonNegativeInt(qualityRun.blocker_count)
+      const defectCount = toNonNegativeInt(qualityRun.defect_count)
+      let qualityLabel = ''
+      if (deterministic === 'PASS') qualityLabel = '基础检查通过'
+      else if (deterministic === 'FAIL') qualityLabel = '基础检查未通过'
+      else if (typeof qualityRun.passed === 'boolean') {
+        qualityLabel = qualityRun.passed ? '基础检查通过' : '基础检查未通过'
+      } else if (blockerCount !== null) {
+        qualityLabel = blockerCount === 0 ? '基础检查通过' : '基础检查未通过'
+      }
+      if (qualityLabel) {
+        let qualityText = qualityLabel
+        if (blockerCount !== null) qualityText += `，待改问题 ${blockerCount} 项`
+        if (defectCount !== null) qualityText += `，共发现 ${defectCount} 项问题`
+        segments.push(qualityText)
+      }
+    }
+    if (segments.length) parts.push(segments.join('，'))
+  }
+
+  if (archived) parts.push('已完成归档')
+  else if (archiveBlocked) parts.push('归档要求还没满足，已停下来等你处理')
+
+  if (parts.length) return { text: parts.join('，'), citationsCount }
+
+  const statusLabel = agentResultStatusLabel(data.result_status)
+  const fallback = statusLabel && statusLabel !== '—' && statusLabel !== '其他状态'
+    ? statusLabel
+    : TASK_RESULT_FALLBACK_TEXT
+  return { text: fallback, citationsCount }
+}
+
+/**
+ * 把已完成任务的 result_json 汇总为面向医生的中文结果文本与依据数量。
+ * - 诊疗记录整理：解析 result_json.output 中的生成文书、基础检查与归档结果；
+ * - 其他任务：从 summary / output / content / message / title 取可读文本（output 为 JSON 字符串时优先取其中摘要）；
+ * - 结构缺失或异常时返回安全中文兜底，不暴露原始英文枚举/编号。
+ * 返回 { text, citationsCount }。
+ */
+export function summarizeAgentTaskResult(task) {
+  const data = task && typeof task === 'object' ? task : {}
+  const result = parseResultObject(data.result_json) || {}
+  const citationsCount = Array.isArray(result.citations) ? result.citations.length : 0
+  const taskKind = toText(data.task_kind).toUpperCase()
+
+  if (taskKind === WORKFLOW_TASK_KIND) {
+    return summarizeWorkflowResult(data, result, citationsCount)
+  }
+
+  for (const key of ['summary', 'output', 'content', 'message', 'title']) {
+    const value = result[key]
+    if (value === undefined || value === null) continue
+    const text = resultTextFromValue(value, key === 'output' || typeof value === 'string')
+    if (text) return { text, citationsCount }
+  }
+  return { text: TASK_RESULT_FALLBACK_TEXT, citationsCount }
 }
 
 /** 对话接口异常转中文友好提示：不暴露原始英文错误，模型未配置/超时等复用统一映射。 */

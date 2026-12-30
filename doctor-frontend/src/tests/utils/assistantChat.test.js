@@ -4,7 +4,9 @@ import {
   buildChatHistory,
   describeProposalParams,
   normalizeAssistantChatResponse,
-  normalizeProposal
+  normalizeProposal,
+  normalizeSuggestions,
+  summarizeAgentTaskResult
 } from '@/utils/assistantChat'
 import { assistantActionCopy } from '@/utils/assistantCapabilities'
 
@@ -15,6 +17,7 @@ describe('assistantChat 响应规范化', () => {
       context_version: 3,
       model: 'deepseek-flash',
       prompt_version: 'p1',
+      suggestions: [' 直接开始汇总 ', '先看看异常检查结果', '直接开始汇总'],
       proposals: [
         {
           proposal_id: 'PROP_1',
@@ -45,6 +48,7 @@ describe('assistantChat 响应规范化', () => {
     })
 
     expect(result.reply).toBe('好的，我可以调用「汇总住院资料」帮你整理这个患者的住院资料，请先确认下面的参数后再继续。')
+    expect(result.suggestions).toEqual(['直接开始汇总', '先看看异常检查结果'])
     expect(result.proposals).toHaveLength(2)
     expect(result.proposals[0]).toEqual({
       id: 'PROP_1',
@@ -72,9 +76,13 @@ describe('assistantChat 响应规范化', () => {
   })
 
   it('异常响应、损坏 params_json 与未知 action_key 容错处理，缺失文案回退到通俗能力文案', () => {
-    expect(normalizeAssistantChatResponse(null)).toEqual({ reply: '', proposals: [] })
-    expect(normalizeAssistantChatResponse('bad')).toEqual({ reply: '', proposals: [] })
-    expect(normalizeAssistantChatResponse({ reply: 123, proposals: 'bad' })).toEqual({ reply: '', proposals: [] })
+    expect(normalizeAssistantChatResponse(null)).toEqual({ reply: '', proposals: [], suggestions: [] })
+    expect(normalizeAssistantChatResponse('bad')).toEqual({ reply: '', proposals: [], suggestions: [] })
+    expect(normalizeAssistantChatResponse({ reply: 123, proposals: 'bad', suggestions: 'bad' })).toEqual({
+      reply: '',
+      proposals: [],
+      suggestions: []
+    })
 
     const result = normalizeAssistantChatResponse({
       reply: '   ',
@@ -88,6 +96,7 @@ describe('assistantChat 响应规范化', () => {
       ]
     })
     expect(result.reply).toBe('')
+    expect(result.suggestions).toEqual([])
     expect(result.proposals).toHaveLength(1)
     const proposal = result.proposals[0]
     expect(proposal.id).toBe('summary-6')
@@ -111,6 +120,30 @@ describe('assistantChat 响应规范化', () => {
     expect(normalizeProposal(null)).toBeNull()
     const generate = normalizeProposal({ action_key: 'generate', input_json: { doc_type: 'X' } })
     expect(generate.inputJson).toBe('{"doc_type":"X"}')
+  })
+
+  it('normalizeSuggestions 过滤非字符串/空值、去重、trim 并最多保留 4 条', () => {
+    expect(
+      normalizeSuggestions([
+        '  看看异常检查结果  ',
+        '',
+        '   ',
+        null,
+        123,
+        { text: '对象' },
+        '看看异常检查结果',
+        '生成日常病程记录初稿',
+        '检查日常病程记录',
+        '汇总住院资料',
+        '第五条应被截断'
+      ])
+    ).toEqual(['看看异常检查结果', '生成日常病程记录初稿', '检查日常病程记录', '汇总住院资料'])
+    expect(normalizeSuggestions('不是数组')).toEqual([])
+    expect(normalizeSuggestions({ length: 2 })).toEqual([])
+    expect(normalizeSuggestions(null)).toEqual([])
+    expect(normalizeSuggestions(undefined)).toEqual([])
+    expect(normalizeSuggestions([])).toEqual([])
+    expect(normalizeSuggestions(['  ', 1, false])).toEqual([])
   })
 })
 
@@ -389,5 +422,186 @@ describe('assistantChat 对话历史与错误提示', () => {
     expect(assistantActionCopy('revise').title).toBe('AI 修订已签署文书')
     expect(assistantActionCopy('unknown')).toEqual({ title: 'AI 功能', description: '', tag: '' })
     expect(assistantActionCopy(null).title).toBe('AI 功能')
+  })
+})
+
+describe('summarizeAgentTaskResult 任务结果中文化', () => {
+  it('汇总住院资料：提取摘要文本与内容依据数量，兼容 JSON 字符串与对象', () => {
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+        result_status: 'CANDIDATE',
+        result_json: JSON.stringify({
+          summary: '患者住院资料摘要',
+          citations: [{ id: 'EVID_1' }, { id: 'EVID_2' }, { id: 'EVID_3' }]
+        })
+      })
+    ).toEqual({ text: '患者住院资料摘要', citationsCount: 3 })
+
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+        result_json: {
+          output: JSON.stringify({ summary: '嵌套在 output 里的摘要' }),
+          citations: [{}]
+        }
+      })
+    ).toEqual({ text: '嵌套在 output 里的摘要', citationsCount: 1 })
+
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+        result_json: { output: '患者一般情况良好，继续观察。' }
+      })
+    ).toEqual({ text: '患者一般情况良好，继续观察。', citationsCount: 0 })
+
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+        result_json: { summary: '', content: '', message: '助手消息结果', title: '标题不应优先' }
+      })
+    ).toEqual({ text: '助手消息结果', citationsCount: 0 })
+
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+        result_json: { output: JSON.stringify({ text: 'output JSON 文本' }) }
+      })
+    ).toEqual({ text: 'output JSON 文本', citationsCount: 0 })
+  })
+
+  it('汇总住院资料结构缺失或异常时返回中文兜底，不抛错', () => {
+    expect(summarizeAgentTaskResult(null)).toEqual({
+      text: '处理已完成，请查看处理详情核对结果。',
+      citationsCount: 0
+    })
+    expect(
+      summarizeAgentTaskResult({ task_kind: 'DOCTOR_INPATIENT_SUMMARY', result_json: 'not-json' })
+    ).toEqual({ text: '处理已完成，请查看处理详情核对结果。', citationsCount: 0 })
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+        result_json: { summary: '   ', output: { foo: 'bar' }, citations: 'bad' }
+      })
+    ).toEqual({ text: '处理已完成，请查看处理详情核对结果。', citationsCount: 0 })
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+        result_json: { output: '{"foo":"bar"}' }
+      })
+    ).toEqual({ text: '处理已完成，请查看处理详情核对结果。', citationsCount: 0 })
+  })
+
+  it('诊疗记录整理：生成文书、基础检查与归档受阻汇总为中文结果，不暴露技术词', () => {
+    const task = {
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      result_status: 'DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW',
+      error_code: 'ARCHIVE_GATE_BLOCKED',
+      result_json: JSON.stringify({
+        output: JSON.stringify({
+          workflow_status: 'HUMAN_ACTION_REQUIRED',
+          tool_results: {
+            'doctor.treatment_record.generate': {
+              document: {
+                document_id: 'DOC_88',
+                doc_type: 'DAILY_PROGRESS_NOTE',
+                title: '今日病程',
+                current_version: 2,
+                status: 'DRAFT'
+              },
+              quality_run: { run_id: 'QC_88', deterministic_status: 'FAIL', blocker_count: 2, defect_count: 3 }
+            },
+            'doctor.inpatient.archive': { archive_blocked: true, reason: 'unsigned discharge summary' }
+          }
+        }),
+        draft: true
+      })
+    }
+    const result = summarizeAgentTaskResult(task)
+    expect(result).toEqual({
+      text: '已生成《日常病程记录 · 今日病程》草稿（第 2 版），基础检查未通过，待改问题 2 项，共发现 3 项问题，归档要求还没满足，已停下来等你处理',
+      citationsCount: 0
+    })
+    for (const forbidden of [
+      'doctor.treatment_record.generate',
+      'doctor.inpatient.archive',
+      'workflow_status',
+      'HUMAN_ACTION_REQUIRED',
+      'DOC_88',
+      'QC_88',
+      'unsigned discharge summary',
+      'ARCHIVE_GATE_BLOCKED',
+      'deterministic_status',
+      'tool_results'
+    ]) {
+      expect(result.text).not.toContain(forbidden)
+    }
+  })
+
+  it('诊疗记录整理：基础检查通过并归档成功，或仅归档成功时展示中文结果', () => {
+    const completed = {
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      result_status: 'TOOL_WORKFLOW_COMPLETED',
+      result_json: JSON.stringify({
+        output: JSON.stringify({
+          workflow_status: 'COMPLETED',
+          tool_results: {
+            'doctor.treatment_record.generate': {
+              document: {
+                document_id: 'DOC_99',
+                doc_type: 'DISCHARGE_SUMMARY',
+                current_version: 1,
+                status: 'GENERATED'
+              },
+              quality_run: { run_id: 'QC_99', blocker_count: 0 }
+            },
+            'doctor.inpatient.archive': {
+              archive: { archive_id: 'ARC_99', snapshot_version: 1, status: 'ARCHIVED' }
+            }
+          }
+        })
+      })
+    }
+    expect(summarizeAgentTaskResult(completed)).toEqual({
+      text: '已生成《出院小结》草稿（第 1 版），基础检查通过，待改问题 0 项，已完成归档',
+      citationsCount: 0
+    })
+
+    const archiveOnly = {
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      result_json: {
+        output: JSON.stringify({
+          workflow_status: 'COMPLETED',
+          tool_results: {
+            'doctor.inpatient.archive': { archive: { archive_id: 'ARC_1', status: 'ARCHIVED' } }
+          }
+        })
+      }
+    }
+    expect(summarizeAgentTaskResult(archiveOnly)).toEqual({ text: '已完成归档', citationsCount: 0 })
+
+    const archiveBlockedByCode = {
+      task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+      error_code: 'ARCHIVE_GATE_BLOCKED',
+      result_json: '{}'
+    }
+    expect(summarizeAgentTaskResult(archiveBlockedByCode).text).toBe('归档要求还没满足，已停下来等你处理')
+  })
+
+  it('诊疗记录整理结构缺失时回退结果状态文案或统一兜底', () => {
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+        result_status: 'TOOL_WORKFLOW_COMPLETED',
+        result_json: '{}'
+      }).text
+    ).toBe('处理完成')
+    expect(
+      summarizeAgentTaskResult({
+        task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+        result_status: '',
+        result_json: 'not-json'
+      }).text
+    ).toBe('处理已完成，请查看处理详情核对结果。')
   })
 })

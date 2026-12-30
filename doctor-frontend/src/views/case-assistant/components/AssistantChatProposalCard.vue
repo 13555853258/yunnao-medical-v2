@@ -16,9 +16,43 @@
     <div v-if="error" class="ca-error prop-error" role="alert">{{ error }}</div>
 
     <div v-if="task" class="prop-result">
-      <div class="ca-hint prop-result-text" role="status">已提交处理，可在下方处理记录查看进度。</div>
-      <div class="ca-inline-actions prop-result-actions">
-        <el-button type="primary" size="small" @click="$emit('open-task', task)">查看处理详情</el-button>
+      <div class="prop-result-head">
+        <div class="prop-result-tags">
+          <el-tag size="small" effect="plain" :type="taskStateTone">{{ taskStateLabel }}</el-tag>
+        </div>
+        <div class="ca-inline-actions">
+          <el-button type="primary" size="small" @click="openTaskDetail">查看处理详情</el-button>
+        </div>
+      </div>
+      <div v-if="taskPollError" class="ca-error prop-task-poll-error" role="alert">
+        <span>{{ taskPollError }}</span>
+        <el-button
+          size="small"
+          text
+          type="primary"
+          :loading="taskRefreshing"
+          @click="refreshTask"
+        >重试刷新</el-button>
+      </div>
+      <template v-if="isTaskActive">
+        <div v-if="taskPaused" class="ca-warn prop-result-text" role="status">
+          还在处理中，可点击“查看处理详情”查看进度。
+        </div>
+        <div v-else class="ca-hint prop-result-text" role="status">
+          处理中，完成后会在这里直接显示结果…
+        </div>
+      </template>
+      <template v-else-if="taskState === 'COMPLETED'">
+        <div class="prop-result-summary" role="status">{{ taskResultSummary.text }}</div>
+        <div v-if="taskResultSummary.citationsCount > 0" class="ca-meta prop-result-citations">
+          内容依据 {{ taskResultSummary.citationsCount }} 条
+        </div>
+      </template>
+      <div v-else-if="taskState === 'FAILED'" class="ca-warn prop-result-text" role="alert">
+        {{ taskFailedText }}
+      </div>
+      <div v-else-if="taskStateHint" class="ca-meta prop-result-text" role="status">
+        {{ taskStateHint }}
       </div>
     </div>
 
@@ -105,7 +139,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { createAgentTask } from '@/api/agentTasks'
+import { createAgentTask, getAgentTask } from '@/api/agentTasks'
 import {
   createDocumentGenerationTask,
   createQualityRun,
@@ -113,9 +147,13 @@ import {
   getQualityRun
 } from '@/api/caseAssistant'
 import {
+  AGENT_ACTIVE_STATES,
   AI_STATUS_LABELS,
   AI_STATUS_TONES,
   QUALITY_DETERMINISTIC_LABELS,
+  agentErrorCodeLabel,
+  agentTaskStateLabel,
+  agentTaskStateTone,
   newRequestId
 } from '@/utils/caseAssistant'
 import {
@@ -130,7 +168,8 @@ import {
   WORKFLOW_TASK_KIND,
   assistantChatErrorText,
   describeProposalParams,
-  parseJsonObject
+  parseJsonObject,
+  summarizeAgentTaskResult
 } from '@/utils/assistantChat'
 import { assistantActionCopy } from '@/utils/assistantCapabilities'
 
@@ -181,6 +220,9 @@ const status = ref('pending')
 const submitting = ref(false)
 const error = ref('')
 const task = ref(null)
+const taskPaused = ref(false)
+const taskRefreshing = ref(false)
+const taskPollError = ref('')
 const generationTask = ref(null)
 const generationTaskEncounterNo = ref('')
 const generationRefreshing = ref(false)
@@ -193,6 +235,9 @@ const qualityPaused = ref(false)
 
 let disposed = false
 let lifeSeq = 0
+let taskTimer = null
+let taskAttempts = 0
+let taskPollToken = 0
 let generationTimer = null
 let generationAttempts = 0
 let generationPollToken = 0
@@ -258,6 +303,41 @@ const showActions = computed(() =>
 )
 
 // ---------------------------------------------------------------------------
+// 任务类（汇总住院资料 / 诊疗记录整理）状态与结果
+// ---------------------------------------------------------------------------
+
+const TASK_STATE_HINTS = {
+  WAITING_REVIEW: '任务正在等待审核，可点击“查看处理详情”查看进度。',
+  WAITING_HUMAN: '任务正在等待你确认，请点击“查看处理详情”继续处理。',
+  CANCELLED: '任务已取消，不会继续处理。',
+  HUMAN_TAKEOVER: '任务已转为手动处理，请直接在住院工作台继续处理。'
+}
+
+const taskState = computed(() => {
+  if (!task.value) return ''
+  return normalizeUpper(task.value.state) || 'CREATED'
+})
+const isTaskActive = computed(() => AGENT_ACTIVE_STATES.includes(taskState.value))
+const taskStateLabel = computed(() => agentTaskStateLabel(taskState.value))
+const taskStateTone = computed(() => agentTaskStateTone(taskState.value))
+const taskResultSummary = computed(() => summarizeAgentTaskResult(task.value))
+const taskFailedText = computed(() => {
+  const code = String(task.value?.error_code ?? '').trim()
+  if (!code) return '处理失败'
+  const label = agentErrorCodeLabel(code)
+  if (!label || label === '处理失败') return '处理失败'
+  return `处理失败：${label}`
+})
+const taskStateHint = computed(() => {
+  const state = taskState.value
+  if (TASK_STATE_HINTS[state]) return TASK_STATE_HINTS[state]
+  if (!AGENT_ACTIVE_STATES.includes(state) && state !== 'COMPLETED' && state !== 'FAILED') {
+    return '可点击“查看处理详情”查看最新进度。'
+  }
+  return ''
+})
+
+// ---------------------------------------------------------------------------
 // 生成/修订任务状态
 // ---------------------------------------------------------------------------
 
@@ -316,6 +396,104 @@ const qualityFailureText = computed(() => {
   if (!hasDetail) return 'AI 检查未完成（不能视为检查通过）'
   return `AI 检查未完成：${qualityAiErrorText(run.ai_error_code, run.ai_error_message)}（不能视为检查通过）`
 })
+
+// ---------------------------------------------------------------------------
+// 任务类轮询（2 秒 / 最多 60 次；非 CREATED/RUNNING 即停止）
+// ---------------------------------------------------------------------------
+
+function stopTaskPolling() {
+  taskPollToken += 1
+  if (taskTimer) clearTimeout(taskTimer)
+  taskTimer = null
+}
+
+function applyTask(next) {
+  if (!next || typeof next !== 'object') return
+  task.value = { ...(task.value || {}), ...next, task_id: task.value?.task_id || next.task_id }
+}
+
+function syncStatusFromTask() {
+  const state = taskState.value
+  if (state === 'COMPLETED') status.value = 'completed'
+  else if (state === 'FAILED') status.value = 'failed'
+  else if (state === 'CANCELLED') status.value = 'cancelled'
+  else status.value = 'allowed'
+  if (!isTaskActive.value) stopTaskPolling()
+}
+
+function scheduleTaskPoll() {
+  if (disposed || taskTimer) return
+  const taskId = task.value?.task_id
+  if (!taskId) return
+  if (!isTaskActive.value) {
+    stopTaskPolling()
+    return
+  }
+  if (taskAttempts >= MAX_POLL_ATTEMPTS) {
+    stopTaskPolling()
+    taskPaused.value = true
+    return
+  }
+  taskAttempts += 1
+  const life = lifeSeq
+  const token = taskPollToken
+  taskTimer = setTimeout(async () => {
+    taskTimer = null
+    if (disposed || life !== lifeSeq || token !== taskPollToken) return
+    try {
+      const data = await getAgentTask(taskId)
+      if (disposed || life !== lifeSeq || token !== taskPollToken) return
+      if (!task.value || task.value.task_id !== taskId) return
+      const next = data?.task
+      if (!next || typeof next !== 'object') throw new Error('未获取到任务进度，请稍后重试')
+      applyTask(next)
+      taskPaused.value = false
+      taskPollError.value = ''
+      syncStatusFromTask()
+      if (isTaskActive.value) scheduleTaskPoll()
+    } catch (failure) {
+      if (disposed || life !== lifeSeq || token !== taskPollToken) return
+      if (!task.value || task.value.task_id !== taskId) return
+      stopTaskPolling()
+      taskPaused.value = true
+      taskPollError.value = assistantChatErrorText(failure, '查询处理进度失败')
+    }
+  }, POLL_INTERVAL_MS)
+}
+
+async function refreshTask() {
+  const taskId = task.value?.task_id
+  if (!taskId || taskRefreshing.value) return
+  const life = lifeSeq
+  taskRefreshing.value = true
+  stopTaskPolling()
+  try {
+    const data = await getAgentTask(taskId)
+    if (disposed || life !== lifeSeq) return
+    if (!task.value || task.value.task_id !== taskId) return
+    const next = data?.task
+    if (!next || typeof next !== 'object') throw new Error('未获取到任务进度，请稍后重试')
+    applyTask(next)
+    taskPollError.value = ''
+    taskPaused.value = false
+    syncStatusFromTask()
+    if (isTaskActive.value) {
+      taskAttempts = 0
+      scheduleTaskPoll()
+    }
+  } catch (failure) {
+    if (disposed || life !== lifeSeq) return
+    taskPaused.value = true
+    taskPollError.value = assistantChatErrorText(failure, '刷新处理进度失败')
+  } finally {
+    if (!disposed && life === lifeSeq) taskRefreshing.value = false
+  }
+}
+
+function openTaskDetail() {
+  if (!task.value) return
+  emit('open-task', task.value)
+}
 
 // ---------------------------------------------------------------------------
 // 生成任务轮询
@@ -519,6 +697,9 @@ function handleReject() {
   if (status.value !== 'pending' || submitting.value) return
   status.value = 'rejected'
   error.value = ''
+  taskPaused.value = false
+  taskPollError.value = ''
+  stopTaskPolling()
   stopGenerationPolling()
   stopQualityPolling()
 }
@@ -527,6 +708,10 @@ async function allowTaskAction() {
   const life = lifeSeq
   submitting.value = true
   error.value = ''
+  taskPollError.value = ''
+  taskPaused.value = false
+  taskAttempts = 0
+  stopTaskPolling()
   status.value = 'running'
   try {
     const p = params.value
@@ -545,6 +730,8 @@ async function allowTaskAction() {
     task.value = created
     status.value = 'allowed'
     emit('task-created', created)
+    syncStatusFromTask()
+    if (isTaskActive.value) scheduleTaskPoll()
   } catch (failure) {
     if (disposed || life !== lifeSeq) return
     status.value = 'failed'
@@ -661,6 +848,7 @@ function openQualityDocument() {
 onBeforeUnmount(() => {
   disposed = true
   lifeSeq += 1
+  stopTaskPolling()
   stopGenerationPolling()
   stopQualityPolling()
 })
@@ -703,11 +891,40 @@ onBeforeUnmount(() => {
 .prop-param dt { margin: 0; color: #68716b; }
 .prop-param dd { margin: 0; color: #242724; overflow-wrap: anywhere; white-space: pre-wrap; }
 .prop-error { margin: 10px 0 0; }
-.prop-result { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e1e7e2; }
+.prop-result {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e1e7e2;
+  border-radius: 3px;
+  background: #fff;
+}
 .prop-result-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .prop-result-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .prop-result-text { margin: 8px 0 0; }
 .prop-result-actions { margin-top: 8px; }
+.prop-result-summary {
+  margin-top: 8px;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid #dfe3df;
+  border-radius: 3px;
+  background: #fafcfa;
+  color: #242724;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.prop-result-citations { margin-top: 6px; }
+.prop-task-poll-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin: 8px 0 0;
+}
 .prop-failure-note { margin-top: 4px; }
 .prop-actions { margin-top: 10px; }
 .prop-rejected { color: #68716b; }

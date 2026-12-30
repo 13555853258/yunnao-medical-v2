@@ -158,6 +158,13 @@ describe('AssistantChatPanel 基础交互', () => {
     expect(wrapper.find('.chat-composer').exists()).toBe(true)
     expect(wrapper.text()).toContain('AI 只能读取你有权查看的住院资料，回答仅供核对；调用功能前都会先请你确认。')
 
+    // 初始无对话、无错误、无草稿时“重置对话”禁用；无建议时不显示动态建议区。
+    const resetButton = wrapper.find('button.chat-reset-btn')
+    expect(resetButton.exists()).toBe(true)
+    expect(resetButton.text().trim()).toBe('重置对话')
+    expect(resetButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.chat-suggestions').exists()).toBe(false)
+
     // 主区域不出现平台技术词与禁用叙事。
     const text = wrapper.text()
     for (const forbidden of [
@@ -495,13 +502,349 @@ describe('AssistantChatPanel 上下文与提案确认', () => {
     expect(wrapper.emitted('task-created')).toHaveLength(1)
     expect(wrapper.emitted('task-created')[0][0]).toEqual(summaryTask)
     expect(card.text()).toContain('已允许')
-    expect(card.text()).toContain('已提交处理，可在下方处理记录查看进度。')
+    expect(card.text()).toContain('已提交，等待处理')
+    const pendingText = card.find('.prop-result-text')
+    expect(pendingText.text()).toContain('处理中，完成后会在这里直接显示结果…')
+    expect(pendingText.attributes('role')).toBe('status')
     expect(card.findAll('button').some((button) => button.text().trim() === '允许')).toBe(false)
+    expect(card.findAll('button').some((button) => button.text().trim() === '查看处理详情')).toBe(true)
+    // 刚提交时尚未到 2 秒轮询时机。
+    expect(agentTasksApi.getAgentTask).not.toHaveBeenCalled()
 
     const openTaskButton = findButton(card, '查看处理详情')
     await openTaskButton.trigger('click')
     expect(wrapper.emitted('open-task')).toHaveLength(1)
     expect(wrapper.emitted('open-task')[0][0]).toEqual(summaryTask)
+  })
+
+  it('任务类提案按 2 秒轮询 getAgentTask：完成后在卡片内展示结果与内容依据，查看处理详情传递最新任务', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const completedTask = {
+        ...summaryTask,
+        state: 'COMPLETED',
+        result_status: 'CANDIDATE',
+        result_json: JSON.stringify({
+          summary: '患者住院期间病情平稳，建议继续观察。',
+          citations: [{ id: 'EVID_1' }, { id: 'EVID_2' }]
+        })
+      }
+      agentTasksApi.createAgentTask.mockResolvedValueOnce({ task: summaryTask })
+      agentTasksApi.getAgentTask
+        .mockResolvedValueOnce({ task: { ...summaryTask, state: 'RUNNING' } })
+        .mockResolvedValueOnce({ task: completedTask })
+      chatApi.sendAssistantChat.mockResolvedValueOnce({
+        reply: '请确认。',
+        proposals: [summaryProposal()]
+      })
+      const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+      await flushPromises()
+      await sendText(wrapper, '帮我汇总这个患者的住院资料')
+      const card = wrapper.find('.chat-proposal')
+      await findButton(card, '允许').trigger('click')
+      await flushPromises()
+      expect(card.text()).toContain('处理中，完成后会在这里直接显示结果…')
+      expect(agentTasksApi.getAgentTask).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledWith('TASK_CHAT_1')
+      expect(card.text()).toContain('AI 正在处理')
+      expect(card.text()).toContain('处理中，完成后会在这里直接显示结果…')
+      expect(card.findAll('button').some((button) => button.text().trim() === '查看处理详情')).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(2)
+      expect(card.text()).toContain('已完成')
+      expect(card.text()).toContain('患者住院期间病情平稳，建议继续观察。')
+      expect(card.text()).toContain('内容依据 2 条')
+      expect(card.text()).not.toContain('处理中，完成后会在这里直接显示结果…')
+
+      // 终态后停止轮询。
+      await vi.advanceTimersByTimeAsync(6000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(2)
+
+      await findButton(card, '查看处理详情').trigger('click')
+      expect(wrapper.emitted('open-task')).toHaveLength(1)
+      expect(wrapper.emitted('open-task')[0][0]).toMatchObject({
+        task_id: 'TASK_CHAT_1',
+        state: 'COMPLETED',
+        result_json: completedTask.result_json
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('诊疗记录整理任务轮询完成后在卡片内展示中文结果（草稿、基础检查、归档受阻），不显示技术词', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const completedWorkflow = {
+        ...workflowTask,
+        state: 'COMPLETED',
+        result_status: 'DRAFT_GENERATED_REQUIRES_HUMAN_REVIEW',
+        error_code: 'ARCHIVE_GATE_BLOCKED',
+        result_json: JSON.stringify({
+          output: JSON.stringify({
+            workflow_status: 'HUMAN_ACTION_REQUIRED',
+            tool_results: {
+              'doctor.treatment_record.generate': {
+                document: {
+                  document_id: 'DOC_88',
+                  doc_type: 'DAILY_PROGRESS_NOTE',
+                  title: '今日病程',
+                  current_version: 2,
+                  status: 'DRAFT'
+                },
+                quality_run: { run_id: 'QC_88', deterministic_status: 'FAIL', blocker_count: 2, defect_count: 3 }
+              },
+              'doctor.inpatient.archive': { archive_blocked: true, reason: 'unsigned discharge summary' }
+            }
+          })
+        })
+      }
+      agentTasksApi.createAgentTask.mockResolvedValueOnce({ task: workflowTask })
+      agentTasksApi.getAgentTask.mockResolvedValueOnce({ task: completedWorkflow })
+      chatApi.sendAssistantChat.mockResolvedValueOnce({
+        reply: '请确认。',
+        proposals: [
+          {
+            proposal_id: 'PROP_WF',
+            action_key: 'treatment',
+            task_kind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW',
+            display_name: '整理诊疗记录',
+            summary: '读取病案、病历和医嘱，写一份诊疗记录草稿',
+            goal: '整理本次住院的诊疗记录',
+            input_json: '{"rule_id":"INPATIENT_PROGRESS_V1","mode":"GENERATE_ONLY"}',
+            params_json: JSON.stringify({ rule_id: 'INPATIENT_PROGRESS_V1', mode: 'GENERATE_ONLY' })
+          }
+        ]
+      })
+      const wrapper = mountPanel({ patientId: 'P_FALLBACK', encounterNo: 'ENC_FB' })
+      await flushPromises()
+      await sendText(wrapper, '帮我整理诊疗记录')
+      const card = wrapper.find('.chat-proposal')
+      await findButton(card, '允许').trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+
+      const text = card.text()
+      expect(text).toContain('已完成')
+      expect(text).toContain('已生成《日常病程记录 · 今日病程》草稿（第 2 版）')
+      expect(text).toContain('基础检查未通过')
+      expect(text).toContain('待改问题 2 项')
+      expect(text).toContain('共发现 3 项问题')
+      expect(text).toContain('归档要求还没满足，已停下来等你处理')
+      expect(text).toContain('查看处理详情')
+      for (const forbidden of [
+        'doctor.treatment_record.generate',
+        'doctor.inpatient.archive',
+        'workflow_status',
+        'HUMAN_ACTION_REQUIRED',
+        'DOC_88',
+        'QC_88',
+        'unsigned discharge summary',
+        'ARCHIVE_GATE_BLOCKED',
+        'tool_results'
+      ]) {
+        expect(text).not.toContain(forbidden)
+      }
+      await vi.advanceTimersByTimeAsync(4000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('任务轮询接口异常时展示中文行内错误与“重试刷新”，重试成功后更新结果', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      agentTasksApi.createAgentTask.mockResolvedValueOnce({ task: summaryTask })
+      agentTasksApi.getAgentTask
+        .mockRejectedValueOnce(new Error('task service unavailable'))
+        .mockResolvedValueOnce({
+          task: {
+            ...summaryTask,
+            state: 'COMPLETED',
+            result_json: JSON.stringify({ summary: '重试刷新后的结果' })
+          }
+        })
+      chatApi.sendAssistantChat.mockResolvedValueOnce({
+        reply: '请确认。',
+        proposals: [summaryProposal()]
+      })
+      const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+      await flushPromises()
+      await sendText(wrapper, '帮我汇总这个患者的住院资料')
+      const card = wrapper.find('.chat-proposal')
+      await findButton(card, '允许').trigger('click')
+      await flushPromises()
+
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(1)
+      const inlineError = card.find('.prop-task-poll-error[role="alert"]')
+      expect(inlineError.exists()).toBe(true)
+      expect(inlineError.text()).toMatch(/[\u3400-\u9fff]/)
+      expect(inlineError.text()).not.toContain('task service unavailable')
+      expect(card.text()).toContain('还在处理中，可点击“查看处理详情”查看进度。')
+      expect(card.findAll('button').some((button) => button.text().trim() === '查看处理详情')).toBe(true)
+
+      // 出错后已停止自动轮询。
+      await vi.advanceTimersByTimeAsync(4000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(1)
+
+      await findButton(card, '重试刷新').trigger('click')
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(2)
+      expect(card.find('.prop-task-poll-error').exists()).toBe(false)
+      expect(card.text()).toContain('已完成')
+      expect(card.text()).toContain('重试刷新后的结果')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('任务轮询在组件卸载后清理定时器，不再请求进度', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      agentTasksApi.createAgentTask.mockResolvedValueOnce({ task: summaryTask })
+      chatApi.sendAssistantChat.mockResolvedValueOnce({
+        reply: '请确认。',
+        proposals: [summaryProposal()]
+      })
+      const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+      await flushPromises()
+      await sendText(wrapper, '帮我汇总这个患者的住院资料')
+      const card = wrapper.find('.chat-proposal')
+      await findButton(card, '允许').trigger('click')
+      await flushPromises()
+
+      wrapper.unmount()
+      mountedWrappers.pop()
+      await vi.advanceTimersByTimeAsync(6000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('任务轮询达到 60 次上限后停止并提示可查看处理详情', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      agentTasksApi.createAgentTask.mockResolvedValueOnce({ task: summaryTask })
+      agentTasksApi.getAgentTask.mockResolvedValue({ task: { ...summaryTask, state: 'RUNNING' } })
+      chatApi.sendAssistantChat.mockResolvedValueOnce({
+        reply: '请确认。',
+        proposals: [summaryProposal()]
+      })
+      const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+      await flushPromises()
+      await sendText(wrapper, '帮我汇总这个患者的住院资料')
+      const card = wrapper.find('.chat-proposal')
+      await findButton(card, '允许').trigger('click')
+      await flushPromises()
+
+      for (let index = 0; index < 60; index += 1) {
+        await vi.advanceTimersByTimeAsync(2000)
+        await flushPromises()
+      }
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(60)
+      expect(card.text()).toContain('还在处理中，可点击“查看处理详情”查看进度。')
+      expect(card.findAll('button').some((button) => button.text().trim() === '查看处理详情')).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(6000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(60)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('任务进入等待确认状态后停止轮询并展示对应状态提示', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      agentTasksApi.createAgentTask.mockResolvedValueOnce({ task: summaryTask })
+      agentTasksApi.getAgentTask.mockResolvedValueOnce({
+        task: { ...summaryTask, state: 'WAITING_HUMAN' }
+      })
+      chatApi.sendAssistantChat.mockResolvedValueOnce({
+        reply: '请确认。',
+        proposals: [summaryProposal()]
+      })
+      const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+      await flushPromises()
+      await sendText(wrapper, '帮我汇总这个患者的住院资料')
+      const card = wrapper.find('.chat-proposal')
+      await findButton(card, '允许').trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+
+      expect(card.text()).toContain('等待医生确认')
+      expect(card.text()).toContain('等待你确认')
+      expect(card.text()).toContain('查看处理详情')
+      expect(card.text()).not.toContain('处理中，完成后会在这里直接显示结果…')
+
+      await vi.advanceTimersByTimeAsync(6000)
+      await flushPromises()
+      expect(agentTasksApi.getAgentTask).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    ['WAITING_REVIEW', '等待审核', '任务正在等待审核'],
+    ['CANCELLED', '已取消', '任务已取消，不会继续处理。'],
+    ['HUMAN_TAKEOVER', '已转为手动处理', '任务已转为手动处理，请直接在住院工作台继续处理。']
+  ])('任务提交后直接返回 %s 时展示中文状态与提示且不继续轮询', async (state, label, hint) => {
+    agentTasksApi.createAgentTask.mockResolvedValueOnce({
+      task: { ...summaryTask, state }
+    })
+    chatApi.sendAssistantChat.mockResolvedValueOnce({
+      reply: '请确认。',
+      proposals: [summaryProposal()]
+    })
+    const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+    await flushPromises()
+    await sendText(wrapper, '帮我汇总这个患者的住院资料')
+    const card = wrapper.find('.chat-proposal')
+    await findButton(card, '允许').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('task-created')).toHaveLength(1)
+    expect(card.text()).toContain(label)
+    expect(card.text()).toContain(hint)
+    expect(card.text()).toContain('查看处理详情')
+    expect(agentTasksApi.getAgentTask).not.toHaveBeenCalled()
+  })
+
+  it('任务失败时展示中文错误码说明，不显示英文错误码', async () => {
+    agentTasksApi.createAgentTask.mockResolvedValueOnce({
+      task: { ...summaryTask, state: 'FAILED', error_code: 'MODEL_DISABLED' }
+    })
+    chatApi.sendAssistantChat.mockResolvedValueOnce({
+      reply: '请确认。',
+      proposals: [summaryProposal()]
+    })
+    const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+    await flushPromises()
+    await sendText(wrapper, '帮我汇总这个患者的住院资料')
+    const card = wrapper.find('.chat-proposal')
+    await findButton(card, '允许').trigger('click')
+    await flushPromises()
+
+    expect(card.text()).toContain('处理失败：AI 模型未配置或已停用')
+    expect(card.text()).not.toContain('MODEL_DISABLED')
+    expect(card.text()).toContain('查看处理详情')
+    expect(agentTasksApi.getAgentTask).not.toHaveBeenCalled()
   })
 
   it('任务类提案缺少患者上下文时使用 fallback；诊疗记录规则参数显示中文并提交 workflow 任务', async () => {
@@ -1061,5 +1404,216 @@ describe('AssistantChatPanel 文书类提案', () => {
     expect(card.text()).toContain('已完成')
     expect(card.text()).toContain('必须先改 0 项 · 问题 0 项')
     expect(card.text()).not.toContain('失败')
+  })
+})
+
+describe('AssistantChatPanel 重置对话', () => {
+  it('重置清空消息、提案、建议、错误与草稿并回到空状态，保留患者编号与住院号输入', async () => {
+    chatApi.sendAssistantChat.mockResolvedValueOnce({
+      reply: '好的，请确认参数。',
+      proposals: [summaryProposal()],
+      suggestions: ['先确认参数', '再看看异常检查结果']
+    })
+    const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+    await flushPromises()
+
+    const patientInput = findInputByPlaceholder(wrapper, '例如 P10001')
+    const encounterInput = findInputByPlaceholder(wrapper, '例如 ENC_20261226_0001')
+    const resetButton = wrapper.find('button.chat-reset-btn')
+    expect(resetButton.attributes('disabled')).toBeDefined()
+
+    // 仅有草稿时重置按钮可用，点击后清空草稿。
+    await wrapper.find('textarea').setValue('还没发送的草稿')
+    expect(resetButton.attributes('disabled')).toBeUndefined()
+    await resetButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('textarea').element.value).toBe('')
+    expect(resetButton.attributes('disabled')).toBeDefined()
+    expect(patientInput.element.value).toBe('P10001')
+    expect(encounterInput.element.value).toBe('ENC_1')
+
+    // 发送后产生消息、提案与建议；重置清空所有内容并回到初始空状态。
+    await sendText(wrapper, '帮我汇总这个患者的住院资料')
+    expect(wrapper.findAll('.chat-msg')).toHaveLength(2)
+    expect(wrapper.findAll('.chat-proposal')).toHaveLength(1)
+    expect(wrapper.findAll('.chat-suggestion-btn')).toHaveLength(2)
+    await wrapper.find('textarea').setValue('另外一段草稿')
+    expect(resetButton.attributes('disabled')).toBeUndefined()
+
+    await resetButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.chat-msg')).toHaveLength(0)
+    expect(wrapper.findAll('.chat-proposal')).toHaveLength(0)
+    expect(wrapper.find('.chat-suggestions').exists()).toBe(false)
+    expect(wrapper.find('.chat-pending').exists()).toBe(false)
+    expect(wrapper.find('textarea').element.value).toBe('')
+    expect(wrapper.find('.chat-empty').exists()).toBe(true)
+    expect(wrapper.findAll('button.chat-quick-prompt')).toHaveLength(4)
+    expect(resetButton.attributes('disabled')).toBeDefined()
+    // 上下文输入保持不变。
+    expect(patientInput.element.value).toBe('P10001')
+    expect(encounterInput.element.value).toBe('ENC_1')
+
+    // 失败错误状态下也可重置：清空错误与“重试”，不保留上次失败消息。
+    chatApi.sendAssistantChat.mockRejectedValueOnce(new Error('model is disabled'))
+    await sendText(wrapper, '这次会失败')
+    expect(wrapper.find('.ca-error[role="alert"]').exists()).toBe(true)
+    expect(resetButton.attributes('disabled')).toBeUndefined()
+    await resetButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.ca-error[role="alert"]').exists()).toBe(false)
+    expect(wrapper.findAll('.chat-msg')).toHaveLength(0)
+    expect(wrapper.findAll('button').some((button) => button.text().trim() === '重试')).toBe(false)
+    expect(wrapper.find('.chat-empty').exists()).toBe(true)
+    expect(patientInput.element.value).toBe('P10001')
+    expect(encounterInput.element.value).toBe('ENC_1')
+  })
+
+  it('有进行中请求时重置：立即回空状态，迟到的回答/提案/建议不写回，输入保持不变', async () => {
+    let resolveChat
+    chatApi.sendAssistantChat.mockReturnValue(new Promise((resolve) => { resolveChat = resolve }))
+    const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('第一问')
+    await findButton(wrapper, '发送').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.chat-pending').exists()).toBe(true)
+    expect(wrapper.findAll('.chat-msg')).toHaveLength(1)
+
+    const resetButton = wrapper.find('button.chat-reset-btn')
+    expect(resetButton.attributes('disabled')).toBeUndefined()
+    await resetButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.chat-pending').exists()).toBe(false)
+    expect(wrapper.findAll('.chat-msg')).toHaveLength(0)
+    expect(wrapper.find('.chat-empty').exists()).toBe(true)
+    expect(wrapper.find('textarea').attributes('disabled')).toBeUndefined()
+
+    // 迟到响应必须被丢弃。
+    resolveChat({
+      reply: '迟到的回答',
+      proposals: [summaryProposal()],
+      suggestions: ['迟到的建议']
+    })
+    await flushPromises()
+    expect(wrapper.findAll('.chat-msg')).toHaveLength(0)
+    expect(wrapper.findAll('.chat-proposal')).toHaveLength(0)
+    expect(wrapper.find('.chat-suggestions').exists()).toBe(false)
+    expect(wrapper.find('.ca-error[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.chat-empty').exists()).toBe(true)
+    expect(findInputByPlaceholder(wrapper, '例如 P10001').element.value).toBe('P10001')
+    expect(findInputByPlaceholder(wrapper, '例如 ENC_20261226_0001').element.value).toBe('ENC_1')
+    expect(resetButton.attributes('disabled')).toBeDefined()
+  })
+
+  it('错误状态下重置按钮可用，点击清除错误并回到空状态', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.findAll('button.chat-quick-prompt')[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.ca-error[role="alert"]').text()).toContain('请先填写住院号')
+    const resetButton = wrapper.find('button.chat-reset-btn')
+    expect(resetButton.attributes('disabled')).toBeUndefined()
+    await resetButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.ca-error[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.chat-empty').exists()).toBe(true)
+    expect(resetButton.attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('AssistantChatPanel 下一步建议', () => {
+  it('展示后端返回的下一步建议（过滤去重最多 4 条），点击建议直接作为用户消息发送并刷新建议', async () => {
+    chatApi.sendAssistantChat.mockResolvedValueOnce({
+      reply: '目前没有发现异常检查结果。',
+      proposals: [],
+      suggestions: [
+        ' 看看异常检查结果 ',
+        '帮我写一份日常病程记录初稿',
+        '看看异常检查结果',
+        '',
+        '   ',
+        123,
+        '继续观察患者病情变化',
+        '帮我检查一下日常病程记录',
+        '第五条建议不应显示'
+      ]
+    })
+    const wrapper = mountPanel({ patientId: 'P10001', encounterNo: 'ENC_1' })
+    await flushPromises()
+    await sendText(wrapper, '这个患者目前有什么异常检查结果？')
+
+    const suggestionGroup = wrapper.find('.chat-suggestions')
+    expect(suggestionGroup.exists()).toBe(true)
+    expect(suggestionGroup.attributes('role')).toBe('group')
+    expect(suggestionGroup.attributes('aria-label')).toBe('AI 推荐下一步')
+    expect(suggestionGroup.text()).toContain('下一步可以试试：')
+    const suggestionButtons = suggestionGroup.findAll('button.chat-suggestion-btn')
+    expect(suggestionButtons).toHaveLength(4)
+    expect(suggestionButtons.map((item) => item.text())).toEqual([
+      '看看异常检查结果',
+      '帮我写一份日常病程记录初稿',
+      '继续观察患者病情变化',
+      '帮我检查一下日常病程记录'
+    ])
+    for (const button of suggestionButtons) {
+      expect(button.classes()).not.toContain('action-card')
+    }
+    expect(wrapper.findAll('button.action-card')).toHaveLength(0)
+
+    let resolveSecond
+    chatApi.sendAssistantChat.mockReturnValueOnce(new Promise((resolve) => { resolveSecond = resolve }))
+    await suggestionButtons[0].trigger('click')
+    await flushPromises()
+    expect(chatApi.sendAssistantChat).toHaveBeenCalledTimes(2)
+    expect(chatApi.sendAssistantChat.mock.calls[1][0]).toEqual({
+      encounter_no: 'ENC_1',
+      patient_id: 'P10001',
+      message: '看看异常检查结果',
+      history: [
+        { role: 'user', content: '这个患者目前有什么异常检查结果？' },
+        { role: 'assistant', content: '目前没有发现异常检查结果。' }
+      ]
+    })
+    // 发送中不展示旧建议并显示思考中；用户消息立即追加。
+    expect(wrapper.find('.chat-suggestions').exists()).toBe(false)
+    expect(wrapper.find('.chat-pending').exists()).toBe(true)
+    const messages = wrapper.findAll('.chat-msg')
+    expect(messages).toHaveLength(3)
+    expect(messages[2].text()).toContain('看看异常检查结果')
+
+    resolveSecond({
+      reply: '好的，我来帮你写日常病程记录初稿。',
+      proposals: [],
+      suggestions: ['继续写日常病程记录', '帮我检查一下日常病程记录']
+    })
+    await flushPromises()
+    expect(wrapper.find('.chat-pending').exists()).toBe(false)
+    expect(wrapper.findAll('.chat-msg')).toHaveLength(4)
+    const nextButtons = wrapper.findAll('.chat-suggestion-btn')
+    expect(nextButtons.map((item) => item.text())).toEqual(['继续写日常病程记录', '帮我检查一下日常病程记录'])
+  })
+
+  it('接口未返回 suggestions 时不显示建议区；发送新消息失败后清空旧建议', async () => {
+    chatApi.sendAssistantChat.mockResolvedValueOnce({ reply: '普通回答', proposals: [] })
+    const wrapper = mountPanel({ encounterNo: 'ENC_1' })
+    await flushPromises()
+    await sendText(wrapper, '普通问题')
+    expect(wrapper.find('.chat-suggestions').exists()).toBe(false)
+
+    chatApi.sendAssistantChat.mockResolvedValueOnce({
+      reply: '带建议的回答',
+      proposals: [],
+      suggestions: ['可以先看看异常检查结果']
+    })
+    await sendText(wrapper, '再看看')
+    expect(wrapper.findAll('.chat-suggestion-btn').map((item) => item.text())).toEqual(['可以先看看异常检查结果'])
+
+    chatApi.sendAssistantChat.mockRejectedValueOnce({ message: 'AI 对话暂时不可用（upstream unavailable）' })
+    await wrapper.findAll('.chat-suggestion-btn')[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.chat-suggestions').exists()).toBe(false)
+    expect(wrapper.find('.ca-error[role="alert"]').text()).toContain('AI 对话暂时不可用')
   })
 })
