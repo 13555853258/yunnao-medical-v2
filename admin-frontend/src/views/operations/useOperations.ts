@@ -20,6 +20,8 @@ export function useOperations() {
   const summary = computed(() => qa.value?.summary)
   const reminders = computed(() => {
     const lines = [...errors.value.map(name => name + '加载失败，请刷新重试'), ...issues.value]
+    const waiting = rooms.value?.reduce((total, room) => total + room.waiting_count, 0) ?? 0
+    if (waiting > 0) lines.push('当前检查候检共 ' + waiting + ' 人，请关注检查室接诊进度')
     if (summary.value?.unresolved_questions) lines.push('今日有 ' + summary.value.unresolved_questions + ' 条知识库查询未匹配')
     if (resources.value) lines.push('已发布排班覆盖今日 ' + resources.value.departments + ' 个科室')
     return lines
@@ -58,7 +60,7 @@ export function useOperations() {
       load('上周到诊', () => week(start), v => { previous.value = v }),
       load('今日号源', () => getScheduleResources(day), v => { resources.value = v }),
       load('周排班', () => getScheduleWeek(start), v => {
-        issues.value = v ? [...(v.issues ?? []), ...(!v.schedules.some(s => s.status === 'PUBLISHED') ? ['本周排班方案尚未发布；顶部按实际已发布号源统计'] : [])] : []
+        issues.value = v?.issues ?? []
       }),
       load('检查室', getExamRooms, v => { rooms.value = v }),
       load('AI 问答', () => getQaQualityOverview(day, addDays(day, 1)), v => { qa.value = v }),

@@ -295,7 +295,7 @@ export function generateCombinedScheduleDraft(draft: CombinedDraftRequest) {
   return gateway(client.post<GatewayReply<CombinedScheduleReply>>(
     '/v1/admin/schedules/combined/draft',
     draft,
-    { headers: authorization() },
+    { headers: authorization(), timeout: 190000 },
   ))
 }
 
