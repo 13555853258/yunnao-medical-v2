@@ -1027,7 +1027,7 @@ onBeforeUnmount(() => {
 .assistant-workbench-capabilities { min-width: 0; }
 .assistant-workbench .ca-card { margin-bottom: 0; }
 .assistant-workbench-chat .assistant-chat-card { margin-bottom: 0; }
-@media (max-width: 1100px) {
+@media (max-width: 960px) {
   .assistant-workbench { grid-template-columns: minmax(0, 1fr); }
 }
 .cap-card-head { flex-wrap: wrap; }
