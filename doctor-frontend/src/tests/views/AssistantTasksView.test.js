@@ -24,13 +24,19 @@ vi.mock('@/api/caseAssistant', async (importOriginal) => {
   return mocked
 })
 
+vi.mock('@/api/assistantChat', () => ({
+  sendAssistantChat: vi.fn()
+}))
+
 import * as api from '@/api/agentTasks'
 import * as caseApi from '@/api/caseAssistant'
+import * as chatApi from '@/api/assistantChat'
 import { doctorTokenKey } from '@/api/caseAssistantGateway'
 import AssistantTasksView from '@/views/case-assistant/AssistantTasksView.vue'
 import AssistantTaskCreateDialog from '@/views/case-assistant/components/AssistantTaskCreateDialog.vue'
 import AssistantCapabilityFlow from '@/views/case-assistant/components/AssistantCapabilityFlow.vue'
 import AssistantDocumentActionDialog from '@/views/case-assistant/components/AssistantDocumentActionDialog.vue'
+import AssistantChatPanel from '@/views/case-assistant/components/AssistantChatPanel.vue'
 
 const capabilities = [
   {
@@ -183,6 +189,7 @@ describe('AI 病历助手页面', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockRouterPush.mockReset()
+    chatApi.sendAssistantChat.mockReset()
     api.listAgentCapabilities.mockResolvedValue({ capabilities })
     api.listAgentTasks.mockResolvedValue({ tasks: [] })
     caseApi.getAssistantAiStatus.mockResolvedValue(aiReadyStatus)
@@ -1208,6 +1215,163 @@ describe('AI 病历助手页面', () => {
     expect(wrapper.text()).not.toContain('保存带来源的未确认草稿')
     expect(wrapper.text()).toContain('暂不可用：管理员尚未开放')
     expect(findButton(wrapper, '开始处理').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('对话提案允许后创建任务并打开处理详情，任务列表同步更新，原有能力区保持不变', async () => {
+    const created = {
+      ...baseTask,
+      task_id: 'TASK_CHAT_INT',
+      patient_id: 'P10001',
+      encounter_no: 'ENC_1',
+      goal: '汇总本次住院的临床资料，供医生快速了解病情'
+    }
+    api.createAgentTask.mockResolvedValue({ task: created })
+    api.getAgentTask.mockResolvedValue({ task: created })
+    chatApi.sendAssistantChat.mockResolvedValueOnce({
+      reply: '好的，我可以调用「汇总住院资料」帮你整理这个患者的住院资料，请先确认下面的参数后再继续。',
+      proposals: [
+        {
+          proposal_id: 'PROP_1',
+          action_key: 'summary',
+          task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+          display_name: '汇总住院资料',
+          summary: '只查看本次住院资料并生成摘要，不会修改病历',
+          goal: '汇总本次住院的临床资料，供医生快速了解病情',
+          input_json: '{"limit":20}',
+          params_json: JSON.stringify({
+            encounter_no: 'ENC_1',
+            patient_id: 'P10001',
+            goal: '汇总本次住院的临床资料，供医生快速了解病情'
+          })
+        }
+      ]
+    })
+    const wrapper = mount(AssistantTasksView, {
+      props: { initialEncounterNo: 'ENC_1', initialPatientId: 'P10001' },
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+
+    // 页面加载时不自动请求对话接口；对话卡片位于能力区之前，标题用 h2，不改变 h3 与 6 张行动卡片。
+    expect(chatApi.sendAssistantChat).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(AssistantChatPanel).exists()).toBe(true)
+    expect(wrapper.find('h2').text()).toBe('和 AI 助手说说你想做什么')
+    expect(wrapper.find('h3').text()).toBe('点击使用 AI 能力')
+    expect(wrapper.findAll('button.action-card')).toHaveLength(6)
+    const panel = wrapper.find('.assistant-chat-card')
+    const contextInputs = panel.findAll('input')
+    expect(contextInputs[0].element.value).toBe('P10001')
+    expect(contextInputs[1].element.value).toBe('ENC_1')
+
+    await panel.find('textarea').setValue('帮我汇总这个患者的住院资料')
+    await findButton(panel, '发送').trigger('click')
+    await flushPromises()
+    expect(chatApi.sendAssistantChat).toHaveBeenCalledWith({
+      encounter_no: 'ENC_1',
+      patient_id: 'P10001',
+      message: '帮我汇总这个患者的住院资料',
+      history: []
+    })
+    const proposalCard = panel.find('.chat-proposal')
+    expect(proposalCard.exists()).toBe(true)
+    expect(proposalCard.text()).toContain('汇总住院资料')
+    await findButton(proposalCard, '允许').trigger('click')
+    await flushPromises()
+
+    expect(api.createAgentTask).toHaveBeenCalledTimes(1)
+    expect(api.createAgentTask.mock.calls[0][0]).toMatchObject({
+      task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+      patient_id: 'P10001',
+      encounter_no: 'ENC_1',
+      goal: '汇总本次住院的临床资料，供医生快速了解病情',
+      input_json: '{"limit":20}'
+    })
+    expect(api.createAgentTask.mock.calls[0][0].requestId).toBeTruthy()
+    const detailDialog = findDialog(wrapper, 'AI 处理详情')
+    expect(detailDialog.text()).toContain('汇总住院资料')
+    expect(detailDialog.text()).toContain('汇总本次住院的临床资料，供医生快速了解病情')
+    const tableText = wrapper.find('.el-table').text()
+    expect(tableText).toContain('汇总住院资料')
+    expect(tableText).toContain('ENC_1')
+    expect(proposalCard.text()).toContain('已允许')
+    expect(primaryTextWithoutDetails(wrapper)).not.toContain('DOCTOR_INPATIENT_SUMMARY')
+    wrapper.unmount()
+  })
+
+  it('对话中的文书检查提案允许后可直接打开文书，页面主区域不出现技术词', async () => {
+    caseApi.createQualityRun.mockResolvedValueOnce({
+      run: {
+        run_id: 'RUN_CHAT_1',
+        document_id: 'DOC_9',
+        deterministic_status: 'PASS',
+        ai_status: 'READY',
+        blocker_count: 0,
+        defect_count: 1
+      }
+    })
+    chatApi.sendAssistantChat.mockResolvedValueOnce({
+      reply: '好的，我可以调用「AI 检查文书」帮你检查这份日常病程记录，请先确认下面的参数后再继续。',
+      proposals: [
+        {
+          proposal_id: 'PROP_2',
+          action_key: 'quality',
+          task_kind: '',
+          display_name: 'AI 检查文书',
+          summary: '先查必填项和格式，再由 AI 查前后矛盾、时间逻辑等问题',
+          goal: '',
+          input_json: '',
+          params_json: JSON.stringify({
+            encounter_no: 'ENC_1',
+            patient_id: 'P10001',
+            document_id: 'DOC_9',
+            doc_type: 'DAILY_PROGRESS_NOTE',
+            title: '今日查房'
+          })
+        }
+      ]
+    })
+    const wrapper = mount(AssistantTasksView, {
+      props: { initialEncounterNo: 'ENC_1', initialPatientId: 'P10001' },
+      global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+
+    const panel = wrapper.find('.assistant-chat-card')
+    await panel.find('textarea').setValue('帮我检查一下日常病程记录')
+    await findButton(panel, '发送').trigger('click')
+    await flushPromises()
+    const proposalCard = panel.find('.chat-proposal')
+    await findButton(proposalCard, '允许').trigger('click')
+    await flushPromises()
+
+    expect(caseApi.createQualityRun).toHaveBeenCalledWith({ encounter_no: 'ENC_1', document_id: 'DOC_9' })
+    expect(proposalCard.text()).toContain('必须先改 0 项 · 问题 1 项')
+    await findButton(proposalCard, '打开这份文书处理问题').trigger('click')
+    await flushPromises()
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_1', documentId: 'DOC_9' }
+    })
+
+    const primary = primaryTextWithoutDetails(wrapper)
+    for (const forbidden of [
+      'doctor.',
+      'L0',
+      'L1',
+      '风险等级',
+      '能力编号',
+      '治理',
+      '版本 v',
+      '先了解',
+      '第 1 步',
+      '由你完成',
+      '可用能力'
+    ]) {
+      expect(primary).not.toContain(forbidden)
+    }
+    expect(primary).not.toContain('DOC_9')
+    expect(wrapper.findAll('button.action-card')).toHaveLength(6)
     wrapper.unmount()
   })
 })

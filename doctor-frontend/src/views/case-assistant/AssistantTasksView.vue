@@ -15,6 +15,14 @@
       {{ patientContextText }}
     </div>
 
+    <AssistantChatPanel
+      :patient-id="initialPatientId"
+      :encounter-no="initialEncounterNo"
+      @task-created="handleCreated"
+      @open-task="openDetail"
+      @open-document="handleOpenDocument"
+    />
+
     <div class="ca-card">
       <div class="ca-card-head cap-card-head">
         <div>
@@ -385,6 +393,7 @@ import CaPager from './components/CaPager.vue'
 import AssistantCapabilityFlow from './components/AssistantCapabilityFlow.vue'
 import AssistantTaskCreateDialog from './components/AssistantTaskCreateDialog.vue'
 import AssistantDocumentActionDialog from './components/AssistantDocumentActionDialog.vue'
+import AssistantChatPanel from './components/AssistantChatPanel.vue'
 
 const props = defineProps({
   initialEncounterNo: { type: String, default: '' },

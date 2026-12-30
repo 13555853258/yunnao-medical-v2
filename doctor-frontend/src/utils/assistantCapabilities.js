@@ -50,6 +50,30 @@ const ARCHIVE_COPY = {
   tag: '需满足归档要求'
 }
 
+const ACTION_COPY_BY_KEY = {
+  summary: SUMMARY_COPY,
+  treatment: TREATMENT_COPY,
+  archive: ARCHIVE_COPY,
+  generate: GENERATE_COPY,
+  quality: QUALITY_COPY,
+  revise: REVISE_COPY
+}
+
+const FALLBACK_ACTION_COPY = {
+  title: 'AI 功能',
+  description: '',
+  tag: ''
+}
+
+/**
+ * 取某个能力动作的通俗中文文案（标题 / 说明 / 标签），供对话提案卡片等场景映射展示。
+ * 返回副本，避免调用方修改能力分组内置文案；未知动作返回通用兜底文案。
+ */
+export function assistantActionCopy(actionKey) {
+  const copy = ACTION_COPY_BY_KEY[String(actionKey ?? '').trim().toLowerCase()]
+  return copy ? { ...copy } : { ...FALLBACK_ACTION_COPY }
+}
+
 function buildCapabilityMap(capabilities) {
   const map = {}
   for (const item of Array.isArray(capabilities) ? capabilities : []) {
