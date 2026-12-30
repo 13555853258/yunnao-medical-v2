@@ -14,6 +14,7 @@
         <div class="card-header">
           <span>患者信息</span>
           <div class="patient-card-actions">
+            <router-link v-if="registration.status === '已就诊'" to="/workbench">返回工作台</router-link>
             <el-button link type="primary" @click="openPatientSummary">患者信息页</el-button>
             <el-tag :type="statusTagType(registration.status)">{{ registration.status }}</el-tag>
           </div>

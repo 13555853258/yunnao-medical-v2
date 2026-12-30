@@ -4,8 +4,7 @@
 
     <view v-else-if="doctor" class="booking-page">
       <view class="doctor-card">
-        <image v-if="avatarUrl" class="doctor-avatar" :src="avatarUrl" mode="aspectFill" />
-        <view v-else class="doctor-avatar avatar-fallback">{{ doctor.name.slice(0, 1) }}</view>
+        <image class="doctor-avatar" :src="avatarUrl" mode="aspectFill" />
         <view class="doctor-info">
           <view class="doctor-name-row">
             <text class="doctor-name">{{ doctor.name }}</text>
@@ -111,7 +110,7 @@
           <text class="change-link" @tap="editPatientInfo">完善资料 ›</text>
         </view>
         <view class="patient-row">
-          <view class="patient-avatar">{{ patientName.slice(0, 1) }}</view>
+          <view class="patient-avatar"><image class="avatar-symbol" src="/static/teammate/icons/line-icon-020.svg" mode="aspectFit" aria-hidden="true" /></view>
           <view class="patient-info">
             <text class="patient-name">{{ patientName }}</text>
             <text v-if="patientMeta" class="patient-meta">{{ patientMeta }}</text>
@@ -383,7 +382,6 @@ onShow(() => {
 .doctor-card, .appointment-card, .schedule-panel, .patient-card, .notice { background: #fff; border: 1rpx solid var(--patient-line); }
 .doctor-card { display: flex; align-items: center; padding: 22rpx 20rpx; }
 .doctor-avatar { width: 96rpx; height: 96rpx; flex: none; border-radius: 50%; background: #E8F1EC; }
-.avatar-fallback { display: flex; align-items: center; justify-content: center; color: var(--patient-primary); font-size: 36rpx; font-weight: 700; }
 .doctor-info { min-width: 0; margin-left: 18rpx; flex: 1; }
 .doctor-name-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12rpx; }
 .doctor-name { color: var(--patient-ink); font-size: 30rpx; font-weight: 750; }

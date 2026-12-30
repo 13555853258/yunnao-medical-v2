@@ -18,7 +18,7 @@
         <view v-if="!USE_UNIFIED_GATEWAY" class="wechat-profile-card">
           <button class="avatar-button" open-type="chooseAvatar" @chooseavatar="chooseAvatar">
             <image v-if="previewUrl" class="avatar" :src="previewUrl" mode="aspectFill" />
-            <view v-else class="avatar avatar-placeholder">头像</view>
+            <view v-else class="avatar avatar-placeholder"><image class="avatar-symbol" src="/static/teammate/icons/line-icon-020.svg" mode="aspectFit" aria-hidden="true" /></view>
             <view class="camera"><image class="camera-icon" src="/static/icons/portal/camera.svg" mode="aspectFit" aria-hidden="true" /></view>
           </button>
           <text class="avatar-tip">点击头像区域授权微信头像</text>

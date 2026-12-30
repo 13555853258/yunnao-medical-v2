@@ -50,8 +50,11 @@
 .page {
   display: flex;
   flex-direction: column;
+  min-height: 100vh;
+  /* #ifdef H5 */
   min-height: calc(100vh - var(--window-top, 0px));
   min-height: calc(100dvh - var(--window-top, 0px));
+  /* #endif */
   color: var(--yn-ink);
   background: var(--yn-canvas);
 }
@@ -72,6 +75,23 @@
 .triage-footer textarea { max-height: 20vh; }
 /* #endif */
 .triage-footer .manual { width: 100%; }
+/* #ifdef MP-WEIXIN */
+/* Voice mode has no focused textarea to pull the page down. Keep its
+   composer at the viewport bottom and reserve room for the fixed panel. */
+.page.voice-mode {
+  padding-bottom: calc(400rpx + env(safe-area-inset-bottom));
+}
+.page.voice-mode .triage-footer {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  margin-top: 0;
+  padding: 16rpx 28rpx calc(24rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+/* #endif */
 .hero, .top-card, .intro {
   color: var(--yn-ink);
   background: #fff !important;

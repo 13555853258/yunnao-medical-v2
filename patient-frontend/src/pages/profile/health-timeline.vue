@@ -2,13 +2,17 @@
   <view class="page">
     <view v-if="!signedIn" class="state">
       <text>请先登录患者账号查看健康档案。</text>
-      <navigator class="link" url="/pages/auth/index"><text>前往登录</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <navigator class="link" url="/pages/auth/index">
+        <view class="navigator-inline"><text>前往登录</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </view>
     <template v-else>
       <view class="summary">
         <view class="heading">
           <text class="section-title">健康概况</text>
-          <navigator class="link" url="/pages/profile/edit"><text>编辑资料</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+          <navigator class="link" url="/pages/profile/edit">
+            <view class="navigator-inline"><text>编辑资料</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+          </navigator>
         </view>
         <view v-if="profileError" class="state profile-state">
           <text>基本资料暂时无法加载</text>
@@ -28,7 +32,7 @@
         <view class="summary-row">
           <text class="label">近期处方用药</text>
           <navigator v-if="latestMedication" class="medication-link" :url="latestMedication.url">
-            <text>{{ latestMedication.medicines?.join('、') }}</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+            <view class="navigator-inline"><text>{{ latestMedication.medicines?.join('、') }}</text><image class="icon-svg link-arrow" src="/static/icons/portal/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
           </navigator>
           <text v-else>{{ records.prescriptions.failed ? '处方暂时无法加载' : loading ? '正在读取处方…' : '暂无用药记录' }}</text>
           <view v-if="latestMedication" class="metadata">

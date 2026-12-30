@@ -20,7 +20,7 @@
 
       <view class="patient-card">
         <view class="patient-main">
-          <view class="patient-avatar">{{ (guide.patientName || '患').slice(0, 1) }}</view>
+          <view class="patient-avatar"><image class="avatar-symbol" src="/static/teammate/icons/line-icon-020.svg" mode="aspectFit" aria-hidden="true" /></view>
           <view>
             <text class="patient-name">{{ guide.patientName || '患者' }}</text>
             <text class="patient-sub">{{ guide.patientGender || '性别未填' }}，{{ guide.patientAge || '年龄未填' }}岁</text>

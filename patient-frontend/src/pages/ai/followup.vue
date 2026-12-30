@@ -83,7 +83,9 @@
         <view class="plan-main">
           <text class="plan-name">{{ displayPlanName(item.disease) }}</text>
           <text class="plan-meta">{{ displayPlanType(item.planType) }}　共 {{ item.totalTimes || 0 }} 次{{ item.demo ? '（演示）' : '' }}</text>
-          <navigator v-if="item.encounterId" class="source-visit" :url="recordDetailUrl(item.encounterId, 'outpatient')"><text>查看对应门诊病历</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+          <navigator v-if="item.encounterId" class="source-visit" :url="recordDetailUrl(item.encounterId, 'outpatient')">
+            <view class="navigator-inline"><text>查看对应门诊病历</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+          </navigator>
           <view class="progress">
             <i :style="{ width: progress(item) + '%' }"></i>
           </view>

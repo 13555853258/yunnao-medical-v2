@@ -4,8 +4,7 @@
     <view v-else-if="doctor" class="doctor-page">
       <view class="doctor-profile">
         <view class="doctor-heading">
-          <image v-if="avatarUrl" class="doctor-avatar" :src="avatarUrl" mode="aspectFill" />
-          <view v-else class="doctor-avatar avatar-fallback">{{ doctor.name.slice(0, 1) }}</view>
+          <image class="doctor-avatar" :src="avatarUrl" mode="aspectFill" />
           <view class="doctor-heading-info">
             <view class="name-row">
               <text class="doctor-name">{{ doctor.name }}</text>
@@ -197,7 +196,6 @@ onLoad(query => {
 .doctor-profile { padding: 25rpx 22rpx; }
 .doctor-heading { display: flex; align-items: center; min-width: 0; }
 .doctor-avatar { width: 112rpx; height: 112rpx; flex: none; border-radius: 50%; background: #E8F1EC; }
-.avatar-fallback { display: flex; align-items: center; justify-content: center; color: var(--patient-primary); font-size: 41rpx; font-weight: 700; }
 .doctor-heading-info { min-width: 0; margin-left: 20rpx; }
 .name-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12rpx; }
 .doctor-name { color: var(--patient-ink); font-size: 34rpx; font-weight: 750; }
@@ -236,7 +234,6 @@ onLoad(query => {
 .page { background: #fff; color: #202621; }
 .doctor-profile, .schedule-section { border-color: #D5DAD6; background: #fff; }
 .doctor-avatar { background: #E7F2EC; }
-.avatar-fallback { color: #477F6B; }
 .doctor-name { color: #202621; font-size: 36rpx; font-weight: 800; }
 .doctor-title, .section-label, .back-link { color: #477F6B; }
 .department-name, .section-note, .empty-schedule, .page-state { color: #4D5751; }

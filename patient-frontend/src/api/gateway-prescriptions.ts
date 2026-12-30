@@ -13,6 +13,9 @@ export interface OutpatientPrescription extends SignedPrescription {
 }
 
 export interface OnlinePrescription extends SignedPrescription {
+  diagnosis?: string
+  advice?: string
+  pay_status?: string
   pay_order_no?: string
 }
 

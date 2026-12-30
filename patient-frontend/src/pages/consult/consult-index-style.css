@@ -89,17 +89,99 @@
 .handoff-bar { display: flex; align-items: center; justify-content: space-between; }
 .origin { display: flex; align-items: center; gap: 6rpx; padding-block: 16rpx; }
 .doctor-bar { border-bottom: 1rpx solid var(--yn-line); }
-.avatar { width: 82rpx; height: 82rpx; line-height: 82rpx; text-align: center; font-weight: 700; font-size: 34rpx; color: var(--yn-teal-mark); background: var(--yn-teal-light); border-radius: 50%; }
-.record-link { gap: 6rpx; }
+.avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 82rpx; height: 82rpx; line-height: 82rpx; text-align: center; font-weight: 700; font-size: 34rpx; color: var(--yn-teal-mark); background: var(--yn-teal-light); border-radius: 50%; }
+.record-link { flex: none; white-space: nowrap; }
 .messages { flex: 1; height: 0; min-height: 0; }
-.turn { display: flex; flex-direction: column; align-items: flex-start; padding: 20rpx 24rpx; }
+.turn { display: flex; flex-direction: column; align-items: flex-start; padding: 8rpx 24rpx; }
+.turn:first-child { padding-top: 24rpx; }
+.messages-end { height: 16rpx; }
+.new-messages { position: relative; height: 0; flex: none; z-index: 1; }
+.new-messages button {
+  position: absolute;
+  right: 24rpx;
+  bottom: 16rpx;
+  padding: 0 22rpx;
+  border-radius: 32rpx;
+  background: var(--yn-accent);
+  color: var(--yn-accent-ink);
+  font-size: 24rpx;
+  line-height: 64rpx;
+}
 .mine { align-items: flex-end; }
-.bubble { max-width: 78%; margin-top: 8rpx; padding: 18rpx 22rpx; background: white; border: 1rpx solid var(--yn-line); border-radius: 10rpx; white-space: pre-wrap; word-break: break-word; }
-.mine .bubble { background: var(--yn-teal-light); border-color: var(--yn-teal-border); }
+.bubble {
+  display: block;
+  margin-top: 8rpx;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  box-sizing: border-box;
+  max-width: 88%;
+  padding: 16rpx 22rpx;
+  border: 1rpx solid var(--yn-line);
+  border-radius: 0 24rpx 24rpx 24rpx;
+  background: var(--yn-paper);
+}
+.bubble.thinking {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  color: var(--yn-muted);
+  font-size: 25rpx;
+}
+.reasoning-icon { width: 36rpx; height: 36rpx; opacity: .65; }
+.mine .bubble {
+  border-color: #B8D8C6;
+  border-radius: 24rpx 0 24rpx 24rpx;
+  background: #E8F2EC;
+}
 .bottom { border-top: 1rpx solid var(--yn-line); padding-bottom: calc(20rpx + env(safe-area-inset-bottom)); max-height: 55%; overflow-y: auto; }
-.answer, .report { background: var(--yn-hover); padding: 14rpx 18rpx; border: 1rpx solid var(--yn-line); border-radius: 6rpx; }
-.answer { flex: 1; min-width: 0; height: 96rpx; }
-.send { width: 142rpx; line-height: 76rpx; }
+.report { background: var(--yn-hover); padding: 14rpx 18rpx; border: 1rpx solid var(--yn-line); border-radius: 6rpx; }
+.bottom.replying { display: flex; flex-direction: column; gap: 16rpx; }
+.bottom.replying .error { margin: 0; }
+.composer { flex: none; align-items: flex-end; }
+.answer-field {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-height: 76rpx;
+  padding: 12rpx 18rpx;
+  background: var(--yn-hover);
+  border: 1rpx solid var(--yn-line);
+  border-radius: 10rpx;
+}
+.answer { line-height: 1.5; max-height: 20vh; }
+/* #ifdef H5 */
+.answer :deep(.uni-textarea-wrapper) { max-height: 20vh; }
+.answer :deep(.uni-textarea-textarea) { overflow-y: auto !important; }
+/* #endif */
+.send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 142rpx;
+  height: 76rpx;
+  padding: 0;
+  line-height: 1;
+  white-space: nowrap;
+  border-radius: 10rpx;
+}
+.send[loading]::before { margin: 0; }
+.report-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  padding: 0;
+  line-height: 76rpx;
+  font-size: 28rpx;
+  font-weight: 650;
+  border-radius: 10rpx;
+  color: var(--yn-teal-text);
+  background: var(--yn-teal-light);
+}
 .exam-row { min-height: 84rpx; border-bottom: 1rpx solid var(--yn-rail); }
 .exam-row > text:first-child { width: 136rpx; color: var(--yn-muted); }
 .exam-row input { flex: 1; font-size: inherit; }

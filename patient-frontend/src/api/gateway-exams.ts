@@ -15,7 +15,8 @@ export interface ExamOrder {
   journey_status?: 'PENDING' | 'WAITING' | 'COMPLETED' | 'CANCELLED' | null
   journey_completed_at_ms?: number | null
   encounter_id: string
-  appointment_id: string
+  appointment_id?: string | null
+  code?: string
   name: string
   doctor_name: string
   department: string

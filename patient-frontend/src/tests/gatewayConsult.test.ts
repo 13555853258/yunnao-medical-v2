@@ -44,6 +44,8 @@ it('shows the online directory and sends the selected doctor, then enables repli
   expect(request).toHaveBeenCalledWith(expect.objectContaining({
     data: { chief_complaint: '咳嗽', consult_mode: 'HUMAN', doctor_id: 'DOC_1' },
   }))
+  expect(page.get('.doctor-bar .avatar image').attributes('src')).toBe('/static/teammate/icons/line-icon-020.svg')
+  expect(page.get('.record-link .navigator-inline').text()).toBe('问诊记录')
   expect(page.find('.answer').exists()).toBe(false)
   await page.get('.waiting .link').trigger('tap')
   await flushPromises()
@@ -51,6 +53,7 @@ it('shows the online directory and sends the selected doctor, then enables repli
   await page.get('.answer').setValue('两天')
   await page.get('.send').trigger('tap')
   await flushPromises()
+  await page.get('.report-toggle').trigger('tap')
   await page.get('.exam input').setValue('检查项目')
   await page.get('.report').setValue('演示结果')
   await page.get('.exam button').trigger('tap')
@@ -237,4 +240,156 @@ it('keeps the AI session unchanged on cancel and sends only reviewed patient tex
     page.unmount()
     vi.stubGlobal('uni', originalUni)
   }
+})
+
+it('restores a custom exam from the archived advice when the live session has expired', async () => {
+  pageQuery.sessionId = waiting.session_id
+  request.mockResolvedValueOnce({
+    ...waiting, consult_mode: 'HUMAN', final_state: 'S_WAIT_EXAM',
+    messages: [{ turn_no: 1, role: 'assistant', content: '初步判断\n血常规、院外项目\n提示' }],
+    exam_advice: { preliminary_judgment: '初步判断', suggested_exams: ['血常规', '院外项目'], advice: '提示' },
+  }).mockRejectedValueOnce(Object.assign(Error('会话不存在'), { code: 40401 }))
+    .mockResolvedValueOnce(waiting)
+  const page = render()
+  await flushPromises()
+  expect(page.get('.messages').text().match(/院外项目/g)).toHaveLength(1)
+  await page.get('.report-toggle').trigger('tap')
+  await page.get('.exam input').trigger('focus')
+  const option = page.findAll('.exam [role="option"]').find(item => item.text() === '院外项目')
+  expect(option).toBeDefined()
+  await option!.trigger('tap')
+  await page.get('.report').setValue('报告内容')
+  await page.get('.exam .primary').trigger('tap')
+  await flushPromises()
+  expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
+    url: '/v1/consult/sessions/SES_1/exam-results',
+    data: { exam_results: [expect.objectContaining({ exam_name: '院外项目', summary: '报告内容' })] },
+  }))
+  page.unmount()
+})
+
+it('groups the handoff directory, filters by specialty and collapses after selection', async () => {
+  pageQuery.sessionId = 'SES_AI'
+  const prior = { session_id: 'SES_AI', consult_mode: 'AI', final_state: 'S1_CONSULTING', messages: [
+    { turn_no: 1, role: 'patient', content: '原始主诉', media_ids: [] },
+  ] }
+  const doctors = Array.from({ length: 60 }, (_, i) => ({
+    doctor_id: 'D' + i, name: '医生' + i, department: '科室' + Math.floor(i / 6),
+    specialties: [i === 59 ? '皮疹' : '咳嗽'],
+  }))
+  request.mockResolvedValueOnce(prior)
+    .mockResolvedValueOnce({ ...prior, fsm_state: prior.final_state, reply_text: '' })
+    .mockResolvedValueOnce({ doctors })
+    .mockResolvedValueOnce({ doctors: doctors.slice(0, 59) })
+  const page = render()
+  await flushPromises()
+  await page.get('.transfer').trigger('tap')
+  await flushPromises()
+  expect(page.findAll('.department')).toHaveLength(10)
+  expect(page.findAll('.doctor')).toHaveLength(0)
+  await page.get('.department').trigger('tap')
+  expect(page.findAll('.doctor')).toHaveLength(6)
+  await page.findAll('.department')[1].trigger('tap')
+  expect(page.findAll('.doctor')).toHaveLength(6)
+  expect(page.get('.doctor').text()).toContain('医生6')
+  await page.get('.search input').setValue('皮疹')
+  expect(page.findAll('.doctor')).toHaveLength(1)
+  await page.get('.doctor').trigger('tap')
+  expect(page.get('.chosen').text()).toContain('医生59')
+  expect(page.find('.directory').exists()).toBe(false)
+  expect(page.get('.confirm').attributes('disabled')).toBeUndefined()
+  await page.get('.chosen').trigger('tap')
+  expect(page.findAll('.doctor')).toHaveLength(6)
+  await page.get('.handoff .panel .link').trigger('tap')
+  await flushPromises()
+  expect(page.find('.chosen').exists()).toBe(false)
+  expect(page.get('.confirm').attributes('disabled')).toBeDefined()
+  page.unmount()
+})
+
+it('restores a new H5 consult only in its own history entry after remount without resending', async () => {
+  const previous = window.location.href
+  const state = window.history.state
+  window.history.replaceState({ position: 1 }, '', '#/pages/consult/index')
+  const step = { ...waiting, consult_mode: 'AI', fsm_state: 'S1_CONSULTING', reply_text: '什么时候开始的？' }
+  request.mockResolvedValueOnce(directory).mockResolvedValueOnce(step)
+    .mockResolvedValueOnce({ ...step, final_state: step.fsm_state, messages: [
+      { turn_no: 1, role: 'patient', content: '原始主诉' },
+      { turn_no: 2, role: 'assistant', content: step.reply_text },
+    ] }).mockResolvedValueOnce(step).mockResolvedValueOnce(directory)
+  let page = render()
+  try {
+    await flushPromises()
+    await page.get('.ai').trigger('tap')
+    await page.get('.complaint').setValue('原始主诉')
+    await page.get('.primary').trigger('tap')
+    await flushPromises()
+    expect(window.history.state).toEqual({ position: 1, consultSessionId: step.session_id })
+    page.unmount()
+    page = render()
+    await flushPromises()
+    expect(page.findAll('.bubble').map(row => row.text())).toEqual(['原始主诉', step.reply_text])
+    expect(request.mock.calls.filter(([options]) => options.method === 'POST')).toHaveLength(1)
+    page.unmount()
+    window.history.replaceState({ position: 2 }, '', '#/pages/consult/index')
+    page = render()
+    await flushPromises()
+    expect(page.find('.complaint').exists()).toBe(true)
+  } finally {
+    page.unmount()
+    window.history.replaceState(state, '', previous)
+  }
+})
+
+it('keeps the reading position on a remote reply until the patient jumps to the latest message', async () => {
+  pageQuery.sessionId = waiting.session_id
+  request.mockResolvedValueOnce({
+    ...waiting, final_state: waiting.fsm_state, consult_mode: 'HUMAN',
+    messages: [{ turn_no: 1, role: 'patient', content: '原始主诉' }],
+  }).mockResolvedValueOnce(waiting)
+    .mockResolvedValueOnce({ ...waiting, fsm_state: 'S1_CONSULTING', reply_text: '医生回复' })
+  const page = render()
+  await flushPromises()
+  const list = page.get('.messages')
+  expect(list.attributes('scroll-into-view')).toBe('messages-end')
+  list.element.dispatchEvent(new CustomEvent('scroll', { detail: { deltaY: 120, scrollTop: 50, scrollHeight: 900 } }))
+  await page.get('.waiting .link').trigger('tap')
+  await flushPromises()
+  expect(list.attributes('scroll-into-view')).toBe('')
+  expect(page.text()).toContain('医生回复')
+  await page.get('.new-messages button').trigger('tap')
+  await flushPromises()
+  expect(list.attributes('scroll-into-view')).toBe('messages-end')
+  expect(page.find('.new-messages').exists()).toBe(false)
+  page.unmount()
+})
+
+it('shows the pending AI turn once and restores the draft when a follow-up fails', async () => {
+  let resolveStart!: (step: unknown) => void
+  let rejectReply!: (error: Error) => void
+  request.mockResolvedValueOnce(directory)
+    .mockImplementationOnce(() => new Promise(resolve => { resolveStart = resolve }))
+    .mockImplementationOnce(() => new Promise((_, reject) => { rejectReply = reject }))
+  const page = render()
+  await flushPromises()
+  await page.get('.ai').trigger('tap')
+  await page.get('.complaint').setValue('咳嗽')
+  await page.get('.primary').trigger('tap')
+  await flushPromises()
+  expect(page.get('.thinking').text()).toContain('正在思考')
+  expect(page.get('.mine .bubble').text()).toBe('咳嗽')
+  resolveStart({ ...waiting, consult_mode: 'AI', fsm_state: 'S1_CONSULTING', reply_text: '多久了？' })
+  await flushPromises()
+  expect(page.findAll('.bubble').map(item => item.text())).toEqual(['咳嗽', '多久了？'])
+  await page.get('.answer').setValue('两天')
+  await page.get('.send').trigger('tap')
+  await flushPromises()
+  expect(page.get('.thinking').text()).toContain('正在思考')
+  expect(page.findAll('.mine .bubble').map(item => item.text())).toEqual(['咳嗽', '两天'])
+  rejectReply(Error('网络异常'))
+  await flushPromises()
+  expect(page.find('.thinking').exists()).toBe(false)
+  expect(page.findAll('.mine .bubble')).toHaveLength(1)
+  expect((page.get('.answer').element as HTMLTextAreaElement).value).toBe('两天')
+  page.unmount()
 })

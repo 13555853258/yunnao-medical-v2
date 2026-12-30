@@ -3,7 +3,9 @@
     <view v-if="!USE_UNIFIED_GATEWAY" class="notice">医院知识库通过联合网关提供。</view>
     <view v-else-if="!signedIn" class="notice">
       <text>{{ status || '登录后查看医院审核发布的就医说明。' }}</text>
-      <navigator class="notice-link" url="/pages/auth/index"><text>前往登录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <navigator class="notice-link" url="/pages/auth/index">
+        <view class="navigator-inline"><text>前往登录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </view>
     <template v-else>
       <view class="search-row">
@@ -28,14 +30,16 @@
           <navigator v-for="order in matchingOrders" :key="order.id" class="order-link"
             :url="`/pages/reports/detail?id=${encodeURIComponent(order.id)}`">
             <text>{{ cleanExamName(order.itemName) }}</text>
-            <text class="link-tail">查看检查单</text>
-            <image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" />
+            <view class="navigator-inline"><text class="link-tail">查看检查单</text>
+            <image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
           </navigator>
           <view v-if="needsExam && examOptions.length" class="category-list exam-options">
             <button v-for="option in examOptions" :key="option" class="category"
               @tap="selectExam(option)">{{ option }}</button>
           </view>
-          <navigator v-if="needsExam" class="notice-link" url="/pages/reports/list"><text>查看我的检查单</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+          <navigator v-if="needsExam" class="notice-link" url="/pages/reports/list">
+            <view class="navigator-inline"><text>查看我的检查单</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+          </navigator>
         </view>
         <view v-if="!articles.length && !needsExam" class="notice">
           {{ query ? '没有找到相关的已发布说明，试试输入检查名称或其他关键词。' : '该分类暂无已发布说明。' }}
@@ -62,7 +66,9 @@
             <button v-if="article.source_url" class="text-button" @tap="copySource(article.source_url)">复制来源链接</button>
           </view>
           <view v-if="article.category === 'REPORT_PICKUP'" class="article-links">
-            <navigator class="notice-link" url="/pages/reports/list"><text>查看检查报告</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+            <navigator class="notice-link" url="/pages/reports/list">
+              <view class="navigator-inline"><text>查看检查报告</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+            </navigator>
           </view>
           <view class="feedback">
             <text>{{ feedbackSent[articleKey(article)] ? '已收到你的反馈' : '这条说明有帮助吗？' }}</text>
@@ -102,13 +108,27 @@
     <view class="quick-links">
       <text class="section-title">常用入口</text>
       <view class="links">
-        <navigator url="/pages/doctors/list"><text>预约挂号</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
-        <navigator url="/pages/registrations/list"><text>挂号记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
-        <navigator url="/pages/reports/list"><text>检查报告</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
-        <navigator url="/pages/prescriptions/list"><text>我的处方</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
-        <navigator url="/pages/ai/followup"><text>智能随访</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
-        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/orders"><text>缴费取药</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
-        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/wallet"><text>预存钱包</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+        <navigator url="/pages/doctors/list">
+          <view class="navigator-inline"><text>预约挂号</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        </navigator>
+        <navigator url="/pages/registrations/list">
+          <view class="navigator-inline"><text>挂号记录</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        </navigator>
+        <navigator url="/pages/reports/list">
+          <view class="navigator-inline"><text>检查报告</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        </navigator>
+        <navigator url="/pages/prescriptions/list">
+          <view class="navigator-inline"><text>我的处方</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        </navigator>
+        <navigator url="/pages/ai/followup">
+          <view class="navigator-inline"><text>智能随访</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        </navigator>
+        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/orders">
+          <view class="navigator-inline"><text>缴费取药</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        </navigator>
+        <navigator v-if="USE_UNIFIED_GATEWAY" url="/pages/billing/wallet">
+          <view class="navigator-inline"><text>预存钱包</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+        </navigator>
       </view>
     </view>
   </view>

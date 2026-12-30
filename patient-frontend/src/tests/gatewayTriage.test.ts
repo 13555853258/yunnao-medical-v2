@@ -282,6 +282,19 @@ describe('联合网关导诊和挂号', () => {
     page.unmount()
   })
 
+  it('小程序语音输入时固定底部输入区，切换回文字后恢复', async () => {
+    const page = mount(TriagePage)
+    const root = page.get('.page')
+    expect(root.classes()).not.toContain('voice-mode')
+    await page.get('.composer .secondary').trigger('tap')
+    expect(root.classes()).toContain('voice-mode')
+    expect(page.find('.voice-hold').exists()).toBe(true)
+    await page.get('.composer .secondary').trigger('tap')
+    expect(root.classes()).not.toContain('voice-mode')
+    expect(page.find('.composer textarea').exists()).toBe(true)
+    page.unmount()
+  })
+
   it('取消录音或没有麦克风权限时保留已写的文字', async () => {
     const page = mount(TriagePage)
     await page.get('.composer textarea').setValue('已有主诉')
