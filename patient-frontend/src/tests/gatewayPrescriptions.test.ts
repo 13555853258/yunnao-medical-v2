@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { requestGateway } from '@/utils/request'
 import type { BillingOrder } from '@/api/gateway-billing'
-import { prescriptionDetailUrl, prescriptionSource } from '@/api/gateway-prescriptions'
+import { isPrescriptionOrder, prescriptionDetailUrl, prescriptionSource } from '@/api/gateway-prescriptions'
 import PrescriptionList from '@/pages/prescriptions/list.vue'
 import PrescriptionDetail from '@/pages/prescriptions/detail.vue'
 import RecordDetail from '@/pages/medical-records/detail.vue'
@@ -48,6 +48,10 @@ const inpatientOrder: BillingOrder = {
   exam_id: '', exam_name: '', status: 'PAID', total_amount_cents: 1200,
   balance_paid_cents: 1200, channel_paid_cents: 0, paid_at_ms: 1798070400000,
 }
+const registrationOrder: BillingOrder = {
+  ...examOrder, order_no: 'ORD_REGISTRATION', order_type: 'REGISTRATION', prescription_id: '',
+  total_amount_cents: 3500, items: [],
+}
 const visit = { id: 'ENC_1', appointment_id: 'APPT_1', demo: false, created_at_ms: 1798070400000 }
 
 beforeEach(() => {
@@ -81,10 +85,11 @@ it('lists live prescriptions first with separate archive links and no sample che
   wrapper.unmount()
 })
 
-it('keeps examination fees out of prescriptions and advances by the raw billing offset', async () => {
+it('keeps examination and registration fees out of prescriptions and advances by the raw billing offset', async () => {
   api.mockResolvedValueOnce({
     total: 21,
-    orders: Array.from({ length: 20 }, (_, index) => ({ ...examOrder, order_no: 'ORD_EXAM_' + index })),
+    orders: Array.from({ length: 19 }, (_, index) => ({ ...examOrder, order_no: 'ORD_EXAM_' + index }))
+      .concat(registrationOrder),
   }).mockResolvedValueOnce({ total: 21, orders: [order] })
   const wrapper = mount(PrescriptionList, { global: { stubs, plugins: [createPinia()] } })
   await flushPromises()
@@ -96,6 +101,7 @@ it('keeps examination fees out of prescriptions and advances by the raw billing 
   expect(wrapper.findAll('.prescription-card')).toHaveLength(1)
   expect(wrapper.text()).toContain('共 1 张处方')
   expect(wrapper.text()).not.toContain('胸部CT')
+  expect(wrapper.text()).not.toContain('¥35.00')
   wrapper.unmount()
 })
 
@@ -129,6 +135,15 @@ it('shows an inpatient settlement order as billing instead of a prescription or 
   wrapper.unmount()
 })
 
+it('recognizes medication orders and excludes registration and inpatient orders', () => {
+  expect(isPrescriptionOrder({ ...order, order_type: 'MEDICATION' })).toBe(true)
+  expect(isPrescriptionOrder(examOrder)).toBe(false)
+  expect(isPrescriptionOrder(registrationOrder)).toBe(false)
+  expect(isPrescriptionOrder({ ...order, order_type: 'INPATIENT' })).toBe(false)
+  expect(isPrescriptionOrder({ ...order, order_type: undefined })).toBe(true)
+  expect(isPrescriptionOrder({ ...order, order_type: undefined, prescription_id: '' })).toBe(false)
+})
+
 it('uses the billing order for dose, amount, and the latest status after returning from payment', async () => {
   page.query = { orderNo: 'ORD_1' }
   api.mockResolvedValueOnce(order).mockResolvedValueOnce({ ...order, status: 'PAID' })
@@ -155,6 +170,17 @@ it('shows an examination fee as a billing order instead of a prescription or pic
   expect(wrapper.text()).not.toContain('用药说明单')
   expect(wrapper.text()).not.toContain('查看取药码')
   expect(wrapper.get('navigator').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
+  wrapper.unmount()
+})
+
+it('rejects a registration order whose billing response omits its order type', async () => {
+  page.query = { orderNo: 'ORD_REGISTRATION' }
+  api.mockResolvedValueOnce({ ...registrationOrder, order_type: undefined })
+  const wrapper = mount(PrescriptionDetail, { global: { stubs } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('此订单为门诊挂号费，不属于处方。')
+  expect(wrapper.text()).not.toContain('药费合计')
+  expect(wrapper.text()).not.toContain('查看取药码')
   wrapper.unmount()
 })
 

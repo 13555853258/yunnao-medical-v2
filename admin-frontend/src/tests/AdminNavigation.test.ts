@@ -76,7 +76,7 @@ describe('管理端住院菜单与路由收敛', () => {
     const links = wrapper.findAll('.portal-top-nav a')
     const labels = navLabels(wrapper)
 
-    expect(labels).toEqual(['门诊排班', '医院知识库', '药品知识库', '问答质量', '住院管理'])
+    expect(labels).toEqual(['运营驾驶舱', '门诊排班', '医院知识库', '地点资料', '药品知识库', '问答质量', '住院管理'])
     expect(labels.filter(label => label === '住院管理')).toHaveLength(1)
     expect(links.filter(link => link.attributes('href') === '/inpatient-admin')).toHaveLength(1)
     for (const oldLabel of ['住院授权', '住院主数据', '住院运营']) {

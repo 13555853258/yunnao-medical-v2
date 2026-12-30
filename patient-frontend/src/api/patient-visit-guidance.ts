@@ -34,6 +34,8 @@ export interface AppointmentQueue {
 export type ExamStatus = 'UNPAID' | 'PAID' | 'ACCEPTED' | 'PERFORMED' | 'PUBLISHED' | 'REVIEWED' | 'CANCELLED'
 
 export interface VisitExam {
+  journey_status?: 'PENDING' | 'WAITING' | 'COMPLETED' | 'CANCELLED' | null
+  journey_completed_at_ms?: number | null
   exam_id: string
   encounter_id: string
   appointment_id: string
@@ -197,8 +199,8 @@ export function listVisitFollowUpPlans() {
   }).then(result => result.items)
 }
 
-export function getVisitJourney() {
-  return requestGateway<VisitJourney>({ url: `${triageRoot}/journey/view` })
+export function getVisitJourney(appointmentId = '') {
+  return requestGateway<VisitJourney>({ url: `${triageRoot}/journey/view`, data: { appointment_id: appointmentId } })
 }
 
 export const appointmentDetailUrl = (id: string) =>
@@ -215,10 +217,11 @@ export const billingOrderUrl = (orderNo: string) =>
 
 export const followUpUrl = '/pages/ai/followup'
 
-export function examJourneyUrl(target?: string | null) {
+export function examJourneyUrl(target?: string | null, appointmentId?: string | null) {
+  const query = appointmentId ? `&appointmentId=${encodeURIComponent(appointmentId)}` : ''
   return target
-    ? `/pages/exam-journey/index?mode=normal&target=${encodeURIComponent(target)}`
-    : '/pages/exam-journey/index?mode=exam'
+    ? `/pages/exam-journey/index?mode=normal&target=${encodeURIComponent(target)}${query}`
+    : `/pages/exam-journey/index?mode=exam${query}`
 }
 
 export function shouldNotifyQueueCall(queue: AppointmentQueue) {

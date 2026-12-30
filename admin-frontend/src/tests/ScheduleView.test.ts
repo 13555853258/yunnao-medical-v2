@@ -34,7 +34,7 @@ describe('combined scheduling workbench', () => {
   it('uses the current unified scheduling API by default', async () => {
     const { schedulingMode, schedulingHome } = await import('@/api/scheduling')
     expect(schedulingMode).toBe(true)
-    expect(schedulingHome).toBe('/schedules')
+    expect(schedulingHome).toBe('/operations')
   })
 
   it('restores a saved cross-department plan and regenerates it with the same candidates', async () => {

@@ -74,7 +74,8 @@ export function appointmentPriority(item: VisitAppointment, nextQueue: Appointme
 
 export function chooseVisit(items: VisitAppointment[], queues: Map<string, AppointmentQueue>, date: string) {
   return [...items]
-    .filter(item => item.status !== 'CANCELLED')
+    .filter(item => item.status !== 'CANCELLED'
+      && (item.date >= date || item.status === 'IN_PROGRESS'))
     .sort((left, right) => {
       const priority = appointmentPriority(left, queues.get(left.appointment_id), date)
         - appointmentPriority(right, queues.get(right.appointment_id), date)
@@ -131,8 +132,11 @@ function examAction(exam: VisitExam, billingOrder: VisitBillingOrder | undefined
   if (billingOrder?.status === 'REFUNDING' && current.status === 'PAID') {
     return examBillingAction(billingOrder.status, billingOrder.order_no, billingOrder.total_amount_cents, name)
   }
+  if (current.journey_status === 'COMPLETED' && !['PUBLISHED', 'REVIEWED'].includes(current.status)) {
+    return undefined
+  }
   const room = examRoom(current.exam_id, journey)
-  const journeyUrl = examJourneyUrl()
+  const journeyUrl = examJourneyUrl(null, current.appointment_id)
   if (isExamOrderCalled(current)) {
     const destination = room.id ? `请前往${room.name || '检查室'}` : '请核对检查地点'
     return { key: `exam-${current.exam_id}`, title: `${name}已叫号`, detail: `${destination}，叫号时间 ${beijingDateTime(current.called_at_ms)}`, url: journeyUrl, linkLabel: '查看检查安排', tone: 'called', priority: 0 }
@@ -154,8 +158,6 @@ function examAction(exam: VisitExam, billingOrder: VisitBillingOrder | undefined
       return { key: `exam-${current.exam_id}`, title: `${name}采样已完成`, detail: '正式报告正在生成，可查看报告进度', url: examReportUrl(current.exam_id), linkLabel: '报告进度', tone: 'exam', priority: 30 }
     case 'PUBLISHED':
       return { key: `exam-${current.exam_id}`, title: `${name}报告已发布`, detail: '可查看本次检查结果', url: examReportUrl(current.exam_id), linkLabel: '查看报告', tone: 'exam', priority: 35 }
-    case 'REVIEWED':
-      return { key: `exam-${current.exam_id}`, title: `${name}报告已阅`, detail: '医生已查看本次检查结果', url: examReportUrl(current.exam_id), linkLabel: '查看报告', tone: 'exam', priority: 40 }
     default:
       return undefined
   }
@@ -181,17 +183,25 @@ function billingAction(order: VisitBillingOrder): GuidanceAction | undefined {
 }
 
 export function buildGuidanceActions(input: GuidanceActionsInput): GuidanceAction[] {
-  const { exams, orders, queue, journey, appointment, followUpTasks, followUpPlans, record } = input
+  const { journey, appointment, followUpTasks, followUpPlans } = input
+  const encounterId = appointment?.encounter_id
+  if (!appointment || !encounterId) return []
+  const exams = input.exams.filter(exam => exam.encounter_id === encounterId
+    && exam.appointment_id === appointment.appointment_id)
+  const orders = input.orders.filter(order => order.session_id === encounterId)
+  const queue = input.queue?.appointment_id === appointment.appointment_id ? input.queue : undefined
+  const record = input.record?.id === encounterId
+    && (!input.record.appointment_id || input.record.appointment_id === appointment.appointment_id) ? input.record : undefined
   const items: GuidanceAction[] = []
   const examIds = new Set(exams.map(exam => exam.exam_id))
   const returnQueue = queue
-  if (journey?.status === 'COMPLETED' && returnQueue?.location_id
+  if (appointment.status === 'IN_PROGRESS' && journey?.status === 'COMPLETED' && returnQueue?.location_id
     && journey.tasks?.some(task => isFormalTask(task) && examIds.has(task.task_id))) {
     items.push({
       key: 'return-clinic',
       title: '返回原诊室复诊',
       detail: `请返回${returnQueue.location_name || '原诊室'}，按医嘱继续本次就诊`,
-      url: examJourneyUrl(returnQueue.location_id),
+      url: examJourneyUrl(returnQueue.location_id, appointment.appointment_id),
       linkLabel: '回诊导航',
       tone: 'primary',
       priority: 1,
@@ -218,7 +228,7 @@ export function buildGuidanceActions(input: GuidanceActionsInput): GuidanceActio
       key: 'exam-optimized-route',
       title: `${plannedPaidExams.length} 项检查已生成最优路线`,
       detail: '检查调度已综合检查室位置和候检情况规划路线，可从一个导航入口开始。',
-      url: examJourneyUrl(),
+      url: examJourneyUrl(null, appointment.appointment_id),
       linkLabel: '开始导航',
       tone: 'exam',
       priority: 18,
@@ -238,12 +248,11 @@ export function buildGuidanceActions(input: GuidanceActionsInput): GuidanceActio
     const action = billingAction(order)
     if (action) items.push(action)
   }
-  const encounterId = appointment?.encounter_id
-  const pendingFollowUp = followUpTasks.find(task => !encounterId || task.encounter_id === encounterId)
+  const pendingFollowUp = followUpTasks.find(task => task.encounter_id === encounterId)
   if (pendingFollowUp) {
     items.push({ key: `followup-${pendingFollowUp.id}`, title: '有待填写的随访', detail: `请于 ${beijingDate(pendingFollowUp.due_at_ms)} 前完成随访`, url: followUpUrl, linkLabel: '填写随访', tone: 'followup', priority: 60 })
   } else {
-    const plan = followUpPlans.find(item => (!encounterId || item.encounter_id === encounterId) && item.completed_times < item.total_times)
+    const plan = followUpPlans.find(item => item.encounter_id === encounterId && item.completed_times < item.total_times)
     if (plan) {
       items.push({ key: `followup-plan-${plan.id}`, title: '随访计划进行中', detail: `已完成 ${plan.completed_times}/${plan.total_times} 次`, url: followUpUrl, linkLabel: '查看计划', tone: 'followup', priority: 62 })
     }

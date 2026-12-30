@@ -27,7 +27,7 @@ vi.mock('@dcloudio/uni-app', () => ({
 }))
 const stubs = { 'scroll-view': { template: '<div><slot /></div>' } }
 const fetch = vi.mocked(requestGateway)
-const row = { exam_id: 'EXAM_1', name: '检查甲', status: 'UNPAID', price_cents: 2500, created_at_ms: 1 }
+const row = { exam_id: 'EXAM_1', appointment_id: 'APPT_1', name: '检查甲', status: 'UNPAID', price_cents: 2500, created_at_ms: 1 }
 afterEach(() => {
   vi.clearAllTimers()
   vi.useRealTimers()
@@ -130,7 +130,7 @@ it('offers the unified bill for a pre-acceptance refund but removes it after acc
   const page = mount(Detail, { global: { stubs } })
   await flushPromises()
   expect(page.get('.billing-link').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
-  expect(page.text()).toContain('检验科受理前申请退款')
+  expect(page.text()).toContain('退款后检查申请将撤销')
   hooks.show()
   await flushPromises()
   expect(page.find('.billing-link').exists()).toBe(false)
@@ -167,7 +167,7 @@ it('shows the performed state, keeps polling and opens examination navigation', 
   expect(page.text()).toContain('已采样待出报告')
   expect(page.text()).toContain('采样完成')
   await page.get('.journey-button').trigger('tap')
-  expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/exam-journey/index?mode=exam' })
+  expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/exam-journey/index?mode=exam&appointmentId=APPT_1' })
   await vi.advanceTimersByTimeAsync(10000)
   await flushPromises()
   expect(page.text()).toContain('报告已发布')
@@ -223,5 +223,16 @@ it('opens the unified bill from an unpaid examination list row', async () => {
   const page = mount(Reports, { global: { stubs } })
   await flushPromises()
   expect(page.get('.report-card').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
+  page.unmount()
+})
+
+it('shows the patient-confirmed completion on the exam detail without claiming a report exists', async () => {
+  vi.mocked(uni.getStorageSync).mockReturnValue('patient')
+  fetch.mockResolvedValue({...row,status:'PAID',journey_status:'COMPLETED',journey_completed_at_ms:2000})
+  const page = mount(Detail, {global:{stubs}})
+  await flushPromises()
+  expect(page.text()).toContain('采样已完成')
+  expect(page.text()).toContain('此状态不代表检查报告已生成')
+  expect(page.text()).not.toContain('查看检查位置与排队')
   page.unmount()
 })

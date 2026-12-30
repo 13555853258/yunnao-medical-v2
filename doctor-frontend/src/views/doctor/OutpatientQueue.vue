@@ -233,7 +233,7 @@ async function open(row) {
   const origin = route.fullPath
   try {
     let id = row.encounter_id
-    if (!id) {
+    if (!id || row.status === 'BOOKED') {
       const key = row.appointment_id
       if (!startIds.has(key)) startIds.set(key, crypto.randomUUID())
       id = (await startVisit(key, startIds.get(key))).encounter_id

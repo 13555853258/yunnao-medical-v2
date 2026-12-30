@@ -1,5 +1,5 @@
 <template>
-  <el-container class="admin-shell pumch-workbench-shell">
+  <el-container :class="{ 'operations-shell': route.path === '/operations' }" class="admin-shell pumch-workbench-shell">
     <el-header class="portal-layout-header">
       <div class="portal-strip">
         <div class="portal-strip-inner">
@@ -85,11 +85,13 @@ import { schedulingAccountKey, schedulingHome, schedulingMode, schedulingTokenKe
 const route = useRoute()
 const router = useRouter()
 const auth = schedulingMode ? null : useAuthStore()
-const home = schedulingHome
+const home = schedulingMode ? schedulingHome : '/dashboard'
 const navigationItems = computed(() => schedulingMode
   ? [
+      { path: schedulingHome, label: '运营驾驶舱' },
       { path: '/schedules', label: '门诊排班' },
       { path: '/hospital-knowledge', label: '医院知识库' },
+      { path: '/navigation-places', label: '地点资料' },
       { path: '/medicine-knowledge', label: '药品知识库' },
       { path: '/qa-quality', label: '问答质量' },
       { path: '/inpatient-admin', label: '住院管理' },
@@ -418,4 +420,8 @@ async function logout() {
     padding-left: 16px;
   }
 }
+.operations-shell .portal-strip,.operations-shell .site-breadcrumb { display:none }
+.operations-shell .portal-main-nav { min-height:56px; max-width:none; padding-inline:clamp(16px, 1.5vw, 32px) }
+.operations-shell .portal-main-content { padding:0 }
+.operations-shell .portal-top-nav a { font-size:clamp(15px, .86vw, 17px) }
 </style>

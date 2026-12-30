@@ -1,5 +1,5 @@
 import { isExamOrder, isInpatientOrder, listOrders, orderDetailUrl, orderStatusLabel } from './gateway-billing'
-import { examStatus, examUrl, listExamOrders } from './gateway-exams'
+import { examProgress, examUrl, listExamOrders } from './gateway-exams'
 import { canResumeConsult, getGatewayRecords, gatewayRecordStateLabel, resumeConsultUrl } from './gateway-records'
 import { getOutpatientRecords, outpatientStatus, recordDetailUrl } from './gateway-visit-records'
 
@@ -54,7 +54,7 @@ export async function loadChannel(source: Source, offset: number): Promise<{ ent
         more: offset + items.length < total,
         entries: items.map(row => ({
           key: 'exam:' + row.exam_id, source, time: row.published_at_ms || row.created_at_ms,
-          title: row.name, status: examStatus[row.status], url: examUrl(row.exam_id),
+          title: row.name, status: examProgress(row), url: examUrl(row.exam_id),
           notice: ['PUBLISHED', 'REVIEWED'].includes(row.status) ? '检查报告已发布' : undefined,
         })),
       }

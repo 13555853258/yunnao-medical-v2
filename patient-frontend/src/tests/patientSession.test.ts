@@ -2,7 +2,7 @@ vi.mock('@/utils/patient-api-config', () => ({ USE_UNIFIED_GATEWAY: true, PATIEN
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
-import { getJourney } from '@/features/exam-journey/api'
+import { getJourney, setJourneyAppointmentId } from '@/features/exam-journey/api'
 const saved:Record<string,string>={}
 beforeEach(()=>{
   vi.clearAllMocks(); vi.stubEnv('VITE_LEGACY_BACKEND_ENABLED','false'); setActivePinia(createPinia())
@@ -23,6 +23,12 @@ describe('original login form gateway integration',()=>{
     await auth.loginToGateway('patient_zhang','documented-demo-password')
     expect(auth.gatewayProfile?.patient_id).toBe('P10001')
     await getJourney()
+    setJourneyAppointmentId('APPT_NEW')
+    await getJourney()
+    expect(vi.mocked(uni.request).mock.calls.at(-1)?.[0].data).toEqual({ appointment_id: 'APPT_NEW' })
+    setJourneyAppointmentId('')
+    await getJourney()
+    expect(vi.mocked(uni.request).mock.calls.at(-1)?.[0].data).toEqual({ appointment_id: '' })
     expect(auth.gatewayUsername).toBe('patient_zhang')
     expect(saved.yunnao_unified_patient_token).toBe('signed-token')
     expect(saved.patient_token).toBeUndefined()

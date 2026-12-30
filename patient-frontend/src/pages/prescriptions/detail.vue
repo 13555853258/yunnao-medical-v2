@@ -15,6 +15,10 @@
         <text>此订单为住院费用结算，不属于处方。</text>
         <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">查看住院费用订单</navigator>
       </view>
+      <view v-else-if="!isPrescriptionOrder(order)" class="state">
+        <text>此订单为门诊挂号费，不属于处方。</text>
+        <navigator class="action-button primary" :url="orderDetailUrl(order.order_no)">查看挂号缴费记录</navigator>
+      </view>
       <template v-else>
         <view class="heading">
           <view class="heading-copy">
@@ -81,7 +85,7 @@ import { onLoad, onShow } from '@dcloudio/uni-app'
 import MedicationSheet from '@/components/MedicationSheet.vue'
 import PrescriptionItems from '@/components/PrescriptionItems.vue'
 import { getOrder, isExamOrder, isInpatientOrder, orderDetailUrl, orderStatusLabel, type BillingOrder } from '@/api/gateway-billing'
-import { prescriptionSource } from '@/api/gateway-prescriptions'
+import { isPrescriptionOrder, prescriptionSource } from '@/api/gateway-prescriptions'
 import { recordDetailUrl } from '@/api/gateway-visit-records'
 import { isCurrent, requirePatient, timestamp } from '../billing/shared'
 import { formatCareId, getPrescriptionDetail, parseCareId, parsePrescriptionDrugs, type CareId, type CarePrescription } from '@/api/gateway-care'

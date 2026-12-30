@@ -9,10 +9,12 @@ const map = vi.hoisted(() => ({
 }))
 vi.mock('@dcloudio/uni-app', () => ({ onReady: vi.fn(), onResize: vi.fn(), onUnload: vi.fn(), onHide: vi.fn(), onShow: vi.fn() }))
 vi.mock('@/features/indoor-navigation/map-view', () => ({
-  createWebglView: vi.fn(() => map), cameraBounds: vi.fn(), drawFloor: vi.fn(() => []), hitRoom: vi.fn(), planPan: vi.fn(),
+  createWebglView: vi.fn(() => map), cameraBounds: vi.fn(() => [0, 0, 20, 20]), drawFloor: vi.fn(() => []), hitRoom: vi.fn(), planPan: vi.fn(),
 }))
-vi.mock('@/features/indoor-navigation/api', () => ({ getNavigationLocations: vi.fn(), getNavigationPath: vi.fn() }))
+vi.mock('@/features/indoor-navigation/api', () => ({ getNavigationLocations: vi.fn(), getNavigationPath: vi.fn(), getPlaceDescriptions: vi.fn() }))
+vi.mock('@/api/gateway-knowledge', () => ({ searchKnowledge: vi.fn() }))
 import * as api from '@/features/indoor-navigation/api'
+import { searchKnowledge, type KnowledgeArticle } from '@/api/gateway-knowledge'
 import type { NavigationDirectory } from '@/features/indoor-navigation/api'
 import Navigation from '@/features/indoor-navigation/IndoorNavigationView.vue'
 import { roomById } from '@/features/indoor-navigation/layout'
@@ -47,6 +49,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.getNavigationLocations).mockReset().mockResolvedValue(directory)
   vi.mocked(api.getNavigationPath).mockReset().mockResolvedValue(route)
+  vi.mocked(api.getPlaceDescriptions).mockReset().mockResolvedValue({ items: [] })
+  vi.mocked(searchKnowledge).mockReset().mockResolvedValue({ items: [] })
+  map.pick.mockReset()
+  map.pan.mockReturnValue([1, 1])
   map.size = { width: 360, height: 300 }
   Object.assign(uni, {
     pageScrollTo: vi.fn(),
@@ -192,7 +198,237 @@ describe('voice destination applied to the ordinary planner', () => {
     page.unmount()
   })
 })
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
+
+async function tapPlace(page: ReturnType<typeof mount>, id?: string) {
+  map.pick.mockReturnValue(directory.locations.find(place => place.id === id))
+  const touch = { identifier: 1, x: 120, y: 150 }
+  await page.get('.map-surface').trigger('touchstart', { touches: [touch] })
+  await page.get('.map-surface').trigger('touchend', { touches: [], changedTouches: [touch] })
+  await flushPromises()
+}
+
+describe('map place preview', () => {
+  it.each([
+    { id: 'demo-1-69', name: '饮水间', floor: 1, x: -3.6005, z: 53.0245 },
+    { id: 'demo-1-86', name: '儿童营养门诊', floor: 1, x: -17.4605, z: 61.7145 },
+    { id: 'demo-1-07', name: '咨询服务台', floor: 1, x: 13.7042, z: -3.47 },
+    { id: 'demo-1-48', name: '轮椅借用处', floor: 1, x: -1.58, z: 22.96 },
+    { id: 'demo-1-50', name: '便民服务点', floor: 1, x: 1.79066, z: 36.69 },
+  ])('allows the connected $name to be confirmed as a destination', async location => {
+    vi.mocked(api.getNavigationLocations).mockResolvedValue({ ...directory, locations: [...directory.locations, location] })
+    const page = mount(Navigation)
+    await flushPromises()
+    map.pick.mockReturnValue(location)
+    const touch = { identifier: 1, x: 120, y: 150 }
+    await page.get('.map-surface').trigger('touchstart', { touches: [touch] })
+    await page.get('.map-surface').trigger('touchend', { touches: [], changedTouches: [touch] })
+    await flushPromises()
+    expect(page.get('.map-selection').text()).toContain(location.name)
+    expect(page.get('.map-selection').text()).not.toContain('仅显示位置')
+    expect(api.getNavigationPath).not.toHaveBeenCalled()
+    await button(page, '设为目的地').trigger('tap')
+    expect(page.findAll('.place-field')[1].text()).toContain(location.name)
+    expect(page.emitted('selection-change')?.at(-1)).toEqual([{ startId: '', targetId: location.id }])
+    page.unmount()
+  })
+  it('uses backend descriptions for model annotations even when knowledge is unavailable', async () => {
+    vi.mocked(api.getPlaceDescriptions).mockResolvedValue({ items: [{ id: 'model:lobby', name: '影像质控室', floor: 1,
+      description: '用于医学影像质量检查，属于工作人员用房。', version: 2 }] })
+    vi.mocked(searchKnowledge).mockRejectedValue(new Error('offline'))
+    const page = mount(Navigation)
+    await flushPromises()
+    map.pick.mockReturnValue({ ...roomById.get('lobby')!, id: 'model:lobby', name: '影像质控室', navigable: false })
+    const touch = { identifier: 1, x: 120, y: 150 }
+    await page.get('canvas').trigger('touchstart', { touches: [touch] })
+    await page.get('canvas').trigger('touchend', { touches: [], changedTouches: [touch] })
+    await flushPromises()
+    expect(page.get('.selection-description').text()).toContain('医学影像质量检查')
+    expect(page.get('.selection-description').text()).not.toContain('具体服务内容请查看')
+    expect(page.find('.selection-actions').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it('shows a model annotation card without offering to change navigation endpoints', async () => {
+    const page = mount(Navigation)
+    await flushPromises()
+    const annotation = { ...roomById.get('lobby')!, id: 'model:lobby', name: '门诊公共区', navigable: false }
+    map.pick.mockReturnValue(annotation)
+    const touch = { identifier: 1, x: 120, y: 150 }
+    await page.get('canvas').trigger('touchstart', { touches: [touch] })
+    await page.get('canvas').trigger('touchend', { touches: [], changedTouches: [touch] })
+    await flushPromises()
+    expect(page.get('.map-selection').text()).toContain('门诊公共区')
+    expect(page.find('.selection-actions').exists()).toBe(false)
+    expect(page.findAll('.place-field')[1].text()).toContain('搜索科室或地点')
+    expect(api.getNavigationPath).not.toHaveBeenCalled()
+    page.unmount()
+  })
+
+  it('keeps the current destination and route until the card button is pressed', async () => {
+    const page = mount(Navigation)
+    await flushPromises()
+    const controls = page.vm as unknown as Controls
+    controls.setOrigin('origin', directory)
+    controls.setDestination('ct', directory)
+    controls.planRoute()
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    expect(page.get('.map-selection').text()).toContain('采血处')
+    expect(page.get('.selection-floor').text()).toBe('1楼')
+    expect(page.get('.selection-description').text()).toContain('抽血采样')
+    expect(page.findAll('.place-field')[1].text()).toContain('CT检查')
+    expect(page.findAll('.direction-step').length).toBeGreaterThan(0)
+    expect(api.getNavigationPath).toHaveBeenCalledTimes(1)
+    expect(map.draw.mock.lastCall?.[4]).toMatchObject({ id: 'blood' })
+    await button(page, '设为目的地').trigger('tap')
+    expect(page.findAll('.place-field')[1].text()).toContain('采血处')
+    expect(page.find('.map-selection').exists()).toBe(false)
+    expect(page.text()).toContain('目的地已设置，请点击规划路线')
+    expect(api.getNavigationPath).toHaveBeenCalledTimes(1)
+    page.unmount()
+  })
+
+  it('previews a map tap while a picker is open and allows closing or tapping empty space', async () => {
+    const page = mount(Navigation)
+    await flushPromises()
+    const controls = page.vm as unknown as Controls
+    controls.openDestinationPicker()
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    expect(page.find('.location-picker').exists()).toBe(false)
+    expect(page.findAll('.place-field')[1].text()).toContain('搜索科室或地点')
+    expect(page.emitted('selection-change')?.at(-1)).toEqual([{ startId: '', targetId: '' }])
+    await page.get('[aria-label="关闭地点信息"]').trigger('tap')
+    expect(page.find('.map-selection').exists()).toBe(false)
+    await tapPlace(page, 'blood')
+    await tapPlace(page)
+    expect(page.find('.map-selection').exists()).toBe(false)
+    expect(api.getNavigationPath).not.toHaveBeenCalled()
+    page.unmount()
+  })
+
+  it('shows published place hours with their source and does not reuse unrelated hours', async () => {
+    const hours = { id: 'hours', version: 1, category: 'SERVICE_HOURS', question: '几点开放？',
+      answer: '采血服务 08:00—11:00。', navigation_location_id: 'blood', source_title: '采血服务公告',
+      updated_at_ms: 10, demo: true } as KnowledgeArticle
+    vi.mocked(searchKnowledge).mockImplementation(async (_query, category) => ({ items: category === 'SERVICE_HOURS' ? [hours] : [] }))
+    const page = mount(Navigation)
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    expect(page.get('.selection-knowledge').text()).toContain('08:00—11:00')
+    expect(page.get('.selection-knowledge').text()).toContain('演示资料 · 来源：采血服务公告')
+    await tapPlace(page, 'ct')
+    expect(page.find('.selection-knowledge').exists()).toBe(false)
+    expect(searchKnowledge).toHaveBeenCalledTimes(2)
+    page.unmount()
+  })
+
+  it('retries failed place descriptions without reloading successful knowledge', async () => {
+    vi.mocked(api.getPlaceDescriptions).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ items: [{ id: 'ct', name: 'CT检查', floor: 2, description: '恢复后的地点介绍', version: 1 }] })
+    const page = mount(Navigation)
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    expect(page.get('.map-selection').text()).toContain('服务信息暂不可用')
+    await tapPlace(page, 'ct')
+    expect(page.get('.selection-description').text()).toContain('恢复后的地点介绍')
+    expect(page.get('.map-selection').text()).not.toContain('服务信息暂不可用')
+    expect(api.getPlaceDescriptions).toHaveBeenCalledTimes(2)
+    expect(searchKnowledge).toHaveBeenCalledTimes(2)
+    await tapPlace(page, 'blood')
+    expect(api.getPlaceDescriptions).toHaveBeenCalledTimes(2)
+    page.unmount()
+  })
+
+  it('retains successful articles while retrying only the failed category', async () => {
+    const hours = { id: 'hours', version: 1, category: 'SERVICE_HOURS', question: '几点开放？',
+      answer: '采血服务 08:00—11:00。', navigation_location_id: 'blood', source_title: '采血服务公告',
+      updated_at_ms: 10, demo: true } as KnowledgeArticle
+    let locationAttempts = 0
+    vi.mocked(searchKnowledge).mockImplementation(async (_query, category) => {
+      if (category === 'LOCATION' && locationAttempts++ === 0) throw new Error('offline')
+      return { items: category === 'SERVICE_HOURS' ? [hours] : [] }
+    })
+    const page = mount(Navigation)
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    expect(page.get('.selection-knowledge').text()).toContain('08:00—11:00')
+    expect(page.get('.map-selection').text()).toContain('服务信息暂不可用')
+    await tapPlace(page, 'ct')
+    expect(page.get('.map-selection').text()).not.toContain('服务信息暂不可用')
+    await tapPlace(page, 'blood')
+    expect(page.get('.selection-knowledge').text()).toContain('08:00—11:00')
+    expect(api.getPlaceDescriptions).toHaveBeenCalledTimes(1)
+    expect(searchKnowledge).toHaveBeenCalledTimes(3)
+    expect(searchKnowledge).toHaveBeenLastCalledWith('', 'LOCATION')
+    page.unmount()
+  })
+
+  it('keeps navigation usable if knowledge cannot be loaded', async () => {
+    vi.mocked(searchKnowledge).mockRejectedValue(new Error('offline'))
+    const page = mount(Navigation)
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    expect(page.get('.map-selection').text()).toContain('服务信息暂不可用')
+    await button(page, '设为目的地').trigger('tap')
+    expect(page.findAll('.place-field')[1].text()).toContain('采血处')
+    page.unmount()
+  })
+
+  it('allows viewing a place in examination mode without changing the assigned endpoint', async () => {
+    const page = mount(Navigation, { props: { embedded: true, examRoute: route, examLocations: directory.locations } })
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    expect(page.get('.map-selection').text()).toContain('检查目的地由检查安排确定')
+    expect(page.find('.selection-actions').exists()).toBe(false)
+    expect(page.props('examRoute')).toEqual(route)
+    expect(page.emitted('selection-change')).toBeUndefined()
+    expect(api.getNavigationPath).not.toHaveBeenCalled()
+    page.unmount()
+  })
+
+  it('does not open a card after dragging or pinching', async () => {
+    const page = mount(Navigation)
+    await flushPromises()
+    const surface = page.get('.map-surface')
+    const first = { identifier: 1, x: 120, y: 150 }
+    const moved = { ...first, x: 150 }
+    await surface.trigger('touchstart', { touches: [first] })
+    await surface.trigger('touchmove', { touches: [moved] })
+    await surface.trigger('touchend', { touches: [], changedTouches: [moved] })
+    const second = { identifier: 2, x: 210, y: 150 }
+    await surface.trigger('touchstart', { touches: [first, second] })
+    await surface.trigger('touchend', { touches: [first], changedTouches: [second] })
+    await surface.trigger('touchend', { touches: [], changedTouches: [first] })
+    expect(map.pick).not.toHaveBeenCalled()
+    expect(page.find('.map-selection').exists()).toBe(false)
+    page.unmount()
+  })
+
+  it('animates focus without repeatedly increasing zoom and stops when a new gesture starts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const page = mount(Navigation)
+    await flushPromises()
+    await tapPlace(page, 'blood')
+    await vi.advanceTimersByTimeAsync(320)
+    expect(map.draw.mock.lastCall?.[0]).toMatchObject({ zoom: 3, panX: -6, panY: -10 })
+    await tapPlace(page, 'origin')
+    await vi.advanceTimersByTimeAsync(320)
+    expect(map.draw.mock.lastCall?.[0]).toMatchObject({ zoom: 3, panX: -10, panY: -10 })
+    await button(page, '复位').trigger('tap')
+    await tapPlace(page, 'blood')
+    await vi.advanceTimersByTimeAsync(80)
+    const currentZoom = map.draw.mock.lastCall?.[0].zoom
+    expect(currentZoom).toBeGreaterThan(1)
+    expect(currentZoom).toBeLessThan(3)
+    await page.get('.map-surface').trigger('touchstart', { touches: [{ identifier: 1, x: 120, y: 150 }] })
+    await vi.advanceTimersByTimeAsync(320)
+    expect(map.draw.mock.lastCall?.[0].zoom).toBe(currentZoom)
+    page.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
 
 describe('navigation viewport', () => {
   it('starts in the route area and follows the same position used by check-in', async () => {

@@ -284,7 +284,7 @@ async function checkIn() {
           success: result => resolve(result.confirm),
           fail: () => resolve(false),
         }))
-        if (wantsNavigation && current()) uni.navigateTo({ url: examJourneyUrl(nextQueue.location_id) })
+        if (wantsNavigation && current()) uni.navigateTo({ url: examJourneyUrl(nextQueue.location_id, String(checkedIn.id)) })
       }
     }
   } catch (error) {

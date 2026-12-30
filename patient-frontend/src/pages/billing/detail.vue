@@ -60,7 +60,7 @@
       <view v-if="examOrder" class="panel exam">
         <view class="header">
           <text class="exam-name">{{ order.exam_name || exam?.name || '检查项目' }}</text>
-          <text class="exam-status">{{ exam ? examStatus[exam.status] : '状态查询中' }}</text>
+          <text class="exam-status">{{ exam ? examProgress(exam) : '状态查询中' }}</text>
         </view>
         <text v-if="examError" class="error" role="alert">{{ examError }}</text>
         <text v-else-if="exam?.status === 'CANCELLED'" class="muted">检查申请已撤销，无需继续检查。</text>
@@ -104,7 +104,7 @@ import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import qrcode from 'qrcode-generator'
 import { cancelOrder, getOrder, isExamOrder, isInpatientOrder, isRegistrationOrder, money, orderStatusLabel, payOrder, pickupOrder, refundOrder } from '@/api/gateway-billing'
 import type { BillingOrder } from '@/api/gateway-billing'
-import { examDetail, examJourneyUrl, examStatus, examUrl } from '@/api/gateway-exams'
+import { examDetail, examJourneyUrl, examProgress, examUrl } from '@/api/gateway-exams'
 import type { ExamOrder } from '@/api/gateway-exams'
 import MedicationSheet from '@/components/MedicationSheet.vue'
 import PrescriptionItems from '@/components/PrescriptionItems.vue'
@@ -291,7 +291,7 @@ function pickup() {
 }
 
 function openJourney() {
-  uni.navigateTo({ url: examJourneyUrl })
+  uni.navigateTo({ url: examJourneyUrl + '&appointmentId=' + encodeURIComponent(exam.value?.appointment_id || '') })
 }
 
 function retry() {

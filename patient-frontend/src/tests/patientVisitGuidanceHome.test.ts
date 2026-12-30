@@ -112,6 +112,33 @@ afterEach(() => {
 })
 
 describe('首页本次就诊引导', () => {
+  it('filters mixed API results before rendering or sending exam call reminders', async () => {
+    vi.mocked(listEncounterExams).mockResolvedValue([{...exam, called_at_ms: 2}, {
+      ...exam, exam_id: 'HISTORY_EXAM', encounter_id: 'ENC_HISTORY', appointment_id: 'APPT_HISTORY',
+      name: '往日检查', status: 'ACCEPTED', called_at_ms: 1,
+    }])
+    vi.mocked(listSessionBillingOrders).mockResolvedValue([{
+      order_no: 'HISTORY_BILL', session_id: 'ENC_HISTORY', status: 'UNPAID', total_amount_cents: 100, created_at_ms: 1,
+    }])
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    expect(wrapper.text()).toContain('血常规已叫号')
+    expect(wrapper.text()).not.toContain('往日检查')
+    expect(wrapper.text()).not.toContain('药费待支付')
+    expect(wrapper.findComponent({name: 'ExamCallDialog'}).props('calls')).toEqual([expect.objectContaining({examId: 'EXAM_1'})])
+    wrapper.unmount()
+  })
+
+  it('does not show a historical visit card when no current or upcoming visit exists', async () => {
+    vi.mocked(listOwnAppointments).mockResolvedValue([{ ...firstAppointment, date: '2026-12-23', status: 'COMPLETED' }])
+    const wrapper = mount(PatientVisitGuidance)
+    await flushPromises()
+    expect(wrapper.find('.guide-title').exists()).toBe(false)
+    expect(listEncounterExams).not.toHaveBeenCalled()
+    expect(getVisitOutpatientRecord).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('only checks in after confirmation and opens navigation for the same appointment', async () => {
     vi.setSystemTime(new Date('2026-12-24T01:00:00Z'))
     vi.mocked(listOwnAppointments).mockResolvedValue([{ ...firstAppointment, checked_in_at_ms: null }])
@@ -149,7 +176,7 @@ describe('首页本次就诊引导', () => {
     wrapper.unmount()
   })
 
-  it('优先展示叫号和候诊信息，已叫号时收起前往科室按钮', async () => {
+  it('优先展示叫号和候诊信息，已叫号时保留前往科室按钮', async () => {
     const wrapper = mount(PatientVisitGuidance)
     await flushPromises()
     await flushPromises()
@@ -163,8 +190,8 @@ describe('首页本次就诊引导', () => {
     expect(wrapper.text()).toContain('呼吸内科诊室')
     expect(wrapper.text()).toContain('1 项检查已生成最优路线')
     expect(wrapper.text()).toContain('开始导航')
-    expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/exam-journey/index?mode=exam')).toBe(true)
-    expect(wrapper.find('.queue-action').exists()).toBe(false)
+    expect(wrapper.findAll('navigator').some(item => item.attributes('url') === '/pages/exam-journey/index?mode=exam&appointmentId=APPT_1')).toBe(true)
+    expect(wrapper.get('.queue-action').attributes('url')).toBe('/pages/exam-journey/index?mode=normal&target=DOC_001&appointmentId=APPT_1')
     expect(wrapper.get('.guide-title').text()).toBe('已叫号')
     expect(wrapper.get('.queue-dialog').text()).toContain('可以就诊')
     wrapper.unmount()
@@ -185,9 +212,9 @@ describe('首页本次就诊引导', () => {
     const actions = wrapper.findAll('navigator.guide-action')
     const bloodTest = actions.find(action => action.text().includes('血常规'))
     const chestScan = actions.find(action => action.text().includes('胸部CT'))
-    expect(bloodTest?.attributes('url')).toBe('/pages/exam-journey/index?mode=exam')
+    expect(bloodTest?.attributes('url')).toBe('/pages/exam-journey/index?mode=exam&appointmentId=APPT_1')
     expect(bloodTest?.text()).toContain('采血室')
-    expect(chestScan?.attributes('url')).toBe('/pages/exam-journey/index?mode=exam')
+    expect(chestScan?.attributes('url')).toBe('/pages/exam-journey/index?mode=exam&appointmentId=APPT_1')
     expect(chestScan?.text()).toContain('查看检查安排')
     expect(chestScan?.text()).not.toContain('采血室')
     wrapper.unmount()
@@ -203,7 +230,7 @@ describe('首页本次就诊引导', () => {
     const wrapper = mount(PatientVisitGuidance)
     await flushPromises()
     const returnAction = wrapper.findAll('navigator.guide-action').find(action => action.text().includes('回诊导航'))
-    expect(returnAction?.attributes('url')).toBe('/pages/exam-journey/index?mode=normal&target=DOC_001')
+    expect(returnAction?.attributes('url')).toBe('/pages/exam-journey/index?mode=normal&target=DOC_001&appointmentId=APPT_1')
     expect(wrapper.text()).toContain('血常规报告已发布')
 
     vi.mocked(getVisitJourney).mockResolvedValue({

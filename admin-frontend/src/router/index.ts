@@ -10,8 +10,10 @@ const router = createRouter({
     {
       path: '/', component: () => import('@/layouts/AdminLayout.vue'), redirect: home,
       children: schedulingMode ? [
+        { path: 'operations', component: () => import('@/views/operations/OperationsView.vue'), meta: { title: '智慧医院运营驾驶舱' } },
         { path: 'schedules', component: () => import('@/views/ScheduleView.vue'), meta: { title: '门诊排班' } },
         { path: 'hospital-knowledge', component: () => import('@/views/HospitalKnowledgeView.vue'), meta: { title: '医院知识库' } },
+        { path: 'navigation-places', component: () => import('@/views/NavigationPlacesView.vue'), meta: { title: '地点资料' } },
         { path: 'medicine-knowledge', component: () => import('@/views/MedicineKnowledgeView.vue'), meta: { title: '药品知识库' } },
         { path: 'qa-quality', component: () => import('@/views/QaQualityView.vue'), meta: { title: '问答质量' } },
         { path: 'inpatient-admin', component: () => import('@/views/InpatientAdminView.vue'), meta: { title: '住院管理' } },

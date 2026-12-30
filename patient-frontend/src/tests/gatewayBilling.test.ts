@@ -35,7 +35,7 @@ const examOrder = {
   status: 'UNPAID', pickup_code: '',
 }
 const examPaid = { ...examOrder, status: 'PAID', paid_at_ms: 1798084900000 }
-const examClinical = { exam_id: 'EXAM_1', name: '胸部 CT', status: 'PAID', price_cents: 26000, created_at_ms: 1 }
+const examClinical = { exam_id: 'EXAM_1', appointment_id: 'APPT_1', name: '胸部 CT', status: 'PAID', price_cents: 26000, created_at_ms: 1 }
 const inpatientOrder = {
   order_no: 'ORD_1', session_id: 'IP_20261219001', source: 'INPATIENT', order_type: 'INPATIENT',
   prescription_id: '', items: [], total_amount_cents: 12345, current_balance_cents: 5000,
@@ -453,7 +453,7 @@ describe('门诊检查缴费', () => {
     expect(page.findAll('.exam-link')).toHaveLength(1)
     expect(page.get('.exam-link').text()).toContain('查看检查详情')
     await page.get('.exam .primary').trigger('tap')
-    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/exam-journey/index?mode=exam' })
+    expect(uni.navigateTo).toHaveBeenCalledWith({ url: '/pages/exam-journey/index?mode=exam&appointmentId=APPT_1' })
     page.unmount()
   })
 

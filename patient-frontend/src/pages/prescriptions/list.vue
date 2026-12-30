@@ -77,8 +77,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { isExamOrder, isInpatientOrder, listOrders, orderStatusLabel, money, type BillingOrder } from '@/api/gateway-billing'
-import { prescriptionDetailUrl, prescriptionSource } from '@/api/gateway-prescriptions'
+import { isExamOrder, listOrders, orderStatusLabel, money, type BillingOrder } from '@/api/gateway-billing'
+import { isPrescriptionOrder, prescriptionDetailUrl, prescriptionSource } from '@/api/gateway-prescriptions'
 import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { isCurrent, requirePatient, timestamp } from '../billing/shared'
 import { storeToRefs } from 'pinia'
@@ -124,7 +124,7 @@ async function loadOrders(append: boolean) {
     const result = await listOrders(20, orderOffset.value)
     if (!isCurrent(token)) return
     const rows = result.orders ?? []
-    const merged = [...orders.value, ...rows.filter(order => !isExamOrder(order) && !isInpatientOrder(order))]
+    const merged = [...orders.value, ...rows.filter(isPrescriptionOrder)]
     orders.value = Array.from(new Map(merged.map(order => [order.order_no, order])).values())
     orderOffset.value += rows.length
     hasMoreOrders.value = rows.length > 0 && orderOffset.value < (result.total ?? orderOffset.value)

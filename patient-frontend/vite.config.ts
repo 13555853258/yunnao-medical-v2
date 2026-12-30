@@ -7,6 +7,10 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [uni()],
+    // Explicit replacement also applies to the WeChat mini-program compiler.
+    define: {
+      'import.meta.env.VITE_TEMP_24H_CHECK_IN_UNTIL_MS': JSON.stringify(env.VITE_TEMP_24H_CHECK_IN_UNTIL_MS || '0'),
+    },
     server: {
       port: 5177,
       proxy: {
