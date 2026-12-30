@@ -1,6 +1,6 @@
 <template>
   <div class="ca-page">
-    <button type="button" class="ca-back" @click="router.push({ name: 'CaseAssistantCases' })">← 返回住院病案列表</button>
+    <button type="button" class="ca-back" @click="router.push({ name: 'InpatientHome' })">← 返回住院管理</button>
 
     <div v-if="loading && !caseData" class="ca-card"><div class="ca-empty">正在加载病案…</div></div>
     <div v-else-if="fatalError && !caseData" class="ca-card">
@@ -12,11 +12,12 @@
       <div class="ca-page-head">
         <div>
           <h1>
-            病案 {{ caseData.case_no }}
+            病案号 {{ caseData.case_no }}
             <span v-if="caseData.demo" class="ca-demo" style="margin-left: 8px; vertical-align: middle">演示数据</span>
           </h1>
           <p>
-            患者 ID <span class="ca-mono">{{ caseData.patient_id }}</span>
+            <template v-if="patientName">患者 {{ patientName }}（{{ caseData.patient_id }}）</template>
+            <template v-else>患者编号 <span class="ca-mono">{{ caseData.patient_id }}</span></template>
             · 当前版本 v{{ caseData.version }}
             · 最近更新 {{ formatDateTime(caseData.updated_at_ms || caseData.created_at_ms) }}
           </p>
@@ -47,23 +48,23 @@
       <div class="ca-card">
         <div class="ca-card-head">
           <div>
-            <h3>住院周期</h3>
-            <p>每次实际住院生成一个独立住院周期；入院时由服务端原子占用床位。</p>
+            <h3>住院记录</h3>
+            <p>每次住院生成一条住院记录。办理流程：在「预入院与床位」登记预入院并预留床位 → 确认入院 → 生成住院号后进入住院工作台。</p>
             <p v-if="activeEncounter" class="ca-warn-text" role="status">
-              当前存在在院/有效住院周期 {{ activeEncounter.encounter_no }}（{{ labelOf(ENCOUNTER_STATUS_LABELS, activeEncounter.status) }}），不能重复办理入院。
+              当前存在在院或有效住院记录 {{ activeEncounter.encounter_no }}（{{ labelOf(ENCOUNTER_STATUS_LABELS, activeEncounter.status) }}），不能重复办理入院。
             </p>
           </div>
           <el-button
             type="primary"
             :loading="admissionChecking"
-            :title="activeEncounter ? '当前存在在院/有效住院周期，不能重复办理入院' : ''"
+            :title="activeEncounter ? '当前存在在院或有效住院记录，不能重复办理入院' : ''"
             @click="goAdmission"
           >办理入院</el-button>
         </div>
 
         <div v-if="encounterError" class="ca-error">{{ encounterError }}</div>
 
-        <el-table v-loading="encountersLoading" :data="encounters" empty-text="该患者暂无住院周期">
+        <el-table v-loading="encountersLoading" :data="encounters" empty-text="该患者暂无住院记录">
           <el-table-column label="住院号" min-width="180">
             <template #default="{ row }">
               <router-link
@@ -87,7 +88,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="主治医生" min-width="110">
+          <el-table-column label="主治医生工号" min-width="110">
             <template #default="{ row }"><span class="ca-mono">{{ row.attending_doctor_id || '—' }}</span></template>
           </el-table-column>
           <el-table-column label="护理 / 病情" min-width="130">
@@ -155,6 +156,7 @@ import {
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
+import { casePatientName } from '@/utils/recordDisplay'
 import CaPager from './components/CaPager.vue'
 import CaseProfilePanel from './components/CaseProfilePanel.vue'
 import CaseProfileDialog from './components/CaseProfileDialog.vue'
@@ -168,6 +170,7 @@ const props = defineProps({
 const router = useRouter()
 
 const caseData = ref(null)
+const patientName = computed(() => casePatientName(caseData.value))
 const loading = ref(false)
 const fatalError = ref('')
 const profileDialogVisible = ref(false)
@@ -207,7 +210,7 @@ async function loadCase() {
     const data = await getCase(caseNo)
     if (seq !== caseSeq) return
     caseData.value = data?.inpatient_case || null
-    fatalError.value = caseData.value ? '' : '服务端未返回病案数据'
+    fatalError.value = caseData.value ? '' : '未获取到病案数据，请稍后重试'
   } catch (failure) {
     if (seq !== caseSeq) return
     if (!caseData.value) fatalError.value = failure?.message || '加载病案失败'
@@ -236,7 +239,7 @@ async function loadEncounters() {
     encounters.value = Array.isArray(data?.encounters) ? data.encounters : []
   } catch (failure) {
     if (seq !== encountersSeq) return
-    encounterError.value = failure?.message || '加载住院周期失败'
+    encounterError.value = failure?.message || '加载住院记录失败'
   } finally {
     if (seq === encountersSeq) encountersLoading.value = false
   }
@@ -266,7 +269,7 @@ const admissionChecking = ref(false)
 
 function warnActiveEncounter(active) {
   ElMessage.warning(
-    `该病案已存在在院/有效住院周期（${active.encounter_no}，${labelOf(ENCOUNTER_STATUS_LABELS, active.status)}），不能重复办理入院；请进入该住院周期工作台处理`
+    `该病案已存在在院/有效住院记录（${active.encounter_no}，${labelOf(ENCOUNTER_STATUS_LABELS, active.status)}），不能重复办理入院；请进入该住院工作台处理`
   )
 }
 
@@ -297,12 +300,12 @@ async function goAdmission() {
   }
   admissionChecking.value = true
   try {
-    // 当前分页之外的住院周期可能不在列表中，办理入院前按有效状态补查，避免漏判重复入院。
+    // 当前分页之外的住院记录可能不在列表中，办理入院前按有效状态补查，避免漏判重复入院。
     let active = null
     try {
       active = await findActiveEncounterAcrossPages(caseNo)
     } catch {
-      ElMessage.warning('暂时无法确认该病案是否存在有效在院周期，请刷新后重试')
+      ElMessage.warning('暂时无法确认该病案是否存在有效在院记录，请刷新后重试')
       return
     }
     if (active) {

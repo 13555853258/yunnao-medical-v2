@@ -241,7 +241,7 @@ describe('中文性别病案办理入院/转床', () => {
       department: '呼吸内科',
       bed_id: 'BED_M',
       admission_reason: '胸闷待查',
-      source: 'OUTPATIENT',
+      source: 'DIRECT',
       priority: 'NORMAL'
     })
     expect(api.updateCase.mock.calls[0][1]).toMatchObject({
@@ -271,7 +271,8 @@ describe('中文性别病案办理入院/转床', () => {
     })
     expect(mockRouter.push).toHaveBeenCalledWith({
       name: 'CaseAssistantEncounter',
-      params: { encounterNo: 'ENC_NEW' }
+      params: { encounterNo: 'ENC_NEW' },
+      query: { from: 'admissions' }
     })
     mockRoute.query = {}
   }, 30000)

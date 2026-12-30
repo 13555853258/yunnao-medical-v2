@@ -53,6 +53,7 @@ import { usePreAdmission } from '@/views/case-assistant/usePreAdmission'
 import {
   NURSING_LEVEL_CODES,
   NURSING_LEVEL_LABELS,
+  REQUEST_ID_PATTERN,
   translateCaseAssistantMessage
 } from '@/utils/caseAssistant'
 
@@ -168,7 +169,7 @@ describe('正式出院（出院申请 + 双人确认）', () => {
 
     await confirmButton.trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('请填写独立第二执行者医生 ID')
+    expect(wrapper.text()).toContain('请填写第二执行者医生工号')
     expect(inpatientApi.transitionDoctorRecord).not.toHaveBeenCalled()
 
     await wrapper.find('input[placeholder="例如 DOC_002"]').setValue('DOC_001')
@@ -256,6 +257,72 @@ describe('正式出院（出院申请 + 双人确认）', () => {
     expect(JSON.parse(confirmPayload.data_json)).toEqual({ device_disposition_confirmed: true })
   })
 
+  it('创建出院申请失败后未改动表单重试复用同一业务编号与请求标识，改动表单或成功后再提交会重新生成', async () => {
+    inpatientApi.createDoctorRecord
+      .mockRejectedValueOnce(Object.assign(new Error('请求超时，请稍后重试'), { code: 50401 }))
+      .mockRejectedValueOnce(Object.assign(new Error('请求超时，请稍后重试'), { code: 50401 }))
+      .mockRejectedValueOnce(Object.assign(new Error('请求超时，请稍后重试'), { code: 50401 }))
+      .mockResolvedValueOnce({
+        record: {
+          record_id: 'IREC_DA_RETRY',
+          resource_type: 'DISCHARGE_APPLICATION',
+          business_no: 'DISCH_RETRY',
+          status: 'REQUESTED',
+          version: 1
+        }
+      })
+      .mockResolvedValueOnce({
+        record: {
+          record_id: 'IREC_DA_RETRY_2',
+          resource_type: 'DISCHARGE_APPLICATION',
+          business_no: 'DISCH_RETRY_2',
+          status: 'REQUESTED',
+          version: 1
+        }
+      })
+
+    const wrapper = mountDialog()
+    await flushPromises()
+    const reasonInput = wrapper.find('input[placeholder="例如 患者病情稳定，拟出院"]')
+    await reasonInput.setValue('病情稳定，准予出院')
+    await findButton(wrapper, '创建出院申请').trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorRecord).toHaveBeenCalledTimes(1)
+    const first = inpatientApi.createDoctorRecord.mock.calls[0][0]
+    expect(first.business_no).toMatch(/^DISCH_/)
+    expect(first.requestId).toMatch(REQUEST_ID_PATTERN)
+
+    await findButton(wrapper, '创建出院申请').trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorRecord).toHaveBeenCalledTimes(2)
+    const retry = inpatientApi.createDoctorRecord.mock.calls[1][0]
+    expect(retry.business_no).toBe(first.business_no)
+    expect(retry.requestId).toBe(first.requestId)
+
+    await reasonInput.setValue('病情变化，暂缓出院')
+    await findButton(wrapper, '创建出院申请').trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorRecord).toHaveBeenCalledTimes(3)
+    const changed = inpatientApi.createDoctorRecord.mock.calls[2][0]
+    expect(changed.business_no).not.toBe(first.business_no)
+    expect(changed.requestId).not.toBe(first.requestId)
+
+    await findButton(wrapper, '创建出院申请').trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorRecord).toHaveBeenCalledTimes(4)
+    const succeeded = inpatientApi.createDoctorRecord.mock.calls[3][0]
+    expect(succeeded.business_no).toBe(changed.business_no)
+    expect(succeeded.requestId).toBe(changed.requestId)
+
+    await findButton(wrapper, '创建出院申请').trigger('click')
+    await flushPromises()
+    expect(inpatientApi.createDoctorRecord).toHaveBeenCalledTimes(5)
+    const afterSuccess = inpatientApi.createDoctorRecord.mock.calls[4][0]
+    expect(afterSuccess.business_no).not.toBe(succeeded.business_no)
+    expect(afterSuccess.requestId).not.toBe(succeeded.requestId)
+    wrapper.unmount()
+  })
+
   it('取消出院申请遇 40901 时刷新最新版本、保留输入并提示重新确认', async () => {
     const requestedV1 = {
       record_id: 'IREC_DA_2',
@@ -267,13 +334,22 @@ describe('正式出院（出院申请 + 双人确认）', () => {
       updated_at_ms: 1700000000000
     }
     const requestedV2 = { ...requestedV1, version: 2 }
-    inpatientApi.listDoctorRecords
-      .mockResolvedValueOnce({ records: [requestedV1] })
-      .mockResolvedValueOnce({ records: [requestedV2] })
-      .mockResolvedValue({ records: [{ ...requestedV2, status: 'CANCELLED', version: 3 }] })
+    let stage = 'v1'
+    inpatientApi.listDoctorRecords.mockImplementation(async (params = {}) => {
+      if (params?.resource_type !== 'DISCHARGE_APPLICATION') return { records: [] }
+      if (stage === 'v1') return { records: [requestedV1] }
+      if (stage === 'v2') return { records: [requestedV2] }
+      return { records: [{ ...requestedV2, status: 'CANCELLED', version: 3 }] }
+    })
     inpatientApi.transitionDoctorRecord
-      .mockRejectedValueOnce(Object.assign(new Error('出院申请版本已变化，请刷新后重新确认'), { code: 40901 }))
-      .mockResolvedValueOnce({ record: { ...requestedV2, status: 'CANCELLED', version: 3 } })
+      .mockImplementationOnce(async () => {
+        stage = 'v2'
+        throw Object.assign(new Error('出院申请版本已变化，请刷新后重新确认'), { code: 40901 })
+      })
+      .mockImplementationOnce(async () => {
+        stage = 'cancelled'
+        return { record: { ...requestedV2, status: 'CANCELLED', version: 3 } }
+      })
 
     const wrapper = mountDialog()
     await flushPromises()
@@ -312,12 +388,15 @@ describe('正式出院（出院申请 + 双人确认）', () => {
       data_json: '{"reason":"拟出院"}',
       updated_at_ms: 1700000000000
     }
-    inpatientApi.listDoctorRecords
-      .mockResolvedValueOnce({ records: [requested] })
-      .mockResolvedValueOnce({ records: [] })
-    inpatientApi.transitionDoctorRecord.mockRejectedValueOnce(
-      Object.assign(new Error('出院申请版本已变化'), { code: 40901 })
-    )
+    let stage = 'active'
+    inpatientApi.listDoctorRecords.mockImplementation(async (params = {}) => {
+      if (params?.resource_type !== 'DISCHARGE_APPLICATION') return { records: [] }
+      return { records: stage === 'active' ? [requested] : [] }
+    })
+    inpatientApi.transitionDoctorRecord.mockImplementationOnce(async () => {
+      stage = 'gone'
+      throw Object.assign(new Error('出院申请版本已变化'), { code: 40901 })
+    })
 
     const wrapper = mountDialog()
     await flushPromises()
@@ -342,12 +421,15 @@ describe('正式出院（出院申请 + 双人确认）', () => {
       data_json: '{"reason":"拟出院","device_disposition_confirmed":true}',
       updated_at_ms: 1700000000000
     }
-    inpatientApi.listDoctorRecords
-      .mockResolvedValueOnce({ records: [requested] })
-      .mockResolvedValueOnce({ records: [] })
-    inpatientApi.transitionDoctorRecord.mockRejectedValueOnce(
-      Object.assign(new Error('出院申请或住院周期版本已变化'), { code: 40901 })
-    )
+    let stage = 'active'
+    inpatientApi.listDoctorRecords.mockImplementation(async (params = {}) => {
+      if (params?.resource_type !== 'DISCHARGE_APPLICATION') return { records: [] }
+      return { records: stage === 'active' ? [requested] : [] }
+    })
+    inpatientApi.transitionDoctorRecord.mockImplementationOnce(async () => {
+      stage = 'gone'
+      throw Object.assign(new Error('出院申请或住院周期版本已变化'), { code: 40901 })
+    })
 
     const wrapper = mountDialog()
     await flushPromises()
@@ -359,7 +441,7 @@ describe('正式出院（出院申请 + 双人确认）', () => {
     expect(inpatientApi.transitionDoctorRecord).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('新建出院申请')
     expect(wrapper.text()).not.toContain('确认正式出院（需独立第二执行者）')
-    expect(wrapper.text()).toContain('出院申请或住院周期版本已变化；已刷新最新出院申请，你的输入已保留，请核对后重新操作。')
+    expect(wrapper.text()).toContain('出院申请或住院记录版本已变化；已刷新最新出院申请，你的输入已保留，请核对后重新操作。')
     wrapper.unmount()
   })
 
@@ -583,6 +665,72 @@ describe('预入院护理等级枚举与住院信息编辑', () => {
     wrapper.unmount()
   })
 
+  it('住院信息编辑弹窗打开后住院记录变为已出院，提交编辑与转床均在方法内部拦截并提示', async () => {
+    ElMessage.warning.mockClear()
+    caseApi.updateEncounter.mockReset()
+    caseApi.transferEncounterBed.mockReset()
+    caseApi.listWards.mockResolvedValue({
+      wards: [{ ward_id: 'WARD_1', name: '一病区', department: '呼吸内科', enabled: true }]
+    })
+    caseApi.listBeds.mockResolvedValue({
+      beds: [{ bed_id: 'BED_1', ward_id: 'WARD_1', allowed_gender: 'ANY' }]
+    })
+    caseApi.getCase.mockResolvedValue({
+      inpatient_case: { case_no: 'CASE_1', profile: { gender: 'MALE' } }
+    })
+    const baseEncounter = {
+      encounter_no: 'ENC_CLOSED_GUARD',
+      case_no: 'CASE_1',
+      ward_id: 'WARD_1',
+      status: 'IN_HOSPITAL',
+      version: 3,
+      nursing_level: 'LEVEL_2',
+      condition_level: '稳定',
+      chief_complaint: '发热',
+      admission_diagnosis: '肺炎',
+      responsible_nursing_resource: ''
+    }
+    const encounterRef = ref(baseEncounter)
+    const state = {}
+    const wrapper = mount({
+      setup() {
+        Object.assign(
+          state,
+          useEncounterActions({
+            encounter: encounterRef,
+            isArchived: computed(() => encounterRef.value?.status === 'ARCHIVED'),
+            isClosed: computed(() => ['DISCHARGED', 'ARCHIVED'].includes(encounterRef.value?.status)),
+            loadEncounter: vi.fn(),
+            loadFacility: vi.fn()
+          })
+        )
+        return () => null
+      }
+    })
+
+    state.openEditDialog()
+    expect(state.editVisible.value).toBe(true)
+    state.editForm.condition_level = '稳定'
+    state.editForm.chief_complaint = '发热 2 天'
+    state.editForm.admission_diagnosis = '肺炎'
+    state.editForm.reason = '更新主诉'
+    encounterRef.value = { ...baseEncounter, status: 'DISCHARGED' }
+    await state.submitEdit()
+    expect(caseApi.updateEncounter).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith('已出院或已归档的住院记录不能修改')
+
+    encounterRef.value = { ...baseEncounter, status: 'IN_HOSPITAL' }
+    await state.openTransferDialog()
+    expect(state.transferVisible.value).toBe(true)
+    state.transferForm.bed_id = 'BED_1'
+    state.transferForm.reason = '调整床位'
+    encounterRef.value = { ...baseEncounter, status: 'DISCHARGED' }
+    await state.submitTransfer()
+    expect(caseApi.transferEncounterBed).not.toHaveBeenCalled()
+    expect(ElMessage.warning).toHaveBeenCalledWith('已出院或已归档的住院记录不能转床')
+    wrapper.unmount()
+  })
+
   it('编辑住院信息界面仅只读展示护理级别，不存在护理级别输入或选择控件', async () => {
     caseApi.updateEncounter.mockReset()
     const baseEncounter = {
@@ -631,7 +779,7 @@ describe('预入院护理等级枚举与住院信息编辑', () => {
     expect(nursingItem).toBeTruthy()
     expect(nursingItem.find('input, select, textarea').exists()).toBe(false)
     expect(nursingItem.text()).toContain(NURSING_LEVEL_LABELS.LEVEL_2)
-    expect(wrapper.text()).toContain('护理等级变更请前往')
+    expect(wrapper.text()).toContain('护理级别在办理入院时确定，当前页面只读')
     wrapper.unmount()
   })
 })
@@ -693,7 +841,7 @@ describe('预入院 composable', () => {
     expect(caseApi.normalizeLegacyCaseGender).not.toHaveBeenCalled()
     expect(caseApi.createPreAdmission).toHaveBeenCalledWith(expect.objectContaining({
       case_no: 'CASE_1',
-      source: 'OUTPATIENT',
+      source: 'DIRECT',
       ward_id: 'WARD_1',
       department: '呼吸内科',
       admission_reason: '胸闷待查',

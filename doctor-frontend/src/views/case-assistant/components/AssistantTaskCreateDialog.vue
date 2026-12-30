@@ -1,72 +1,68 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="创建一次性病历助手智能体任务"
+    title="用 AI 助手新建处理"
     width="720px"
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="ca-dialog-tip">
-      创建成功只代表任务已受理。智能体输出始终是候选结果或未确认草稿，不能视为权威病历已完成；
-      请根据任务状态轮询结果，必要时停止任务或转人工流程，模型失败不得当作成功。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">操作说明</span>
+      <CaHelpTip label="新建处理说明" :text="DIALOG_HELP_TEXT" />
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
       <div class="ag-grid">
-        <el-form-item label="任务类型（必填）" required class="ag-grid-full">
-          <el-select v-model="form.task_kind" style="width: 100%" :disabled="creating">
-            <el-option
-              v-for="kind in doctorKinds"
-              :key="kind.value"
-              :label="`${kind.label}${availability(kind.value).enabled ? '' : '（不可用）'}`"
-              :value="kind.value"
-            />
-          </el-select>
-          <div v-if="availability(form.task_kind).enabled" class="ca-meta" style="margin-top: 4px">
-            能力 {{ kindCapability(form.task_kind) }} 已启用（能力目录 enabled=true）。
+        <el-form-item label="处理事项（必填）" required class="ag-grid-full">
+          <div class="ag-fixed-kind">
+            <strong>汇总住院资料（只读）</strong>
+            <el-tag size="small" effect="plain" type="info">固定事项</el-tag>
+          </div>
+          <div v-if="availability().enabled" class="ca-meta" style="margin-top: 4px">
+            只查看住院资料并汇总，不会修改病历。
           </div>
           <div v-else class="ca-warn-text" style="margin-top: 4px" role="alert">
-            能力不可用：{{ availability(form.task_kind).reason }}。前端不会在能力未启用时提交任务。
+            暂不可用：{{ availability().reason }}。请稍后再试。
           </div>
         </el-form-item>
-        <el-form-item label="患者 ID（除保存草稿外必填）">
+        <el-form-item label="患者编号（必填）" required>
           <el-input v-model="form.patient_id" maxlength="64" placeholder="例如 P10001" :disabled="creating" />
         </el-form-item>
-        <el-form-item label="住院周期号（必填）" required>
+        <el-form-item label="住院号（必填）" required>
           <el-input v-model="form.encounter_no" maxlength="64" placeholder="例如 ENC_20261226_0001" :disabled="creating" />
         </el-form-item>
-        <el-form-item label="任务目标（必填，最多 2000 字）" required class="ag-grid-full">
+        <el-form-item label="补充要求（选填，最多 2000 字）" class="ag-grid-full">
           <el-input
             v-model="form.goal"
             type="textarea"
             :rows="2"
             maxlength="2000"
-            placeholder="例如 根据当前授权资料生成今日病程候选草稿，供医生审核"
+            placeholder="不填也可以，会使用默认要求"
             :disabled="creating"
           />
         </el-form-item>
-        <el-form-item label="输入参数 JSON 对象（可选，由能力 Schema 校验）" class="ag-grid-full">
-          <el-input
-            v-model="form.input_json"
-            type="textarea"
-            :rows="5"
-            placeholder='例如 {"doc_type":"DAILY_PROGRESS_NOTE","limit":50}'
-            :disabled="creating"
-          />
-        </el-form-item>
-        <el-form-item label="任务过期时间（可选，留空默认 15 分钟）">
-          <el-date-picker
-            v-model="form.expires_at"
-            type="datetime"
-            placeholder="可留空；填写时须晚于当前时间"
-            style="width: 100%"
-            :disabled="creating"
-            :disabled-date="disabledExpiresDate"
-          />
-          <div class="ca-meta" style="margin-top: 4px">
-            不能选择过去的日期；若选择当天，具体时间必须晚于当前时间，否则不会提交任务。
-          </div>
-        </el-form-item>
+        <details class="ca-advanced-settings ag-grid-full">
+          <summary>高级设置（一般无需填写）</summary>
+          <el-form-item label="补充参数（选填）">
+            <el-input
+              v-model="form.input_json"
+              type="textarea"
+              :rows="5"
+              placeholder="通常无需修改，系统会使用默认配置"
+              :disabled="creating"
+            />
+          </el-form-item>
+          <el-form-item label="有效期（选填，默认 15 分钟）">
+            <el-date-picker
+              v-model="form.expires_at"
+              type="datetime"
+              placeholder="不填则默认 15 分钟内有效；选择时需晚于当前时间"
+              style="width: 100%"
+              :disabled="creating"
+              :disabled-date="disabledExpiresDate"
+            />
+          </el-form-item>
+        </details>
       </div>
     </el-form>
     <template #footer>
@@ -74,9 +70,9 @@
       <el-button
         type="primary"
         :loading="creating"
-        :disabled="creating || !availability(form.task_kind).enabled"
+        :disabled="creating || !availability().enabled"
         @click="submit"
-      >创建任务</el-button>
+      >开始处理</el-button>
     </template>
   </el-dialog>
 </template>
@@ -85,32 +81,21 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createAgentTask } from '@/api/agentTasks'
-import { newRequestId, toEpochMs } from '@/utils/caseAssistant'
+import { agentUnavailableReasonLabel, newRequestId, toEpochMs } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
-const doctorKinds = [
-  {
-    value: 'DOCTOR_INPATIENT_SUMMARY',
-    label: '住院临床资料汇总（只读）',
-    capability: 'doctor.inpatient_clinical.read',
-    template: '{\n  "limit": 20\n}'
-  },
-  {
-    value: 'DOCTOR_DOCUMENT_DRAFT',
-    label: '生成带来源的未确认文书草稿',
-    capability: 'doctor.inpatient_clinical.read',
-    template: '{\n  "doc_type": "DAILY_PROGRESS_NOTE",\n  "limit": 50\n}'
-  },
-  {
-    value: 'DOCTOR_DOCUMENT_DRAFT_SAVE',
-    label: '保存带明确来源的未确认草稿',
-    capability: 'doctor.document.unconfirmed_draft.save',
-    template: '{\n  "doc_type": "DAILY_PROGRESS_NOTE",\n  "content": "",\n  "source_evidence": []\n}'
-  }
-]
+const TASK_KIND = 'DOCTOR_INPATIENT_SUMMARY'
+const CAPABILITY_ID = 'doctor.inpatient_clinical.read'
+const DEFAULT_GOAL = '汇总本次住院的临床资料，供医生快速了解病情'
+const DEFAULT_TEMPLATE = '{\n  "limit": 20\n}'
+const DIALOG_HELP_TEXT = 'AI 只会读取你授权的住院资料，结果需要你核对后才能使用。提交后可以在列表中查看进度，也可以停止或转为手动处理。这里只提供“汇总住院资料”，不会修改病历；需要正式文书初稿请到患者页「病历文书」使用「AI 生成文书初稿」。'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
-  capabilities: { type: Array, default: () => [] }
+  capabilities: { type: Array, default: () => [] },
+  initialEncounterNo: { type: String, default: '' },
+  initialPatientId: { type: String, default: '' },
+  initialTaskKind: { type: String, default: '' }
 })
 const emit = defineEmits(['update:modelValue', 'created'])
 
@@ -118,11 +103,11 @@ const creating = ref(false)
 const error = ref('')
 let requestId = ''
 const form = reactive({
-  task_kind: 'DOCTOR_INPATIENT_SUMMARY',
+  task_kind: TASK_KIND,
   patient_id: '',
   encounter_no: '',
-  goal: '',
-  input_json: '',
+  goal: DEFAULT_GOAL,
+  input_json: DEFAULT_TEMPLATE,
   expires_at: null
 })
 
@@ -138,24 +123,18 @@ const capabilityMap = computed(() => {
   return map
 })
 
-function kindCapability(kind) {
-  return doctorKinds.find((item) => item.value === kind)?.capability || ''
-}
-
-function availability(kind) {
-  const capabilityId = kindCapability(kind)
-  const capability = capabilityMap.value[capabilityId]
+function availability() {
+  const capability = capabilityMap.value[CAPABILITY_ID]
   if (!capability) {
-    return { enabled: false, reason: `能力目录中未找到 ${capabilityId || '对应能力'}` }
+    return { enabled: false, reason: '管理员尚未开放' }
   }
   if (capability.enabled !== true) {
-    return { enabled: false, reason: capability.unavailable_reason || capabilityId + ' 当前未启用' }
+    return {
+      enabled: false,
+      reason: agentUnavailableReasonLabel(capability.unavailable_reason) || '管理员尚未开放'
+    }
   }
   return { enabled: true, reason: '' }
-}
-
-function templateFor(kind) {
-  return doctorKinds.find((item) => item.value === kind)?.template || ''
 }
 
 function disabledExpiresDate(date) {
@@ -163,13 +142,6 @@ function disabledExpiresDate(date) {
   todayStart.setHours(0, 0, 0, 0)
   return date.getTime() < todayStart.getTime()
 }
-
-watch(
-  () => form.task_kind,
-  (kind) => {
-    if (props.modelValue) form.input_json = templateFor(kind)
-  }
-)
 
 watch(
   () => [form.task_kind, form.patient_id, form.encounter_no, form.goal, form.input_json, form.expires_at],
@@ -182,38 +154,44 @@ watch(
   () => props.modelValue,
   (visible) => {
     if (!visible) return
-    const firstAvailable = doctorKinds.find((item) => availability(item.value).enabled)
-    form.task_kind = firstAvailable?.value || doctorKinds[0].value
-    form.patient_id = ''
-    form.encounter_no = ''
-    form.goal = ''
-    form.input_json = templateFor(form.task_kind)
+    form.task_kind = TASK_KIND
+    form.patient_id = props.initialPatientId || ''
+    form.encounter_no = props.initialEncounterNo || ''
+    form.goal = DEFAULT_GOAL
+    form.input_json = DEFAULT_TEMPLATE
     form.expires_at = null
     error.value = ''
     requestId = ''
+  },
+  { immediate: true }
+)
+
+watch(
+  () => [props.initialEncounterNo, props.initialPatientId],
+  ([encounterNo, patientId]) => {
+    if (!props.modelValue) return
+    if (encounterNo && !form.encounter_no.trim()) form.encounter_no = encounterNo
+    if (patientId && !form.patient_id.trim()) form.patient_id = patientId
   }
 )
 
 async function submit() {
   if (creating.value) return
   error.value = ''
-  const available = availability(form.task_kind)
+  const available = availability()
   if (!available.enabled) {
-    error.value = `当前任务能力不可用：${available.reason}`
+    error.value = `该功能暂不可用：${available.reason}`
     return
   }
-  if (form.task_kind !== 'DOCTOR_DOCUMENT_DRAFT_SAVE' && !form.patient_id.trim()) {
-    error.value = '该任务类型必须填写患者 ID'
+  if (!form.patient_id.trim()) {
+    error.value = '请填写患者编号'
     return
   }
   if (!form.encounter_no.trim()) {
-    error.value = '请填写住院周期号'
+    error.value = '请填写住院号'
     return
   }
-  if (!form.goal.trim()) {
-    error.value = '请填写任务目标'
-    return
-  }
+  const goal = form.goal.trim() || DEFAULT_GOAL
   let inputJson
   const rawInput = form.input_json.trim()
   if (rawInput) {
@@ -222,7 +200,7 @@ async function submit() {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not object')
       inputJson = JSON.stringify(parsed)
     } catch {
-      error.value = '输入参数必须是合法的 JSON 对象'
+      error.value = '补充参数需要填写有效的 JSON 对象，或保持默认'
       return
     }
   }
@@ -230,7 +208,7 @@ async function submit() {
   if (form.expires_at !== null && form.expires_at !== undefined && form.expires_at !== '') {
     expiresAtMs = toEpochMs(form.expires_at)
     if (!expiresAtMs || expiresAtMs <= Date.now()) {
-      error.value = '任务过期时间必须晚于当前时间，请重新选择'
+      error.value = '有效期必须晚于当前时间，请重新选择'
       return
     }
   }
@@ -238,21 +216,21 @@ async function submit() {
   if (!requestId) requestId = newRequestId()
   try {
     const data = await createAgentTask({
-      task_kind: form.task_kind,
+      task_kind: TASK_KIND,
       patient_id: form.patient_id.trim() || undefined,
       encounter_no: form.encounter_no.trim(),
-      goal: form.goal.trim(),
+      goal,
       expires_at_ms: expiresAtMs,
       input_json: inputJson,
       requestId
     })
-    if (!data?.task?.task_id) throw new Error('服务端未返回智能体任务编号')
-    ElMessage.success('任务已受理；请查看任务详情并等待执行结果')
+    if (!data?.task?.task_id) throw new Error('未获取到处理编号，请重试')
+    ElMessage.success('已提交，请稍后查看处理进度')
     emit('created', data.task)
     emit('update:modelValue', false)
     requestId = ''
   } catch (failure) {
-    error.value = failure?.message || '创建智能体任务失败'
+    error.value = failure?.message || '新建处理失败'
   } finally {
     creating.value = false
   }
@@ -262,6 +240,9 @@ async function submit() {
 <style scoped>
 .ag-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .ag-grid-full { grid-column: 1 / -1; }
+.ag-fixed-kind { display: flex; align-items: center; gap: 8px; }
+.ca-advanced-settings { margin-top: 4px; padding-top: 8px; border-top: 1px dashed #e1e7e2; }
+.ca-advanced-settings summary { margin-bottom: 8px; color: #4f5a52; font-size: 13px; cursor: pointer; user-select: none; }
 @media (max-width: 640px) {
   .ag-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,12 +1,12 @@
 <template>
   <el-dialog v-model="visible" title="改派护理任务" width="500px" :close-on-click-modal="false">
     <div v-if="task" class="ca-dialog-tip">
-      任务“{{ task.title }}”当前负责人：<span class="ca-mono">{{ task.assigned_staff_id || '待分派' }}</span>，
-      版本 v{{ task.version }}。新负责人必须是该病区具备护理执行资格的 STAFF。
+      任务“{{ task.title }}”当前负责人工号：<span class="ca-mono">{{ task.assigned_staff_id || '待分派' }}</span>，
+      第 {{ task.version }} 版。新负责人必须是该病区具备护理执行资格的护士。
     </div>
     <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitAssign">
-      <el-form-item label="新负责人 STAFF ID（必填）" required>
+      <el-form-item label="新负责人工号（必填）" required>
         <el-input v-model="form.assigned_staff_id" maxlength="64" placeholder="例如 CARE_DEMO_NURSE" :disabled="assigning" />
       </el-form-item>
       <el-form-item label="改派原因（必填）" required>
@@ -45,12 +45,12 @@ async function submitAssign() {
   if (assigning.value || !props.task) return
   formError.value = ''
   if (props.disabled) {
-    formError.value = '当前住院周期已关闭或不在院，不能改派护理任务'
+    formError.value = '当前住院记录已关闭或不在院，不能改派护理任务'
     return
   }
   const staffId = form.assigned_staff_id.trim()
   if (!staffId) {
-    formError.value = '请填写新负责人 STAFF ID'
+    formError.value = '请填写新负责人工号'
     return
   }
   if (!form.reason.trim()) {

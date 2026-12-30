@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest'
-import { amountCents, isExamOrder, listOrders, orderDetailUrl, orderStatusLabel } from '@/api/gateway-billing'
+import { amountCents, isExamOrder, isInpatientOrder, listOrders, orderDetailUrl, orderStatusLabel } from '@/api/gateway-billing'
 import { requestGateway } from '@/utils/request'
 import BillingDetail from '@/pages/billing/detail.vue'
 import BillingList from '@/pages/billing/orders.vue'
@@ -36,6 +36,17 @@ const examOrder = {
 }
 const examPaid = { ...examOrder, status: 'PAID', paid_at_ms: 1798084900000 }
 const examClinical = { exam_id: 'EXAM_1', appointment_id: 'APPT_1', name: '胸部 CT', status: 'PAID', price_cents: 26000, created_at_ms: 1 }
+const inpatientOrder = {
+  order_no: 'ORD_1', session_id: 'IP_20261219001', source: 'INPATIENT', order_type: 'INPATIENT',
+  prescription_id: '', items: [], total_amount_cents: 12345, current_balance_cents: 5000,
+  created_at_ms: 1798084800000, status: 'UNPAID', pickup_code: '',
+  balance_paid_cents: 0, channel_paid_cents: 0, paid_at_ms: 0, channel: '', channel_trade_no: '',
+}
+const inpatientPaid = {
+  ...inpatientOrder, status: 'PAID', paid_at_ms: 1798084900000,
+  balance_paid_cents: 5000, channel_paid_cents: 7345, pickup_code: 'PICK-IP',
+  items: [{ drug_id: 9, boxes: 1, drug_name: '不应展示的药品', unit_price_cents: 12345 }],
+}
 const account = { patient_id: 'P1', auto_deduct: false, balance_cents: 999, recent_ledgers: [] }
 beforeEach(() => {
   vi.useFakeTimers()
@@ -78,6 +89,19 @@ describe('钱包和订单接口', () => {
     expect(isExamOrder({})).toBe(false)
     expect(orderStatusLabel('PAID', { order_type: 'EXAMINATION' })).toBe('已缴费')
     expect(orderStatusLabel('PAID')).toBe('待取药')
+  })
+  it('recognizes inpatient settlement orders by source or order type', () => {
+    expect(isInpatientOrder({ source: 'INPATIENT' })).toBe(true)
+    expect(isInpatientOrder({ order_type: 'INPATIENT' })).toBe(true)
+    expect(isInpatientOrder({ source: 'INPATIENT', order_type: 'INPATIENT' })).toBe(true)
+    expect(isInpatientOrder({ source: 'OUTPATIENT', order_type: 'MEDICATION' })).toBe(false)
+    expect(isInpatientOrder({ source: 'ONLINE' })).toBe(false)
+    expect(isInpatientOrder({})).toBe(false)
+    expect(isInpatientOrder(null)).toBe(false)
+    expect(isInpatientOrder(undefined)).toBe(false)
+    expect(orderStatusLabel('PAID', { source: 'INPATIENT' })).toBe('已缴费')
+    expect(orderStatusLabel('UNPAID', { source: 'INPATIENT' })).toBe('待缴费')
+    expect(orderStatusLabel('PAID', { source: 'OUTPATIENT' })).toBe('待取药')
   })
   it('retains the same recharge ID after a lost response, even when reopened', async () => {
     gateway.mockResolvedValueOnce(account).mockRejectedValueOnce(new Error('请求超时'))
@@ -220,6 +244,129 @@ describe('缴费取药', () => {
     await flushPromises()
     expect(gateway).toHaveBeenCalledTimes(1)
     expect(page.text()).not.toContain('ORD_1')
+    page.unmount()
+  })
+})
+
+describe('住院结算缴费', () => {
+  it('labels inpatient orders as inpatient settlement with the right action', async () => {
+    gateway.mockResolvedValueOnce({
+      orders: [
+        { ...inpatientOrder, order_no: 'ORD_IP_U', status: 'UNPAID', items: [] },
+        { ...inpatientPaid, order_no: 'ORD_IP_P', status: 'PAID', items: [] },
+        { ...inpatientOrder, order_no: 'ORD_IP_F', status: 'FAILED', source: 'OUTPATIENT', order_type: 'INPATIENT', items: [] },
+      ],
+      total: 3,
+    })
+    const page = mount(BillingList)
+    await flushPromises()
+    const cards = page.findAll('.order')
+    expect(cards).toHaveLength(3)
+    for (const card of cards) {
+      expect(card.text()).toContain('住院结算')
+      expect(card.text()).toContain('住院费用结算')
+      expect(card.text()).not.toContain('在线问诊')
+      expect(card.text()).not.toContain('线下门诊')
+      expect(card.text()).not.toContain('处方药品')
+    }
+    expect(cards[0].text()).toContain('去缴费')
+    expect(cards[1].text()).toContain('已缴费')
+    expect(cards[1].text()).toContain('查看详情')
+    expect(cards[1].text()).not.toContain('查看取药码')
+    expect(cards[1].text()).not.toContain('查看检查')
+    expect(cards[2].text()).toContain('去缴费')
+    page.unmount()
+  })
+
+  it('keeps inpatient orders out of the pickup filter even if the server returns one', async () => {
+    gateway
+      .mockResolvedValueOnce({ orders: [order], total: 1 })
+      .mockResolvedValueOnce({ orders: [paid, { ...inpatientPaid, order_no: 'ORD_IP' }], total: 2 })
+    const page = mount(BillingList)
+    await flushPromises()
+    await page.findAll('.filter').find(item => item.text() === '待取药')!.trigger('tap')
+    await flushPromises()
+    expect(gateway).toHaveBeenLastCalledWith({ url: '/v1/billing/orders', data: { limit: 20, offset: 0, category: 'pickup' } })
+    expect(page.findAll('.order')).toHaveLength(1)
+    expect(page.text()).toContain('示例药品')
+    expect(page.text()).not.toContain('住院费用结算')
+    expect(page.text()).not.toContain('PICK-IP')
+    page.unmount()
+  })
+
+  it('pays an inpatient order without pickup, prescription, refund or cancel actions', async () => {
+    gateway
+      .mockResolvedValueOnce({ ...inpatientOrder })
+      .mockResolvedValueOnce({ ...inpatientPaid })
+    const page = mount(BillingDetail)
+    await flushPromises()
+    let text = page.text()
+    expect(text).toContain('住院费用')
+    expect(text).not.toContain('门诊病历')
+    expect(text).not.toContain('在线问诊记录')
+    expect(text).not.toContain('处方明细')
+    expect(text).not.toContain('用药说明单')
+    expect(text).not.toContain('申请退款')
+    expect(text).not.toContain('取消订单')
+    expect(text).not.toContain('取药码')
+    expect(text).not.toContain('模拟取药')
+    expect(page.find('.qr').exists()).toBe(false)
+    expect(page.find('textarea').exists()).toBe(false)
+    expect(page.find('.cancel').exists()).toBe(false)
+    const link = page.findAll('navigator').find(item => item.attributes('url') === '/pages/inpatient/index')
+    expect(link?.text()).toContain('查看住院服务')
+    expect(page.findAll('navigator').some(item => item.attributes('url')?.includes('/pages/medical-records/'))).toBe(false)
+
+    await page.get('switch').trigger('change')
+    expect(page.text()).toContain('¥73.45')
+    await page.get('.primary').trigger('tap')
+    await flushPromises()
+    expect(confirm.mock.calls.at(-1)?.[0]?.content).toContain('本次住院费用')
+    expect(gateway).toHaveBeenCalledWith({ url: '/v1/billing/orders/ORD_1/pay', method: 'POST', data: { channel: 'mockpay', use_balance: true } })
+    text = page.text()
+    expect(text).toContain('已缴费')
+    expect(text).toContain('支付时间')
+    expect(text).toContain('余额抵扣')
+    expect(text).toContain('¥50.00')
+    expect(text).toContain('模拟支付')
+    expect(text).toContain('¥73.45')
+    expect(text).not.toContain('PICK-IP')
+    expect(text).not.toContain('不应展示的药品')
+    expect(text).not.toContain('处方明细')
+    expect(text).not.toContain('用药说明单')
+    expect(text).not.toContain('取药码')
+    expect(text).not.toContain('模拟取药')
+    expect(page.find('.qr').exists()).toBe(false)
+    expect(page.find('textarea').exists()).toBe(false)
+    expect(page.find('.cancel').exists()).toBe(false)
+    expect(page.findAll('navigator').some(item => item.attributes('url')?.includes('/pages/medical-records/'))).toBe(false)
+    page.unmount()
+  })
+
+  it('explains refunded and cancelled inpatient orders and hides refund retry', async () => {
+    gateway.mockResolvedValueOnce({ ...inpatientPaid, status: 'REFUNDED' })
+    let page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('订单已退款')
+    expect(page.text()).not.toContain('取药码已失效')
+    expect(page.find('textarea').exists()).toBe(false)
+    expect(page.find('.cancel').exists()).toBe(false)
+    page.unmount()
+
+    gateway.mockResolvedValueOnce({ ...inpatientOrder, status: 'CANCELLED' })
+    page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('订单已取消，未扣款')
+    expect(page.find('.cancel').exists()).toBe(false)
+    expect(page.find('.primary').exists()).toBe(false)
+    page.unmount()
+
+    gateway.mockResolvedValueOnce({ ...inpatientPaid, status: 'REFUNDING' })
+    page = mount(BillingDetail)
+    await flushPromises()
+    expect(page.text()).toContain('退款处理中')
+    expect(page.text()).not.toContain('继续退款')
+    expect(page.find('.actions button').exists()).toBe(false)
     page.unmount()
   })
 })

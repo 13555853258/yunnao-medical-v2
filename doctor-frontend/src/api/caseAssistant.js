@@ -8,8 +8,12 @@ function withQuery(path, params) {
   return path + buildQuery(params)
 }
 
-function post(path, data) {
-  return gatewayRequest(path, { method: 'POST', data: data === undefined ? undefined : cleanPayload(data) })
+function post(path, data, options = {}) {
+  return gatewayRequest(path, {
+    method: 'POST',
+    data: data === undefined ? undefined : cleanPayload(data),
+    ...(options.requestId ? { requestId: options.requestId } : {})
+  })
 }
 
 function put(path, data) {
@@ -34,6 +38,13 @@ export function doctorLogin({ username, password }) {
 
 export function getDoctorMe() {
   return gatewayRequest('/doctor/me')
+}
+
+// 住院 AI 能力就绪状态：document_generation / quality_ai 两项，各自含 enabled/ready/reason/provider/model。
+// 后端未部署该接口或字段缺失时调用方按“状态未知”降级处理，不阻塞既有文书与质控流程。
+export async function getAssistantAiStatus() {
+  const data = await gatewayRequest(`${ROOT}/ai-status`)
+  return data && typeof data === 'object' ? data : null
 }
 
 // ---------------------------------------------------------------------------
@@ -149,22 +160,11 @@ export function listPreAdmissions({ patient_id, ward_id, status, limit, offset }
   )
 }
 
-export function createPreAdmission({
-  case_no,
-  source,
-  department,
-  ward_id,
-  bed_id,
-  admission_reason,
-  preliminary_diagnosis,
-  expected_admitted_at_ms,
-  priority,
-  attention,
-  reservation_expires_at_ms
-}) {
-  return post(`${ROOT}/pre-admissions`, {
+export function createPreAdmission(
+  {
     case_no,
     source,
+    source_encounter_id,
     department,
     ward_id,
     bed_id,
@@ -174,7 +174,27 @@ export function createPreAdmission({
     priority,
     attention,
     reservation_expires_at_ms
-  })
+  },
+  options = {}
+) {
+  return post(
+    `${ROOT}/pre-admissions`,
+    {
+      case_no,
+      source,
+      source_encounter_id,
+      department,
+      ward_id,
+      bed_id,
+      admission_reason,
+      preliminary_diagnosis,
+      expected_admitted_at_ms,
+      priority,
+      attention,
+      reservation_expires_at_ms
+    },
+    options
+  )
 }
 
 export function getPreAdmission(preAdmissionNo) {
@@ -346,6 +366,13 @@ export function signDocument(documentId, { expected_version, statement }) {
 
 export function reviseDocument(documentId, { expected_version, reason }) {
   return post(`${ROOT}/documents/${enc(documentId)}/revise`, { expected_version, reason })
+}
+
+export function deleteDocumentDraft(documentId, { expected_version, reason }) {
+  return gatewayRequest(`${ROOT}/documents/${enc(documentId)}/delete-draft`, {
+    method: 'POST',
+    data: cleanPayload({ expected_version, reason })
+  })
 }
 
 export function listDocumentDeadlines({ encounter_no, status, limit, offset } = {}) {

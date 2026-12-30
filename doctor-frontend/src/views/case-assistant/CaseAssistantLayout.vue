@@ -5,30 +5,20 @@
         <div class="ca-strip-inner">
           <span>云脑医疗 · 医生工作站 · 病历助手</span>
           <div class="ca-strip-links">
-            <span>住院病案</span>
-            <span>医疗文书</span>
-            <span>质控归档</span>
             <router-link class="ca-strip-link" to="/workbench">返回医生工作站</router-link>
           </div>
         </div>
       </div>
       <header class="ca-header">
         <div class="ca-nav-inner">
-          <router-link to="/case-assistant/cases" class="ca-brand" aria-label="返回住院病案列表">
+          <router-link to="/inpatient" class="ca-brand" aria-label="返回住院管理">
             <span class="ca-brand-mark" aria-hidden="true">✚</span>
             <span class="ca-brand-text">
               <strong>云脑医疗</strong>
-              <small>病历助手 · 住院病案</small>
+              <small>病历助手</small>
             </span>
           </router-link>
-          <nav class="ca-nav" aria-label="病历助手导航">
-            <router-link to="/case-assistant/cases" :class="{ active: isCasesActive }" :aria-current="isCasesActive ? 'page' : undefined">住院病案</router-link>
-            <router-link to="/case-assistant/admissions" :class="{ active: isAdmissionsActive }" :aria-current="isAdmissionsActive ? 'page' : undefined">预入院与床位</router-link>
-            <router-link to="/case-assistant/agent-tasks" :class="{ active: isAgentTasksActive }" :aria-current="isAgentTasksActive ? 'page' : undefined">智能体任务</router-link>
-            <router-link to="/case-assistant/notifications" :class="{ active: isNotificationsActive }" :aria-current="isNotificationsActive ? 'page' : undefined">医生通知</router-link>
-            <router-link to="/case-assistant/archives" :class="{ active: isArchivesActive }" :aria-current="isArchivesActive ? 'page' : undefined">归档检索</router-link>
-            <router-link to="/case-assistant/statistics" :class="{ active: isStatisticsActive }" :aria-current="isStatisticsActive ? 'page' : undefined">住院统计</router-link>
-          </nav>
+          <CaseAssistantNav class="ca-nav" />
           <div class="ca-nav-right">
             <template v-if="store.doctor?.doctor_id">
               <div class="ca-nav-doctor">
@@ -49,7 +39,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
@@ -58,6 +48,7 @@ import {
   doctorProfileTokenKey,
   doctorTokenKey
 } from '@/api/caseAssistantGateway'
+import CaseAssistantNav from './CaseAssistantNav.vue'
 import './case-assistant.css'
 
 // 嵌入统一医生工作站时复用本组件的登录态恢复与 401 处理，但不再渲染独立顶栏。
@@ -73,20 +64,15 @@ let unbindUnauthorized = null
 let disposed = false
 let restoreRun = 0
 
-const isCasesActive = computed(() => route.path.startsWith('/case-assistant/cases') || route.path.startsWith('/case-assistant/encounters'))
-const isAdmissionsActive = computed(() => route.path.startsWith('/case-assistant/admissions'))
-const isAgentTasksActive = computed(() => route.path.startsWith('/case-assistant/agent-tasks'))
-const isNotificationsActive = computed(() => route.path.startsWith('/case-assistant/notifications'))
-const isArchivesActive = computed(() => route.path.startsWith('/case-assistant/archives'))
-const isStatisticsActive = computed(() => route.path.startsWith('/case-assistant/statistics'))
-
 let loginRedirected = false
 
 function redirectToLogin(expired = true) {
   // 同一个布局实例只执行一次登录跳转，避免 401 事件与恢复请求竞态造成二次跳转覆盖过期提示。
   if (loginRedirected) return
   loginRedirected = true
-  const next = route.fullPath && route.fullPath.startsWith('/case-assistant') ? route.fullPath : '/case-assistant/cases'
+  const next = route.fullPath && (route.fullPath.startsWith('/inpatient') || route.fullPath.startsWith('/case-assistant'))
+    ? route.fullPath
+    : '/inpatient'
   const query = { next }
   if (expired) query.expired = '1'
   if (props.embedded) {
@@ -197,3 +183,10 @@ async function handleLogout() {
   }
 }
 </script>
+
+<style scoped>
+.ca-nav {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+</style>

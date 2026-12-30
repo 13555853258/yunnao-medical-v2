@@ -2,8 +2,8 @@
   <div class="surg-safety">
     <div class="ca-section-title">手术安全核查与知情同意</div>
     <div class="ca-hint">
-      手术安全核查（SURGERY_SAFETY_CHECK）绑定到手术申请；完成核查必须由独立第二执行者操作，且需关联已确认（CONFIRMED）的手术知情同意记录。
-      患者可在患者端确认知情同意后，此处才会出现可选记录。
+      手术安全核查需绑定到具体手术申请；完成核查必须由独立第二执行者操作，且需关联已确认的手术知情同意记录。
+      患者确认知情同意后，此处才会出现可选记录。
     </div>
     <div class="ca-toolbar">
       <el-button size="small" type="primary" :disabled="disabled || selectableSurgeries.length === 0" @click="openCreate">登记安全核查</el-button>
@@ -35,8 +35,8 @@
             麻醉 {{ dataOf(row).anesthesia_confirmed ? '✓' : '—' }}
           </div>
           <div class="ca-meta">
-            知情同意 <span class="ca-mono">{{ dataOf(row).consent_record_id || '—' }}</span> ·
-            双人签名 {{ dataOf(row).primary_actor_id || '—' }} / {{ dataOf(row).secondary_actor_id || '—' }}
+            知情同意记录 <span class="ca-mono">{{ dataOf(row).consent_record_id || '—' }}</span> ·
+            双人签名工号 {{ dataOf(row).primary_actor_id || '—' }} / {{ dataOf(row).secondary_actor_id || '—' }}
           </div>
           <div v-if="dataOf(row).note" class="ca-meta">备注：{{ dataOf(row).note }}</div>
         </template>
@@ -57,7 +57,7 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="登记手术安全核查" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">登记后核查单状态为 PENDING，需再填写四项确认、知情同意记录与独立第二执行者完成核查。</div>
+      <div class="ca-dialog-tip">登记后核查单状态为待处理，需再填写四项确认、知情同意记录与独立第二执行者完成核查。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <el-form-item label="绑定手术申请（必填）" required>
@@ -65,7 +65,7 @@
             <el-option
               v-for="item in selectableSurgeries"
               :key="item.record_id"
-              :label="`${dataOf(item).procedure_name || '手术申请'}（${item.record_id}）`"
+              :label="surgeryLabel(item.record_id)"
               :value="item.record_id"
             />
           </el-select>
@@ -85,10 +85,10 @@
         核查单 <span class="ca-mono">{{ completeTarget.record_id }}</span> · 绑定手术 {{ surgeryLabel(completeTarget.source_id) }} · v{{ completeTarget.version }}
       </div>
       <div v-if="surgeryConsents.length === 0" class="ca-warn">
-        当前住院周期尚无已确认的手术知情同意（INFORMED_CONSENT，CONFIRMED），无法完成手术安全核查；请先在临床记录中创建并由患者在患者端确认。
+        当前住院记录尚无已确认的手术知情同意，无法完成手术安全核查；请先在临床记录中创建，并由患者在患者端确认。
       </div>
       <div v-else-if="surgeryConsents.length > 1" class="ca-warn">
-        当前存在多份已确认手术知情同意，请逐份核对术式与 procedure_code 是否与本台手术一致后手动选择，不会自动默认选中。
+        当前存在多份已确认手术知情同意，请逐份核对术式与手术编码是否与本台手术一致后手动选择，不会自动默认选中。
       </div>
       <div v-if="completeError" class="ca-dialog-error" role="alert">{{ completeError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitComplete">
@@ -97,7 +97,7 @@
             <el-option
               v-for="item in surgeryConsents"
               :key="item.record_id"
-              :label="`${item.record_id} · ${dataOf(item).title || '手术知情同意'} · ${dataOf(item).procedure_code || '未填编码'}`"
+              :label="`${item.record_id} · ${dataOf(item).title || '手术知情同意'} · 手术编码 ${dataOf(item).procedure_code || '未填'}`"
               :value="item.record_id"
             />
           </el-select>
@@ -108,7 +108,7 @@
           <el-checkbox v-model="completeForm.procedure_confirmed" :disabled="completing">手术方式已确认</el-checkbox>
           <el-checkbox v-model="completeForm.anesthesia_confirmed" :disabled="completing">麻醉方式已确认</el-checkbox>
         </el-form-item>
-        <el-form-item label="独立第二执行者医生 ID（必填）" required>
+        <el-form-item label="独立第二执行者医生工号（必填）" required>
           <el-input v-model="completeForm.secondary_actor_id" maxlength="64" placeholder="例如 DOC_002，不能与当前登录医生相同" :disabled="completing" />
         </el-form-item>
         <el-form-item label="核查原因（必填）" required>
@@ -165,8 +165,9 @@ function dataOf(row) {
 
 function surgeryLabel(recordId) {
   const matched = props.surgeries.find((item) => item.record_id === recordId)
-  if (!matched) return recordId || '—'
-  return `${dataOf(matched).procedure_name || '手术申请'}（${recordId}）`
+  if (!matched) return '未知手术申请'
+  const label = dataOf(matched).procedure_name || '手术申请'
+  return matched.business_no ? `${label}（${matched.business_no}）` : `${label}（记录编号 ${recordId}）`
 }
 
 async function reload() {
@@ -270,7 +271,7 @@ async function submitComplete() {
     return null
   }
   if (!form.secondary_actor_id.trim()) {
-    completeError.value = '请填写独立第二执行者医生 ID'
+    completeError.value = '请填写独立第二执行者医生工号'
     return null
   }
   if (!form.reason.trim()) {

@@ -68,7 +68,7 @@ const searchableServices = [
   { name: '在线就诊', desc: '在线咨询医生' },
   { name: 'AI 导诊', desc: '根据症状了解就诊方向', aliases: ['智能分诊'] },
   { name: 'AI 健康顾问', desc: '咨询就医流程和健康常识' },
-  { name: '电子病历', desc: '查看既往就诊记录', aliases: ['健康档案'] },
+  { name: '门诊/问诊病历', desc: '查看门诊与问诊记录', aliases: ['健康档案'] },
   { name: '个人中心', desc: '管理个人资料与健康档案', aliases: ['我的'] },
 ]
 
@@ -83,7 +83,7 @@ const featureRoutes: Partial<Record<string, string>> = {
   '预存钱包': USE_UNIFIED_GATEWAY ? '/pages/billing/wallet' : undefined,
   '危急值提醒': '/pages/ai/critical',
   '就医帮助': '/pages/ai/service',
-  '电子病历': '/pages/medical-records/list',
+  '门诊/问诊病历': '/pages/medical-records/list',
   '个人中心': '/pages/profile/index',
   'AI 健康顾问': '/pages/ai/chat',
   '智能随访': '/pages/ai/followup',

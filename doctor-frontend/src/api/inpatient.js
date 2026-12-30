@@ -7,8 +7,10 @@ function withQuery(path, params) {
   return path + buildQuery(params)
 }
 
-function post(path, data) {
-  return gatewayRequest(path, { method: 'POST', data: data === undefined ? undefined : cleanPayload(data) })
+function post(path, data, { requestId } = {}) {
+  const options = { method: 'POST', data: data === undefined ? undefined : cleanPayload(data) }
+  if (requestId) options.requestId = requestId
+  return gatewayRequest(path, options)
 }
 
 // ---------------------------------------------------------------------------
@@ -46,19 +48,24 @@ export function createDoctorRecord({
   source_id,
   effective_at_ms,
   amount_cents,
-  data_json
+  data_json,
+  requestId
 }) {
-  return post(`${ROOT}/records`, {
-    resource_type,
-    business_no,
-    encounter_no,
-    priority,
-    source_type,
-    source_id,
-    effective_at_ms,
-    amount_cents,
-    data_json
-  })
+  return post(
+    `${ROOT}/records`,
+    {
+      resource_type,
+      business_no,
+      encounter_no,
+      priority,
+      source_type,
+      source_id,
+      effective_at_ms,
+      amount_cents,
+      data_json
+    },
+    { requestId }
+  )
 }
 
 export function transitionDoctorRecord(

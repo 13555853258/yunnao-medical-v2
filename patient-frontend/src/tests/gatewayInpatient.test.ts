@@ -7,10 +7,10 @@ vi.mock('@/utils/request', () => ({
 import { requestGateway } from '@/utils/request'
 
 const mockedRequest = vi.mocked(requestGateway)
+import * as inpatientApi from '@/api/gateway-inpatient'
 import {
   getInpatientPortal,
   getPatientInpatientBilling,
-  listPatientInpatientRecords,
   listPatientMedicalRecordArchives,
   patientInpatientErrorMessage,
   respondPatientInpatientRecord,
@@ -23,18 +23,12 @@ describe('患者住院门户 API', () => {
     mockedRequest.mockResolvedValue({})
   })
 
-  it('住院门户、记录、账单和归档病案使用患者只读路径', async () => {
+  it('住院门户、费用账单和归档病案使用患者只读路径', async () => {
     await getInpatientPortal()
     expect(requestGateway).toHaveBeenLastCalledWith({
       url: '/v1/patient/inpatient/portal',
       timeout: 15000,
       timeoutMessage: '查询住院信息超时，请稍后重试',
-    })
-
-    await listPatientInpatientRecords({ encounter_no: 'ENC_1', resource_type: 'CHARGE', limit: 20, offset: 0 })
-    expect(requestGateway).toHaveBeenLastCalledWith({
-      url: '/v1/patient/inpatient/records',
-      data: { encounter_no: 'ENC_1', resource_type: 'CHARGE', limit: 20, offset: 0 },
     })
 
     await getPatientInpatientBilling()
@@ -51,6 +45,10 @@ describe('患者住院门户 API', () => {
       timeout: 15000,
       timeoutMessage: '查询住院信息超时，请稍后重试',
     })
+  })
+
+  it('不再导出已无生产调用的患者住院记录列表封装', () => {
+    expect('listPatientInpatientRecords' in inpatientApi).toBe(false)
   })
 
   it('费用查询支持按住院周期与分页参数请求', async () => {

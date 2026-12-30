@@ -130,6 +130,45 @@ describe('病案首页：未生成时生成与刷新', () => {
     expect(wrapper.text()).not.toContain('1970-01-01')
   })
 
+  it('首页字段以工号/病区编号展示原始标识，诊断列表逐项展示，提示不含英文枚举', async () => {
+    api.getHomepage.mockResolvedValue({
+      homepage: {
+        ...homepage,
+        status: 'CONFIRMED',
+        confirmed_by: 'DOC_001',
+        confirmed_at_ms: 1700000001000,
+        primary_diagnosis: '社区获得性肺炎',
+        diagnoses: ['社区获得性肺炎', '高血压']
+      }
+    })
+    const wrapper = mountHomepage()
+    await flushPromises()
+    const text = wrapper.text()
+    expect(text).toContain('医生工号 DOC_001')
+    expect(text).toContain('病区编号 WARD_001')
+    expect(text).toContain('确认人工号 DOC_001')
+    expect(text).toContain('社区获得性肺炎')
+    expect(text).toContain('高血压')
+    expect(text).not.toContain('NOT_CONNECTED')
+    expect(text).not.toContain('MANUAL_IMPORT')
+    expect(text).toContain('未接入')
+    expect(text).not.toContain('未接入（')
+  })
+
+  it('编辑病案首页弹窗用病区编号/主治医生工号标注，且不展示英文状态枚举', async () => {
+    api.getHomepage.mockResolvedValue({ homepage })
+    api.updateHomepage.mockResolvedValue({ homepage })
+    const wrapper = mountHomepage()
+    await flushPromises()
+    await findButton(wrapper, '编辑首页字段').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.find('.el-dialog')
+    expect(dialog.text()).toContain('病区编号')
+    expect(dialog.text()).toContain('主治医生工号')
+    expect(dialog.text()).not.toContain('MANUAL_IMPORT')
+    expect(dialog.text()).not.toContain('MISSING')
+  })
+
   it('已归档时禁用首页编辑、确认与 ICD 操作并显示只读说明', async () => {
     api.getHomepage.mockResolvedValue({ homepage })
     const wrapper = mountHomepage({ ...encounter, status: 'ARCHIVED' })
@@ -145,7 +184,7 @@ describe('病案首页：未生成时生成与刷新', () => {
     api.getHomepage.mockResolvedValue({ homepage })
     const wrapper = mountHomepage({ ...encounter, status })
     await flushPromises()
-    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(wrapper.text()).toContain('住院记录已关闭')
     expect(wrapper.text()).toContain('病案首页只读')
     const editButton = findButton(wrapper, '编辑首页字段')
     const confirmButton = findButton(wrapper, '确认主要诊断与出院诊断')
@@ -170,7 +209,7 @@ describe('病案首页：未生成时生成与刷新', () => {
     const wrapper = mountHomepage({ ...encounter, status: 'DECEASED' })
     await flushPromises()
     expect(wrapper.text()).toContain('尚未生成病案首页')
-    expect(wrapper.text()).toContain('住院周期已关闭')
+    expect(wrapper.text()).toContain('住院记录已关闭')
     expect(findButton(wrapper, '从已确认住院数据生成病案首页').attributes('disabled')).toBeDefined()
   })
 

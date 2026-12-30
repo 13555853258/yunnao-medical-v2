@@ -2,8 +2,8 @@
   <div class="ca-page">
     <div class="ca-page-head">
       <div>
-        <h1>住院病案</h1>
-        <p>维护患者级住院病案、导入健康档案、办理入院并进入住院工作台。</p>
+        <h1>病案列表</h1>
+        <p>维护患者住院病案，办理预入院并进入住院工作台。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="loading" @click="load">刷新</el-button>
@@ -16,7 +16,7 @@
         <el-input
           v-model="filters.patient_id"
           class="ca-grow"
-          placeholder="按患者 ID 筛选，例如 P10001"
+          placeholder="按患者编号筛选，例如 P10001"
           clearable
           @keyup.enter="search"
           @clear="search"
@@ -31,7 +31,7 @@
         <el-button size="small" text type="primary" @click="load">重试</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="cases" empty-text="暂无住院病案" style="width: 100%">
+      <el-table v-loading="loading" :data="cases" empty-text="暂无病案" style="width: 100%">
         <el-table-column label="病案号" min-width="170">
           <template #default="{ row }">
             <router-link
@@ -40,7 +40,7 @@
             >{{ row.case_no }}</router-link>
           </template>
         </el-table-column>
-        <el-table-column label="患者 ID" prop="patient_id" min-width="110" />
+        <el-table-column label="患者编号" prop="patient_id" min-width="110" />
         <el-table-column label="姓名" min-width="100">
           <template #default="{ row }">{{ profileValueText(row.profile, row.field_states, 'display_name') }}</template>
         </el-table-column>
@@ -99,11 +99,10 @@
 
     <el-dialog v-model="createVisible" title="新建住院病案" width="480px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        病案以患者 ID 建立患者级主档。重复创建同一患者时，服务端会返回已有病案，不会重复建档。
-        新建病案要求当前医生已被授权管理该患者（医生-患者授权）；如提示未找到/无权限，请联系管理员授权后重试（病历助手不提供管理员授权入口）。
+        同一患者只需建立一份病案；重复创建会直接打开已有病案。
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
-        <el-form-item label="患者 ID（必填）" required>
+        <el-form-item label="患者编号（必填）" required>
           <el-input v-model="createForm.patient_id" placeholder="例如 P10001" maxlength="64" clearable />
         </el-form-item>
         <el-form-item label="建档原因（可选）">
@@ -190,7 +189,7 @@ function openCreate() {
 async function submitCreate() {
   const patientId = createForm.patient_id.trim()
   if (!patientId) {
-    ElMessage.warning('请填写患者 ID')
+    ElMessage.warning('请填写患者编号')
     return
   }
   creating.value = true
@@ -200,13 +199,13 @@ async function submitCreate() {
       reason: createForm.reason.trim() || '建立住院病案'
     })
     const caseNo = data?.inpatient_case?.case_no
-    if (!caseNo) throw new Error('服务端未返回病案号')
-    ElMessage.success('病案已就绪')
+    if (!caseNo) throw new Error('未获取到病案号，请稍后重试')
+    ElMessage.success('病案已就绪，正在打开')
     createVisible.value = false
     router.push({ name: 'CaseAssistantCaseDetail', params: { caseNo } })
   } catch (failure) {
     if (failure?.code === 40401) {
-      ElMessage.error('当前账号未被授权管理该患者，或患者不存在；请联系管理员授予医生-患者权限后重试')
+      ElMessage.error('未找到该患者，或当前账号暂无该患者的病案管理权限；请联系管理员确认授权后重试')
     } else {
       ElMessage.error(failure?.message || '创建病案失败')
     }

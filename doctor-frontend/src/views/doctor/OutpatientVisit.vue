@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PatientPrevisit from '../../components/PatientPrevisit.vue'
 import CopilotTextarea from '../../components/CopilotTextarea.vue'
@@ -11,6 +11,7 @@ import OutpatientExams from '../../components/OutpatientExams.vue'
 import PrescriptionActions from '../../components/PrescriptionActions.vue'
 import OutpatientPrescriptionEditor from '../../components/OutpatientPrescriptionEditor.vue'
 import SignedOutpatientPrescription from '../../components/SignedOutpatientPrescription.vue'
+import OutpatientTransferDialog from '../../components/OutpatientTransferDialog.vue'
 import {
   getVisit,
   getChart,
@@ -20,6 +21,13 @@ import {
   draftItems,
   draftMedicines,
 } from '../../api/outpatient'
+import { listPreAdmissions } from '../../api/caseAssistant'
+import {
+  findOutpatientTransfer,
+  isActiveTransfer,
+  transferInpatientLink,
+  transferStatusLabel,
+} from '../../utils/outpatientTransfer'
 
 const fields = [
   { key: 'chief_complaint', label: '主诉', required: true, rows: 1 },
@@ -31,6 +39,7 @@ const fields = [
 ]
 
 const route = useRoute()
+const router = useRouter()
 const visit = ref()
 const form = ref({})
 const medicines = ref([])
@@ -44,7 +53,11 @@ const examsBlocked = ref(false)
 const originalDrugs = ref('[]')
 const conflict = ref(false)
 const latest = ref()
+const transferVisible = ref(false)
+const transferRecord = ref(null)
+const transferLoading = ref(false)
 const completed = computed(() => visit.value?.status === 'COMPLETED')
+const activeTransfer = computed(() => isActiveTransfer(transferRecord.value))
 const pilot = useDoctorCopilot({ visit, form, chart, saving, conflict, completed })
 const draftState = computed(() =>
   dirty.value ? '有未保存的修改' : visit.value?.version ? '草稿已保存' : '',
@@ -70,6 +83,52 @@ function applyVisit(result) {
   latest.value = undefined
   conflict.value = false
   request = undefined
+  if (completed.value) {
+    refreshTransferStatus(result)
+  } else {
+    transferSeq += 1
+    transferRecord.value = null
+    transferLoading.value = false
+  }
+}
+
+let transferSeq = 0
+
+async function refreshTransferStatus(target) {
+  const seq = ++transferSeq
+  transferRecord.value = null
+  if (!target?.encounter_id || !target?.patient_id) {
+    transferLoading.value = false
+    return
+  }
+  transferLoading.value = true
+  try {
+    const data = await listPreAdmissions({ patient_id: target.patient_id, limit: 100 })
+    if (seq !== transferSeq || visit.value?.encounter_id !== target.encounter_id) return
+    transferRecord.value = findOutpatientTransfer(data?.pre_admissions, target.encounter_id)
+  } catch {
+    // 转住院状态仅用于展示与防重复提示，读取失败不阻塞门诊病历查看。
+    if (seq === transferSeq) transferRecord.value = null
+  } finally {
+    if (seq === transferSeq) transferLoading.value = false
+  }
+  if (seq === transferSeq) maybeAutoOpenTransfer()
+}
+
+function maybeAutoOpenTransfer() {
+  if (route.query?.transfer !== '1') return
+  if (!completed.value || activeTransfer.value || transferVisible.value) return
+  transferVisible.value = true
+}
+
+function handleTransferCreated(created) {
+  if (!created) return
+  transferRecord.value = { ...(transferRecord.value || {}), ...created }
+}
+
+function goTransferInpatient() {
+  if (!visit.value) return
+  router.push(transferInpatientLink(transferRecord.value, visit.value.patient_id))
 }
 
 async function readChart() {
@@ -92,6 +151,9 @@ async function load() {
   error.value = ''
   examsBlocked.value = false
   visit.value = chart.value = undefined
+  transferSeq += 1
+  transferRecord.value = null
+  transferLoading.value = false
   try {
     const result = await getVisit(id)
     if (route.params.id !== id) return
@@ -213,9 +275,22 @@ async function submit(sign) {
     <header class="business-page-heading">
       <h1>门诊病历</h1>
       <span v-if="visit">{{ completed ? '已签署' : '接诊中' }}</span>
-      <router-link :to="completed ? '/history' : '/outpatient'">{{
-        completed ? '返回门诊历史' : '返回门诊列表'
-      }}</router-link>
+      <div class="heading-actions">
+        <router-link :to="completed ? '/history' : '/outpatient'">{{
+          completed ? '返回门诊历史' : '返回门诊列表'
+        }}</router-link>
+        <template v-if="completed">
+          <el-tag v-if="activeTransfer" type="success" effect="plain">已转住院</el-tag>
+          <el-button v-if="activeTransfer" @click="goTransferInpatient">查看住院</el-button>
+          <el-button
+            v-else
+            type="primary"
+            :disabled="transferLoading"
+            @click="transferVisible = true"
+            >转住院</el-button
+          >
+        </template>
+      </div>
     </header>
     <el-alert v-if="error" type="error" :closable="false">
       {{ error }} <el-button link type="primary" @click="load">重试</el-button>
@@ -234,6 +309,31 @@ async function submit(sign) {
         <dt>接诊时间</dt>
         <dd>{{ dateTime(visit.started_at_ms) }}</dd>
       </dl>
+      <div
+        v-if="completed && transferRecord"
+        class="transfer-banner"
+        :class="{ closed: !activeTransfer }"
+        role="status"
+      >
+        <template v-if="activeTransfer">
+          <strong>已转住院</strong>
+          <span>
+            预入院号 <span class="mono">{{ transferRecord.pre_admission_no || '—' }}</span>
+            · {{ transferStatusLabel(transferRecord.status) }}
+          </span>
+          <span v-if="transferRecord.encounter_no">
+            住院号 <span class="mono">{{ transferRecord.encounter_no }}</span>
+          </span>
+          <el-button link type="primary" @click="goTransferInpatient">查看住院</el-button>
+        </template>
+        <template v-else>
+          <strong>历史转住院记录</strong>
+          <span>
+            预入院号 {{ transferRecord.pre_admission_no || '—' }} ·
+            {{ transferStatusLabel(transferRecord.status) }}，如仍需住院可重新办理转住院。
+          </span>
+        </template>
+      </div>
       <div class="layout">
         <section>
           <header>
@@ -393,6 +493,12 @@ async function submit(sign) {
         </aside>
       </div>
     </template>
+    <OutpatientTransferDialog
+      v-if="visit && completed"
+      v-model="transferVisible"
+      :visit="visit"
+      @created="handleTransferCreated"
+    />
   </div>
 </template>
 

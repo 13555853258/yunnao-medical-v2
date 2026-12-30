@@ -66,7 +66,7 @@
       </view>
       <view class="bottom-nav">
         <button class="active" @tap="goHome"><image class="icon-svg" src="/static/teammate/icons/line-icon-010.svg" mode="aspectFit" /><text>首页</text></button>
-        <button @tap="openFeature('电子病历')"><image class="icon-svg" src="/static/teammate/icons/line-icon-012.svg" mode="aspectFit" /><text>电子病历</text></button>
+        <button @tap="openFeature('门诊/问诊病历')"><image class="icon-svg" src="/static/teammate/icons/line-icon-012.svg" mode="aspectFit" /><text>门诊/问诊病历</text></button>
         <button @tap="openFeature('个人中心')"><image class="icon-svg" src="/static/teammate/icons/line-icon-013.svg" mode="aspectFit" /><text>我的</text></button>
       </view>
     </template>

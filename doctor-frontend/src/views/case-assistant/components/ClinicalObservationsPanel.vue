@@ -1,8 +1,7 @@
 <template>
   <div>
     <div class="ca-hint">
-      记录生命体征、护理评估、出入量与病情观察。服务端会按体温、心率、呼吸、血压、血氧等阈值自动判定异常与风险等级，
-      医生端只能补充说明，不能覆盖服务端风险判定。
+      记录生命体征、护理评估、出入量与病情观察。异常与风险等级由系统按体温、心率、呼吸、血压、血氧等指标数值自动判定，医生可补充观察说明。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">记录观察 / 生命体征</el-button>
@@ -15,10 +14,29 @@
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
     <el-table v-loading="loading" :data="observations" empty-text="暂无观察记录">
+      <el-table-column type="expand">
+        <template #default="{ row }">
+          <div class="obs-detail">
+            <div class="ca-meta">
+              指标：{{ observationCodeLabel(row.code) }} · 分类：{{ clinicalLabelOr(OBSERVATION_CATEGORY_LABELS, row.category, '其他分类') }}
+            </div>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta">
+                观察编号 <span class="ca-mono">{{ row.observation_id || '—' }}</span> ·
+                分类代码 <span class="ca-mono">{{ row.category || '—' }}</span> ·
+                指标代码 <span class="ca-mono">{{ row.code || '—' }}</span> ·
+                记录人工号 <span class="ca-mono">{{ row.recorded_by || '—' }}</span>
+              </div>
+              <pre v-if="row.data_json" class="obs-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="分类 / 指标" min-width="170">
         <template #default="{ row }">
-          <div>{{ labelOf(OBSERVATION_CATEGORY_LABELS, row.category) }}</div>
-          <div class="ca-meta ca-mono">{{ row.code }}</div>
+          <div>{{ observationCodeLabel(row.code) }}</div>
+          <div class="ca-meta">{{ clinicalLabelOr(OBSERVATION_CATEGORY_LABELS, row.category, '其他分类') }}</div>
         </template>
       </el-table-column>
       <el-table-column label="结果" min-width="130">
@@ -28,7 +46,7 @@
           <div class="ca-meta" style="margin-top: 3px">
             <el-tag v-if="row.abnormal" size="small" type="danger" effect="plain">异常</el-tag>
             <el-tag size="small" :type="RISK_LEVEL_TONES[row.risk_level] || 'info'" effect="plain" style="margin-left: 4px">
-              {{ labelOf(RISK_LEVEL_LABELS, row.risk_level) }}
+              {{ clinicalLabelOr(RISK_LEVEL_LABELS, row.risk_level, '未分级') }}
             </el-tag>
           </div>
         </template>
@@ -44,7 +62,7 @@
           <span class="ca-pre">{{ observationNote(row) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="记录人" min-width="110">
+      <el-table-column label="记录人工号" min-width="120">
         <template #default="{ row }"><span class="ca-mono">{{ row.recorded_by || '—' }}</span></template>
       </el-table-column>
     </el-table>
@@ -52,8 +70,8 @@
 
     <el-dialog v-model="createVisible" title="记录观察 / 生命体征" width="660px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        体温、心率、呼吸、血压、血氧等指标请选择对应英文代码并填写数值，以便早期预警评分识别。
-        异常与风险等级由服务端按指标数值阈值自动判定，医生端不能人工选择或标记。
+        体温、心率、呼吸、血压、血氧等指标请从常用指标中选择并填写数值，以便早期预警评分识别。
+        异常与风险等级由系统按指标数值自动判定，无需医生手工选择或标记。
       </div>
       <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
@@ -63,13 +81,13 @@
               <el-option v-for="(label, value) in OBSERVATION_CATEGORY_LABELS" :key="value" :label="label" :value="value" />
             </el-select>
           </el-form-item>
-          <el-form-item label="指标代码（必填）" required>
+          <el-form-item label="观察指标（必填）" required>
             <el-select
               v-model="form.code"
               filterable
               allow-create
               default-first-option
-              placeholder="选择常用指标或手动输入代码"
+              placeholder="选择常用指标，或输入自定义指标"
               style="width: 100%"
               :disabled="saving"
               @change="onCodeChange"
@@ -77,7 +95,7 @@
               <el-option
                 v-for="item in codeOptions"
                 :key="item.value"
-                :label="`${item.label}（${item.value}）`"
+                :label="item.label"
                 :value="item.value"
               />
             </el-select>
@@ -114,12 +132,14 @@ import {
   RISK_LEVEL_LABELS,
   RISK_LEVEL_TONES,
   formatDateTime,
-  labelOf,
+  observationCodeLabel,
   observationCodeOptions,
   observationCodeSpec,
   parseJsonObject,
+  prettyJsonText,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { clinicalErrorMessage, clinicalLabelOr } from '@/utils/clinicalLabels'
 import CaPager from './CaPager.vue'
 
 const props = defineProps({
@@ -151,7 +171,7 @@ async function loadObservations() {
   } catch (failure) {
     if (seq !== listSeq) return
     observations.value = []
-    error.value = failure?.message || '加载观察记录失败'
+    error.value = clinicalErrorMessage(failure, '加载观察记录失败')
   } finally {
     if (seq === listSeq) loading.value = false
   }
@@ -164,7 +184,11 @@ function search() {
 
 function observationNote(row) {
   const data = parseJsonObject(row.data_json, {})
-  return data.note || data.assessment || data.remark || row.data_json || '—'
+  return data.note || data.assessment || data.remark || '—'
+}
+
+function prettyJson(raw) {
+  return prettyJsonText(raw || '{}')
 }
 
 const createVisible = ref(false)
@@ -215,7 +239,7 @@ async function submitCreate() {
     return
   }
   if (!String(form.code || '').trim()) {
-    formError.value = '请选择或输入指标代码'
+    formError.value = '请选择或输入观察指标'
     return
   }
   const measured = toEpochMs(form.measured_at)
@@ -249,7 +273,7 @@ async function submitCreate() {
       has_numeric_value: hasNumeric,
       unit: form.unit.trim() || undefined,
       measured_at_ms: measured,
-      // 网关要求 risk_level 字段存在；固定提交中性值，由服务端 observationRisk 按阈值自动判定。
+      // 网关要求 risk_level 字段存在；固定提交中性值，由系统按指标阈值自动判定。
       abnormal: false,
       risk_level: 'NONE',
       data_json: JSON.stringify({ note: form.note.trim(), source: 'DOCTOR' })
@@ -258,7 +282,7 @@ async function submitCreate() {
     ElMessage.success('观察记录已保存')
     await loadObservations()
   } catch (failure) {
-    formError.value = failure?.message || '保存观察记录失败'
+    formError.value = clinicalErrorMessage(failure, '保存观察记录失败')
   } finally {
     saving.value = false
   }
@@ -272,6 +296,10 @@ onMounted(loadObservations)
 <style scoped>
 .obs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .obs-grid-full { grid-column: 1 / -1; }
+.obs-detail { padding: 8px 16px 10px; }
+.obs-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 6px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) {
   .obs-grid { grid-template-columns: minmax(0, 1fr); }
 }

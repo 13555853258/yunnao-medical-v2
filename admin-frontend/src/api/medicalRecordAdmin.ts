@@ -21,6 +21,7 @@ const MESSAGE_MAP: Record<string, string> = {
   'invalid doctor patient grant': '医生-患者授权参数不完整',
   'invalid parameter': '请求参数有误，请检查后重试',
   unauthorized: '管理令牌无效或已过期，请核对部署配置的 AdminToken',
+  forbidden: '无权限执行该操作，请核对当前管理令牌的授权范围',
   'rate limited': '操作过于频繁，请稍后重试',
   'access store is unavailable': '授权存储暂不可用，请稍后重试或联系运维',
   'internal error': '服务内部错误，请稍后重试',
@@ -77,6 +78,7 @@ const MESSAGE_MAP: Record<string, string> = {
 const CODE_MAP: Record<number, string> = {
   40001: '请求参数有误，请检查后重试',
   40101: '管理令牌无效或已过期，请重新输入',
+  40301: '无权限执行该操作，请核对当前管理令牌的授权范围',
   40401: '未找到对应对象，请核对编号',
   40901: '数据已变化，请刷新后重新确认',
   42901: '操作过于频繁，请稍后重试',
@@ -99,6 +101,7 @@ export function translateAdminMessage(message: string, code?: number) {
 
 function mapHttpStatusToAdminCode(status: number) {
   if (status === 401) return 40101
+  if (status === 403) return 40301
   if (status === 404) return 40401
   if (status === 409) return 40901
   if (status === 429) return 42901
@@ -276,13 +279,5 @@ export function upsertDoctorPatientGrant(
     token,
     '/admin/medical-record-assistant/doctor-patient-grants',
     { method: 'POST', data: payload, requestId }
-  )
-}
-
-export function rebuildArchiveSearchIndex(token: string, requestId?: string) {
-  return adminRequest<{ rebuilt_count?: number }>(
-    token,
-    '/admin/medical-record-assistant/archive-search-index/rebuild',
-    { method: 'POST', data: {}, requestId }
   )
 }

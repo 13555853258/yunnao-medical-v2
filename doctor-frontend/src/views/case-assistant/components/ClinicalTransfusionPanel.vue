@@ -1,25 +1,20 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），输血申请只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），输血申请只读。</div>
     <div class="ca-hint">
-      输血申请经专用接口创建与推进：配血、发血、开始输注、记录输注过程、上报输血反应、废弃/退回血袋与完成输血。
-      开始输注前必须完成独立双人输血核对（血袋号需一致）；上报输血反应后继续完成并记录输注结果。
+      输血申请可依次办理配血、发血、开始输注、记录输注过程、上报输血反应、废弃或退回血袋与完成输血。
+      开始输注前必须完成独立双人输血核对（血袋号需一致）；上报输血反应后仍需继续完成并记录输注结果。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建输血申请</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示本住院周期 TRANSFUSION 类临床申请（服务端分页完整加载）。</span>
+      <span class="ca-meta">仅展示本次住院的输血申请。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无输血申请">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="sp-detail">
-            <div class="ca-meta">
-              记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
-              业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
-              生效 {{ formatDateTime(row.effective_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
-            </div>
             <div v-if="reactionOf(row)" class="ca-warn" style="margin-top: 8px">
               输血反应：{{ reactionOf(row).reaction_description || '—' }} · 处理：{{ reactionOf(row).reaction_action || '—' }}
             </div>
@@ -28,18 +23,26 @@
             <div v-for="item in processEntries(row)" :key="item.process_id || item.observed_at_ms" class="sp-entry">
               <div class="ca-meta">
                 {{ formatDateTime(item.observed_at_ms) }} · 滴速 {{ item.infusion_rate_ml_min }} ml/min ·
-                剩余 {{ item.remaining_volume_ml }} ml · 记录人 <span class="ca-mono">{{ item.recorded_by || '—' }}</span>
+                剩余 {{ item.remaining_volume_ml }} ml · 记录人工号 {{ item.recorded_by || '—' }}
               </div>
               <div class="ca-pre">{{ item.content || '—' }}</div>
-              <div class="ca-meta">生命体征 {{ prettyJson(item.vital_signs) }}</div>
+              <div class="ca-meta">生命体征：{{ vitalSignsText(item.vital_signs) || '—' }}</div>
             </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
+                生效 {{ formatDateTime(row.effective_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
       <el-table-column label="血液制品 / 指征" min-width="240">
         <template #default="{ row }">
-          <strong>{{ labelOf(PRODUCT_TYPE_LABELS, dataOf(row).product_type, dataOf(row).product_type || '血液制品') }}</strong>
+          <strong>{{ bloodProductTypeLabel(dataOf(row).product_type) }}</strong>
           <span class="ca-meta"> × {{ dataOf(row).quantity || '—' }}</span>
           <div class="ca-meta">
             血型 {{ dataOf(row).blood_type || '—' }} ·
@@ -112,7 +115,7 @@
     />
 
     <el-dialog v-model="createVisible" title="创建输血申请" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">提交后为 REQUESTED 状态，需按配血、发血、输血核对、开始输注的顺序推进。</div>
+      <div class="ca-dialog-tip">提交后状态为已申请，需按配血、发血、输血核对、开始输注的顺序推进。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -121,7 +124,7 @@
           </el-form-item>
           <el-form-item label="血液制品类型（必填）" required>
             <el-select v-model="createForm.product_type" filterable allow-create default-first-option style="width: 100%" :disabled="creating">
-              <el-option v-for="(label, value) in PRODUCT_TYPE_LABELS" :key="value" :label="`${label}（${value}）`" :value="value" />
+              <el-option v-for="(label, value) in PRODUCT_TYPE_LABELS" :key="value" :label="label" :value="value" />
             </el-select>
           </el-form-item>
           <el-form-item label="申请数量（必填，1–100）" required>
@@ -185,6 +188,11 @@ import {
   specialtyActionOptions,
   toEpochMs
 } from '@/utils/caseAssistant'
+import {
+  BLOOD_PRODUCT_TYPE_LABELS as PRODUCT_TYPE_LABELS,
+  bloodProductTypeLabel,
+  vitalSignsText
+} from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
 import ClinicalTransfusionSafetyPanel from './ClinicalTransfusionSafetyPanel.vue'
 import ClinicalTransfusionDialog from './ClinicalTransfusionDialog.vue'
@@ -193,15 +201,6 @@ import ClinicalTransfusionProcessDialog from './ClinicalTransfusionProcessDialog
 const props = defineProps({
   encounter: { type: Object, required: true }
 })
-
-const PRODUCT_TYPE_LABELS = {
-  RBC: '悬浮红细胞',
-  WASHED_RBC: '洗涤红细胞',
-  PLASMA: '血浆',
-  PLATELETS: '血小板',
-  CRYOPRECIPITATE: '冷沉淀',
-  WHOLE_BLOOD: '全血'
-}
 
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
 const {
@@ -350,5 +349,7 @@ onMounted(loadRecords)
 .sp-detail { padding: 8px 16px 10px; }
 .sp-entry { margin-bottom: 8px; padding: 8px 10px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) { .sp-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

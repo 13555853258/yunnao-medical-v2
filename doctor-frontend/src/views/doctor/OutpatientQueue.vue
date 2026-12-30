@@ -2,6 +2,13 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { inbox } from '../../api/outpatient-exams'
+import { listPreAdmissions } from '../../api/caseAssistant'
+import {
+  findOutpatientTransfer,
+  isActiveTransfer,
+  transferInpatientLink,
+  transferStatusLabel,
+} from '../../utils/outpatientTransfer'
 import {
   callAppointment,
   callNextPatient,
@@ -80,6 +87,57 @@ function action(row) {
   return queueFor(row)?.queue_status === 'SKIPPED' ? '' : '接诊'
 }
 
+// 已签门诊就诊的转住院状态：encounter_id -> 预入院记录（仅用于标签与防重复入口）。
+const transferMap = ref({})
+const transferOf = (row) =>
+  row?.encounter_id ? transferMap.value[row.encounter_id] || null : null
+const canTransfer = (row) =>
+  row?.status === 'COMPLETED' && Boolean(row?.encounter_id) && !isActiveTransfer(transferOf(row))
+
+async function loadTransferStatuses(list, currentRevision) {
+  const targets = (list || []).filter(
+    (row) => row?.status === 'COMPLETED' && row?.encounter_id && row?.patient_id,
+  )
+  if (!targets.length) {
+    if (currentRevision === revision) transferMap.value = {}
+    return
+  }
+  const byPatient = new Map()
+  targets.forEach((row) => {
+    if (!byPatient.has(row.patient_id)) byPatient.set(row.patient_id, [])
+    byPatient.get(row.patient_id).push(row.encounter_id)
+  })
+  const next = {}
+  await Promise.allSettled(
+    Array.from(byPatient.entries()).map(async ([patientId, encounterIds]) => {
+      try {
+        const data = await listPreAdmissions({ patient_id: patientId, limit: 100 })
+        encounterIds.forEach((encounterId) => {
+          const record = findOutpatientTransfer(data?.pre_admissions, encounterId)
+          if (record) next[encounterId] = record
+        })
+      } catch {
+        // 转住院状态仅作展示，读取失败不影响门诊列表。
+      }
+    }),
+  )
+  if (currentRevision === revision) transferMap.value = next
+}
+
+function openTransfer(row) {
+  if (!row?.encounter_id) return
+  router.push({
+    path: '/outpatient/' + encodeURIComponent(row.encounter_id),
+    query: { transfer: '1' },
+  })
+}
+
+function openTransferInpatient(row) {
+  const record = transferOf(row)
+  if (!record) return
+  router.push(transferInpatientLink(record, row?.patient_id))
+}
+
 const queueMeta = (row) => {
   const item = queueFor(row)
   if (!item) return ''
@@ -116,6 +174,13 @@ async function refresh() {
     const data = appointmentsResult.value
     total.value = data.total
     rows.value = data.appointments || data.items || []
+    if (!history.value && scope.value !== 'reports') {
+      void loadTransferStatuses(rows.value, current)
+    } else if (history.value) {
+      void loadTransferStatuses(rows.value, current)
+    } else {
+      transferMap.value = {}
+    }
     if (wantsQueue) {
       if (queueResult.status === 'fulfilled') {
         queueItems.value = queueResult.value
@@ -324,6 +389,11 @@ async function runQueueAction(kind, row) {
             </td>
             <td :class="{ waiting: status(row) === '候诊中' }">
               {{ status(row) }}
+              <small
+                v-if="row.status === 'COMPLETED' && isActiveTransfer(transferOf(row))"
+                class="transfer-meta"
+                >已转住院 · {{ transferStatusLabel(transferOf(row).status) }}</small
+              >
             </td>
             <td>
               <div class="row-actions">
@@ -363,6 +433,22 @@ async function runQueueAction(kind, row) {
                 >
                   {{ action(row) }}
                 </el-button>
+                <template v-if="row.status === 'COMPLETED' && row.encounter_id">
+                  <el-button
+                    v-if="isActiveTransfer(transferOf(row))"
+                    size="small"
+                    plain
+                    @click="openTransferInpatient(row)"
+                    >查看住院</el-button
+                  >
+                  <el-button
+                    v-else-if="canTransfer(row)"
+                    size="small"
+                    plain
+                    @click="openTransfer(row)"
+                    >转住院</el-button
+                  >
+                </template>
                 <span
                   v-if="
                     !action(row) &&
@@ -461,11 +547,15 @@ td:last-child {
   min-width: 220px;
   text-align: center;
 }
-.queue-meta {
+.queue-meta,
+.transfer-meta {
   display: block;
   margin-top: 3px;
   color: var(--yn-muted);
   font-size: 12px;
+}
+.transfer-meta {
+  color: #287c39;
 }
 .row-actions {
   display: flex;

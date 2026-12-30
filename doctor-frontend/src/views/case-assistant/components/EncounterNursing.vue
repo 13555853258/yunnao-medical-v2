@@ -1,8 +1,8 @@
 <template>
   <div>
     <div class="ca-hint">
-      护理任务由医生创建后进入真实护士站执行队列，执行、完成、核对与异常结果由院内工作人员端（STAFF）记录；
-      医生端可以创建、查询和改派任务，不能代替护士直接“确认完成”。
+      护理任务由医生创建后进入真实护士站执行队列，执行、完成、核对与异常结果由护士记录；
+      医生可以创建、查询和改派任务，不能代替护士直接“确认完成”。
     </div>
 
     <div class="ca-toolbar">
@@ -12,23 +12,23 @@
       <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 160px" @change="searchTasks">
         <el-option v-for="(label, value) in NURSING_TASK_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
-      <span class="ca-meta">当前显示 {{ tasks.length }} 条；任务由服务端排序与分页。</span>
+      <span class="ca-meta">当前显示 {{ tasks.length }} 条。</span>
     </div>
 
     <div v-if="isClosed" class="ca-warn">
-      当前住院周期已处于终末或归档状态，护理任务只读，不能新建或改派。
+      当前住院记录已处于终末或归档状态，护理任务只读，不能新建或改派。
     </div>
     <div v-else-if="!canOperate" class="ca-warn">
       当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”，仅可查看护理任务，不能新建或改派（仅已入院/在院状态可派发）。
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
-    <el-table v-loading="tasksLoading" :data="tasks" empty-text="暂无真实护理任务">
+    <el-table v-loading="tasksLoading" :data="tasks" empty-text="暂无护理任务">
       <el-table-column label="任务" min-width="200">
         <template #default="{ row }">
           <div>{{ row.title }}</div>
           <div class="ca-meta">
-            <span class="ca-mono">{{ row.task_id }}</span> ·
+            任务编号 <span class="ca-mono">{{ row.task_id }}</span> ·
             {{ labelOf(DOCTOR_TASK_TYPE_LABELS, row.task_type) }}
           </div>
         </template>
@@ -48,17 +48,17 @@
         <template #default="{ row }">
           <div class="ca-pre">{{ row.requirements || '—' }}</div>
           <div class="ca-meta">
-            来源 {{ row.source_type || '手工创建' }}
-            <template v-if="row.source_id"> · <span class="ca-mono">{{ row.source_id }}</span></template>
+            来源：{{ nursingTaskSourceLabel(row.source_type) }}
+            <template v-if="row.source_id"> · 来源编号 <span class="ca-mono">{{ row.source_id }}</span></template>
           </div>
         </template>
       </el-table-column>
       <el-table-column label="执行人员" min-width="160">
         <template #default="{ row }">
-          <div>负责人：<span class="ca-mono">{{ row.assigned_staff_id || '待分派' }}</span></div>
+          <div>负责人工号：<span class="ca-mono">{{ row.assigned_staff_id || '待分派' }}</span></div>
           <div v-if="row.primary_staff_id || row.checker_staff_id" class="ca-meta">
-            执行 <span class="ca-mono">{{ row.primary_staff_id || '—' }}</span>
-            · 核对 <span class="ca-mono">{{ row.checker_staff_id || '—' }}</span>
+            执行人工号 <span class="ca-mono">{{ row.primary_staff_id || '—' }}</span>
+            · 核对人工号 <span class="ca-mono">{{ row.checker_staff_id || '—' }}</span>
           </div>
           <div v-if="row.double_check_required" class="ca-meta">需要双人核对</div>
         </template>
@@ -127,6 +127,7 @@ import {
   labelOf,
   parseJsonObject
 } from '@/utils/caseAssistant'
+import { nursingTaskSourceLabel } from '@/utils/encounterLabels'
 import CaPager from './CaPager.vue'
 import EncounterNursingTaskDialog from './EncounterNursingTaskDialog.vue'
 import EncounterNursingAssignDialog from './EncounterNursingAssignDialog.vue'
@@ -146,7 +147,7 @@ const assignVisible = ref(false)
 const assignTarget = ref(null)
 
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
-// 后端 CreateNursingTask 仅允许 IN_HOSPITAL / ADMITTED；DISCHARGE_PENDING 等状态只读。
+// 后端 CreateNursingTask 仅允许 IN_HOSPITAL / ADMITTED；已出院、归档及其他关闭状态只读。
 const canOperate = computed(() => ['ADMITTED', 'IN_HOSPITAL'].includes(props.encounter?.status))
 
 let tasksSeq = 0
@@ -180,7 +181,7 @@ function searchTasks() {
 
 function openCreate() {
   if (isClosed.value) {
-    ElMessage.warning('住院病案已归档或终止，不能派发新的护理任务')
+    ElMessage.warning('住院记录已归档或终止，不能派发新的护理任务')
     return
   }
   if (!canOperate.value) {

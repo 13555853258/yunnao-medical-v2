@@ -10,6 +10,10 @@
       保存会生成新的病案版本。过敏史、慢病史、预防接种史列表留空时，请选择“明确为无”或“来源未提供”；文本或身份字段留空将标记为“来源未提供”并清除对应内容。
       若希望保留来源状态，请不要修改该字段。
     </div>
+    <div class="ca-meta" style="margin-bottom: 10px">
+      患者编号：<span class="ca-mono">{{ caseData.patient_id || '—' }}</span>
+      · 病案号：<span class="ca-mono">{{ caseData.case_no || '—' }}</span>
+    </div>
     <div v-if="conflict" class="ca-dialog-warn" role="alert">
       病案版本已变化（可能其他医生刚保存过）。你的输入已保留，没有覆盖任何数据。
       请先点击“刷新最新病案”；刷新后未修改的字段会自动保留他人的最新值，只会保存你修改过的字段。
@@ -110,7 +114,8 @@ import {
   joinListInput,
   needsPatientGenderNormalization,
   normalizePatientGender,
-  splitListInput
+  splitListInput,
+  translateCaseAssistantMessage
 } from '@/utils/caseAssistant'
 
 const props = defineProps({
@@ -365,7 +370,9 @@ async function save({ nextProfile, changedFields, fieldStates, reason }) {
       conflictRefreshed.value = false
       ElMessage.warning('病案版本已变化，你修改过的字段输入已保留；请刷新最新病案后重新确认保存')
     } else {
-      editError.value = failure?.message || '保存病案失败'
+      editError.value =
+        translateCaseAssistantMessage(failure?.rawMessage || failure?.message, failure?.code) ||
+        '保存病案失败'
       ElMessage.error(editError.value)
     }
   } finally {

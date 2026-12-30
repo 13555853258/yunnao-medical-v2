@@ -9,11 +9,11 @@
       <div class="ca-card-head">
         <div>
           <h3>尚未生成病案首页</h3>
-          <p>该住院周期还没有病案首页。病案首页需由医生从已确认的住院数据生成，再核对并确认主要诊断与出院诊断。</p>
+          <p>该住院记录还没有病案首页。病案首页需由医生从已确认的住院数据生成，再核对并确认主要诊断与出院诊断。</p>
         </div>
       </div>
       <div class="ca-hint">
-        病案首页是归档门禁的一部分：未生成并确认首页时，住院周期不能归档。
+        病案首页是归档前的必要核对项：未生成并确认首页时，住院记录不能归档。
       </div>
       <div v-if="isReadOnly" class="ca-warn">{{ readOnlyMessage }}，不能生成病案首页。</div>
       <el-button type="primary" :disabled="isReadOnly" @click="openRefreshDialog">从已确认住院数据生成病案首页</el-button>
@@ -26,7 +26,7 @@
         </el-tag>
         <span class="ca-meta">版本 v{{ homepage.version }} · 生成 {{ formatDateTime(homepage.generated_at_ms) }} · 更新 {{ formatDateTime(homepage.updated_at_ms) }}</span>
         <span v-if="homepage.confirmed_by" class="ca-meta">
-          确认人 <span class="ca-mono">{{ homepage.confirmed_by }}</span> · {{ formatDateTime(homepage.confirmed_at_ms) }}
+          确认人工号 <span class="ca-mono">{{ homepage.confirmed_by }}</span> · {{ formatDateTime(homepage.confirmed_at_ms) }}
         </span>
       </div>
       <div class="ca-toolbar">
@@ -56,13 +56,17 @@
       </div>
 
       <div class="ca-section-title">已确认诊断</div>
-      <div v-if="homepage.primary_diagnosis || (homepage.diagnoses && homepage.diagnoses.length)" class="ca-meta" style="font-size: 13px; line-height: 1.8">
-        <div>主要诊断：<strong>{{ homepage.primary_diagnosis || '未确认' }}</strong></div>
-        <div>诊断列表：{{ (homepage.diagnoses || []).join('、') || '—' }}</div>
+      <div v-if="homepage.primary_diagnosis || (homepage.diagnoses && homepage.diagnoses.length)" class="hp-diagnosis" style="line-height: 1.8">
+        <div class="hp-diagnosis-primary">主要诊断：<strong>{{ homepage.primary_diagnosis || '未确认' }}</strong></div>
+        <div v-if="homepage.diagnoses && homepage.diagnoses.length" class="hp-diagnosis-list">
+          <span class="ca-meta">诊断列表：</span>
+          <span v-for="(item, index) in homepage.diagnoses" :key="`${item}-${index}`" class="ca-chip hp-diagnosis-chip">{{ item }}</span>
+        </div>
+        <div v-else class="ca-meta">诊断列表：—</div>
       </div>
       <div v-else class="ca-meta">尚未确认主要诊断与出院诊断，归档前需要医生确认。</div>
       <div class="ca-hint" style="margin-top: 10px">
-        未接入的手术、操作、处方和费用保持“未接入（NOT_CONNECTED）”；人工录入时必须明确标记为“人工导入（MANUAL_IMPORT）”。
+        手术、操作、处方和费用暂未接入外部系统，未提供时显示“未接入”；人工补录时需将来源标记为“人工导入”。
       </div>
 
       <EncounterHomepageIcd
@@ -108,7 +112,7 @@
     <!-- 生成 / 刷新病案首页 -->
     <el-dialog v-model="refreshVisible" :title="homepage ? '刷新病案首页' : '生成病案首页'" width="480px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        {{ homepage ? '将从已确认的住院数据重新填充首页自动字段，并生成新的首页版本。' : '将从已确认的住院数据生成该住院周期的病案首页，随后可核对并确认主要诊断与出院诊断。' }}
+        {{ homepage ? '将从已确认的住院数据重新填充首页自动字段，并生成新的首页版本。' : '将从已确认的住院数据生成该住院记录的病案首页，随后可核对并确认主要诊断与出院诊断。' }}
       </div>
       <div v-if="refreshError" class="ca-dialog-error" role="alert">{{ refreshError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitRefresh">
@@ -180,7 +184,7 @@ const isReadOnly = computed(() =>
 const readOnlyMessage = computed(() => {
   if (props.encounter?.status === 'ARCHIVED') return '住院病案已归档，病案首页只读'
   if (TERMINAL_ENCOUNTER_STATUSES.includes(props.encounter?.status)) {
-    return `住院周期已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），病案首页只读`
+    return `住院记录已关闭（${labelOf(ENCOUNTER_STATUS_LABELS, props.encounter?.status)}），病案首页只读`
   }
   return '病案首页只读'
 })
@@ -195,10 +199,13 @@ function displayFieldValue(field) {
     const text = genderDisplayText(value)
     if (text) return text
   } else if (value !== undefined && value !== null && String(value).trim() !== '') {
-    return String(value)
+    const text = String(value).trim()
+    if (field === 'ward_id') return `病区编号 ${text}`
+    if (field === 'attending_doctor_id') return `医生工号 ${text}`
+    return text
   }
   if (state === 'NOT_CONNECTED') return '未接入'
-  if (state === 'MISSING') return '未记录（缺失）'
+  if (state === 'MISSING') return '未记录'
   return '未记录'
 }
 
@@ -374,3 +381,10 @@ onMounted(() => {
   loadHomepage()
 })
 </script>
+
+<style scoped>
+.hp-diagnosis { font-size: 13px; }
+.hp-diagnosis-primary { color: #242724; }
+.hp-diagnosis-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.hp-diagnosis-chip { margin: 0; }
+</style>

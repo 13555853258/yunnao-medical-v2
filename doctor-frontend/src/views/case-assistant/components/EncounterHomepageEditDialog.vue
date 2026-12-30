@@ -1,17 +1,17 @@
 <template>
   <el-dialog v-model="visible" title="编辑病案首页字段" width="720px" :close-on-click-modal="false">
     <div class="ca-dialog-tip">
-      仅可编辑首页字段；保存后首页状态回到“草稿”，需要重新确认诊断。手术、操作、处方、费用属于未接入外部数据，只能“人工导入”或标记“缺失”。
+      仅可编辑首页字段；保存后首页状态回到“草稿”，需要重新确认诊断。手术、操作、处方、费用暂未接入外部系统，可人工补录并标记为“人工导入”，或保持“缺失”。
     </div>
     <div v-if="editConflict" class="ca-dialog-warn" role="alert">
-      病案首页版本已变化，当前修改尚未保存。请先点击“刷新首页”载入最新服务端值；刷新后表单将重置为最新值，需要重新核对并修改后再保存。
+      病案首页版本已变化，当前修改尚未保存。请先点击“刷新首页”载入最新内容；刷新后表单将重置为最新值，需要重新核对并修改后再保存。
       <el-button size="small" type="warning" plain style="margin-left: 8px" :loading="reloading" :disabled="saving" @click="reloadForConflict">刷新首页</el-button>
     </div>
     <div v-if="editError" class="ca-dialog-error" role="alert">{{ editError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitEdit">
       <div class="hp-grid">
         <template v-for="field in HOMEPAGE_EDITABLE_FIELDS" :key="field">
-          <el-form-item :label="HOMEPAGE_FIELD_LABELS[field] || field">
+          <el-form-item :label="fieldLabel(field)">
             <template v-if="DATE_FIELDS.includes(field)">
               <el-date-picker v-model="editForm[field]" type="datetime" placeholder="留空表示缺失" style="width: 100%" :disabled="saving" />
             </template>
@@ -23,9 +23,17 @@
             <template v-else-if="HOMEPAGE_EXTERNAL_FIELDS.includes(field)">
               <el-input v-model="editForm[field]" type="textarea" :rows="2" maxlength="2000" :placeholder="externalPlaceholder(field)" :disabled="saving" />
               <el-select v-model="editState[field]" size="small" style="width: 190px; margin-top: 6px" :disabled="saving">
-                <el-option label="人工导入（MANUAL_IMPORT）" value="MANUAL_IMPORT" />
-                <el-option label="缺失（MISSING）" value="MISSING" />
+                <el-option label="人工导入" value="MANUAL_IMPORT" />
+                <el-option label="缺失" value="MISSING" />
               </el-select>
+            </template>
+            <template v-else-if="field === 'ward_id'">
+              <el-input v-model="editForm[field]" maxlength="2000" placeholder="例如 WARD_001" :disabled="saving" />
+              <div class="ca-meta" style="margin-top: 4px">请填写病区编号。</div>
+            </template>
+            <template v-else-if="field === 'attending_doctor_id'">
+              <el-input v-model="editForm[field]" maxlength="2000" placeholder="例如 DOC_001" :disabled="saving" />
+              <div class="ca-meta" style="margin-top: 4px">请填写主治医生工号。</div>
             </template>
             <template v-else>
               <el-input v-model="editForm[field]" maxlength="2000" :disabled="saving" />
@@ -56,6 +64,7 @@ import {
   PATIENT_GENDER_OPTIONS,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { HOMEPAGE_EDIT_FIELD_LABELS } from '@/utils/encounterLabels'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -90,6 +99,10 @@ function normalizeGenderForForm(value) {
   if (raw === '其他') return 'OTHER'
   if (raw === '未知') return 'UNKNOWN'
   return raw
+}
+
+function fieldLabel(field) {
+  return HOMEPAGE_EDIT_FIELD_LABELS[field] || HOMEPAGE_FIELD_LABELS[field] || field
 }
 
 function externalPlaceholder(field) {
@@ -149,7 +162,7 @@ async function reloadForConflict() {
     }
     fillEditFormFromHomepage(next)
     editConflict.value = false
-    ElMessage.info(`已载入最新首页版本 v${next.version}，表单已重置为最新服务端值；请重新核对并修改后再保存`)
+    ElMessage.info(`已载入最新首页版本 v${next.version}，表单已重置为最新内容；请重新核对并修改后再保存`)
   } finally {
     reloading.value = false
   }
@@ -194,11 +207,11 @@ async function submitEdit() {
       value = String(editForm[field] ?? '').trim()
       state = editState[field] || 'MISSING'
       if (state === 'MANUAL_IMPORT' && !value) {
-        editError.value = `“${HOMEPAGE_FIELD_LABELS[field]}”标记为人工导入时必须填写内容`
+        editError.value = `“${fieldLabel(field)}”标记为人工导入时必须填写内容`
         return
       }
       if (state === 'MISSING' && value) {
-        editError.value = `“${HOMEPAGE_FIELD_LABELS[field]}”填写了内容，请将状态改为“人工导入”`
+        editError.value = `“${fieldLabel(field)}”填写了内容，请将状态改为“人工导入”`
         return
       }
       const baselineValue = rawBaseline === undefined || rawBaseline === null ? '' : String(rawBaseline)

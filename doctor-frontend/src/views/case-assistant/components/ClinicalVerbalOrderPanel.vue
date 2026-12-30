@@ -1,14 +1,14 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），口头/代录医嘱只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），口头/代录医嘱只读。</div>
     <div class="ca-hint">
-      口头或代录药品医嘱经专用接口创建，初始状态为 PENDING_CONFIRMATION；只有下达医生本人（ordered_by_doctor_id）可确认，
-      确认后转为 SUBMITTED，再进入常规药品医嘱执行流程。药品须在药房目录中且库存充足，安全校验与普通药品医嘱一致。
+      口头或代录药品医嘱提交后状态为待确认，仅下达医生本人可确认；确认后进入常规药品医嘱执行流程。
+      药品须在药房目录中且库存充足，用药安全要求与普通药品医嘱一致。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">录入代录 / 口头医嘱</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示 data_json.verbal_order=true 的药品医嘱。</span>
+      <span class="ca-meta">仅展示口头/代录的药品医嘱。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无口头/代录医嘱">
@@ -16,16 +16,19 @@
         <template #default="{ row }">
           <div class="sp-detail">
             <div class="ca-meta">
-              记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
-              业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
-              生效 {{ formatDateTime(row.effective_at_ms) }}
-            </div>
-            <div class="ca-meta" style="margin-top: 6px">
-              下达医生 {{ dataOf(row).ordered_by_doctor_id || '—' }} ·
-              记录医生 {{ dataOf(row).recorded_by_actor_id || '—' }} ·
+              下达医生工号 {{ dataOf(row).ordered_by_doctor_id || '—' }} ·
+              记录医生工号 {{ dataOf(row).recorded_by_actor_id || '—' }} ·
               原因：{{ dataOf(row).verbal_order_reason || '—' }}
             </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
+                生效 {{ formatDateTime(row.effective_at_ms) }}
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
@@ -33,7 +36,7 @@
         <template #default="{ row }">
           <strong>{{ dataOf(row).drug_name || '药品医嘱' }}</strong>
           <div class="ca-meta">
-            {{ dataOf(row).dose || '—' }} · {{ dataOf(row).route || '—' }} · {{ dataOf(row).frequency || '—' }} ·
+            {{ dataOf(row).dose || '—' }} · {{ routeLabel(dataOf(row).route) }} · {{ dataOf(row).frequency || '—' }} ·
             {{ dataOf(row).boxes || 1 }} 盒
           </div>
           <div v-if="dataOf(row).notes" class="ca-meta">备注：{{ dataOf(row).notes }}</div>
@@ -51,7 +54,7 @@
         <template #default="{ row }">
           <div>截止 {{ formatDateTime(dataOf(row).confirmation_due_at_ms) }}</div>
           <div v-if="dataOf(row).confirmed_by_doctor_id" class="ca-meta">
-            {{ dataOf(row).confirmed_by_doctor_id }} · {{ formatDateTime(dataOf(row).confirmed_at_ms) }}
+            确认人工号 {{ dataOf(row).confirmed_by_doctor_id }} · {{ formatDateTime(dataOf(row).confirmed_at_ms) }}
           </div>
           <div v-else class="ca-meta">尚未由下达医生确认</div>
         </template>
@@ -73,11 +76,11 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="录入代录 / 口头医嘱" width="720px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">提交后为 PENDING_CONFIRMATION，需下达医生本人确认；药品目录、库存与安全校验由服务端执行。</div>
+      <div class="ca-dialog-tip">提交后状态为待确认，需下达医生本人确认；药品目录、库存与用药安全由系统自动校验。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
-          <el-form-item label="下达医生 ID（必填，仅该医生可确认）" required>
+          <el-form-item label="下达医生工号（必填，仅该医生可确认）" required>
             <el-input v-model="createForm.ordered_doctor_id" maxlength="64" placeholder="例如 DOC_001" :disabled="creating" />
           </el-form-item>
           <el-form-item label="紧急程度（必填）" required>
@@ -101,7 +104,7 @@
           </el-form-item>
           <el-form-item label="给药途径（必填）" required>
             <el-select v-model="createForm.route" filterable allow-create default-first-option style="width: 100%" :disabled="creating">
-              <el-option v-for="item in ROUTE_OPTIONS" :key="item" :label="item" :value="item" />
+              <el-option v-for="item in ROUTE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
           <el-form-item label="频次（必填）" required>
@@ -124,9 +127,9 @@
     <el-dialog v-model="confirmVisible" title="确认口头 / 代录医嘱" width="560px" :close-on-click-modal="false">
       <div v-if="confirmTarget" class="ca-dialog-tip">
         {{ dataOf(confirmTarget).drug_name || '药品医嘱' }} {{ dataOf(confirmTarget).dose || '' }} ·
-        <span class="ca-mono">{{ confirmTarget.record_id }}</span> · v{{ confirmTarget.version }}
+        记录编号 <span class="ca-mono">{{ confirmTarget.record_id }}</span> · v{{ confirmTarget.version }}
       </div>
-      <div class="ca-dialog-tip">仅下达医生 {{ dataOf(confirmTarget).ordered_by_doctor_id || '—' }} 本人登录后可确认。</div>
+      <div class="ca-dialog-tip">仅下达医生本人可确认（下达医生工号 {{ dataOf(confirmTarget).ordered_by_doctor_id || '—' }}）。</div>
       <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitConfirm">
         <el-form-item label="确认原因（必填）" required>
@@ -158,13 +161,13 @@ import {
   recordDataOf,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { ROUTE_OPTIONS, routeLabel } from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
 })
 const store = useCaseAssistantStore()
-const ROUTE_OPTIONS = ['PO', 'IV', 'IM', 'SC', 'IH', 'INHALED', 'TOPICAL', 'RECTAL', 'SL', 'OTHER', '口服', '静脉', '肌内', '皮下', '雾化', '外用']
 
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
 const {
@@ -226,7 +229,7 @@ async function submitCreate() {
   if (creating.value) return null
   createError.value = ''
   if (!createForm.ordered_doctor_id.trim()) {
-    createError.value = '请填写下达医生 ID'
+    createError.value = '请填写下达医生工号'
     return null
   }
   const dueAt = toEpochMs(createForm.confirmation_due_at)
@@ -348,5 +351,7 @@ onMounted(loadRecords)
 .sp-grid-full { grid-column: 1 / -1; }
 .sp-detail { padding: 8px 16px 10px; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) { .sp-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

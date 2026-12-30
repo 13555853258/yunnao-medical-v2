@@ -1,33 +1,36 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），手术申请只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），手术申请只读。</div>
     <div class="ca-hint">
-      手术申请经专用接口创建与推进：排期、加台、术前准备、开始手术、转入恢复室、术后返回病房与关闭流程。
-      后端状态机补齐 IN_PROGRESS → COMPLETED 映射前，前端暂不开放「完成手术记录」入口（进行中状态不显示状态转换）。
-      开始手术前必须完成独立双人手术安全核查（绑定已确认的手术知情同意），由下方「手术安全核查」登记并完成。
+      手术申请可依次办理排期、加台、术前准备、开始手术、转入恢复室、术后返回病房与关闭流程。
+      开始手术前必须完成独立双人手术安全核查（需关联已确认的手术知情同意），请在下方「手术安全核查」登记并完成。
+      手术进行中可填写完成手术记录，随后转入恢复室、术后返回病房并关闭流程。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建手术申请</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示本住院周期 SURGERY 类临床申请（服务端分页完整加载）。</span>
+      <span class="ca-meta">仅展示本次住院的手术申请。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无手术申请">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="sp-detail">
-            <div class="ca-meta">
-              记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
-              业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
-              生效 {{ formatDateTime(row.effective_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
-            </div>
-            <div v-if="dataOf(row).surgery_summary" class="ca-meta" style="margin-top: 6px">
+            <div v-if="dataOf(row).surgery_summary" class="ca-meta">
               手术经过：<span class="ca-pre">{{ dataOf(row).surgery_summary }}</span>
             </div>
             <div v-if="dataOf(row).post_op_assessment" class="ca-meta">
               术后评估：<span class="ca-pre">{{ dataOf(row).post_op_assessment }}</span>
             </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
+                生效 {{ formatDateTime(row.effective_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
@@ -35,10 +38,10 @@
         <template #default="{ row }">
           <strong>{{ dataOf(row).procedure_name || '手术申请' }}</strong>
           <div class="ca-meta">
-            {{ dataOf(row).site || '—' }} · {{ labelOf(SURGERY_SIDE_LABELS, dataOf(row).side, dataOf(row).side || '—') }} ·
-            主刀 {{ dataOf(row).lead_surgeon_id || '—' }}
+            {{ dataOf(row).site || '—' }} · {{ surgerySideLabel(dataOf(row).side) }} ·
+            主刀工号 {{ dataOf(row).lead_surgeon_id || '—' }}
           </div>
-          <div class="ca-meta">助手 {{ (dataOf(row).assistant_ids || []).join('、') || '无' }} · 麻醉 {{ dataOf(row).anesthesia_method || '—' }}</div>
+          <div class="ca-meta">助手工号 {{ (dataOf(row).assistant_ids || []).join('、') || '无' }} · 麻醉 {{ dataOf(row).anesthesia_method || '—' }}</div>
         </template>
       </el-table-column>
       <el-table-column label="状态 / 紧急度" min-width="140">
@@ -56,13 +59,13 @@
           <div>计划 {{ formatDateTime(dataOf(row).planned_at_ms) }}</div>
           <div v-if="dataOf(row).slot_kind" class="ca-meta">
             {{ labelOf(SLOT_KIND_LABELS, dataOf(row).slot_kind) }} · {{ dataOf(row).theater_slot || '—' }} ·
-            授权 {{ dataOf(row).slot_authorized_by || '—' }}
+            授权医生工号 {{ dataOf(row).slot_authorized_by || '—' }}
           </div>
           <div v-if="dataOf(row).recovery_handoff" class="ca-meta">
-            恢复室交接：{{ dataOf(row).recovery_handoff.received_by_id || '—' }} / {{ dataOf(row).recovery_handoff.recovery_location || '—' }}
+            恢复室交接：接收人工号 {{ dataOf(row).recovery_handoff.received_by_id || '—' }} / {{ dataOf(row).recovery_handoff.recovery_location || '—' }}
           </div>
           <div v-if="dataOf(row).ward_handoff" class="ca-meta">
-            病房交接：{{ dataOf(row).ward_handoff.received_by_id || '—' }} → {{ dataOf(row).ward_handoff.ward_id || '—' }}
+            病房交接：接收人工号 {{ dataOf(row).ward_handoff.received_by_id || '—' }} → 病区 {{ dataOf(row).ward_handoff.ward_id || '—' }}
           </div>
           <div v-if="dataOf(row).interruption_reason" class="ca-meta">中断原因：{{ dataOf(row).interruption_reason }}</div>
         </template>
@@ -90,7 +93,7 @@
     />
 
     <el-dialog v-model="createVisible" title="创建手术申请" width="720px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">提交后为 REQUESTED 状态，可排期、加台、术前准备并开始手术；开始前需完成独立双人手术安全核查。</div>
+      <div class="ca-dialog-tip">提交后状态为已申请，可继续排期、加台、术前准备并开始手术；开始前需完成独立双人手术安全核查。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -102,13 +105,13 @@
           </el-form-item>
           <el-form-item label="侧别（必填）" required>
             <el-select v-model="createForm.side" filterable allow-create default-first-option style="width: 100%" :disabled="creating">
-              <el-option v-for="(label, value) in SURGERY_SIDE_LABELS" :key="value" :label="`${label}（${value}）`" :value="value" />
+              <el-option v-for="(label, value) in SURGERY_SIDE_LABELS" :key="value" :label="label" :value="value" />
             </el-select>
           </el-form-item>
-          <el-form-item label="主刀医生 ID（必填）" required>
+          <el-form-item label="主刀医生工号（必填）" required>
             <el-input v-model="createForm.lead_surgeon_id" maxlength="64" placeholder="例如 DOC_001" :disabled="creating" />
           </el-form-item>
-          <el-form-item label="助手医生 ID（可选，逗号或换行分隔）">
+          <el-form-item label="助手医生工号（可选，用逗号或换行分隔）">
             <el-input v-model="createForm.assistant_ids" maxlength="400" placeholder="DOC_002, DOC_003" :disabled="creating" />
           </el-form-item>
           <el-form-item label="麻醉方式（必填）" required>
@@ -124,8 +127,9 @@
           <el-form-item label="预计手术时间（可选）">
             <el-date-picker v-model="createForm.planned_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
           </el-form-item>
-          <el-form-item label="术前准备 JSON 对象（可选，默认空对象）" class="sp-grid-full">
-            <el-input v-model="createForm.preparation_json" type="textarea" :rows="2" placeholder='例如 {"fasting":true,"antibiotic":"头孢唑林"}' :disabled="creating" />
+          <el-form-item label="术前准备（选填，高级）" class="sp-grid-full">
+            <el-input v-model="createForm.preparation_json" type="textarea" :rows="2" placeholder='通常无需填写；如需记录，例如 {"fasting":true,"antibiotic":"头孢唑林"}' :disabled="creating" />
+            <div class="ca-meta">通常无需填写；如需记录术前准备信息，请按 JSON 对象格式填写。</div>
           </el-form-item>
           <el-form-item label="手术指征 / 原因（必填）" required class="sp-grid-full">
             <el-input v-model="createForm.reason" type="textarea" :rows="2" maxlength="500" :disabled="creating" />
@@ -169,6 +173,11 @@ import {
   splitListInput,
   toEpochMs
 } from '@/utils/caseAssistant'
+import {
+  SURGERY_SIDE_LABELS,
+  SURGERY_SLOT_KIND_LABELS as SLOT_KIND_LABELS,
+  surgerySideLabel
+} from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
 import ClinicalSurgerySafetyPanel from './ClinicalSurgerySafetyPanel.vue'
 import ClinicalSurgeryTransitionDialog from './ClinicalSurgeryTransitionDialog.vue'
@@ -177,9 +186,6 @@ const props = defineProps({
   encounter: { type: Object, required: true }
 })
 const store = useCaseAssistantStore()
-
-const SURGERY_SIDE_LABELS = { LEFT: '左侧', RIGHT: '右侧', BILATERAL: '双侧', MIDLINE: '正中' }
-const SLOT_KIND_LABELS = { NORMAL: '正常排期', ADD_ON: '加台', EMERGENCY_INSERT: '紧急加台' }
 
 const isClosed = computed(() => CLOSED_ENCOUNTER_STATUSES.includes(props.encounter?.status))
 const {
@@ -265,7 +271,7 @@ async function submitCreate() {
     return null
   }
   if (!createForm.lead_surgeon_id.trim()) {
-    createError.value = '请填写主刀医生 ID'
+    createError.value = '请填写主刀医生工号'
     return null
   }
   if (!createForm.anesthesia_method.trim()) {
@@ -278,7 +284,7 @@ async function submitCreate() {
   }
   const preparation = normalizePreparation(createForm.preparation_json)
   if (preparation === null) {
-    createError.value = '术前准备必须是合法的 JSON 对象'
+    createError.value = '术前准备格式不正确，请填写合法的 JSON 对象'
     return null
   }
   const plannedAt = toEpochMs(createForm.planned_at)
@@ -336,5 +342,7 @@ onMounted(loadRecords)
 .sp-grid-full { grid-column: 1 / -1; }
 .sp-detail { padding: 8px 16px 10px; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) { .sp-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

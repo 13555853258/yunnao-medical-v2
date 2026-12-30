@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="ca-hint">
-      约束具与各类管路由医生登记和复核；每日复核会生成下一次复核护理任务。使用中的设备在确认出院前必须明确处置并勾选离院处置确认。
+      约束具与各类管路请在此登记和复核；每日复核后会生成下一次复核的护理任务。使用中的设备在确认出院前需明确处置，并勾选离院处置确认。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openPlace">登记护理设备</el-button>
@@ -13,23 +13,43 @@
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
     <el-table v-loading="loading" :data="devices" empty-text="暂无约束或管路设备">
+      <el-table-column type="expand">
+        <template #default="{ row }">
+          <div class="dev-detail">
+            <div class="ca-meta">
+              设备类型：{{ clinicalLabelOr(CARE_DEVICE_TYPE_LABELS, row.device_type, '其他设备') }} ·
+              状态：{{ clinicalLabelOr(CARE_DEVICE_STATUS_LABELS, row.status, '其他状态') }}
+              <template v-if="deviceNote(row)"> · 备注：{{ deviceNote(row) }}</template>
+            </div>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta">
+                设备编号 <span class="ca-mono">{{ row.device_id || '—' }}</span> ·
+                置入人工号 <span class="ca-mono">{{ row.placed_by || '—' }}</span>
+                <template v-if="row.removed_by"> · 移除人工号 <span class="ca-mono">{{ row.removed_by }}</span></template>
+              </div>
+              <pre v-if="row.data_json" class="dev-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="设备 / 标识" min-width="190">
         <template #default="{ row }">
-          <div>{{ labelOf(CARE_DEVICE_TYPE_LABELS, row.device_type) }}</div>
-          <div class="ca-meta">{{ row.device_identifier }} · <span class="ca-mono">{{ row.device_id }}</span></div>
+          <div>{{ clinicalLabelOr(CARE_DEVICE_TYPE_LABELS, row.device_type, '其他设备') }}</div>
+          <div class="ca-meta">{{ row.device_identifier }}</div>
         </template>
       </el-table-column>
       <el-table-column label="状态 / 版本" min-width="120">
         <template #default="{ row }">
           <el-tag size="small" effect="plain" :type="row.status === 'ACTIVE' ? 'warning' : 'info'">
-            {{ labelOf(CARE_DEVICE_STATUS_LABELS, row.status) }}
+            {{ clinicalLabelOr(CARE_DEVICE_STATUS_LABELS, row.status, '其他状态') }}
           </el-tag>
           <div class="ca-meta" style="margin-top: 4px">v{{ row.version }}</div>
         </template>
       </el-table-column>
       <el-table-column label="置入 / 复核" min-width="200">
         <template #default="{ row }">
-          <div>置入 {{ formatDateTime(row.placed_at_ms) }} · <span class="ca-mono">{{ row.placed_by || '—' }}</span></div>
+          <div>置入 {{ formatDateTime(row.placed_at_ms) }} · 置入人工号 <span class="ca-mono">{{ row.placed_by || '—' }}</span></div>
           <div class="ca-meta">
             下次复核 {{ formatDateTime(row.review_due_at_ms) }}
             <template v-if="row.last_reviewed_at_ms"> · 上次 {{ formatDateTime(row.last_reviewed_at_ms) }}</template>
@@ -39,7 +59,7 @@
       <el-table-column label="移除信息" min-width="180">
         <template #default="{ row }">
           <template v-if="row.status === 'REMOVED'">
-            <div>{{ formatDateTime(row.removed_at_ms) }} · <span class="ca-mono">{{ row.removed_by || '—' }}</span></div>
+            <div>{{ formatDateTime(row.removed_at_ms) }} · 移除人工号 <span class="ca-mono">{{ row.removed_by || '—' }}</span></div>
             <div class="ca-meta">{{ row.removal_reason || '—' }}</div>
           </template>
           <span v-else class="ca-meta">使用中</span>
@@ -93,7 +113,7 @@
       :close-on-click-modal="false"
     >
       <div v-if="actionTarget" class="ca-dialog-tip">
-        {{ labelOf(CARE_DEVICE_TYPE_LABELS, actionTarget.device_type) }} · {{ actionTarget.device_identifier }} · v{{ actionTarget.version }}
+        {{ clinicalLabelOr(CARE_DEVICE_TYPE_LABELS, actionTarget.device_type, '其他设备') }} · {{ actionTarget.device_identifier }} · v{{ actionTarget.version }}
       </div>
       <div v-if="actionError" class="ca-dialog-error" role="alert">{{ actionError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitAction">
@@ -131,9 +151,11 @@ import {
   CARE_DEVICE_TYPE_LABELS,
   CLOSED_ENCOUNTER_STATUSES,
   formatDateTime,
-  labelOf,
+  parseJsonObject,
+  prettyJsonText,
   toEpochMs
 } from '@/utils/caseAssistant'
+import { clinicalErrorMessage, clinicalLabelOr } from '@/utils/clinicalLabels'
 import CaPager from './CaPager.vue'
 
 const props = defineProps({
@@ -166,7 +188,7 @@ async function loadDevices() {
   } catch (failure) {
     if (seq !== listSeq) return
     devices.value = []
-    error.value = failure?.message || '加载护理设备失败'
+    error.value = clinicalErrorMessage(failure, '加载护理设备失败')
   } finally {
     if (seq === listSeq) loading.value = false
   }
@@ -175,6 +197,15 @@ async function loadDevices() {
 function search() {
   if (page.value === 1) loadDevices()
   else page.value = 1
+}
+
+function deviceNote(row) {
+  const data = parseJsonObject(row?.data_json, {})
+  return data.note || data.remark || data.assessment || ''
+}
+
+function prettyJson(raw) {
+  return prettyJsonText(raw || '{}')
 }
 
 const placeVisible = ref(false)
@@ -218,7 +249,7 @@ async function submitPlace() {
     ElMessage.success('护理设备已登记，并生成复核护理任务')
     await loadDevices()
   } catch (failure) {
-    placeError.value = failure?.message || '登记护理设备失败'
+    placeError.value = clinicalErrorMessage(failure, '登记护理设备失败')
   } finally {
     saving.value = false
   }
@@ -284,7 +315,7 @@ async function submitAction() {
     actionVisible.value = false
     await loadDevices()
   } catch (failure) {
-    actionError.value = failure?.message || '操作护理设备失败'
+    actionError.value = clinicalErrorMessage(failure, '操作护理设备失败')
     if (failure?.code === 40901) await loadDevices()
   } finally {
     saving.value = false
@@ -299,6 +330,10 @@ onMounted(loadDevices)
 <style scoped>
 .dev-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .dev-grid-full { grid-column: 1 / -1; }
+.dev-detail { padding: 8px 16px 10px; }
+.dev-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 6px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) {
   .dev-grid { grid-template-columns: minmax(0, 1fr); }
 }

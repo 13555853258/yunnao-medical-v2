@@ -8,7 +8,7 @@
   >
     <div v-if="target" class="ca-dialog-tip">
       {{ dataOf.procedure_name || '手术申请' }} ·
-      <span class="ca-mono">{{ target.record_id }}</span> ·
+      业务编号 <span class="ca-mono">{{ target.business_no || target.record_id }}</span> ·
       当前状态 {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, target.status) }} · v{{ target.version }}
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
@@ -37,12 +37,12 @@
           <el-form-item label="手术间 / 台次（必填）" required>
             <el-input v-model="form.theater_slot" maxlength="128" placeholder="例如 OR-2 第 3 台" :disabled="submitting" />
           </el-form-item>
-          <el-form-item label="授权医生 ID（必填）" required>
+          <el-form-item label="授权医生工号（必填）" required>
             <el-input v-model="form.slot_authorized_by" maxlength="64" placeholder="例如 DOC_001" :disabled="submitting" />
           </el-form-item>
         </template>
         <template v-if="form.action === 'START'">
-          <el-form-item label="独立第二执行者医生 ID（必填）" required class="sp-grid-full">
+          <el-form-item label="独立第二执行者医生工号（必填）" required class="sp-grid-full">
             <el-input v-model="form.secondary_actor_id" maxlength="64" placeholder="例如 DOC_002" :disabled="submitting" />
           </el-form-item>
         </template>
@@ -57,7 +57,7 @@
           <el-form-item label="麻醉方式（必填）" required>
             <el-input v-model="form.anesthesia_method" maxlength="128" :disabled="submitting" />
           </el-form-item>
-          <el-form-item label="麻醉医生 ID（必填）" required>
+          <el-form-item label="麻醉医生工号（必填）" required>
             <el-input v-model="form.anesthesia_provider_id" maxlength="64" :disabled="submitting" />
           </el-form-item>
           <el-form-item label="麻醉开始时间（必填）" required>
@@ -69,7 +69,7 @@
         </template>
 
         <template v-if="form.action === 'TO_RECOVERY'">
-          <el-form-item label="恢复室接收人 ID（必填，需独立于交班医生）" required>
+          <el-form-item label="恢复室接收人工号（必填，需独立于交班医生）" required>
             <el-input v-model="form.recovery_receiver_id" maxlength="64" :disabled="submitting" />
           </el-form-item>
           <el-form-item label="恢复室位置（必填）" required>
@@ -81,16 +81,16 @@
         </template>
 
         <template v-if="form.action === 'RETURN_WARD'">
-          <el-form-item label="病房接收人 ID（必填，需独立于交班医生）" required>
+          <el-form-item label="病房接收人工号（必填，需独立于交班医生）" required>
             <el-input v-model="form.ward_receiver_id" maxlength="64" :disabled="submitting" />
           </el-form-item>
-          <el-form-item label="目标病区 ID（必填）" required>
+          <el-form-item label="目标病区编号（必填）" required>
             <el-input v-model="form.target_ward_id" maxlength="64" :disabled="submitting" />
           </el-form-item>
         </template>
       </div>
       <div v-if="form.action === 'START'" class="ca-dialog-tip">
-        开始手术需要该手术申请已存在已完成的独立双人手术安全核查记录。
+        开始手术前，该手术申请须已完成独立双人手术安全核查。
       </div>
     </el-form>
     <template #footer>
@@ -213,7 +213,7 @@ async function submit() {
   const data = {}
   if (isSlotAction.value) {
     if (!form.theater_slot.trim() || !form.slot_authorized_by.trim()) {
-      error.value = '加台/紧急加台必须填写手术间台次和授权医生 ID'
+      error.value = '加台/紧急加台必须填写手术间台次和授权医生工号'
       return null
     }
     data.theater_slot = form.theater_slot.trim()
@@ -221,7 +221,7 @@ async function submit() {
   }
   if (action === 'START') {
     if (!form.secondary_actor_id.trim()) {
-      error.value = '开始手术必须填写独立第二执行者医生 ID'
+      error.value = '开始手术必须填写独立第二执行者医生工号'
       return null
     }
     payload.secondary_actor_id = form.secondary_actor_id.trim()
@@ -234,7 +234,7 @@ async function submit() {
       return null
     }
     if (!form.anesthesia_method.trim() || !form.anesthesia_provider_id.trim()) {
-      error.value = '完成手术必须填写麻醉方式和麻醉医生 ID'
+      error.value = '完成手术必须填写麻醉方式和麻醉医生工号'
       return null
     }
     if (!startedAt || !endedAt || endedAt <= startedAt) {
@@ -263,7 +263,7 @@ async function submit() {
   }
   if (action === 'RETURN_WARD') {
     if (!form.ward_receiver_id.trim() || !form.target_ward_id.trim()) {
-      error.value = '术后返回病房必须填写病房接收人 ID 和目标病区 ID'
+      error.value = '术后返回病房必须填写病房接收人工号和目标病区编号'
       return null
     }
     data.ward_handoff_json = JSON.stringify({

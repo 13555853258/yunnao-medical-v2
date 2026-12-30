@@ -39,7 +39,7 @@ describe('病案资料展示', () => {
   })
 })
 
-describe('质控缺陷操作', () => {
+describe('文书检查问题操作', () => {
   const baseDefect = {
     defect_id: 'DEF_1',
     rule_code: 'R1',
@@ -54,35 +54,98 @@ describe('质控缺陷操作', () => {
     created_at_ms: 1700000000000
   }
 
-  it('确定性缺陷不提供医生裁决，AI 缺陷才提供医生裁决', () => {
-    const wrapper = mount(QualityDefectList, {
-      props: {
-        defects: [
-          { ...baseDefect, defect_id: 'DEF_DET', source: 'DETERMINISTIC' },
-          { ...baseDefect, defect_id: 'DEF_AI', source: 'AI', status: 'NEEDS_DOCTOR_DECISION' }
-        ]
-      },
+  function mountDefects(defects) {
+    return mount(QualityDefectList, {
+      props: { defects },
       global: { plugins: [ElementPlus] }
     })
+  }
 
-    const buttons = wrapper.findAll('button').map((button) => button.text())
-    expect(buttons.filter((label) => label.includes('提交整改证据')).length).toBe(2)
-    expect(buttons.filter((label) => label.includes('医生裁决')).length).toBe(1)
-    expect(wrapper.text()).toContain('确定性规则缺陷：修正文书后重新质控')
+  function buttonTexts(wrapper) {
+    return wrapper.findAll('button').map((button) => button.text().trim())
+  }
+
+  it('确定性缺陷不显示任何处理按钮，并提示必须修改文书后重新检查', () => {
+    const wrapper = mountDefects([
+      { ...baseDefect, defect_id: 'DEF_DET', source: 'DETERMINISTIC' },
+      { ...baseDefect, defect_id: 'DEF_DET_OPT', source: 'DETERMINISTIC', blocking: false, severity: 'WARNING' }
+    ])
+
+    const texts = buttonTexts(wrapper)
+    expect(texts.some((text) => text.includes('提交修改说明'))).toBe(false)
+    expect(texts.some((text) => text.includes('医生确认'))).toBe(false)
+    expect(texts.some((text) => text.includes('忽略'))).toBe(false)
+    expect(texts.some((text) => text.includes('确认解决'))).toBe(false)
+    expect(wrapper.text()).toContain('需修改文书（阻断提交）')
+    expect(wrapper.text()).toContain('基础规则问题：请修改上方文书正文并保存新版本，系统会重新检查并自动关闭；提交说明或确认不能跳过此步骤。')
+    expect(wrapper.text()).toContain('建议修改（不影响提交）')
+    expect(wrapper.text()).toContain('基础规则提示（可选修改）')
   })
 
-  it('已关闭的缺陷不显示操作按钮', () => {
-    const wrapper = mount(QualityDefectList, {
-      props: {
-        defects: [
-          { ...baseDefect, defect_id: 'DEF_DONE', source: 'AI', status: 'RESOLVED' }
-        ]
-      },
-      global: { plugins: [ElementPlus] }
-    })
-    const buttons = wrapper.findAll('button').map((button) => button.text())
-    expect(buttons.filter((label) => label.includes('提交整改证据')).length).toBe(0)
-    expect(buttons.filter((label) => label.includes('医生裁决')).length).toBe(0)
+  it('AI 非阻断建议不显示处理按钮，也不显示待医生确认', () => {
+    const wrapper = mountDefects([
+      {
+        ...baseDefect,
+        defect_id: 'DEF_AI_WARN',
+        source: 'AI',
+        blocking: false,
+        severity: 'WARNING',
+        status: 'NEEDS_DOCTOR_DECISION'
+      }
+    ])
+
+    expect(buttonTexts(wrapper).filter((text) => text && text !== '?')).toHaveLength(0)
+    expect(wrapper.text()).toContain('AI 建议（仅供参考，不影响提交）')
+    expect(wrapper.text()).not.toContain('待医生确认')
+    const actionsText = wrapper.find('.ca-inline-actions').text()
+    expect(actionsText).not.toContain('AI 误报，忽略此条')
+    expect(actionsText).not.toContain('已修改，确认解决')
+  })
+
+  it('AI 阻断缺陷只显示忽略误报与确认解决两个按钮', () => {
+    const wrapper = mountDefects([
+      {
+        ...baseDefect,
+        defect_id: 'DEF_AI_BLOCK',
+        source: 'AI',
+        blocking: true,
+        status: 'OPEN'
+      }
+    ])
+
+    const texts = buttonTexts(wrapper).filter((text) => text && text !== '?')
+    expect(texts).toEqual(['AI 误报，忽略此条', '已修改，确认解决'])
+    expect(wrapper.text()).toContain('需你判断（阻断提交）')
+    expect(wrapper.text()).toContain('必须先改（阻断提交）')
+    expect(wrapper.text()).not.toContain('提交修改说明')
+    expect(wrapper.text()).not.toContain('医生确认')
+  })
+
+  it('已提交说明的历史 AI 阻断问题仍可使用两个处理按钮', () => {
+    const wrapper = mountDefects([
+      {
+        ...baseDefect,
+        defect_id: 'DEF_AI_SUBMITTED',
+        source: 'AI',
+        blocking: true,
+        status: 'REMEDIATION_SUBMITTED'
+      }
+    ])
+
+    const texts = buttonTexts(wrapper).filter((text) => text && text !== '?')
+    expect(texts).toEqual(['AI 误报，忽略此条', '已修改，确认解决'])
+    expect(wrapper.text()).toContain('已提交说明，待确认解决（阻断提交）')
+  })
+
+  it('已关闭的问题不显示处理按钮', () => {
+    const wrapper = mountDefects([
+      { ...baseDefect, defect_id: 'DEF_DONE', source: 'AI', status: 'RESOLVED' },
+      { ...baseDefect, defect_id: 'DEF_IGNORED', source: 'AI', status: 'DISMISSED' },
+      { ...baseDefect, defect_id: 'DEF_WAIVED', source: 'AI', status: 'WAIVED' }
+    ])
+    const texts = buttonTexts(wrapper).filter((text) => text && text !== '?')
+    expect(texts).toHaveLength(0)
+    expect(wrapper.findAll('.defect-item')).toHaveLength(3)
     expect(wrapper.text()).toContain('已关闭')
   })
 })

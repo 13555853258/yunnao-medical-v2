@@ -231,6 +231,19 @@ describe('患者住院服务页面', () => {
     expect(text).toContain('住院费用')
   })
 
+  it('出院后 active_encounter 为空对象时不渲染空在院卡片', async () => {
+    const portal = portalData().portal
+    vi.mocked(api.getInpatientPortal).mockResolvedValue({
+      portal: { ...portal, active_encounter: {}, encounters: [] },
+    } as never)
+
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+    expect(text).not.toContain('当前住院')
+    expect(text).not.toContain('状态未知')
+    expect(wrapper.find('.hero-card').exists()).toBe(false)
+  })
+
   it('确认/拒绝患者事项时保留失败请求的 requestId 以便安全重试', async () => {
     vi.mocked(api.respondPatientInpatientRecord)
       .mockRejectedValueOnce(new Error('网络异常'))
@@ -428,10 +441,21 @@ describe('患者住院服务页面', () => {
     await flushPromises()
     expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('ARC_1')
+    expect(findButton(wrapper, '归档病案').classes()).toContain('selected')
 
     await findButton(wrapper, '住院门户').trigger('tap')
     await flushPromises()
     expect(wrapper.text()).toContain('当前住院')
+    expect(findButton(wrapper, '住院门户').classes()).toContain('selected')
+  })
+
+  it('旧归档入口深链（?tab=archives）仍直接进入住院服务归档 Tab', async () => {
+    const wrapper = await mountPage({ tab: 'archives' })
+    expect(findButton(wrapper, '归档病案').classes()).toContain('selected')
+    expect(findButton(wrapper, '住院门户').exists()).toBe(true)
+    expect(api.listPatientMedicalRecordArchives).toHaveBeenCalledWith({ limit: 20, offset: 0 })
+    expect(wrapper.text()).toContain('ARC_1')
+    expect(api.getInpatientPortal).not.toHaveBeenCalled()
   })
 
   it('未登录时提示登录且不请求住院接口', async () => {

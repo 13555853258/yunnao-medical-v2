@@ -150,22 +150,24 @@ describe('临床安全记录（危急值/安全事件/隔离/不良事件/职业
     expect(flow.transitionForm.action).toBe('RESOLVE')
     flow.transitionForm.action = 'CLOSE'
     flow.onTransitionActionChange()
-    expect(JSON.parse(flow.transitionForm.data_json)).toEqual({ disposition: '' })
+    expect(flow.transitionForm.data_json).toBe('')
+    expect(flow.transitionForm.disposition).toBe('')
     flow.transitionForm.reason = '已复查血钾正常并完成交班'
     flow.transitionForm.secondary_actor_id = 'DOC_002'
 
     await flow.submitTransition()
     expect(api.transitionDoctorRecord).not.toHaveBeenCalled()
-    expect(flow.transitionError.value).toContain('disposition')
+    expect(flow.transitionError.value).toContain('处置说明')
 
-    flow.transitionForm.data_json = JSON.stringify({ disposition: '复查血钾 4.2 mmol/L，已解除警报' })
+    flow.transitionForm.disposition = '复查血钾 4.2 mmol/L，已解除警报'
+    flow.transitionForm.data_json = JSON.stringify({ notes: '已告知患者' })
     api.transitionDoctorRecord.mockResolvedValue({ record: { ...critical, status: 'CLOSED', version: 3 } })
     await flow.submitTransition()
     expect(api.transitionDoctorRecord).toHaveBeenCalledWith('IREC_CV', {
       action: 'CLOSE',
       expected_version: 2,
       reason: '已复查血钾正常并完成交班',
-      data_json: '{"disposition":"复查血钾 4.2 mmol/L，已解除警报"}',
+      data_json: '{"notes":"已告知患者","disposition":"复查血钾 4.2 mmol/L，已解除警报"}',
       secondary_actor_id: 'DOC_002',
       effective_at_ms: 0
     })
@@ -184,7 +186,7 @@ describe('临床安全记录（危急值/安全事件/隔离/不良事件/职业
     })
     await flushPromises()
     expect(panel.text()).toContain('血钾 6.8 mmol/L')
-    expect(panel.text()).toContain('状态转换')
+    expect(panel.text()).toContain('执行操作')
 
     const form = reactive({
       priority: 'URGENT',

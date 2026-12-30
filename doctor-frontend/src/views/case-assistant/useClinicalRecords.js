@@ -1,10 +1,11 @@
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   createDoctorRecord,
   listDoctorRecords,
   transitionDoctorRecord
 } from '@/api/inpatient'
+import { catalog as fetchExamCatalog } from '@/api/outpatient-exams'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 import {
   CLOSED_ENCOUNTER_STATUSES,
@@ -14,6 +15,7 @@ import {
   SAFETY_DOUBLE_CHECK_TYPES,
   formatInpatientRecordData,
   labelOf,
+  newRequestId,
   parseJsonObject,
   recordActionOptions,
   splitListInput,
@@ -86,7 +88,7 @@ export function useClinicalRecords({ encounter }) {
       const data = await listDoctorRecords({
         encounter_no: currentEncounter()?.encounter_no || '',
         resource_type: resourceFilter.value || undefined,
-        status: statusFilter.value.trim() || undefined,
+        status: String(statusFilter.value ?? '').trim() || undefined,
         limit: limit.value,
         offset: (page.value - 1) * limit.value
       })
@@ -122,6 +124,8 @@ export function useClinicalRecords({ encounter }) {
   const creating = ref(false)
   const createError = ref('')
   const createType = ref('ORDER')
+  // 同一表单内容的一次创建尝试复用同一 business_no / requestId，超时重试不会生成重复记录。
+  let createAttempt = null
   const createForm = reactive({
     priority: 'NORMAL',
     effective_at: null,
@@ -139,6 +143,8 @@ export function useClinicalRecords({ encounter }) {
     items: '',
     summary: '',
     indication: '',
+    exam_item_id: '',
+    exam_name: '',
     // 知情同意
     consent_type: 'SURGERY',
     title: '',
@@ -162,6 +168,7 @@ export function useClinicalRecords({ encounter }) {
   function openCreate(type = 'ORDER') {
     createType.value = type
     createError.value = ''
+    createAttempt = null
     Object.assign(createForm, {
       priority: 'NORMAL',
       effective_at: null,
@@ -176,6 +183,8 @@ export function useClinicalRecords({ encounter }) {
       items: '',
       summary: '',
       indication: '',
+      exam_item_id: '',
+      exam_name: '',
       consent_type: 'SURGERY',
       title: '',
       statement: '',
@@ -193,7 +202,56 @@ export function useClinicalRecords({ encounter }) {
       notes: ''
     })
     createVisible.value = true
+    loadExamCatalogIfNeeded()
   }
+
+  // 住院检查申请目录：与门诊/检查调度共用 exam-catalog，目录不可用时仍可手工填写并提交。
+  const examCatalog = ref([])
+  const examCatalogLoading = ref(false)
+  const examCatalogError = ref('')
+  let examCatalogLoaded = false
+  let examCatalogSeq = 0
+
+  async function loadExamCatalog() {
+    const seq = ++examCatalogSeq
+    examCatalogLoading.value = true
+    examCatalogError.value = ''
+    try {
+      const data = await fetchExamCatalog()
+      if (seq !== examCatalogSeq) return
+      const items = Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : []
+      examCatalog.value = items.filter((item) => item && item.code && item.name)
+      examCatalogLoaded = true
+    } catch (failure) {
+      if (seq !== examCatalogSeq) return
+      examCatalogError.value =
+        failure?.message || '检查项目目录暂不可用，可手工填写项目名称后继续申请'
+    } finally {
+      if (seq === examCatalogSeq) examCatalogLoading.value = false
+    }
+  }
+
+  function loadExamCatalogIfNeeded() {
+    if (!examCatalogLoaded && !examCatalogLoading.value) loadExamCatalog()
+  }
+
+  function onExamItemChange(code) {
+    const item = examCatalog.value.find((entry) => entry.code === code)
+    createForm.exam_name = item?.name || ''
+  }
+
+  watch(
+    () => [createVisible.value, createType.value, createForm.request_kind],
+    () => {
+      if (
+        createVisible.value &&
+        createType.value === 'CLINICAL_REQUEST' &&
+        createForm.request_kind === 'IMAGING'
+      ) {
+        loadExamCatalogIfNeeded()
+      }
+    }
+  )
 
   function businessNo(prefix) {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`.toUpperCase()
@@ -242,15 +300,31 @@ export function useClinicalRecords({ encounter }) {
         return { error: '通用临床记录仅支持检验（LAB）或影像检查（IMAGING）申请；手术、输血等请使用专科面板' }
       }
       if (!createForm.summary.trim()) return { error: '请填写申请内容摘要' }
+      const items = splitListInput(createForm.items)
+      const isImaging = createForm.request_kind === 'IMAGING'
+      const examItemId = isImaging ? String(createForm.exam_item_id || '').trim() : ''
+      const catalogItem = examItemId
+        ? examCatalog.value.find((item) => item.code === examItemId)
+        : null
+      const examName = String(
+        catalogItem?.name ||
+          createForm.exam_name ||
+          items.join('、') ||
+          createForm.summary.trim()
+      )
+        .trim()
+        .slice(0, 120)
       return {
         prefix: 'REQ',
         priority: createForm.priority,
         data: {
           request_kind: createForm.request_kind,
-          items: splitListInput(createForm.items),
+          items,
           summary: createForm.summary.trim(),
           indication: createForm.indication.trim(),
-          notes
+          notes,
+          ...(examItemId ? { exam_item_id: examItemId } : {}),
+          ...(examName ? { exam_name: examName } : {})
         }
       }
     }
@@ -346,11 +420,15 @@ export function useClinicalRecords({ encounter }) {
     return { error: '不支持的记录类型' }
   }
 
+  function createAttemptFingerprint({ encounterNo, priority, effectiveAtMs, dataJson, prefix }) {
+    return JSON.stringify([createType.value, prefix, encounterNo, priority, effectiveAtMs, dataJson])
+  }
+
   async function submitCreate() {
     if (creating.value) return null
     createError.value = ''
     if (isEncounterClosed()) {
-      createError.value = '住院周期已关闭，不能新建临床记录'
+      createError.value = '住院记录已关闭，不能新建临床记录'
       return null
     }
     const built = buildCreatePayload()
@@ -358,16 +436,36 @@ export function useClinicalRecords({ encounter }) {
       createError.value = built.error
       return null
     }
+    const encounterNo = currentEncounter()?.encounter_no || ''
+    const priority = built.priority || 'NORMAL'
+    const effectiveAtMs = toEpochMs(createForm.effective_at) || 0
+    const dataJson = JSON.stringify(built.data)
+    const fingerprint = createAttemptFingerprint({
+      encounterNo,
+      priority,
+      effectiveAtMs,
+      dataJson,
+      prefix: built.prefix
+    })
+    if (!createAttempt || createAttempt.fingerprint !== fingerprint) {
+      createAttempt = {
+        fingerprint,
+        businessNo: businessNo(built.prefix),
+        requestId: newRequestId()
+      }
+    }
     creating.value = true
     try {
       const data = await createDoctorRecord({
         resource_type: createType.value,
-        business_no: businessNo(built.prefix),
-        encounter_no: currentEncounter()?.encounter_no || '',
-        priority: built.priority || 'NORMAL',
-        effective_at_ms: toEpochMs(createForm.effective_at) || 0,
-        data_json: JSON.stringify(built.data)
+        business_no: createAttempt.businessNo,
+        encounter_no: encounterNo,
+        priority,
+        effective_at_ms: effectiveAtMs,
+        data_json: dataJson,
+        requestId: createAttempt.requestId
       })
+      createAttempt = null
       createVisible.value = false
       ElMessage.success(`已创建${labelOf(INPATIENT_RECORD_TYPE_LABELS, createType.value)}`)
       await loadRecords()
@@ -391,6 +489,8 @@ export function useClinicalRecords({ encounter }) {
     action: '',
     reason: '',
     data_json: '',
+    disposition: '',
+    wasted_volume_ml: null,
     secondary_actor_id: '',
     effective_at: null
   })
@@ -414,33 +514,31 @@ export function useClinicalRecords({ encounter }) {
         review_result: ''
       }, null, 2)
     }
-    if (action === 'DISCARD') {
-      return JSON.stringify({ disposition: '', returned_or_wasted_volume_ml: 0 }, null, 2)
-    }
-    if (action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(record?.resource_type)) {
-      return JSON.stringify({ disposition: '' }, null, 2)
-    }
     return ''
   }
 
   function onTransitionActionChange() {
     if (!transitionTarget.value) return
+    transitionForm.disposition = ''
+    transitionForm.wasted_volume_ml = null
     transitionForm.data_json = actionDataTemplate(transitionTarget.value, transitionForm.action)
   }
 
   function openTransition(record) {
     if (isEncounterClosed()) {
-      ElMessage.warning('住院周期已关闭，临床记录只读，不能执行状态转换')
+      ElMessage.warning('住院记录已关闭，临床记录只读，不能执行操作')
       return
     }
     const actions = recordActionOptions(record)
     if (actions.length === 0) {
-      ElMessage.info('该记录当前状态没有可用的医生端转换操作')
+      ElMessage.info('该记录当前状态没有可执行的操作')
       return
     }
     transitionTarget.value = record
     transitionForm.action = actions[0]
     transitionForm.reason = ''
+    transitionForm.disposition = ''
+    transitionForm.wasted_volume_ml = null
     transitionForm.secondary_actor_id = ''
     transitionForm.effective_at = null
     transitionForm.data_json = actionDataTemplate(record, actions[0])
@@ -452,11 +550,11 @@ export function useClinicalRecords({ encounter }) {
     if (transitioning.value || !transitionTarget.value) return null
     transitionError.value = ''
     if (isEncounterClosed()) {
-      transitionError.value = '住院周期已关闭，临床记录只读，不能执行状态转换'
+      transitionError.value = '住院记录已关闭，临床记录只读，不能执行操作'
       return null
     }
     if (!transitionForm.action) {
-      transitionError.value = '请选择状态转换操作'
+      transitionError.value = '请选择要执行的操作'
       return null
     }
     if (!transitionForm.reason.trim()) {
@@ -465,7 +563,7 @@ export function useClinicalRecords({ encounter }) {
     }
     const secondary = transitionForm.secondary_actor_id.trim()
     if (actionNeedsSecondary(transitionTarget.value, transitionForm.action) && !secondary) {
-      transitionError.value = `${labelOf(INPATIENT_RECORD_TRANSITION_LABELS, transitionForm.action)}必须填写独立的第二执行者`
+      transitionError.value = `${labelOf(INPATIENT_RECORD_TRANSITION_LABELS, transitionForm.action)}必须填写第二执行者医生工号`
       return null
     }
     let dataJson = transitionForm.data_json.trim()
@@ -479,16 +577,34 @@ export function useClinicalRecords({ encounter }) {
         parsedData = parsed
         dataJson = JSON.stringify(parsed)
       } catch {
-        transitionError.value = '补充数据必须是合法的 JSON 对象'
+        transitionError.value = '补充说明数据必须是合法的 JSON 对象'
         return null
       }
     }
-    if (transitionForm.action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(transitionTarget.value.resource_type)) {
-      const disposition = String(parsedData?.disposition || '').trim()
+    const resourceType = transitionTarget.value.resource_type
+    const isDiscard = transitionForm.action === 'DISCARD'
+    const needsDisposition =
+      isDiscard || (transitionForm.action === 'CLOSE' && SAFETY_RECORD_TYPES.includes(resourceType))
+    if (needsDisposition) {
+      const disposition =
+        transitionForm.disposition.trim() || String(parsedData?.disposition || '').trim()
       if (!disposition) {
-        transitionError.value = '关闭该记录必须在补充数据 disposition 中填写处置结果'
+        transitionError.value = isDiscard
+          ? '废弃/退回血液制品时，请在“处置说明”中填写处置结果'
+          : '关闭该记录时，请在“处置说明”中填写处置结果'
         return null
       }
+      const merged = { ...(parsedData || {}), disposition }
+      if (isDiscard) {
+        const volume = Number(transitionForm.wasted_volume_ml)
+        if (!Number.isFinite(volume) || volume <= 0) {
+          transitionError.value = '废弃/退回血液制品时，请填写退回或废弃血量（大于 0）'
+          return null
+        }
+        merged.returned_or_wasted_volume_ml = volume
+      }
+      parsedData = merged
+      dataJson = JSON.stringify(merged)
     }
     transitioning.value = true
     try {
@@ -506,10 +622,10 @@ export function useClinicalRecords({ encounter }) {
       return data?.record || null
     } catch (failure) {
       if (failure?.code === 40901) {
-        transitionError.value = '记录版本已变化，已刷新最新列表；你的输入已保留，请关闭后重新打开该记录再确认。'
+        transitionError.value = '记录已被他人更新，已刷新最新列表；你的输入已保留，请关闭后重新打开该记录再确认。'
         await loadRecords()
       } else {
-        transitionError.value = failure?.message || '执行状态转换失败'
+        transitionError.value = failure?.message || '执行操作失败'
       }
       return null
     } finally {
@@ -537,6 +653,11 @@ export function useClinicalRecords({ encounter }) {
     createError,
     createType,
     createForm,
+    examCatalog,
+    examCatalogLoading,
+    examCatalogError,
+    loadExamCatalog,
+    onExamItemChange,
     openCreate,
     submitCreate,
     transitionVisible,

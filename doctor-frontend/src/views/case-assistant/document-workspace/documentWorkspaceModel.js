@@ -1,3 +1,5 @@
+import { documentSectionLabel } from '@/utils/documentLabels'
+
 export const DEFAULT_SIGN_STATEMENT = '本人已核对文书内容，确认内容真实、准确，并同意签署。'
 
 export function normalizeSectionInput(value) {
@@ -44,7 +46,7 @@ export function prepareDraftPayload(sectionKeys, sections, narrative) {
   for (const key of sectionKeys) {
     const value = normalizeSectionInput(sections?.[key])
     if (value.length > 10000) {
-      return { error: `“${key}”内容超过 10000 字限制` }
+      return { error: `“${documentSectionLabel(key)}”内容超过 10000 字限制` }
     }
     total += value.length
     payloadSections[key] = value
@@ -53,7 +55,7 @@ export function prepareDraftPayload(sectionKeys, sections, narrative) {
     return { error: '文书内容总长度超过 50000 字限制' }
   }
   if (String(narrative ?? '').length > 50000) {
-    return { error: '叙述性正文超过 50000 字限制' }
+    return { error: '补充叙述超过 50000 字限制' }
   }
   return {
     sections: payloadSections,

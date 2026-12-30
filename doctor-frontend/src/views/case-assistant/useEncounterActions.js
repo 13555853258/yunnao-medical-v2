@@ -47,7 +47,7 @@ export function useEncounterActions({
   function openEditDialog() {
     if (!encounter.value) return
     if (isClosed.value) {
-      ElMessage.warning('已出院或已归档的住院周期不能修改住院信息')
+      ElMessage.warning('已出院或已归档的住院记录不能修改')
       return
     }
     editForm.responsible_nursing_resource = encounter.value.responsible_nursing_resource || ''
@@ -63,7 +63,11 @@ export function useEncounterActions({
   async function submitEdit() {
     if (saving.value || !encounter.value) return
     if (isArchived.value) {
-      ElMessage.warning('住院病案已归档，只读')
+      ElMessage.warning('住院病案已归档，只读，不能修改')
+      return
+    }
+    if (isClosed.value) {
+      ElMessage.warning('已出院或已归档的住院记录不能修改')
       return
     }
     if (editConflict.value) {
@@ -92,7 +96,7 @@ export function useEncounterActions({
       const data = await updateEncounter(encounter.value.encounter_no, {
         expected_version: encounter.value.version,
         responsible_nursing_resource: editForm.responsible_nursing_resource.trim() || undefined,
-        // 界面只读展示护理级别，但必须回传当前值，避免后端把空值写入并清空住院周期护理级别。
+        // 界面只读展示护理级别，但必须回传当前值，避免保存时把空值写入并清空当前护理级别。
         nursing_level: encounter.value.nursing_level || '',
         condition_level: editForm.condition_level.trim(),
         chief_complaint: editForm.chief_complaint.trim(),
@@ -106,7 +110,7 @@ export function useEncounterActions({
       if (failure?.code === 40901) {
         editConflict.value = true
         editError.value =
-          '住院周期版本已变化，已刷新最新住院信息。你的输入未保存，请关闭窗口后重新打开并核对。'
+          '住院记录版本已变化，已刷新最新住院信息。你的输入未保存，请关闭窗口后重新打开并核对。'
         await loadEncounter()
       } else {
         editError.value = failure?.message || '保存住院信息失败'
@@ -194,7 +198,7 @@ export function useEncounterActions({
       const gender = normalizePatientGender(caseItem.profile?.gender)
       transferPatientGender.value = ['MALE', 'FEMALE'].includes(gender) ? gender : ''
     } catch {
-      // 无法读取患者性别时不过滤床位，仍由服务端做最终校验
+      // 无法读取患者性别时不过滤床位，仍由保存时做最终校验
       transferCase.value = null
       transferPatientGender.value = null
     }
@@ -203,7 +207,7 @@ export function useEncounterActions({
   async function openTransferDialog() {
     if (!encounter.value) return
     if (isClosed.value) {
-      ElMessage.warning('已出院或已归档的住院周期不能转床')
+      ElMessage.warning('已出院或已归档的住院记录不能转床')
       return
     }
     transferForm.ward_id = encounter.value.ward_id || ''
@@ -222,7 +226,11 @@ export function useEncounterActions({
   async function submitTransfer() {
     if (transferring.value || !encounter.value) return
     if (isArchived.value) {
-      ElMessage.warning('住院病案已归档，只读')
+      ElMessage.warning('住院病案已归档，只读，不能转床')
+      return
+    }
+    if (isClosed.value) {
+      ElMessage.warning('已出院或已归档的住院记录不能转床')
       return
     }
     transferError.value = ''
@@ -281,7 +289,7 @@ export function useEncounterActions({
         return
       }
       if (failure?.code === 40901 || failure?.code === 40902) {
-        transferError.value = '住院周期或床位信息已变化，已刷新最新信息；请重新选择目标床位并确认'
+        transferError.value = '住院记录或床位信息已变化，已刷新最新信息；请重新选择目标床位并确认'
         if (failure?.code === 40901) await loadEncounter()
         await loadTransferBeds()
       } else {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus, { ElMessage } from 'element-plus'
@@ -15,6 +16,11 @@ vi.mock('@/api/caseAssistant', async (importOriginal) => {
 
 import * as api from '@/api/caseAssistant'
 import DocumentWorkspace from '@/views/case-assistant/DocumentWorkspace.vue'
+import DocumentActionsCard from '@/views/case-assistant/document-workspace/DocumentActionsCard.vue'
+import DocumentGenerationTaskCard from '@/views/case-assistant/document-workspace/DocumentGenerationTaskCard.vue'
+import DocumentQualityCard from '@/views/case-assistant/document-workspace/DocumentQualityCard.vue'
+import { useDocumentActions } from '@/views/case-assistant/document-workspace/useDocumentActions'
+import { useDocumentQuality } from '@/views/case-assistant/document-workspace/useDocumentQuality'
 
 function makeDocument({
   documentId = 'DOC_001',
@@ -72,12 +78,20 @@ function makeQualityRun({
   }
 }
 
-async function mountWorkspace() {
+async function mountWorkspace(routeLocation = {
+  name: 'CaseAssistantDocument',
+  params: { encounterNo: 'ENC_001', documentId: 'DOC_001' }
+}) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      {
+        path: '/case-assistant/encounters/:encounterNo',
+        name: 'CaseAssistantEncounter',
+        component: { template: '<div />' }
+      },
       {
         path: '/case-assistant/encounters/:encounterNo/documents/:documentId',
         name: 'CaseAssistantDocument',
@@ -86,12 +100,35 @@ async function mountWorkspace() {
       }
     ]
   })
-  await router.push({ name: 'CaseAssistantDocument', params: { encounterNo: 'ENC_001', documentId: 'DOC_001' } })
+  await router.push(routeLocation)
   return mount(RouterView, { global: { plugins: [pinia, ElementPlus, router] } })
 }
 
 function findButton(wrapper, text) {
   return wrapper.findAll('button').find((button) => button.text().trim() === text)
+}
+
+function findDialog(wrapper, title) {
+  return wrapper.findAll('.el-dialog').find((dialog) => {
+    const titleNode = dialog.find('.el-dialog__title')
+    return titleNode.exists() && titleNode.text().trim() === title
+  })
+}
+
+function findDialogInput(root, label) {
+  const formItem = root.findAll('.el-form-item').find((item) =>
+    item.find('.el-form-item__label').text().trim() === label
+  )
+  if (!formItem) throw new Error(`找不到表单项：${label}`)
+  return formItem.find('input')
+}
+
+function findDialogTextarea(root, label) {
+  const formItem = root.findAll('.el-form-item').find((item) =>
+    item.find('.el-form-item__label').text().trim() === label
+  )
+  if (!formItem) throw new Error(`找不到表单项：${label}`)
+  return formItem.find('textarea')
 }
 
 enableAutoUnmount(afterEach)
@@ -115,6 +152,31 @@ describe('文书工作区交互', () => {
     api.listDocumentTemplates.mockResolvedValue({ templates: [] })
   })
 
+  it('病案首页投影在普通文书工作区只读并引导前往病案首页维护', async () => {
+    api.getDocument.mockResolvedValue({
+      document: {
+        ...makeDocument({ documentId: 'HOME_ENC_001' }),
+        doc_type: 'HOMEPAGE',
+        title: '病案首页'
+      }
+    })
+    const wrapper = await mountWorkspace({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'HOME_ENC_001' }
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('病案首页由「首页与归档 → 病案首页」统一维护，这里只能查看')
+    expect(wrapper.find('.doc-editor').exists()).toBe(false)
+    expect(findButton(wrapper, '保存为新草稿版本')).toBeFalsy()
+    expect(findButton(wrapper, '提交文书')).toBeFalsy()
+    expect(findButton(wrapper, '提交并签署')).toBeFalsy()
+    expect(findButton(wrapper, 'AI 生成初稿')).toBeFalsy()
+    expect(findButton(wrapper, 'AI 生成修订稿')).toBeFalsy()
+    expect(findButton(wrapper, '删除草稿')).toBeFalsy()
+    expect(findButton(wrapper, '前往病案首页')).toBeTruthy()
+  }, 30000)
+
   it('编辑章节并保存为新草稿版本后刷新为最新版本', async () => {
     api.updateDocumentVersion.mockResolvedValue({
       document: makeDocument({
@@ -125,6 +187,10 @@ describe('文书工作区交互', () => {
     const wrapper = await mountWorkspace()
     await flushPromises()
 
+    expect(wrapper.text()).toContain(
+      '每保存一次都会生成一个新版本，旧版本和已签署内容都会被保留、不会被覆盖。保存后系统会自动检查这一版；旧版本“已通过”的结果不会沿用到新版本，需要重新检查。'
+    )
+    expect(wrapper.text()).toContain('这次修改了什么（必填）')
     const textareas = wrapper.findAll('.doc-editor textarea')
     expect(textareas.length).toBe(3)
     await textareas[0].setValue('发热 3 天')
@@ -141,7 +207,7 @@ describe('文书工作区交互', () => {
       reason: '补充今日查房'
     })
     expect(wrapper.text()).toContain('当前版本 v2')
-    expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('v2'))
+    expect(ElMessage.success).toHaveBeenCalledWith(expect.stringContaining('第 2 版'))
   }, 30000)
 
   it('保存期间禁用编辑并在响应返回时保留请求期间输入，不覆盖草稿', async () => {
@@ -234,7 +300,7 @@ describe('文书工作区交互', () => {
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第二份文书内容')
     expect(wrapper.text()).not.toContain('第一份文书修改')
     expect(wrapper.text()).not.toContain('有未保存修改')
-    expect(wrapper.text()).not.toContain('服务端已有新版本')
+    expect(wrapper.text()).not.toContain('系统已有新版本')
     expect(wrapper.find('.doc-editor textarea').attributes('disabled')).toBeUndefined()
     expect(findButton(wrapper, '保存为新草稿版本').attributes('disabled')).toBeUndefined()
   }, 30000)
@@ -301,7 +367,7 @@ describe('文书工作区交互', () => {
 
     // 409 后取得最新版本：保留用户输入、显示旧版本提示，并暂停保存
     expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('服务端已有新版本 v2')
+    expect(wrapper.text()).toContain('系统已有新版本 v2')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('患者自述症状改善')
 
     await findButton(wrapper, '保存为新草稿版本').trigger('click')
@@ -352,11 +418,14 @@ describe('文书工作区交互', () => {
     const wrapper = await mountWorkspace()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('质控阻断')
+    expect(wrapper.text()).toContain('待修改（检查未通过）')
+    expect(wrapper.text()).toContain('文书检查（当前版本）')
+    expect(wrapper.text()).toContain('提交前，当前版本必须先通过文书检查')
+    expect(findButton(wrapper, '刷新问题列表')).toBeTruthy()
     expect(findButton(wrapper, '提交文书')).toBeFalsy()
-    expect(findButton(wrapper, 'AI 生成草稿')).toBeFalsy()
+    expect(findButton(wrapper, 'AI 生成初稿')).toBeFalsy()
 
-    await findButton(wrapper, '对当前版本发起质控').trigger('click')
+    await findButton(wrapper, '检查当前版本').trigger('click')
     await flushPromises()
 
     expect(api.createQualityRun).toHaveBeenCalledWith({
@@ -500,7 +569,7 @@ describe('文书工作区交互', () => {
     await wrapper.findAll('.doc-editor textarea')[0].setValue('我的未保存草稿内容')
     expect(wrapper.text()).toContain('有未保存修改')
 
-    await findButton(wrapper, '刷新缺陷').trigger('click')
+    await findButton(wrapper, '刷新问题列表').trigger('click')
     await flushPromises()
 
     // 状态同版本变为已提交（只读）：草稿不消失，页面明确提示并保留内容
@@ -547,7 +616,7 @@ describe('文书工作区交互', () => {
     const editor = wrapper.findAll('.doc-editor textarea')
     await editor[0].setValue('发热 3 天')
     await editor[2].setValue('查房时补充的正文')
-    await findButton(wrapper, '刷新缺陷').trigger('click')
+    await findButton(wrapper, '刷新问题列表').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('已签署')
     expect(wrapper.text()).toContain('未保存的草稿内容')
@@ -591,7 +660,7 @@ describe('文书工作区交互', () => {
       const wrapper = await mountWorkspace()
       await flushPromises()
 
-      await findButton(wrapper, '对当前版本发起质控').trigger('click')
+      await findButton(wrapper, '检查当前版本').trigger('click')
       await flushPromises()
       expect(wrapper.text()).toContain('QRUN_1')
       expect(findButton(wrapper, '刷新状态')).toBeTruthy()
@@ -610,7 +679,7 @@ describe('文书工作区交互', () => {
       expect(api.getQualityRun).toHaveBeenLastCalledWith('QRUN_1')
 
       // 旧刷新请求挂起期间发起新的质控运行
-      await findButton(wrapper, '对当前版本发起质控').trigger('click')
+      await findButton(wrapper, '检查当前版本').trigger('click')
       await flushPromises()
       expect(api.createQualityRun).toHaveBeenCalledTimes(2)
       expect(wrapper.text()).toContain('QRUN_2')
@@ -656,7 +725,7 @@ describe('文书工作区交互', () => {
     await flushPromises()
     expect(api.getDocument).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('当前版本 v3')
-    expect(wrapper.text()).toContain('服务端已有新版本 v3')
+    expect(wrapper.text()).toContain('系统已有新版本 v3')
 
     // 迟到的保存响应 v2 不得把文书版本与旧版本提示回退
     resolveSave({
@@ -669,7 +738,7 @@ describe('文书工作区交互', () => {
 
     expect(wrapper.text()).toContain('当前版本 v3')
     expect(wrapper.text()).not.toContain('当前版本 v2')
-    expect(wrapper.text()).toContain('服务端已有新版本 v3')
+    expect(wrapper.text()).toContain('系统已有新版本 v3')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的保存内容')
     expect(findButton(wrapper, '保存为新草稿版本').attributes('disabled')).toBeDefined()
   }, 30000)
@@ -697,14 +766,14 @@ describe('文书工作区交互', () => {
     await flushPromises()
 
     expect(api.getDocument).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('文书版本已变化')
+    expect(wrapper.text()).toContain('文书已被更新')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的本地修改')
 
     // 第一次点击：重新请求最新版本失败，不得用旧内容清掉冲突并丢弃草稿
     await findButton(wrapper, '放弃我的修改并载入最新版本内容').trigger('click')
     await flushPromises()
     expect(api.getDocument).toHaveBeenCalledTimes(3)
-    expect(wrapper.text()).toContain('文书版本已变化')
+    expect(wrapper.text()).toContain('文书已被更新')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('我的本地修改')
     expect(ElMessage.error).toHaveBeenCalledWith('仍然无法连接')
 
@@ -713,7 +782,1237 @@ describe('文书工作区交互', () => {
     await flushPromises()
     expect(api.getDocument).toHaveBeenCalledTimes(4)
     expect(wrapper.text()).toContain('当前版本 v2')
-    expect(wrapper.text()).not.toContain('文书版本已变化')
+    expect(wrapper.text()).not.toContain('文书已被更新')
     expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('最新版本内容')
   }, 30000)
+
+  it('已提交文书仍有未保存草稿时禁用医生签署并展示提示', async () => {
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument({ status: 'DRAFT' }) })
+      .mockResolvedValue({ document: makeDocument({ status: 'SUBMITTED' }) })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('本地未保存修改')
+    await findButton(wrapper, '刷新问题列表').trigger('click')
+    await flushPromises()
+
+    const signButton = findButton(wrapper, '医生签署')
+    expect(signButton).toBeTruthy()
+    expect(signButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('当前有未保存的修改，或文书已被更新；请先保存或载入最新内容后再签署。')
+    await signButton.trigger('click')
+    await flushPromises()
+    expect(findButton(wrapper, '确认签署')).toBeFalsy()
+  }, 30000)
+
+  it('有未保存修改、旧版本内容或版本冲突时不允许打开签署弹窗', () => {
+    const makeActions = ({ dirty = false, editorStale = false, versionConflict = false } = {}) => {
+      const document = ref(makeDocument({ status: 'SUBMITTED' }))
+      return useDocumentActions({
+        props: { documentId: 'DOC_001' },
+        document,
+        editor: {
+          dirty: ref(dirty),
+          editorStale: ref(editorStale),
+          versionConflict: ref(versionConflict),
+          handleMutationVersionConflict: vi.fn()
+        },
+        quality: { stopQualityPolling: vi.fn(), clearQualityRun: vi.fn() },
+        loadVersions: vi.fn(),
+        refreshDefects: vi.fn(),
+        isDisposed: () => false
+      })
+    }
+
+    const cases = [
+      { dirty: true },
+      { editorStale: true },
+      { versionConflict: true }
+    ]
+    for (const condition of cases) {
+      ElMessage.warning.mockClear()
+      const actions = makeActions(condition)
+      actions.openSignDialog()
+      expect(actions.signVisible.value).toBe(false)
+      expect(ElMessage.warning).toHaveBeenCalledTimes(1)
+    }
+
+    ElMessage.warning.mockClear()
+    const cleanActions = makeActions()
+    cleanActions.openSignDialog()
+    expect(cleanActions.signVisible.value).toBe(true)
+    expect(ElMessage.warning).not.toHaveBeenCalled()
+  })
+
+  it('病案已归档时质控缺陷只读并隐藏缺陷操作按钮', async () => {
+    api.getEncounter.mockResolvedValue({ encounter: { encounter_no: 'ENC_001', status: 'ARCHIVED' } })
+    api.listQualityDefects.mockResolvedValue({
+      defects: [
+        {
+          defect_id: 'DEF_001',
+          document_id: 'DOC_001',
+          document_version_id: 'VER_1',
+          source: 'AI',
+          status: 'NEEDS_DOCTOR_DECISION',
+          severity: 'WARNING',
+          blocking: false,
+          message: 'AI 质控缺陷示例'
+        }
+      ]
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(api.getEncounter).toHaveBeenCalledWith('ENC_001')
+    expect(wrapper.text()).toContain('住院病案已归档，检查结果和问题列表只读。')
+    expect(wrapper.text()).toContain('AI 质控缺陷示例')
+    expect(findButton(wrapper, '提交修改说明')).toBeFalsy()
+    expect(findButton(wrapper, '医生确认')).toBeFalsy()
+    const checkButton = findButton(wrapper, '检查当前版本')
+    expect(checkButton.attributes('disabled')).toBeDefined()
+    await checkButton.trigger('click')
+    await flushPromises()
+    expect(api.createQualityRun).not.toHaveBeenCalled()
+    expect(findButton(wrapper, '删除草稿')).toBeFalsy()
+  }, 30000)
+
+  it('快速切换文书时较早请求的迟到响应不会覆盖当前文书内容', async () => {
+    let resolveFirst
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
+      .mockResolvedValue({
+        document: makeDocument({
+          documentId: 'DOC_002',
+          sections: { '主观资料': '第二份文书内容', '客观检查': '生命体征平稳' }
+        })
+      })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await wrapper.vm.$router.push({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'DOC_002' }
+    })
+    await flushPromises()
+    expect(api.getDocument).toHaveBeenCalledWith('DOC_002')
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第二份文书内容')
+
+    resolveFirst({ document: makeDocument() })
+    await flushPromises()
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('第二份文书内容')
+    expect(wrapper.text()).not.toContain('发热 2 天')
+  }, 30000)
+
+  it('切换文书后旧文书的版本历史与缺陷迟到响应不会覆盖新文书数据', async () => {
+    let resolveOldVersions
+    let resolveOldDefects
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument() })
+      .mockResolvedValue({
+        document: makeDocument({
+          documentId: 'DOC_002',
+          version: 2,
+          sections: { '主观资料': '第二份文书内容', '客观检查': '生命体征平稳' }
+        })
+      })
+    api.listDocumentVersions.mockImplementation((documentId) => {
+      if (documentId === 'DOC_001') {
+        return new Promise((resolve) => { resolveOldVersions = resolve })
+      }
+      return Promise.resolve({
+        versions: [
+          { version_id: 'VER_2', version_no: 2, source_type: 'MANUAL', sections: {}, created_at_ms: 1700000000000 }
+        ]
+      })
+    })
+    api.listQualityDefects.mockImplementation(({ document_id: documentId }) => {
+      if (documentId === 'DOC_001') {
+        return new Promise((resolve) => { resolveOldDefects = resolve })
+      }
+      return Promise.resolve({
+        defects: [
+          {
+            defect_id: 'DEF_NEW',
+            document_id: 'DOC_002',
+            document_version_id: 'VER_2',
+            source: 'DETERMINISTIC',
+            status: 'OPEN',
+            severity: 'WARNING',
+            blocking: false,
+            message: '新文书缺陷'
+          }
+        ]
+      })
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await wrapper.vm.$router.push({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'DOC_002' }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('新文书缺陷')
+    expect(wrapper.text()).not.toContain('旧文书缺陷')
+    expect(wrapper.text()).toContain('v2')
+
+    resolveOldVersions({
+      versions: [
+        { version_id: 'VER_OLD', version_no: 9, source_type: 'MANUAL', sections: {}, created_at_ms: 1700000000000 }
+      ]
+    })
+    resolveOldDefects({
+      defects: [
+        {
+          defect_id: 'DEF_OLD',
+          document_id: 'DOC_001',
+          source: 'AI',
+          status: 'OPEN',
+          severity: 'WARNING',
+          message: '旧文书缺陷'
+        }
+      ]
+    })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('旧文书缺陷')
+    expect(wrapper.text()).not.toContain('v9')
+    expect(wrapper.text()).toContain('新文书缺陷')
+    expect(wrapper.text()).toContain('v2')
+  }, 30000)
+
+  it('返回患者页时保留来源参数', async () => {
+    const wrapper = await mountWorkspace({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'DOC_001' },
+      query: { from: 'archives' }
+    })
+    await flushPromises()
+
+    await findButton(wrapper, '← 返回患者页').trigger('click')
+    await flushPromises()
+
+    const current = wrapper.vm.$router.currentRoute.value
+    expect(current.name).toBe('CaseAssistantEncounter')
+    expect(current.query).toEqual({ tab: 'documents', from: 'archives' })
+  }, 30000)
+
+  it('未带来源参数返回患者页时仅保留文书页签', async () => {
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '← 返回患者页').trigger('click')
+    await flushPromises()
+
+    const current = wrapper.vm.$router.currentRoute.value
+    expect(current.name).toBe('CaseAssistantEncounter')
+    expect(current.query).toEqual({ tab: 'documents' })
+  }, 30000)
+
+  it('AI 状态未就绪时禁用 AI 生成草稿并展示人工兜底与质控提示', async () => {
+    api.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible', model: '' },
+      quality_ai: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible-qc', model: '' }
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(api.getAssistantAiStatus).toHaveBeenCalled()
+    const aiButton = findButton(wrapper, 'AI 生成初稿')
+    expect(aiButton).toBeTruthy()
+    expect(aiButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('AI 生成不可用')
+    expect(wrapper.text()).toContain('仍可新建文书草稿')
+    expect(wrapper.text()).toContain('AI 检查不可用')
+    expect(wrapper.text()).toContain('基础规则检查仍然有效')
+  }, 30000)
+
+  it('AI 状态接口失败时 AI 生成草稿保持可点，不阻塞文书工作区', async () => {
+    api.getAssistantAiStatus.mockRejectedValueOnce(new Error('status service failed'))
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const aiButton = findButton(wrapper, 'AI 生成初稿')
+    expect(aiButton.attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('status service failed')
+    expect(wrapper.text()).not.toContain('AI 生成不可用')
+  }, 30000)
+
+  it('创建 AI 生成任务失败的 toast 翻译为中文，不暴露原始英文', async () => {
+    api.createDocumentGenerationTask.mockRejectedValueOnce(
+      Object.assign(new Error('document model is disabled'), {
+        rawMessage: 'document model is disabled'
+      })
+    )
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+    await findButton(wrapper, 'AI 生成初稿').trigger('click')
+    await flushPromises()
+    await findButton(wrapper, '开始生成').trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenCalled()
+    const toast = ElMessage.error.mock.calls.at(-1)[0]
+    expect(toast).toContain('未配置或已停用')
+    expect(toast).not.toMatch(/document model/i)
+  }, 30000)
+
+  it('英文模板章节键在编辑区和历史版本预览中显示为中文标题', async () => {
+    api.getDocument.mockResolvedValue({
+      document: makeDocument({
+        sections: { chief_complaint: '咳嗽两天', physical_exam: '咽部充血' }
+      })
+    })
+    api.listDocumentVersions.mockResolvedValue({
+      versions: [
+        {
+          version_id: 'VER_1',
+          version_no: 1,
+          source_type: 'MANUAL',
+          sections: { chief_complaint: '历史主诉' },
+          created_at_ms: 1700000000000
+        }
+      ]
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('主诉')
+    expect(wrapper.text()).toContain('体格检查')
+    expect(wrapper.text()).not.toContain('chief_complaint')
+    expect(wrapper.find('.doc-editor textarea').attributes('placeholder')).toBe('请输入“主诉”内容')
+
+    await findButton(wrapper, '查看').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('历史主诉')
+    expect(wrapper.text()).not.toContain('chief_complaint')
+  }, 30000)
+})
+
+describe('文书卡片信息展示', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+    Object.values(api).forEach((fn) => {
+      if (typeof fn?.mockReset === 'function') fn.mockReset()
+    })
+    api.getDocument.mockResolvedValue({ document: makeDocument() })
+    api.listDocumentVersions.mockResolvedValue({
+      versions: [
+        { version_id: 'VER_1', version_no: 1, source_type: 'MANUAL', sections: {}, created_at_ms: 1700000000000 }
+      ]
+    })
+    api.listQualityDefects.mockResolvedValue({ defects: [] })
+    api.listDocumentTemplates.mockResolvedValue({ templates: [] })
+  })
+
+  it('当前版本信息将技术字段收纳到技术信息并用中文展示引用章节', () => {
+    const base = makeDocument({
+      signed: true,
+      signature: {
+        signer_id: 'DOC_001',
+        signed_at_ms: 1700000001000,
+        statement: '已核对',
+        content_hash: 'h'.repeat(64)
+      }
+    })
+    const doc = {
+      ...base,
+      template_id: 'TPL_001',
+      template_version: 3,
+      current: {
+        ...base.current,
+        model_provider: 'provider-x',
+        model_name: 'model-y',
+        prompt_version: 'pv1',
+        generation_task_id: 'GEN_TASK_1',
+        citations: [{ field: 'chief_complaint', evidence_id: 'EV_1', quote: '咳嗽两天' }]
+      }
+    }
+    const wrapper = mount(DocumentActionsCard, {
+      props: { document: doc },
+      global: { plugins: [ElementPlus] }
+    })
+
+    expect(wrapper.text()).toContain('工号 DOC_001')
+    const citation = wrapper.find('.citation-item')
+    expect(citation.text()).toContain('主诉')
+    expect(citation.text()).toContain('咳嗽两天')
+    expect(citation.text()).not.toContain('chief_complaint')
+    expect(citation.text()).not.toContain('EV_1')
+
+    const tech = wrapper.find('details.ca-tech-details')
+    expect(tech.exists()).toBe(true)
+    expect(tech.attributes('open')).toBeUndefined()
+    expect(tech.text()).toContain('VER_1')
+    expect(tech.text()).toContain('TPL_001')
+    expect(tech.text()).toContain('provider-x')
+    expect(tech.text()).toContain('model-y')
+    expect(tech.text()).toContain('GEN_TASK_1')
+    expect(tech.text()).toContain('h'.repeat(64))
+    expect(tech.text()).toContain('chief_complaint')
+    expect(tech.text()).toContain('EV_1')
+  })
+
+  it('AI 生成任务卡片使用中文状态并将技术字段收纳到技术信息', () => {
+    const ready = mount(DocumentGenerationTaskCard, {
+      props: {
+        generationTask: {
+          task_id: 'TASK_9',
+          doc_type: 'DAILY_PROGRESS_NOTE',
+          status: 'READY',
+          result_document_id: 'DOC_9',
+          result_version_id: 'VER_9',
+          model_provider: 'provider-x',
+          model_name: 'model-y'
+        }
+      },
+      global: { plugins: [ElementPlus] }
+    })
+    expect(ready.text()).toContain('已生成')
+    expect(ready.text()).not.toContain('READY')
+    expect(ready.find('.ca-hint').text()).toContain('AI 已写好初稿并保存为新版本，请核对内容后再检查、提交和签署')
+    expect(ready.find('.ca-hint').text()).not.toContain('DOC_9')
+    const readyTech = ready.find('details.ca-tech-details')
+    expect(readyTech.attributes('open')).toBeUndefined()
+    expect(readyTech.text()).toContain('TASK_9')
+    expect(readyTech.text()).toContain('DOC_9')
+    expect(readyTech.text()).toContain('VER_9')
+    expect(readyTech.text()).toContain('provider-x')
+
+    const failed = mount(DocumentGenerationTaskCard, {
+      props: {
+        generationTask: {
+          task_id: 'TASK_10',
+          doc_type: 'DAILY_PROGRESS_NOTE',
+          status: 'FAILED',
+          error_code: 'E_MODEL_TIMEOUT',
+          error_message: '模型响应超时'
+        }
+      },
+      global: { plugins: [ElementPlus] }
+    })
+    expect(failed.find('.ca-warn').text()).toContain('生成失败：模型响应超时')
+    expect(failed.find('.ca-warn').text()).not.toContain('E_MODEL_TIMEOUT')
+    expect(failed.find('details.ca-tech-details').text()).toContain('E_MODEL_TIMEOUT')
+  })
+
+  it('AI 生成任务 MODEL_DISABLED 失败展示中文引导，原始错误码与英文消息仅保留在技术信息', () => {
+    const failed = mount(DocumentGenerationTaskCard, {
+      props: {
+        generationTask: {
+          task_id: 'TASK_11',
+          doc_type: 'DAILY_PROGRESS_NOTE',
+          status: 'FAILED',
+          error_code: 'MODEL_DISABLED',
+          error_message: 'document model is disabled or not configured'
+        }
+      },
+      global: { plugins: [ElementPlus] }
+    })
+    const warn = failed.find('.ca-warn')
+    expect(warn.text()).toContain('生成失败：AI 模型未配置或已停用')
+    expect(warn.text()).toContain('本次未生成内容、未创建新版本')
+    expect(warn.text()).toContain('仍可人工新建/编辑文书')
+    expect(warn.text()).toContain('请联系管理员配置模型后重试')
+    expect(warn.text()).not.toContain('document model is disabled')
+
+    const tech = failed.find('details.ca-tech-details')
+    expect(tech.attributes('open')).toBeUndefined()
+    expect(tech.text()).toContain('MODEL_DISABLED')
+    expect(tech.text()).toContain('document model is disabled or not configured')
+  })
+
+  it('AI 检查失败且 ai_error_code=MODEL_DISABLED 时展示中文引导，技术信息保留原始错误码', () => {
+    const wrapper = mount(DocumentQualityCard, {
+      props: {
+        document: makeDocument({ status: 'GENERATED' }),
+        qualityRun: {
+          ...makeQualityRun({ runId: 'QRUN_FAIL', aiStatus: 'FAILED' }),
+          status: 'FAILED',
+          ai_error_code: 'MODEL_DISABLED',
+          ai_error_message: 'quality model is disabled'
+        },
+        defects: []
+      },
+      global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
+    })
+    const warn = wrapper.find('.ai-quality-failure')
+    expect(warn.text()).toContain('AI 检查未配置或已停用')
+    expect(warn.text()).toContain('基础规则检查结果仍然有效')
+    expect(warn.text()).toContain('人工文书可以继续编辑')
+    expect(warn.text()).toContain('AI 检查就绪')
+    expect(warn.text()).toContain('联系管理员配置模型')
+    expect(warn.text()).not.toContain('quality model is disabled')
+
+    const tech = wrapper.find('details.ca-tech-details')
+    expect(tech.attributes('open')).toBeUndefined()
+    expect(tech.text()).toContain('MODEL_DISABLED')
+    expect(tech.text()).toContain('quality model is disabled')
+  })
+
+  it('AI 检查失败但缺少错误码时给出改良兜底说明而非只提示重试', () => {
+    const wrapper = mount(DocumentQualityCard, {
+      props: {
+        document: makeDocument({ status: 'GENERATED' }),
+        qualityRun: { ...makeQualityRun({ runId: 'QRUN_NO_CODE', aiStatus: 'FAILED' }), status: 'FAILED' },
+        defects: []
+      },
+      global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
+    })
+    const warn = wrapper.find('.ai-quality-failure')
+    expect(warn.text()).toContain('不能视为检查通过')
+    expect(warn.text()).toContain('基础规则检查结果仍然有效')
+    expect(warn.text()).toContain('AI 检查就绪')
+    expect(warn.text()).toContain('联系管理员')
+  })
+
+  it('提交并签署一键流程按提交→签署顺序执行并在成功后关闭弹窗', async () => {
+    const statement = '本人已核对内容并同意电子签署。'
+    api.submitDocument.mockResolvedValue({ document: makeDocument({ status: 'SUBMITTED' }) })
+    api.signDocument.mockResolvedValue({
+      document: makeDocument({
+        status: 'SIGNED',
+        signed: true,
+        signature: {
+          signature_id: 'SIG_1',
+          signer_id: 'DOC_001',
+          statement,
+          content_hash: 'a'.repeat(64),
+          signed_at_ms: 1700000001000
+        }
+      })
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const submitSignButton = findButton(wrapper, '提交并签署')
+    expect(submitSignButton).toBeTruthy()
+    expect(submitSignButton.classes()).toContain('el-button--primary')
+    expect(findButton(wrapper, '提交文书')).toBeTruthy()
+    expect(wrapper.find('.actions-title-row .ca-help-btn').exists()).toBe(true)
+
+    await submitSignButton.trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, '提交并签署')
+    expect(dialog).toBeTruthy()
+    expect(dialog.text()).toContain('签署后当前版本内容将锁定，不能再直接编辑。系统会先提交文书，再用你的签署声明完成签署。')
+    expect(dialog.text()).toContain('提交原因（必填）')
+    expect(dialog.text()).toContain('签署声明（必填，最多 500 字）')
+    const reasonInput = findDialogInput(dialog, '提交原因（必填）')
+    expect(reasonInput.element.value).toBe('提交审签')
+    await reasonInput.setValue('完成今日查房记录')
+    const statementInput = findDialogTextarea(dialog, '签署声明（必填，最多 500 字）')
+    await statementInput.setValue(statement)
+
+    await findButton(dialog, '确认提交并签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.submitDocument).toHaveBeenCalledWith('DOC_001', {
+      expected_version: 1,
+      reason: '完成今日查房记录'
+    })
+    expect(api.signDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).toHaveBeenCalledWith('DOC_001', {
+      expected_version: 1,
+      statement
+    })
+    expect(api.submitDocument.mock.invocationCallOrder[0]).toBeLessThan(api.signDocument.mock.invocationCallOrder[0])
+    expect(ElMessage.success).toHaveBeenCalledWith('文书已提交并签署')
+    expect(wrapper.find('h1').text()).toContain('已签署')
+    expect(findDialog(wrapper, '提交并签署')).toBeFalsy()
+    expect(findButton(wrapper, '发起修订')).toBeTruthy()
+    expect(api.listDocumentVersions.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(api.listQualityDefects.mock.calls.length).toBeGreaterThanOrEqual(2)
+  }, 30000)
+
+  it('提交并签署在提交响应缺失或状态未确认时不继续签署且保留弹窗', async () => {
+    api.submitDocument.mockResolvedValueOnce({})
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '提交并签署').trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, '提交并签署')
+    await findButton(dialog, '确认提交并签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).not.toHaveBeenCalled()
+    expect(findDialog(wrapper, '提交并签署')).toBeTruthy()
+    expect(findButton(findDialog(wrapper, '提交并签署'), '确认提交并签署')).toBeTruthy()
+    expect(ElMessage.error).toHaveBeenCalledWith('提交结果未确认，请刷新后核对文书状态')
+    expect(wrapper.text()).not.toContain('已提交')
+  }, 30000)
+
+  it('提交并签署在提交被门禁拒绝时只调提交并保留弹窗可重试', async () => {
+    api.submitDocument.mockRejectedValueOnce(
+      Object.assign(new Error('当前文书版本尚未通过质控，请等待或发起质控'), { code: 40001 })
+    )
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '提交并签署').trigger('click')
+    await flushPromises()
+    await findButton(findDialog(wrapper, '提交并签署'), '确认提交并签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).not.toHaveBeenCalled()
+    expect(ElMessage.error).toHaveBeenCalledWith('当前文书版本尚未通过质控，请等待或发起质控')
+    expect(findDialog(wrapper, '提交并签署')).toBeTruthy()
+    expect(findButton(findDialog(wrapper, '提交并签署'), '确认提交并签署')).toBeTruthy()
+  }, 30000)
+
+  it('提交并签署在提交遇到 40901 版本冲突时关闭弹窗并刷新最新文书', async () => {
+    api.submitDocument.mockRejectedValueOnce(Object.assign(new Error('version conflict'), { code: 40901 }))
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument({ version: 1 }) })
+      .mockResolvedValue({ document: makeDocument({ version: 2 }) })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '提交并签署').trigger('click')
+    await flushPromises()
+    await findButton(findDialog(wrapper, '提交并签署'), '确认提交并签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).not.toHaveBeenCalled()
+    expect(findDialog(wrapper, '提交并签署')).toBeFalsy()
+    expect(api.getDocument).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('当前版本 v2')
+    expect(ElMessage.warning).toHaveBeenCalledWith('文书已被更新，已刷新最新内容，请核对后重新操作')
+  }, 30000)
+
+  it('提交成功但签署普通失败时停留在 SIGN_PENDING，重试只调用签署并完成', async () => {
+    api.submitDocument.mockResolvedValue({ document: makeDocument({ status: 'SUBMITTED' }) })
+    api.signDocument
+      .mockRejectedValueOnce(new Error('签署服务繁忙'))
+      .mockResolvedValue({
+        document: makeDocument({
+          status: 'SIGNED',
+          signed: true,
+          signature: {
+            signature_id: 'SIG_2',
+            signer_id: 'DOC_001',
+            statement: '本人已核对文书内容，确认内容真实、准确，并同意签署。',
+            content_hash: 'b'.repeat(64),
+            signed_at_ms: 1700000002000
+          }
+        })
+      })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '提交并签署').trigger('click')
+    await flushPromises()
+    await findButton(findDialog(wrapper, '提交并签署'), '确认提交并签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).toHaveBeenCalledTimes(1)
+    expect(ElMessage.error).toHaveBeenCalledWith('文书已提交成功，但签署未完成：签署服务繁忙')
+
+    const pendingDialog = findDialog(wrapper, '提交并签署')
+    expect(pendingDialog).toBeTruthy()
+    expect(pendingDialog.text()).toContain('文书已提交，签署尚未完成，请点击“重试签署”完成。')
+    expect(findButton(pendingDialog, '重试签署')).toBeTruthy()
+    expect(findButton(pendingDialog, '确认提交并签署')).toBeFalsy()
+    expect(findDialogInput(pendingDialog, '提交原因（必填）').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('h1').text()).toContain('已提交')
+
+    await findButton(pendingDialog, '重试签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).toHaveBeenCalledTimes(2)
+    expect(api.signDocument).toHaveBeenLastCalledWith('DOC_001', {
+      expected_version: 1,
+      statement: '本人已核对文书内容，确认内容真实、准确，并同意签署。'
+    })
+    expect(ElMessage.success).toHaveBeenCalledWith('文书已提交并签署')
+    expect(findDialog(wrapper, '提交并签署')).toBeFalsy()
+    expect(wrapper.find('h1').text()).toContain('已签署')
+  }, 30000)
+
+  it('提交成功但签署响应未确认时提示并留在 SIGN_PENDING 供重试', async () => {
+    api.submitDocument.mockResolvedValue({ document: makeDocument({ status: 'SUBMITTED' }) })
+    api.signDocument.mockResolvedValueOnce({})
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '提交并签署').trigger('click')
+    await flushPromises()
+    await findButton(findDialog(wrapper, '提交并签署'), '确认提交并签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).toHaveBeenCalledTimes(1)
+    expect(ElMessage.warning).toHaveBeenCalledWith('已提交，但签署结果未确认，请刷新后核对')
+    const pendingDialog = findDialog(wrapper, '提交并签署')
+    expect(pendingDialog).toBeTruthy()
+    expect(findButton(pendingDialog, '重试签署')).toBeTruthy()
+    expect(wrapper.find('h1').text()).toContain('已提交')
+  }, 30000)
+
+  it('提交成功但签署遇到 40901 版本冲突时关闭弹窗并刷新为已提交状态', async () => {
+    api.submitDocument.mockResolvedValue({ document: makeDocument({ status: 'SUBMITTED' }) })
+    api.signDocument.mockRejectedValueOnce(Object.assign(new Error('version conflict'), { code: 40901 }))
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument({ status: 'DRAFT' }) })
+      .mockResolvedValue({ document: makeDocument({ status: 'SUBMITTED' }) })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '提交并签署').trigger('click')
+    await flushPromises()
+    await findButton(findDialog(wrapper, '提交并签署'), '确认提交并签署').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(api.signDocument).toHaveBeenCalledTimes(1)
+    expect(findDialog(wrapper, '提交并签署')).toBeFalsy()
+    expect(api.getDocument).toHaveBeenCalledTimes(2)
+    expect(ElMessage.warning).toHaveBeenCalledWith('文书已被更新，已刷新最新内容，请核对后重新操作')
+    expect(wrapper.find('h1').text()).toContain('已提交')
+  }, 30000)
+
+  it('提交并签署按钮在有未保存修改时禁用并显示提示，QC_BLOCKED 不显示提交入口', async () => {
+    const dirtyWrapper = await mountWorkspace()
+    await flushPromises()
+    expect(findButton(dirtyWrapper, '提交并签署').attributes('disabled')).toBeUndefined()
+    await dirtyWrapper.findAll('.doc-editor textarea')[0].setValue('本地未保存修改')
+    expect(findButton(dirtyWrapper, '提交并签署').attributes('disabled')).toBeDefined()
+    expect(findButton(dirtyWrapper, '提交文书').attributes('disabled')).toBeDefined()
+    expect(dirtyWrapper.text()).toContain('当前有未保存的修改，或文书已被更新；请先保存或载入最新内容后再提交。')
+    await findButton(dirtyWrapper, '提交并签署').trigger('click')
+    await flushPromises()
+    expect(findDialog(dirtyWrapper, '提交并签署')).toBeFalsy()
+
+    api.getDocument.mockResolvedValue({ document: makeDocument({ status: 'QC_BLOCKED' }) })
+    const blockedWrapper = await mountWorkspace()
+    await flushPromises()
+    expect(findButton(blockedWrapper, '提交并签署')).toBeFalsy()
+    expect(findButton(blockedWrapper, '提交文书')).toBeFalsy()
+  }, 30000)
+
+  it('openSubmitAndSignDialog 复用未保存/旧版本/版本冲突三重拦截并初始化默认值', () => {
+    const makeActions = ({ dirty = false, editorStale = false, versionConflict = false } = {}) => {
+      const document = ref(makeDocument({ status: 'DRAFT' }))
+      return useDocumentActions({
+        props: { documentId: 'DOC_001' },
+        document,
+        editor: {
+          dirty: ref(dirty),
+          editorStale: ref(editorStale),
+          versionConflict: ref(versionConflict),
+          handleMutationVersionConflict: vi.fn()
+        },
+        quality: { stopQualityPolling: vi.fn(), clearQualityRun: vi.fn() },
+        loadVersions: vi.fn(),
+        refreshDefects: vi.fn(),
+        isDisposed: () => false
+      })
+    }
+
+    for (const condition of [{ dirty: true }, { editorStale: true }, { versionConflict: true }]) {
+      ElMessage.warning.mockClear()
+      const actions = makeActions(condition)
+      actions.openSubmitAndSignDialog()
+      expect(actions.submitSignVisible.value).toBe(false)
+      expect(ElMessage.warning).toHaveBeenCalledTimes(1)
+    }
+
+    ElMessage.warning.mockClear()
+    const actions = makeActions()
+    actions.openSubmitAndSignDialog()
+    expect(actions.submitSignVisible.value).toBe(true)
+    expect(actions.submitSignPhase.value).toBe('SUBMIT')
+    expect(actions.submitSignReason.value).toBe('提交审签')
+    expect(actions.submitSignStatement.value).toBe('本人已核对文书内容，确认内容真实、准确，并同意签署。')
+    expect(ElMessage.warning).not.toHaveBeenCalled()
+
+    actions.submitSignPhase.value = 'SIGN_PENDING'
+    actions.submitSignReason.value = '已改原因'
+    actions.submitSignStatement.value = '已改声明'
+    actions.resetForDocument()
+    expect(actions.submitSignVisible.value).toBe(false)
+    expect(actions.submitSignPhase.value).toBe('SUBMIT')
+    expect(actions.submitSignReason.value).toBe('提交审签')
+    expect(actions.submitSignStatement.value).toBe('本人已核对文书内容，确认内容真实、准确，并同意签署。')
+  })
+
+  it('已签署文书可发起 AI 生成修订稿，READY 后生成下一版本并刷新版本历史', async () => {
+    const signedDoc = makeDocument({ status: 'SIGNED', version: 1, signed: true })
+    signedDoc.current.signature = {
+      signature_id: 'SIG_1',
+      signer_id: 'DOC_001',
+      statement: '本人已核对',
+      content_hash: 'a'.repeat(64),
+      signed_at_ms: 1700000001000
+    }
+    const nextDoc = makeDocument({ status: 'GENERATED', version: 2 })
+    nextDoc.current.revision_of_version = 1
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: signedDoc })
+      .mockResolvedValue({ document: nextDoc })
+    api.listDocumentVersions.mockReset()
+    api.listDocumentVersions
+      .mockResolvedValueOnce({
+        versions: [
+          { version_id: 'VER_1', version_no: 1, source_type: 'MANUAL', sections: {}, signed: true, created_at_ms: 1700000000000 }
+        ]
+      })
+      .mockResolvedValue({
+        versions: [
+          { version_id: 'VER_1', version_no: 1, source_type: 'MANUAL', sections: {}, signed: true, created_at_ms: 1700000000000 },
+          { version_id: 'VER_2', version_no: 2, source_type: 'AI', revision_of_version: 1, sections: {}, signed: false, created_at_ms: 1700000005000 }
+        ]
+      })
+    api.createDocumentGenerationTask.mockResolvedValue({
+      task: { task_id: 'GEN_REV_1', status: 'PENDING', doc_type: 'DAILY_PROGRESS_NOTE' }
+    })
+    api.getDocumentGenerationTask.mockResolvedValue({
+      task: {
+        task_id: 'GEN_REV_1',
+        status: 'READY',
+        doc_type: 'DAILY_PROGRESS_NOTE',
+        result_document_id: 'DOC_001',
+        result_version_id: 'VER_2',
+        result_version_no: 2
+      }
+    })
+
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const revisionAiButton = findButton(wrapper, 'AI 生成修订稿')
+    expect(revisionAiButton).toBeTruthy()
+    expect(revisionAiButton.attributes('disabled')).toBeUndefined()
+    expect(findButton(wrapper, '发起修订')).toBeTruthy()
+    expect(findButton(wrapper, 'AI 生成初稿')).toBeFalsy()
+
+    await revisionAiButton.trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, 'AI 生成修订稿')
+    expect(dialog).toBeTruthy()
+    expect(dialog.text()).toContain('AI 会基于已授权资料重新生成下一版本（第 2 版）修订稿；原已签署版本会保留，生成后请核对、检查、提交并重新签署')
+    expect(dialog.text()).toContain('想补充给 AI 的要点（选填）')
+    await findDialogTextarea(dialog, '想补充给 AI 的要点（选填）').setValue('补充今日查房要点')
+    await findButton(dialog, '开始生成修订稿').trigger('click')
+    await flushPromises()
+
+    expect(api.createDocumentGenerationTask).toHaveBeenCalledTimes(1)
+    expect(api.createDocumentGenerationTask).toHaveBeenCalledWith({
+      encounter_no: 'ENC_001',
+      document_id: 'DOC_001',
+      doc_type: 'DAILY_PROGRESS_NOTE',
+      clinician_notes: '补充今日查房要点'
+    })
+    expect(ElMessage.success).toHaveBeenCalledWith('AI 修订任务已提交，完成后会生成下一版本')
+    expect(wrapper.text()).toContain('AI 正在生成修订稿')
+    expect(findButton(wrapper, '发起修订').attributes('disabled')).toBeDefined()
+    expect(findDialog(wrapper, 'AI 生成修订稿')).toBeFalsy()
+
+    await findButton(wrapper, '刷新状态').trigger('click')
+    await flushPromises()
+
+    expect(api.getDocumentGenerationTask).toHaveBeenCalledWith('GEN_REV_1')
+    expect(api.getDocument).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('当前版本 v2')
+    expect(wrapper.text()).toContain('修订自')
+    expect(ElMessage.success).toHaveBeenCalledWith('AI 修订稿已生成（第 2 版），请核对后重新检查、提交、签署')
+    expect(wrapper.text()).toContain('AI 已生成修订稿（第 2 版）并保存为新版本，请核对后重新检查、提交和签署。')
+    const versions = wrapper.findAll('.version-item')
+    expect(versions).toHaveLength(2)
+    expect(versions.map((item) => item.text()).join(' ')).toContain('第 1 版')
+    expect(versions.map((item) => item.text()).join(' ')).toContain('第 2 版')
+    expect(wrapper.text()).not.toContain('第 3 版')
+  }, 30000)
+
+  it('AI 生成修订稿在 AI 状态未就绪时禁用并提示', async () => {
+    api.getDocument.mockResolvedValue({
+      document: makeDocument({ status: 'SIGNED', signed: true })
+    })
+    api.getAssistantAiStatus.mockResolvedValue({
+      document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible', model: '' },
+      quality_ai: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible-qc', model: '' }
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const revisionAiButton = findButton(wrapper, 'AI 生成修订稿')
+    expect(revisionAiButton).toBeTruthy()
+    expect(revisionAiButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('AI 生成不可用')
+    await revisionAiButton.trigger('click')
+    await flushPromises()
+    expect(api.createDocumentGenerationTask).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('已归档病案不提供 AI 修订并说明需使用归档后修订', async () => {
+    api.getDocument.mockResolvedValue({
+      document: makeDocument({ status: 'ARCHIVED', signed: true })
+    })
+    api.getEncounter.mockResolvedValue({ encounter: { encounter_no: 'ENC_001', status: 'ARCHIVED' } })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const revisionAiButton = findButton(wrapper, 'AI 生成修订稿')
+    expect(revisionAiButton).toBeTruthy()
+    expect(revisionAiButton.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('归档病案不可 AI 修订，请使用“归档后修订”。')
+    const archivedRevision = findButton(wrapper, '归档后修订')
+    expect(archivedRevision).toBeTruthy()
+    expect(archivedRevision.attributes('disabled')).toBeUndefined()
+    await revisionAiButton.trigger('click')
+    await flushPromises()
+    expect(api.createDocumentGenerationTask).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('草稿 AI 生成任务进行中隐藏删除草稿入口', async () => {
+    api.createDocumentGenerationTask.mockResolvedValue({
+      task: { task_id: 'GEN_DRAFT_1', status: 'PENDING', doc_type: 'DAILY_PROGRESS_NOTE' }
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+    expect(findButton(wrapper, '删除草稿')).toBeTruthy()
+
+    await findButton(wrapper, 'AI 生成初稿').trigger('click')
+    await flushPromises()
+    const dialog = findDialog(wrapper, 'AI 生成文书初稿')
+    await findButton(dialog, '开始生成').trigger('click')
+    await flushPromises()
+
+    expect(api.createDocumentGenerationTask).toHaveBeenCalledTimes(1)
+    expect(findButton(wrapper, '删除草稿')).toBeFalsy()
+  }, 30000)
+
+  it('useDocumentQuality 按当前版本文档拆分当前与历史缺陷', () => {
+    const document = ref(makeDocument({ version: 2 }))
+    const quality = useDocumentQuality({
+      document,
+      isDisposed: () => false,
+      refreshDocumentState: vi.fn()
+    })
+    quality.qualityRun.value = {
+      run_id: 'RUN_1',
+      document_version: 1,
+      document_version_id: 'VER_1',
+      deterministic_status: 'PASS',
+      ai_status: 'READY'
+    }
+    quality.defects.value = [
+      { defect_id: 'D_CUR', document_version_id: 'VER_2', run_id: 'RUN_2', message: '当前版本问题' },
+      { defect_id: 'D_OLD', document_version_id: 'VER_1', run_id: 'RUN_1', message: '历史版本问题' },
+      { defect_id: 'D_LEGACY', run_id: 'RUN_1', message: '旧检查缺少版本号' },
+      { defect_id: 'D_ORPHAN', message: '无版本无运行问题' }
+    ]
+    expect(quality.currentVersionId.value).toBe('VER_2')
+    expect(quality.isRunCurrent.value).toBe(false)
+    expect(quality.currentVersionDefects.value.map((item) => item.defect_id)).toEqual(['D_CUR', 'D_LEGACY'])
+    expect(quality.historicalDefects.value.map((item) => item.defect_id)).toEqual(['D_OLD', 'D_ORPHAN'])
+    expect(quality.defects.value).toHaveLength(4)
+
+    quality.qualityRun.value = { run_id: 'RUN_2', document_version: 2, document_version_id: 'VER_2' }
+    expect(quality.isRunCurrent.value).toBe(true)
+    expect(quality.currentVersionDefects.value.map((item) => item.defect_id)).toEqual(['D_CUR', 'D_LEGACY'])
+    expect(quality.historicalDefects.value.map((item) => item.defect_id)).toEqual(['D_OLD', 'D_ORPHAN'])
+
+    quality.qualityRun.value = { run_id: 'LEGACY_RUN', document_version: 2 }
+    expect(quality.isRunCurrent.value).toBe(true)
+    quality.defects.value = [
+      { defect_id: 'D_RUN', run_id: 'LEGACY_RUN', message: '按运行编号归属当前' },
+      { defect_id: 'D_OTHER', run_id: 'OTHER_RUN', message: '其他运行' }
+    ]
+    expect(quality.currentVersionDefects.value.map((item) => item.defect_id)).toEqual(['D_RUN'])
+    expect(quality.historicalDefects.value.map((item) => item.defect_id)).toEqual(['D_OTHER'])
+  })
+
+  it('切换新版本后旧检查运行与旧缺陷收进默认折叠的历史区域，当前区不展示旧问题', () => {
+    const document = makeDocument({ version: 2, status: 'GENERATED' })
+    const oldRun = {
+      ...makeQualityRun({ runId: 'QRUN_OLD', documentVersion: 1, aiStatus: 'READY', deterministicStatus: 'PASS' }),
+      document_version_id: 'VER_1',
+      status: 'COMPLETED'
+    }
+    const oldDefect = {
+      defect_id: 'DEF_OLD',
+      document_id: 'DOC_001',
+      document_version_id: 'VER_1',
+      run_id: 'QRUN_OLD',
+      source: 'AI',
+      status: 'NEEDS_DOCTOR_DECISION',
+      severity: 'WARNING',
+      blocking: true,
+      message: '旧版本阻断问题'
+    }
+    const currentDefect = {
+      defect_id: 'DEF_CUR',
+      document_id: 'DOC_001',
+      document_version_id: 'VER_2',
+      run_id: 'QRUN_NEW',
+      source: 'DETERMINISTIC',
+      status: 'OPEN',
+      severity: 'WARNING',
+      blocking: false,
+      message: '当前版本规则提示'
+    }
+    const wrapper = mount(DocumentQualityCard, {
+      props: { document, qualityRun: oldRun, defects: [oldDefect, currentDefect] },
+      global: { plugins: [ElementPlus] }
+    })
+
+    expect(wrapper.find('.quality-summary').text()).toContain('当前版本尚未检查')
+    const historyRun = wrapper.find('details.quality-history-run')
+    expect(historyRun.exists()).toBe(true)
+    expect(historyRun.attributes('open')).toBeUndefined()
+    expect(historyRun.find('summary').text()).toBe('历史版本检查（第 1 版）')
+    expect(historyRun.text()).toContain('旧版本，已失效')
+    expect(wrapper.find('.quality-current-defects').text()).toContain('当前版本规则提示')
+    expect(wrapper.find('.quality-current-defects').text()).not.toContain('旧版本阻断问题')
+    const historyDefects = wrapper.find('details.quality-history-defects')
+    expect(historyDefects.exists()).toBe(true)
+    expect(historyDefects.attributes('open')).toBeUndefined()
+    expect(historyDefects.find('summary').text()).toBe('历史版本问题（1）')
+    expect(historyDefects.text()).toContain('旧版本阻断问题')
+    expect(historyDefects.text()).not.toContain('当前版本规则提示')
+    expect(historyDefects.text()).toContain('历史版本，仅供查看')
+    expect(historyDefects.text()).not.toContain('AI 误报，忽略此条')
+    expect(historyDefects.text()).not.toContain('已修改，确认解决')
+    expect(historyDefects.text()).not.toContain('必须先改（阻断提交）')
+    expect(wrapper.text()).toContain('当前版本尚未检查，请点击“检查当前版本”。')
+  })
+
+  it('当前版本检查卡片展示摘要、可收起展开，并在切换版本后重置为展开', async () => {
+    const document = makeDocument({ version: 2, status: 'GENERATED' })
+    const currentRun = {
+      ...makeQualityRun({ runId: 'QRUN_CUR', documentVersion: 2, aiStatus: 'READY', deterministicStatus: 'PASS' }),
+      document_version_id: 'VER_2',
+      status: 'COMPLETED',
+      blocker_count: 1,
+      defect_count: 2
+    }
+    const currentDefect = {
+      defect_id: 'DEF_CURRENT_AI',
+      document_id: 'DOC_001',
+      document_version_id: 'VER_2',
+      run_id: 'QRUN_CUR',
+      source: 'AI',
+      status: 'NEEDS_DOCTOR_DECISION',
+      severity: 'WARNING',
+      blocking: true,
+      message: '当前版本AI阻断问题'
+    }
+    const oldDefect = {
+      defect_id: 'DEF_OLD_ONE',
+      document_id: 'DOC_001',
+      document_version_id: 'VER_1',
+      run_id: 'QRUN_OLD',
+      source: 'AI',
+      status: 'NEEDS_DOCTOR_DECISION',
+      severity: 'WARNING',
+      blocking: true,
+      message: '历史版本旧问题'
+    }
+    const wrapper = mount(DocumentQualityCard, {
+      props: { document, qualityRun: currentRun, defects: [currentDefect, oldDefect] },
+      global: { plugins: [ElementPlus] }
+    })
+
+    const summary = wrapper.find('.quality-summary')
+    expect(summary.text()).toContain('基础规则检查通过')
+    expect(summary.text()).toContain('AI 检查完成')
+    expect(summary.text()).toContain('必须先改 1 · 问题 2')
+    expect(wrapper.find('details.quality-history-run').exists()).toBe(false)
+    expect(wrapper.find('.quality-current-defects').text()).toContain('当前版本AI阻断问题')
+    expect(wrapper.find('.quality-current-defects').text()).not.toContain('历史版本旧问题')
+    expect(wrapper.find('details.quality-history-defects summary').text()).toBe('历史版本问题（1）')
+    expect(wrapper.find('details.quality-history-defects').attributes('open')).toBeUndefined()
+    expect(findButton(wrapper, '收起')).toBeTruthy()
+
+    await findButton(wrapper, '收起').trigger('click')
+    expect(findButton(wrapper, '展开')).toBeTruthy()
+    expect(wrapper.find('.quality-current-defects').exists()).toBe(false)
+    expect(wrapper.find('.quality-summary').text()).toContain('基础规则检查通过')
+
+    await findButton(wrapper, '展开').trigger('click')
+    expect(wrapper.find('.quality-current-defects').exists()).toBe(true)
+
+    await findButton(wrapper, '收起').trigger('click')
+    expect(findButton(wrapper, '展开')).toBeTruthy()
+    await wrapper.setProps({
+      document: makeDocument({ version: 3, status: 'GENERATED' }),
+      qualityRun: { ...currentRun, document_version: 2, document_version_id: 'VER_2' }
+    })
+    await flushPromises()
+    expect(findButton(wrapper, '收起')).toBeTruthy()
+    expect(wrapper.find('.quality-current-defects').exists()).toBe(true)
+    expect(wrapper.find('details.quality-history-run').exists()).toBe(true)
+    expect(wrapper.find('.quality-summary').text()).toContain('当前版本尚未检查')
+  })
+
+  it('刷新到新版本后工作区把旧运行和旧缺陷收进历史折叠，当前摘要显示尚未检查', async () => {
+    api.createQualityRun.mockResolvedValue({
+      run: {
+        run_id: 'QRUN_V1',
+        encounter_no: 'ENC_001',
+        document_id: 'DOC_001',
+        document_version: 1,
+        document_version_id: 'VER_1',
+        status: 'COMPLETED',
+        deterministic_status: 'PASS',
+        ai_status: 'NOT_REQUESTED',
+        blocker_count: 0,
+        defect_count: 0,
+        created_at_ms: 1700000000000
+      }
+    })
+    api.listQualityDefects.mockResolvedValue({
+      defects: [
+        {
+          defect_id: 'DEF_V1',
+          document_id: 'DOC_001',
+          document_version_id: 'VER_1',
+          run_id: 'QRUN_V1',
+          source: 'AI',
+          status: 'NEEDS_DOCTOR_DECISION',
+          severity: 'WARNING',
+          blocking: true,
+          message: '旧版本缺陷不应出现在当前区'
+        }
+      ]
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '检查当前版本').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.quality-current-defects').text()).toContain('旧版本缺陷不应出现在当前区')
+
+    api.getDocument.mockResolvedValue({ document: makeDocument({ version: 2, status: 'GENERATED' }) })
+    api.listDocumentVersions.mockResolvedValue({
+      versions: [
+        { version_id: 'VER_1', version_no: 1, source_type: 'MANUAL', sections: {}, created_at_ms: 1700000000000 },
+        { version_id: 'VER_2', version_no: 2, source_type: 'AI', sections: {}, created_at_ms: 1700000005000 }
+      ]
+    })
+    await findButton(wrapper, '刷新').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前版本 v2')
+    expect(wrapper.find('.quality-summary').text()).toContain('当前版本尚未检查')
+    const historyRun = wrapper.find('details.quality-history-run')
+    expect(historyRun.exists()).toBe(true)
+    expect(historyRun.find('summary').text()).toBe('历史版本检查（第 1 版）')
+    expect(wrapper.find('.quality-current-defects').text()).not.toContain('旧版本缺陷不应出现在当前区')
+    const historyDefects = wrapper.find('details.quality-history-defects')
+    expect(historyDefects.exists()).toBe(true)
+    expect(historyDefects.attributes('open')).toBeUndefined()
+    expect(historyDefects.text()).toContain('旧版本缺陷不应出现在当前区')
+    expect(historyDefects.text()).toContain('历史版本，仅供查看')
+    expect(historyDefects.text()).not.toContain('AI 误报，忽略此条')
+  }, 30000)
+
+  it('草稿详情显示删除入口，校验原因后确认调用删除接口并返回患者页文书页签', async () => {
+    api.deleteDocumentDraft.mockResolvedValue({ document_id: 'DOC_001', deleted_version: 1 })
+    const wrapper = await mountWorkspace({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'DOC_001' },
+      query: { from: 'archives' }
+    })
+    await flushPromises()
+
+    const deleteButton = findButton(wrapper, '删除草稿')
+    expect(deleteButton).toBeTruthy()
+    expect(wrapper.text()).toContain('危险操作')
+    await deleteButton.trigger('click')
+    await flushPromises()
+
+    const dialog = findDialog(wrapper, '删除文书草稿')
+    expect(dialog).toBeTruthy()
+    expect(dialog.text()).toContain('确定删除《今日病程》（日常病程记录，第 1 版）的草稿吗？')
+    expect(dialog.text()).toContain('删除后该文书的所有版本、检查记录与 AI 生成记录都会一并清除且无法恢复。已提交、已签署或已归档的文书不能删除，只能发起修订。')
+
+    await findButton(dialog, '确认删除').trigger('click')
+    await flushPromises()
+    expect(ElMessage.warning).toHaveBeenCalledWith('请填写删除原因')
+    expect(api.deleteDocumentDraft).not.toHaveBeenCalled()
+
+    await findDialogTextarea(dialog, '删除原因（必填，最多 500 字）').setValue('重复创建的草稿')
+    await findButton(dialog, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(api.deleteDocumentDraft).toHaveBeenCalledWith('DOC_001', {
+      expected_version: 1,
+      reason: '重复创建的草稿'
+    })
+    expect(ElMessage.success).toHaveBeenCalledWith('已删除文书草稿')
+    const current = wrapper.vm.$router.currentRoute.value
+    expect(current.name).toBe('CaseAssistantEncounter')
+    expect(current.params.encounterNo).toBe('ENC_001')
+    expect(current.query).toEqual({ tab: 'documents', from: 'archives' })
+  }, 30000)
+
+  it('已提交、已签署和已归档文书不显示删除草稿入口', async () => {
+    for (const status of ['SUBMITTED', 'SIGNED', 'ARCHIVED']) {
+      api.getDocument.mockResolvedValue({
+        document: makeDocument({ status, signed: status !== 'SUBMITTED' })
+      })
+      api.getEncounter.mockResolvedValue({
+        encounter: { encounter_no: 'ENC_001', status: status === 'ARCHIVED' ? 'ARCHIVED' : 'IN_HOSPITAL' }
+      })
+      const wrapper = await mountWorkspace()
+      await flushPromises()
+      expect(findButton(wrapper, '删除草稿'), status).toBeFalsy()
+      wrapper.unmount()
+    }
+  }, 30000)
+
+  it('删除草稿失败时展示中文指引并保留弹窗核对，409 版本冲突关闭弹窗并刷新', async () => {
+    api.deleteDocumentDraft.mockRejectedValueOnce(
+      Object.assign(new Error('document has signed historical versions'), {
+        rawMessage: 'document has signed historical versions'
+      })
+    )
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '删除草稿').trigger('click')
+    await flushPromises()
+    await findDialogTextarea(findDialog(wrapper, '删除文书草稿'), '删除原因（必填，最多 500 字）').setValue('清理草稿')
+    await findButton(findDialog(wrapper, '删除文书草稿'), '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenLastCalledWith('该文书包含已签署的历史版本，不能删除；请继续修订并重新提交签署。')
+    const failedDialog = findDialog(wrapper, '删除文书草稿')
+    expect(failedDialog).toBeTruthy()
+    expect(failedDialog.text()).toContain('该文书包含已签署的历史版本，不能删除；请继续修订并重新提交签署。')
+    expect(api.getDocument.mock.calls.length).toBeGreaterThanOrEqual(2)
+
+    api.deleteDocumentDraft.mockRejectedValueOnce(Object.assign(new Error('version conflict'), { code: 40901 }))
+    await findButton(failedDialog, '取消').trigger('click')
+    await flushPromises()
+    await findButton(wrapper, '删除草稿').trigger('click')
+    await flushPromises()
+    const secondDialog = findDialog(wrapper, '删除文书草稿')
+    await findDialogTextarea(secondDialog, '删除原因（必填，最多 500 字）').setValue('清理草稿')
+    await findButton(secondDialog, '确认删除').trigger('click')
+    await flushPromises()
+
+    expect(ElMessage.error).toHaveBeenLastCalledWith(expect.stringContaining('版本冲突'))
+    expect(findDialog(wrapper, '删除文书草稿')).toBeFalsy()
+    expect(api.getDocument.mock.calls.length).toBeGreaterThanOrEqual(3)
+  }, 30000)
+
 })

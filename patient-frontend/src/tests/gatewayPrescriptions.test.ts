@@ -15,6 +15,9 @@ const page = vi.hoisted(() => ({
 }))
 vi.mock('@/utils/patient-api-config', () => ({ USE_UNIFIED_GATEWAY: true, PATIENT_TOKEN_KEY: 'patient' }))
 vi.mock('@/utils/request', () => ({ requestGateway: vi.fn(), showError: vi.fn() }))
+vi.mock('@/api/gateway-inpatient', () => ({
+  getInpatientPortal: vi.fn().mockResolvedValue({ portal: { pre_admissions: [] } }),
+}))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isLoggedIn: () => true }) }))
 vi.mock('@dcloudio/uni-app', () => ({
   onLoad: (load: (query: Record<string, string>) => void) => load(page.query),
@@ -39,6 +42,11 @@ const examOrder: BillingOrder = {
   status: 'UNPAID', created_at_ms: 1798070400000, paid_at_ms: 0, total_amount_cents: 32000,
   balance_paid_cents: 0, channel_paid_cents: 0, current_balance_cents: 0,
   channel: '', channel_trade_no: '', pickup_code: '',
+}
+const inpatientOrder: BillingOrder = {
+  ...examOrder, order_no: 'ORD_INPATIENT', order_type: 'INPATIENT', source: 'INPATIENT',
+  exam_id: '', exam_name: '', status: 'PAID', total_amount_cents: 1200,
+  balance_paid_cents: 1200, channel_paid_cents: 0, paid_at_ms: 1798070400000,
 }
 const registrationOrder: BillingOrder = {
   ...examOrder, order_no: 'ORD_REGISTRATION', order_type: 'REGISTRATION', prescription_id: '',
@@ -100,6 +108,31 @@ it('keeps examination and registration fees out of prescriptions and advances by
 it('labels an examination order separately from a prescription', () => {
   expect(prescriptionDetailUrl(examOrder)).toBe('/pages/billing/detail?orderNo=ORD_EXAM')
   expect(prescriptionSource(examOrder)).toBe('检查费订单')
+})
+
+it('keeps inpatient settlement orders out of prescriptions and links them to the billing order', async () => {
+  api.mockResolvedValueOnce({ total: 2, orders: [order, inpatientOrder] })
+  const wrapper = mount(PrescriptionList, { global: { stubs, plugins: [createPinia()] } })
+  await flushPromises()
+  expect(wrapper.findAll('.prescription-card')).toHaveLength(1)
+  expect(wrapper.text()).toContain('门诊处方')
+  expect(wrapper.text()).not.toContain('住院费用结算')
+  expect(wrapper.text()).not.toContain('待取药')
+  expect(prescriptionDetailUrl(inpatientOrder)).toBe('/pages/billing/detail?orderNo=ORD_INPATIENT')
+  expect(prescriptionSource(inpatientOrder)).toBe('住院费用结算')
+  wrapper.unmount()
+})
+
+it('shows an inpatient settlement order as billing instead of a prescription or pickup order', async () => {
+  page.query = { orderNo: 'ORD_INPATIENT' }
+  api.mockResolvedValueOnce(inpatientOrder)
+  const wrapper = mount(PrescriptionDetail, { global: { stubs } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('此订单为住院费用结算，不属于处方')
+  expect(wrapper.text()).not.toContain('处方明细')
+  expect(wrapper.text()).not.toContain('查看取药码')
+  expect(wrapper.get('navigator').attributes('url')).toBe('/pages/billing/detail?orderNo=ORD_INPATIENT')
+  wrapper.unmount()
 })
 
 it('recognizes medication orders and excludes registration and inpatient orders', () => {

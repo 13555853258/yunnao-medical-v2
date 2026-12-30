@@ -17,6 +17,16 @@ const stubs = { 'scroll-view': { template: '<div><slot /></div>' } }
 afterEach(() => gateway.mockReset())
 
 describe('患者端联合病历', () => {
+  it('列表标题与空状态统一使用门诊/问诊病历命名', async () => {
+    gateway.mockResolvedValueOnce({ items: [], total: 0 })
+    const wrapper = mount(RecordsList, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('门诊/问诊病历')
+    expect(wrapper.text()).toContain('暂无门诊/问诊病历')
+    expect(wrapper.text()).not.toContain('电子病历')
+    wrapper.unmount()
+  })
+
   it('用会话编号进入详情并按网关偏移量加载下一页', async () => {
     const sessions = Array.from({ length: 11 }, (_, index) => ({
       session_id: `SES_${index}`,

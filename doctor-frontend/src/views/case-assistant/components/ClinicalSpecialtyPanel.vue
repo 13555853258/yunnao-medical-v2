@@ -1,8 +1,8 @@
 <template>
   <div>
     <div class="ca-hint">
-      专科流程覆盖会诊、MDT、手术、输血、抢救、口头医嘱、用药重整与医嘱套餐。
-      所有状态转换由服务端专用接口和安全门禁控制，医生端不提供绕过核查的入口。
+      专科流程覆盖院内会诊、多学科讨论（MDT）、手术与安全核查、输血与核对、抢救，以及口头医嘱、用药重整与医嘱套餐。
+      各流程请按步骤完成核对、执行与确认，操作记录会留存备查。
     </div>
     <el-tabs v-model="activeTab" type="border-card">
       <el-tab-pane label="院内会诊" name="consultation" lazy>

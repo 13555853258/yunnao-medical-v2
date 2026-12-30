@@ -28,6 +28,7 @@ export interface InpatientPreAdmission {
   case_no: string
   patient_id: string
   source?: string
+  source_encounter_id?: string
   department?: string
   preferred_ward_id?: string
   reserved_bed_id?: string
@@ -195,17 +196,7 @@ export function getInpatientPortal() {
   })
 }
 
-export function listPatientInpatientRecords(params: {
-  encounter_no?: string
-  resource_type?: string
-  limit?: number
-  offset?: number
-}) {
-  return requestGateway<{ records: InpatientRecord[] }>({
-    url: `${PATIENT_ROOT}/records`,
-    data: params as Record<string, unknown>,
-  })
-}
+// 后端 GET /v1/patient/inpatient/records 保留；患者端仅使用门户聚合数据，暂无该列表接口调用。
 
 export function respondPatientInpatientRecord(
   recordId: string,

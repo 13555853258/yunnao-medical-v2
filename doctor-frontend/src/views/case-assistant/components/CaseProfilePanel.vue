@@ -1,7 +1,7 @@
 <template>
   <div class="ca-kv-grid">
     <div class="ca-kv">
-      <span class="ca-kv-label">患者 ID</span>
+      <span class="ca-kv-label">患者编号</span>
       <div class="ca-kv-value"><span class="ca-mono">{{ caseData.patient_id }}</span></div>
     </div>
     <div class="ca-kv">

@@ -41,20 +41,21 @@ API 契约和环境配置见当前后端分支的 [OpenAPI](../../backend/docs/a
 
 管理端「药品知识库」位于 /medicine-knowledge。管理员可单条录入或导入 UTF-8 CSV，核对资料后直接发布到患者端，不依赖医生端审核。患者端拍照识别可使用后端本地 OCR 或视觉模型。识别服务未配置时，患者可直接搜索药名。
 
-## 住院授权与受控运维
+## 住院管理（医生授权）
 
-管理端顶栏新增「住院授权」页面（`/inpatient-admin`），用于住院病历模块常见的受控运维操作：
+管理端顶栏提供唯一的「住院管理」入口（`/inpatient-admin`），用于住院病历模块的医生授权：
 
-- 管理令牌 `AdminToken` 仅在页面内存中输入和使用，不写入 `localStorage`、`sessionStorage` 或其他前端存储；刷新页面即清除。
+- 管理令牌 `AdminToken` 在页面顶部输入一次，由「医生-病区授权」「医生-患者授权」两个表单共用；仅在页面内存中输入和使用，不写入 `localStorage`、`sessionStorage` 或其他前端存储；刷新页面即清除。
 - 「医生-病区授权」调用 `POST /admin/medical-record-assistant/doctor-ward-assignments`，支持 ATTENDING/COVERING/CONSULTANT 角色、启停、生效/失效时间与原因。
 - 「医生-患者授权」调用 `POST /admin/medical-record-assistant/doctor-patient-grants`，支持启停、失效时间与原因。
-- 「重建归档检索索引」调用 `POST /admin/medical-record-assistant/archive-search-index/rebuild`。
+- 新后端已删除归档全文检索/索引重建能力，页面不再提供「重建归档检索索引」入口。
+- 原「住院主数据」（`/inpatient-master-admin`）与「住院运营」（`/inpatient-operations-admin`）不再出现在顶栏菜单，旧路由在排班模式与 legacy 模式下均重定向到 `/inpatient-admin`；对应页面组件与测试暂保留但不再挂载路由，`/v1/inpatient/admin/*` 接口封装与网关代理不变。
 - 写请求强制携带 `X-Request-ID`，网络失败自动用同一编号重试一次；请求编号与提交载荷（及当前令牌）绑定：相同载荷失败重试复用同一编号，修改表单/切换或清空令牌会生成新编号，成功后重置。
 - 开发/预览 Vite 已增加双网关代理：`/v1/inpatient/admin*` 与 `/admin/medical-record-assistant` 下 8090 专属子路径代理到 `VITE_ADMIN_GATEWAY_URL`（默认 `http://127.0.0.1:8090`），其余 `/v1`、`/admin` 代理到 `VITE_GATEWAY_URL`（默认 `http://127.0.0.1:8080`）。生产部署需在 Nginx 按 `nginx-admin.conf` 配置相同的路径拆分与 `X-Request-ID` 透传。管理令牌由部署环境提供，不得进入患者端或医生端构建产物。
 
-## 住院主数据与人员资质
+## 住院主数据与人员资质（已从主菜单隐藏）
 
-管理端顶栏新增「住院主数据」页面（`/inpatient-master-admin`，排班模式与 legacy 模式均可访问），用于在受控管理令牌下维护住院基础主数据与人员资质：
+原「住院主数据」页面（`/inpatient-master-admin`）已从顶栏菜单移除，访问该路径会重定向到 `/inpatient-admin`；以下页面组件与测试暂保留、当前界面不再暴露，接口与代理保持不变：
 
 - 页面内同样提供仅存内存的 `AdminToken` 输入（不写入浏览器存储），调用受控管理接口 `/v1/inpatient/admin/*`（由管理网关 `VITE_ADMIN_GATEWAY_URL`，默认 `http://127.0.0.1:8090` 提供；Vite `/v1/inpatient/admin` 与 Nginx `/v1/inpatient/admin/` 均代理到 8090）。
 - 输入/清空/切换令牌时自动重置当前页签的列表、结果、错误、选中目标与幂等请求编号；令牌非空且变化时自动加载当前页签列表。
@@ -65,9 +66,9 @@ API 契约和环境配置见当前后端分支的 [OpenAPI](../../backend/docs/a
 - 列表分页统一按 `limit+1` 探测下一页并只展示前 `limit` 条，避免满页时翻到空页；筛选条件使用点击“查询”后的已应用快照，修改输入但未查询时翻页仍沿用上次查询条件。
 - 所有写请求携带 `X-Request-ID`，网络失败自动用同一编号重试；请求编号与提交载荷绑定：相同载荷重试复用同一编号，修改表单或切换/清空令牌后生成新编号，成功后重置；版本冲突 40901 提示刷新并重新核对。
 
-## 住院运营与合规审计
+## 住院运营与合规审计（已从主菜单隐藏）
 
-管理端顶栏新增「住院运营」页面（`/inpatient-operations-admin`，排班模式与 legacy 模式均可访问）：
+原「住院运营」页面（`/inpatient-operations-admin`）已从顶栏菜单移除，访问该路径会重定向到 `/inpatient-admin`；以下页面组件与测试暂保留、当前界面不再暴露，接口与代理保持不变：
 
 - 「病区标准与迁移」：创建标准草稿（`POST /v1/inpatient/admin/ward-standards`）、查询、影响预览（`GET .../{standard_id}/impact`）、按版本发布（`POST .../{standard_id}/publish`）以及按住院周期最新版本迁移（`POST /v1/inpatient/admin/encounters/{encounter_no}/ward-standard-migration`）。
 - 「病房排班」：查询/创建排班草稿（`GET/POST /v1/inpatient/admin/ward-shifts`）并按版本发布或撤回（`POST .../{shift_id}/publish`）。

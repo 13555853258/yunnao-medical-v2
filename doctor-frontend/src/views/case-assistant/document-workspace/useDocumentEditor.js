@@ -35,7 +35,12 @@ export function useDocumentEditor({
   const templateSections = ref([])
   const saveReason = ref('人工修订文书内容')
   let templateLoadedFor = ''
+  let documentLoadSeq = 0
   const saving = ref(false)
+
+  function isCurrentLoad(seq, requestedId) {
+    return seq === documentLoadSeq && props.documentId === requestedId
+  }
 
   const canEdit = computed(() =>
     Boolean(document.value && EDITABLE_DOCUMENT_STATUSES.includes(document.value.status))
@@ -101,12 +106,13 @@ export function useDocumentEditor({
     }
   }
 
-  async function loadTemplateSections(doc = document.value) {
+  async function loadTemplateSections(doc = document.value, isStale = () => false) {
     if (!doc) return
     const key = `${doc.document_id}:${doc.template_id || ''}:${doc.template_version || ''}`
     if (templateLoadedFor === key) return
     try {
       const data = await listDocumentTemplates({ doc_type: doc.doc_type, limit: 100, offset: 0 })
+      if (isStale()) return
       const templates = Array.isArray(data?.templates) ? data.templates : []
       const bound = templates.find((item) => item.template_id && item.template_id === doc.template_id)
         || templates.find((item) => item.version === doc.template_version && item.published !== false)
@@ -115,57 +121,71 @@ export function useDocumentEditor({
       templateSections.value = Array.isArray(bound?.sections) ? bound.sections : []
       templateLoadedFor = key
     } catch {
+      if (isStale()) return
       // 模板只用于在文书章节为空时补齐键，不阻塞编辑
       templateSections.value = []
     }
   }
 
   async function loadDocument() {
+    const requestedId = props.documentId
+    const seq = ++documentLoadSeq
     loading.value = true
     try {
-      const data = await getDocument(props.documentId)
+      const data = await getDocument(requestedId)
+      if (!isCurrentLoad(seq, requestedId)) return false
       const nextDoc = data?.document || null
       if (!nextDoc) {
-        if (!document.value) fatalError.value = '服务端未返回文书数据'
+        if (!document.value) fatalError.value = '未获取到文书数据，请稍后重试'
         return false
       }
+      if (nextDoc.document_id && nextDoc.document_id !== requestedId) return false
       fatalError.value = ''
       const initial = !document.value || document.value.document_id !== nextDoc.document_id
-      if (initial) await loadTemplateSections(nextDoc)
+      if (initial) {
+        await loadTemplateSections(nextDoc, () => !isCurrentLoad(seq, requestedId))
+        if (!isCurrentLoad(seq, requestedId)) return false
+      }
       applyLoadedDocument(nextDoc, { initial })
       return true
     } catch (failure) {
+      if (!isCurrentLoad(seq, requestedId)) return false
       if (!document.value) fatalError.value = failure?.message || '加载文书失败'
       else ElMessage.error(failure?.message || '刷新文书失败')
       return false
     } finally {
-      loading.value = false
+      if (seq === documentLoadSeq) loading.value = false
     }
   }
 
   async function refreshDocument() {
     const ok = await loadDocument()
-    await Promise.all([loadVersions(), refreshDefects()])
+    if (ok) await Promise.all([loadVersions(), refreshDefects()])
     if (ok && editorStale.value) {
-      ElMessage.info('服务端已有新版本，当前编辑区仍基于旧版本；请载入最新版本内容后再保存')
+      ElMessage.info('系统已有新版本，当前编辑区仍基于旧版本；请载入最新版本内容后再保存')
     }
   }
 
   async function loadAll() {
+    const requestedId = props.documentId
+    const seq = ++documentLoadSeq
     loading.value = true
     fatalError.value = ''
     editError.value = ''
     try {
-      const data = await getDocument(props.documentId)
+      const data = await getDocument(requestedId)
+      if (!isCurrentLoad(seq, requestedId)) return
       const nextDoc = data?.document || null
       if (!nextDoc) {
         document.value = null
-        fatalError.value = '服务端未返回文书数据'
+        fatalError.value = '未获取到文书数据，请稍后重试'
         return
       }
+      if (nextDoc.document_id && nextDoc.document_id !== requestedId) return
       // 先加载模板，再一次性发布文书并初始化编辑区：避免模板请求期间编辑器提前渲染，
       // 用户输入随后被 syncEditorFromDocument() 静默覆盖。
-      await loadTemplateSections(nextDoc)
+      await loadTemplateSections(nextDoc, () => !isCurrentLoad(seq, requestedId))
+      if (!isCurrentLoad(seq, requestedId)) return
       document.value = nextDoc
       editorBaseline.value = null
       syncEditorFromDocument()
@@ -174,9 +194,10 @@ export function useDocumentEditor({
       editorStale.value = false
       await Promise.all([loadVersions(), refreshDefects()])
     } catch (failure) {
+      if (!isCurrentLoad(seq, requestedId)) return
       fatalError.value = failure?.message || '加载文书失败'
     } finally {
-      loading.value = false
+      if (seq === documentLoadSeq) loading.value = false
     }
   }
 
@@ -185,10 +206,12 @@ export function useDocumentEditor({
    */
   async function refreshDocumentState() {
     if (!document.value) return
+    const targetId = document.value.document_id
     try {
-      const data = await getDocument(document.value.document_id)
+      const data = await getDocument(targetId)
+      if (props.documentId !== targetId || document.value?.document_id !== targetId) return
       const next = data?.document
-      if (!next || next.document_id !== document.value?.document_id) return
+      if (!next || next.document_id !== targetId) return
       applyLoadedDocument(next)
     } catch {
       // 状态刷新失败不阻塞当前界面，用户可手动点击刷新
@@ -198,22 +221,22 @@ export function useDocumentEditor({
   async function handleMutationVersionConflict() {
     versionConflict.value = true
     await loadDocument()
-    ElMessage.warning('文书版本已变化，已刷新最新状态，请核对后重新操作')
+    ElMessage.warning('文书已被更新，已刷新最新内容，请核对后重新操作')
   }
 
   async function saveDraft() {
     if (saving.value || !document.value || !canEdit.value) return
     const reason = saveReason.value.trim()
     if (!reason) {
-      ElMessage.warning('请填写保存原因')
+      ElMessage.warning('请填写这次修改了什么')
       return
     }
     if (versionConflict.value) {
-      ElMessage.warning('文书版本已变化，请先刷新最新版本信息并确认后再保存')
+      ElMessage.warning('文书已被更新，请先刷新最新内容并确认后再保存')
       return
     }
     if (editorStale.value) {
-      ElMessage.warning('编辑区内容基于旧版本，请先点击“载入最新版本内容”后再保存')
+      ElMessage.warning('编辑区内容还是旧版本，请先点击“载入最新版本内容”后再保存')
       return
     }
     if (!dirty.value) {
@@ -243,7 +266,7 @@ export function useDocumentEditor({
         reason
       })
       const updated = data?.document
-      if (!updated) throw new Error('服务端未返回保存后的文书')
+      if (!updated) throw new Error('未获取到保存后的文书，请稍后重试')
       const current = document.value
       const currentVersionId = current?.current?.version_id || ''
       const switchedDocument = !current || current.document_id !== saveDocumentId
@@ -298,7 +321,7 @@ export function useDocumentEditor({
         saveReason.value = '人工修订文书内容'
       }
       // 若保存挂起期间已切到另一份文书，旧文书的保存结果只提示成功，不得改写新文书的基线、脏状态或提示。
-      ElMessage.success(`已保存为 v${updated.current_version}，服务端已自动发起当前版本质控`)
+      ElMessage.success(`已保存为第 ${updated.current_version} 版，系统会自动检查这一版`)
       await Promise.all([loadVersions(), refreshDefects()])
     } catch (failure) {
       if (document.value?.document_id !== saveDocumentId) {
@@ -310,9 +333,9 @@ export function useDocumentEditor({
         editError.value = ''
         const ok = await loadDocument()
         if (ok) {
-          ElMessage.warning('文书版本已变化，已获取最新版本信息；你的输入仍保留，请先载入最新版本内容后再保存')
+          ElMessage.warning('文书已被更新，已获取最新内容；你的输入仍保留，请先载入最新版本内容后再保存')
         } else {
-          ElMessage.warning('文书版本已变化，你的输入已保留；请刷新最新版本信息后重新确认保存')
+          ElMessage.warning('文书已被更新，你的输入已保留；请刷新最新内容后重新确认保存')
         }
       } else {
         editError.value = failure?.message || '保存文书失败'
@@ -331,15 +354,17 @@ export function useDocumentEditor({
     if (loading.value) return
     const targetId = document.value?.document_id || props.documentId
     if (!targetId) return
+    const seq = ++documentLoadSeq
     loading.value = true
     try {
       const data = await getDocument(targetId)
+      if (!isCurrentLoad(seq, targetId)) return
       const nextDoc = data?.document || null
       if (!nextDoc || nextDoc.document_id !== targetId) {
-        throw new Error('服务端未返回最新文书')
+        throw new Error('未获取到最新版本文书，请稍后重试')
       }
-      if (props.documentId !== targetId) return
-      await loadTemplateSections(nextDoc)
+      await loadTemplateSections(nextDoc, () => !isCurrentLoad(seq, targetId))
+      if (!isCurrentLoad(seq, targetId)) return
       document.value = nextDoc
       syncEditorFromDocument()
       fatalError.value = ''
@@ -347,9 +372,10 @@ export function useDocumentEditor({
       ElMessage.success('已载入最新版本内容')
       await Promise.all([loadVersions(), refreshDefects()])
     } catch (failure) {
+      if (!isCurrentLoad(seq, targetId)) return
       ElMessage.error(failure?.message || '获取最新版本失败，请稍后重试')
     } finally {
-      loading.value = false
+      if (seq === documentLoadSeq) loading.value = false
     }
   }
 
@@ -372,6 +398,7 @@ export function useDocumentEditor({
   }
 
   function resetForDocument() {
+    documentLoadSeq += 1
     templateSections.value = []
     editorBaseline.value = null
     templateLoadedFor = ''

@@ -7,19 +7,19 @@
     <div v-if="versions.length === 0" class="ca-empty">暂无版本记录</div>
     <div v-for="version in sortedVersions" :key="version.version_id" class="version-item" :class="{ current: version.version_no === document.current_version }">
       <div class="version-head">
-        <strong>v{{ version.version_no }}</strong>
+        <strong>第 {{ version.version_no }} 版</strong>
         <span v-if="version.version_no === document.current_version" class="ca-chip">当前版本</span>
         <span v-if="version.signed" class="ca-chip" style="border-color: #9bc2a0; color: #287c39">已签署</span>
         <el-button size="small" text type="primary" @click="emit('preview', version)">查看</el-button>
       </div>
       <div class="ca-meta">
         {{ labelOf(DOCUMENT_SOURCE_LABELS, version.source_type) }}
-        <template v-if="version.author_id"> · <span class="ca-mono">{{ version.author_id }}</span></template>
-        <template v-if="version.revision_of_version"> · 修订自 v{{ version.revision_of_version }}</template>
+        <template v-if="version.author_id"> · 填写/生成人工号 <span class="ca-mono">{{ version.author_id }}</span></template>
+        <template v-if="version.revision_of_version"> · 修订自第 {{ version.revision_of_version }} 版</template>
         · {{ formatDateTime(version.created_at_ms) }}
       </div>
-      <div v-if="version.reason" class="ca-meta">原因：{{ version.reason }}</div>
-      <div v-if="version.model_name" class="ca-meta">模型：{{ version.model_provider || '—' }} / {{ version.model_name }}</div>
+      <div v-if="version.reason" class="ca-meta">修改说明：{{ version.reason }}</div>
+      <div v-if="version.model_name" class="ca-meta" title="AI 生成这版时使用的模型">AI 模型：{{ version.model_provider || '—' }} / {{ version.model_name }}</div>
     </div>
   </div>
 </template>

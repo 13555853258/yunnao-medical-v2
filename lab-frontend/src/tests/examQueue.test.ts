@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
-import ElementPlus from 'element-plus'
-import { callExam, performExam } from '@/api/unified'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+import { callExam, performExam, statuses } from '@/api/unified'
 import UnifiedLab from '@/views/UnifiedLab.vue'
 
 const paid = {
@@ -31,6 +31,17 @@ function buttonWithText(scope: { findAll: (selector: string) => any[] }, label: 
 
 function tabWithText(scope: { findAll: (selector: string) => any[] }, label: string) {
   return scope.findAll('.el-tabs__item').find((tab) => tab.text().trim() === label)
+}
+
+function rowWithText(scope: { findAll: (selector: string) => any[] }, text: string) {
+  return scope.findAll('tbody tr').find((row) => row.text().includes(text))
+}
+
+function metaValue(scope: { findAll: (selector: string) => any[] }, label: string) {
+  const item = scope
+    .findAll('.detail-meta > div')
+    .find((element) => element.find('span').text() === label)
+  return item?.find('strong').text()
 }
 
 async function mountLab(send: ReturnType<typeof vi.fn>) {
@@ -140,6 +151,138 @@ it('shows a sampling failure without opening the report form', async () => {
     await flushPromises()
     expect(page.text()).toContain('样本条码无效')
     expect(page.find('textarea').exists()).toBe(false)
+  } finally {
+    page.unmount()
+  }
+})
+
+it('maps exam statuses to lab queue labels', () => {
+  expect(statuses).toEqual({
+    PAID: '待受理',
+    ACCEPTED: '检验中',
+    PERFORMED: '已采样',
+    PUBLISHED: '已发布',
+    REVIEWED: '医生已阅',
+  })
+})
+
+it('shows inpatient source and encounter number, and runs the full workflow with IREC ids', async () => {
+  vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue(
+    'confirm' as Awaited<ReturnType<typeof ElMessageBox.confirm>>,
+  )
+  const inpatient = {
+    exam_id: 'IREC_001',
+    encounter_id: 'ZY2024001',
+    patient_id: 'P2',
+    code: 'LAB001',
+    name: '肝功能',
+    status: 'PAID',
+    created_at_ms: 1700000000000,
+    source: 'INPATIENT',
+  }
+  const called = { ...inpatient, called_at_ms: 1700000001000 }
+  const accepted = { ...called, status: 'ACCEPTED' }
+  const performed = { ...accepted, status: 'PERFORMED', performed_at_ms: 1700000002000 }
+  const published = {
+    ...performed,
+    status: 'PUBLISHED',
+    summary: '住院报告摘要',
+    report_text: '住院报告全文',
+    published_at_ms: 1700000003000,
+  }
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(success({ items: [paid, inpatient], total: 2 }))
+    .mockResolvedValueOnce(success(called))
+    .mockResolvedValueOnce(success({ items: [paid, called], total: 2 }))
+    .mockResolvedValueOnce(success(accepted))
+    .mockResolvedValueOnce(success({ items: [accepted], total: 1 }))
+    .mockResolvedValueOnce(success(performed))
+    .mockResolvedValueOnce(success({ items: [performed], total: 1 }))
+    .mockResolvedValueOnce(success(published))
+    .mockResolvedValueOnce(success({ items: [published], total: 1 }))
+  const page = await mountLab(send)
+  try {
+    expect(page.text()).toContain('检验检查队列')
+    expect(page.text()).toContain('呼吸内科')
+    const inpatientRow = rowWithText(page.find('tbody'), 'ZY2024001')
+    expect(inpatientRow.text()).toContain('住院')
+    expect(inpatientRow.text()).toContain(
+      new Date(1700000000000).toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        hour12: false,
+      }),
+    )
+    expect(inpatientRow.text()).not.toContain('Invalid Date')
+    expect(inpatientRow.text()).toContain('—')
+
+    await buttonWithText(inpatientRow, '叫号').trigger('click')
+    await flushPromises()
+    expect(send.mock.calls[1][0]).toBe('/v1/ai-triage/lab/exam-orders/IREC_001/call')
+    expect(send.mock.calls[1][1].body).toBeUndefined()
+    expect(buttonWithText(rowWithText(page.find('tbody'), 'ZY2024001'), '重呼')).toBeTruthy()
+
+    await buttonWithText(rowWithText(page.find('tbody'), 'ZY2024001'), '受理').trigger('click')
+    await flushPromises()
+    expect(send.mock.calls[3][0]).toBe('/v1/ai-triage/lab/exam-orders/IREC_001/accept')
+    expect(send.mock.calls[3][1].body).toBeUndefined()
+    expect(page.find('.detail-head').text()).toContain('住院')
+    expect(metaValue(page, '来源')).toBe('住院')
+    expect(metaValue(page, '住院号')).toBe('ZY2024001')
+    expect(metaValue(page, '开单医生')).toBe('—')
+    expect(metaValue(page, '开单科室')).toBe('—')
+
+    await buttonWithText(page.find('.detail'), '完成采样').trigger('click')
+    await flushPromises()
+    expect(send.mock.calls[5][0]).toBe('/v1/ai-triage/lab/exam-orders/IREC_001/perform')
+    expect(send.mock.calls[5][1].body).toBeUndefined()
+
+    await page.findAll('textarea')[0].setValue('住院报告摘要')
+    await page.findAll('textarea')[1].setValue('住院报告全文')
+    await page.find('.detail form').trigger('submit')
+    await flushPromises()
+    expect(send.mock.calls[7][0]).toBe('/v1/ai-triage/lab/exam-orders/IREC_001/publish')
+    expect(JSON.parse(send.mock.calls[7][1].body)).toEqual({
+      summary: '住院报告摘要',
+      report_text: '住院报告全文',
+    })
+    expect(page.text()).toContain('住院报告全文')
+  } finally {
+    page.unmount()
+  }
+})
+
+it('renders inpatient rows with all optional fields missing without blank or invalid text', async () => {
+  const minimal = {
+    exam_id: 'IREC_002',
+    patient_id: 'P3',
+    name: '心电图',
+    status: 'PAID',
+    source: 'INPATIENT',
+  }
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(success({ items: [minimal], total: 1 }))
+    .mockResolvedValueOnce(success({ ...minimal, status: 'ACCEPTED' }))
+    .mockResolvedValueOnce(
+      success({ items: [{ ...minimal, status: 'ACCEPTED' }], total: 1 }),
+    )
+  const page = await mountLab(send)
+  try {
+    const row = page.find('tbody tr')
+    expect(row.text()).toContain('住院')
+    expect(row.text()).toContain('—')
+    expect(row.text()).not.toContain('Invalid Date')
+    expect(row.text()).toContain('待受理')
+
+    await buttonWithText(row, '受理').trigger('click')
+    await flushPromises()
+    expect(page.find('.detail-head').text()).toContain('住院')
+    expect(metaValue(page, '来源')).toBe('住院')
+    expect(metaValue(page, '住院号')).toBe('—')
+    expect(metaValue(page, '开单医生')).toBe('—')
+    expect(metaValue(page, '开单科室')).toBe('—')
+    expect(metaValue(page, '检查备注')).toBe('无')
   } finally {
     page.unmount()
   }

@@ -44,7 +44,6 @@ export const IN_ENCOUNTER_STATUS_LABELS: Record<string, string> = {
   PRE_ADMISSION: '已登记未入院',
   ADMITTED: '已入院',
   IN_HOSPITAL: '在院',
-  DISCHARGE_PENDING: '出院流程中',
   DISCHARGED: '已出院',
   ARCHIVED: '已归档',
   DECEASED: '已死亡',

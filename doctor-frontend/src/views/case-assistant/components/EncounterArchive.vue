@@ -1,8 +1,7 @@
 <template>
   <div>
     <div class="ca-hint">
-      归档会重新检查出院状态、必需文书签署、时限、病案首页确认、当前版本质控和阻断缺陷。
-      任一门禁未通过时不会显示“已归档”。归档成功后为不可变快照，再次归档会返回同一归档与哈希。
+      归档前会核对出院状态、必需文书签署、时限、病案首页确认、当前文书检查及“必须先改”的问题；核对通过后才能完成归档，归档后内容不可修改。
     </div>
 
     <div v-if="archiveError" class="ca-error" role="alert">
@@ -22,40 +21,53 @@
             <span class="ca-chip">快照版本 v{{ archive.snapshot_version }}</span>
           </div>
           <div class="ca-inline-actions">
-            <span class="ca-meta">归档时间 {{ formatDateTime(archive.created_at_ms) }} · 操作者 <span class="ca-mono">{{ archive.created_by || '—' }}</span></span>
+            <span class="ca-meta">操作人工号 <span class="ca-mono">{{ archive.created_by || '—' }}</span></span>
             <el-button size="small" plain :loading="archiveLoading" @click="loadArchive">刷新归档信息</el-button>
           </div>
         </div>
         <div class="ca-kv-grid">
           <div class="ca-kv">
-            <span class="ca-kv-label">归档编号</span>
-            <div class="ca-kv-value ca-mono">{{ archive.archive_id }}</div>
+            <span class="ca-kv-label">住院号</span>
+            <div class="ca-kv-value"><span class="ca-mono">{{ archive.encounter_no || '—' }}</span></div>
           </div>
           <div class="ca-kv">
-            <span class="ca-kv-label">住院号 / 病案号</span>
-            <div class="ca-kv-value"><span class="ca-mono">{{ archive.encounter_no }}</span> / <span class="ca-mono">{{ archive.case_no }}</span></div>
+            <span class="ca-kv-label">病案号</span>
+            <div class="ca-kv-value"><span class="ca-mono">{{ archive.case_no || '—' }}</span></div>
           </div>
-          <div class="ca-kv ca-kv-full">
-            <span class="ca-kv-label">快照哈希</span>
-            <div class="ca-kv-value ca-mono">{{ archive.snapshot_hash }}</div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">归档时间</span>
+            <div class="ca-kv-value">{{ formatDateTime(archive.created_at_ms) }}</div>
+          </div>
+          <div class="ca-kv">
+            <span class="ca-kv-label">操作人工号</span>
+            <div class="ca-kv-value"><span class="ca-mono">{{ archive.created_by || '—' }}</span></div>
           </div>
         </div>
         <div v-if="archive.status === 'SUPERSEDED'" class="ca-warn" style="margin-top: 10px">
           该归档快照已被更新的快照取代，仅保留为历史记录。
         </div>
-        <details v-if="archive.manifest_json" class="ca-details">
-          <summary>查看归档清单（manifest_json）</summary>
-          <pre class="ca-mono">{{ prettyJsonText(archive.manifest_json) }}</pre>
+        <details v-if="hasArchiveTechInfo" class="ca-tech-details">
+          <summary>技术信息（仅供核对）</summary>
+          <div class="ca-meta">归档编号 <span class="ca-mono">{{ archive.archive_id || '—' }}</span></div>
+          <div class="ca-meta">快照摘要 <span class="ca-mono tech-break">{{ archive.snapshot_hash || '—' }}</span></div>
+          <details v-if="archive.manifest_json" class="ca-details">
+            <summary>查看归档清单</summary>
+            <pre class="ca-mono">{{ prettyJsonText(archive.manifest_json) }}</pre>
+          </details>
         </details>
       </div>
 
       <div v-else-if="!archiveError" class="not-archived-card">
-        <div class="ca-meta">该住院周期尚未归档。</div>
-        <el-button type="primary" style="margin-top: 10px" :loading="archiving" :disabled="archiving" @click="openArchiveDialog">执行受控归档</el-button>
-      </div>
-
-      <div v-if="!archive && !archiveError && encounter.status !== 'DISCHARGED' && encounter.status !== 'ARCHIVED'" class="ca-warn" style="margin-top: 12px">
-        当前住院状态为“{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}”。通常需要先办理出院、完成必需文书签署与病案首页确认后才能通过归档门禁。
+        <template v-if="canArchive">
+          <div class="ca-meta">该住院记录尚未归档，已办理出院，可完成归档。</div>
+          <el-button type="primary" style="margin-top: 10px" :loading="archiving" :disabled="archiving" @click="openArchiveDialog">归档病案</el-button>
+        </template>
+        <template v-else>
+          <div class="ca-meta">该住院记录尚未归档（当前状态：{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}）。</div>
+          <div class="ca-hint" style="margin: 10px 0 0">
+            {{ encounter.status === 'ARCHIVED' ? '请刷新归档信息后再试。' : '请先办理出院并完成必需文书，出院后方可归档。' }}
+          </div>
+        </template>
       </div>
 
       <div v-if="archive" class="ca-section-title">归档导出</div>
@@ -66,14 +78,14 @@
           <el-option v-for="(label, value) in EXPORT_KIND_LABELS" :key="value" :label="label" :value="value" />
         </el-select>
         <el-button type="primary" :loading="exportCreating" @click="createExport">创建导出任务</el-button>
-        <span class="ca-meta">仅当任务状态为“已完成（READY）”时才能下载导出内容。</span>
+        <span class="ca-meta">文件生成完成后即可下载。</span>
       </div>
       <div v-if="exportError" class="ca-error" role="alert">{{ exportError }}</div>
       <el-table :data="exportTasks" empty-text="尚未创建导出任务">
         <el-table-column label="导出任务" min-width="190">
           <template #default="{ row }">
             <div>{{ labelOf(EXPORT_KIND_LABELS, row.export_kind) }}</div>
-            <div class="ca-meta ca-mono">{{ row.task_id }}</div>
+            <div class="ca-meta">任务编号 <span class="ca-mono">{{ row.task_id }}</span></div>
           </template>
         </el-table-column>
         <el-table-column label="状态" min-width="100">
@@ -87,19 +99,22 @@
           <template #default="{ row }">
             <template v-if="row.status === 'READY'">
               <div>{{ row.file_name || '—' }}</div>
-              <div class="ca-meta ca-mono">{{ row.content_type || '—' }} · {{ formatSize(row.content_size) }}</div>
+              <div class="ca-meta">{{ formatSize(row.content_size) }}</div>
             </template>
-            <span v-else-if="row.status === 'FAILED'" class="ca-meta">
-              错误码：<span class="ca-mono">{{ row.error_code || '—' }}</span>
-            </span>
+            <span v-else-if="row.status === 'FAILED'" class="ca-meta">生成失败，请稍后重试</span>
             <span v-else class="ca-meta">正在生成，页面将自动查询任务状态…</span>
           </template>
         </el-table-column>
-        <el-table-column label="哈希 / 时间" min-width="180">
+        <el-table-column label="生成信息" min-width="180">
           <template #default="{ row }">
-            <div v-if="row.content_hash" class="ca-meta ca-mono">{{ shortHash(row.content_hash, 20) }}</div>
             <div class="ca-meta">创建 {{ formatDateTime(row.created_at_ms) }}</div>
             <div v-if="row.completed_at_ms" class="ca-meta">完成 {{ formatDateTime(row.completed_at_ms) }}</div>
+            <details v-if="row.content_hash || row.error_code || row.content_type" class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div v-if="row.content_type" class="ca-meta">文件类型 <span class="ca-mono">{{ row.content_type }}</span></div>
+              <div v-if="row.content_hash" class="ca-meta">文件校验值 <span class="ca-mono tech-break">{{ row.content_hash }}</span></div>
+              <div v-if="row.error_code" class="ca-meta">错误码 <span class="ca-mono">{{ row.error_code }}</span></div>
+            </details>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="120" fixed="right">
@@ -124,9 +139,9 @@
       </template>
     </template>
 
-    <el-dialog v-model="archiveDialogVisible" title="执行受控归档" width="500px" :close-on-click-modal="false">
+    <el-dialog v-model="archiveDialogVisible" title="归档病案" width="500px" :close-on-click-modal="false">
       <div class="ca-dialog-tip">
-        归档前门禁：已出院、必需文书已签署、时限已完成、病案首页已确认、当前文书版本质控通过且无阻断缺陷。
+        归档前核对：已办理出院、必需文书已签署、时限已完成、病案首页已确认、文书检查通过且没有“必须先改”的问题。
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitArchive">
         <el-form-item label="归档原因（必填）" required>
@@ -143,7 +158,7 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   createArchive,
@@ -161,8 +176,7 @@ import {
   downloadBase64File,
   formatDateTime,
   labelOf,
-  prettyJsonText,
-  shortHash
+  prettyJsonText
 } from '@/utils/caseAssistant'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
 
@@ -173,6 +187,10 @@ const emit = defineEmits(['status-changed'])
 const store = useCaseAssistantStore()
 
 const archive = ref(null)
+const canArchive = computed(() => props.encounter?.status === 'DISCHARGED')
+const hasArchiveTechInfo = computed(() =>
+  Boolean(archive.value && (archive.value.archive_id || archive.value.snapshot_hash || archive.value.manifest_json))
+)
 const archiveLoading = ref(false)
 const archiveError = ref('')
 const archiveDialogVisible = ref(false)
@@ -372,7 +390,7 @@ async function createExport() {
     })
     if (disposed || epoch !== identityEpoch) return
     const task = data?.task
-    if (!task?.task_id) throw new Error('服务端未返回导出任务编号')
+    if (!task?.task_id) throw new Error('未获取到导出任务编号，请重试')
     updateExportTask(task)
     ElMessage.success('导出任务已创建')
     if (['PENDING', 'PROCESSING'].includes(task.status)) {
@@ -400,11 +418,9 @@ async function downloadExport(task) {
       contentHash: content.content_hash
     })
     if (!result.downloaded) {
-      ElMessage.error('导出文件 SHA-256 校验不一致，已阻止下载；请联系管理员或重新生成导出任务')
-    } else if (result.hashVerified === true) {
-      ElMessage.success(`已开始下载 ${content.file_name}（SHA-256 校验一致）`)
+      ElMessage.error('导出文件校验不一致，已阻止下载；请联系管理员或重新生成导出任务')
     } else if (content.content_hash && result.hashVerified === null) {
-      ElMessage.warning(`已开始下载 ${content.file_name}，但当前环境无法执行 SHA-256 校验（需 HTTPS），请核对文件来源`)
+      ElMessage.warning(`已开始下载 ${content.file_name}，当前环境无法自动校验文件完整性，请核对文件来源`)
     } else {
       ElMessage.success(`已开始下载 ${content.file_name}`)
     }
@@ -433,7 +449,7 @@ async function submitArchive() {
   try {
     const data = await createArchive(props.encounter.encounter_no, { reason })
     const result = data?.archive
-    if (!result) throw new Error('服务端未返回归档结果')
+    if (!result) throw new Error('未获取到归档结果，请重试')
     archive.value = result
     archiveError.value = ''
     archiveDialogVisible.value = false
@@ -488,7 +504,10 @@ onBeforeUnmount(() => {
 .archive-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .archive-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .not-archived-card { padding: 16px; border: 1px dashed #cbd3ce; border-radius: 3px; background: #fafcfa; }
-.ca-details { margin-top: 10px; color: #68716b; font-size: 12px; }
+.ca-details { margin-top: 8px; color: #68716b; font-size: 12px; }
 .ca-details summary { color: #35553d; font-size: 13px; cursor: pointer; }
 .ca-details pre { margin: 8px 0 0; padding: 8px; max-height: 200px; overflow: auto; border: 1px solid #e1e7e2; background: #fff; white-space: pre-wrap; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; line-height: 1.7; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
+.tech-break { overflow-wrap: anywhere; }
 </style>

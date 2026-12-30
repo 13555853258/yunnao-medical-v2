@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const stub = { default: { template: '<div />' } }
+const stub = { default: { name: 'StubView', template: '<div />' } }
 
-describe('联合工作台模式与病历助手路由兼容', () => {
+describe('统一工作台模式与住院管理路由兼容', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.stubEnv('VITE_DOCTOR_API_MODE', 'unified')
@@ -11,9 +11,16 @@ describe('联合工作台模式与病历助手路由兼容', () => {
     vi.doMock('@/views/doctor/LoginView.vue', () => stub)
     vi.doMock('@/views/doctor/UnifiedLayout.vue', () => stub)
     vi.doMock('@/views/doctor/WorkbenchUnified.vue', () => stub)
-    vi.doMock('@/views/case-assistant/CaseAssistantLoginView.vue', () => stub)
-    vi.doMock('@/views/case-assistant/CaseAssistantLayout.vue', () => stub)
-    vi.doMock('@/views/case-assistant/CaseList.vue', () => stub)
+    vi.doMock('@/views/doctor/OutpatientQueue.vue', () => stub)
+    vi.doMock('@/views/doctor/OutpatientVisit.vue', () => stub)
+    vi.doMock('@/views/doctor/InventoryView.vue', () => stub)
+    vi.doMock('@/views/doctor/OnlineConsultView.vue', () => stub)
+    vi.doMock('@/views/case-assistant/CaseAssistantLayout.vue', () => ({
+      default: { name: 'LayoutStub', template: '<router-view />' }
+    }))
+    vi.doMock('@/views/case-assistant/InpatientHomeView.vue', () => stub)
+    vi.doMock('@/views/case-assistant/EncounterWorkspace.vue', () => stub)
+    vi.doMock('@/views/case-assistant/DocumentWorkspace.vue', () => stub)
   })
 
   afterEach(() => {
@@ -21,12 +28,17 @@ describe('联合工作台模式与病历助手路由兼容', () => {
     vi.doUnmock('@/views/doctor/LoginView.vue')
     vi.doUnmock('@/views/doctor/UnifiedLayout.vue')
     vi.doUnmock('@/views/doctor/WorkbenchUnified.vue')
-    vi.doUnmock('@/views/case-assistant/CaseAssistantLoginView.vue')
+    vi.doUnmock('@/views/doctor/OutpatientQueue.vue')
+    vi.doUnmock('@/views/doctor/OutpatientVisit.vue')
+    vi.doUnmock('@/views/doctor/InventoryView.vue')
+    vi.doUnmock('@/views/doctor/OnlineConsultView.vue')
     vi.doUnmock('@/views/case-assistant/CaseAssistantLayout.vue')
-    vi.doUnmock('@/views/case-assistant/CaseList.vue')
+    vi.doUnmock('@/views/case-assistant/InpatientHomeView.vue')
+    vi.doUnmock('@/views/case-assistant/EncounterWorkspace.vue')
+    vi.doUnmock('@/views/case-assistant/DocumentWorkspace.vue')
   })
 
-  it('统一模式下未登录访问工作台与病历助手都跳转统一 /login', async () => {
+  it('统一模式下未登录访问工作台与住院管理都跳转统一 /login', async () => {
     const { default: router } = await import('@/router')
     const online = await import('@/api/online')
     const gateway = await import('@/api/caseAssistantGateway')
@@ -37,27 +49,43 @@ describe('联合工作台模式与病历助手路由兼容', () => {
     expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.next).toBe('/workbench')
 
+    await router.push('/inpatient')
+    expect(router.currentRoute.value.path).toBe('/login')
+    expect(router.currentRoute.value.query.next).toBe('/inpatient')
+
+    // 旧住院入口先重定向到 /inpatient，再走统一登录守卫。
     await router.push('/case-assistant/cases')
     expect(router.currentRoute.value.path).toBe('/login')
-    expect(router.currentRoute.value.query.next).toBe('/case-assistant/cases')
+    expect(router.currentRoute.value.query.next).toBe('/inpatient')
 
-    // 独立登录页在统一模式下仍保留；未登录时允许访问
+    // 统一模式下不再提供独立住院登录页，旧地址回到统一登录。
     await router.push('/case-assistant/login')
-    expect(router.currentRoute.value.path).toBe('/case-assistant/login')
+    expect(router.currentRoute.value.path).toBe('/login')
   })
 
-  it('病历助手在统一模式下嵌入工作台路由而非独立布局', async () => {
+  it('住院管理在统一模式下嵌入工作台路由而非独立布局', async () => {
     const { default: router } = await import('@/router')
-    const resolved = router.resolve('/case-assistant/cases')
-    // 父链为统一工作台根路由（path: '/'）→ CaseAssistant → CaseAssistantCases
-    expect(resolved.matched[0].path).toBe('/')
-    expect(resolved.matched.map((record) => record.name).filter(Boolean)).toEqual([
+    const home = router.resolve('/inpatient')
+    expect(home.matched[0].path).toBe('/')
+    expect(home.matched.map((record) => record.name).filter(Boolean)).toEqual([
       'CaseAssistant',
-      'CaseAssistantCases'
+      'InpatientHome'
+    ])
+
+    const patient = router.resolve('/inpatient/ENC_1?tab=records')
+    expect(patient.matched.map((record) => record.name).filter(Boolean)).toEqual([
+      'CaseAssistant',
+      'CaseAssistantEncounter'
+    ])
+
+    const document = router.resolve('/inpatient/ENC_1/documents/DOC_1')
+    expect(document.matched.map((record) => record.name).filter(Boolean)).toEqual([
+      'CaseAssistant',
+      'CaseAssistantDocument'
     ])
   })
 
-  it('统一模式只认 sessionStorage 医生令牌，并可与病历助手共用', async () => {
+  it('统一模式只认 sessionStorage 医生令牌，并可与住院管理共用', async () => {
     const { default: router } = await import('@/router')
     const { tokenKey } = await import('@/api/online')
 
@@ -70,7 +98,10 @@ describe('联合工作台模式与病历助手路由兼容', () => {
     await router.push('/workbench')
     expect(router.currentRoute.value.path).toBe('/workbench')
 
+    await router.push('/inpatient')
+    expect(router.currentRoute.value.path).toBe('/inpatient')
+
     await router.push('/case-assistant/cases')
-    expect(router.currentRoute.value.path).toBe('/case-assistant/cases')
+    expect(router.currentRoute.value.path).toBe('/inpatient')
   })
 })

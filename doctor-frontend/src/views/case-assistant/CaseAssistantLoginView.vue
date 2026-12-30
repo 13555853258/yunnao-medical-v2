@@ -3,7 +3,7 @@
     <div class="ca-login-top">
       <div class="inner">
         <span>云脑医疗 · 医生工作站</span>
-        <span>病历助手 · 统一网关医生登录</span>
+        <span>病历助手 · 医生登录</span>
       </div>
     </div>
     <main class="ca-login-main">
@@ -12,12 +12,10 @@
           <span class="ca-login-icon" aria-hidden="true">✚</span>
           <div>
             <h1>病历助手 · 医生登录</h1>
-            <small>CASE ASSISTANT · INPATIENT RECORDS</small>
           </div>
         </div>
         <p class="ca-login-desc">
-          使用统一网关医生账号登录，进入住院病案、医疗文书、质控与归档工作台。
-          本病历助手账号与旧门诊系统的工号登录互不通用。
+          使用医生账号登录病历助手，进入病案、医疗文书、检查与归档工作台。
         </p>
         <el-form class="ca-login-form" label-position="top" @submit.prevent="handleLogin">
           <el-form-item label="医生工号">
@@ -57,10 +55,10 @@
           <span>本地演示账号：doc_zhang / 123456</span>
           <b>一键填入</b>
         </button>
-        <div class="ca-login-foot">如提示登录过期或账号无权访问，请确认后端网关已包含病例助手服务。</div>
+        <div class="ca-login-foot">如登录过期或提示无权访问，请重新登录；仍无法登录请联系信息科或管理员。</div>
       </section>
     </main>
-    <footer class="ca-login-footer">云脑医疗 · 病历助手｜医生工作站住院病案模块</footer>
+    <footer class="ca-login-footer">云脑医疗 · 病历助手｜住院病案</footer>
   </div>
 </template>
 
@@ -103,8 +101,7 @@ function fillDemo() {
   Object.assign(form, { username: 'doc_zhang', password: '123456' })
 }
 
-const CASE_ASSISTANT_NEXT_PATTERN =
-  /^\/case-assistant\/(?:cases|admissions|encounters|agent-tasks|notifications|archives|statistics)(?:\/|\?|#|$)/
+const CASE_ASSISTANT_NEXT_PATTERN = /^\/inpatient(?:\/|\?|#|$)/
 
 function resolveNext() {
   const next = route.query.next
@@ -118,7 +115,7 @@ function resolveNext() {
   ) {
     return next
   }
-  return '/case-assistant/cases'
+  return '/inpatient'
 }
 
 async function handleLogin() {

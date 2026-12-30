@@ -1,14 +1,14 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），抢救记录只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），抢救记录只读。</div>
     <div class="ca-hint">
-      抢救记录通过专用接口启动、补录经过并完成复核：启动后状态为 IN_PROGRESS；抢救经过按时间补录；
-      结束时必须填写转归、总结和至少一名参与复核医生，服务端记录结束复核事件。
+      抢救记录启动后进入进行中状态，抢救经过按时间补录；
+      结束时必须填写转归、总结和至少一名参与复核医生，系统会记录结束复核。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">启动抢救</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示本住院周期 RESCUE 记录。</span>
+      <span class="ca-meta">仅展示本次住院的抢救记录。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无抢救记录">
@@ -16,31 +16,35 @@
         <template #default="{ row }">
           <div class="sp-detail">
             <div class="ca-meta">
-              记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
-              业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
-              开始 {{ formatDateTime(dataOf(row).started_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
-            </div>
-            <div class="ca-meta" style="margin-top: 6px">
-              抢救团队：<el-tag v-for="member in teamOf(row)" :key="member" size="small" effect="plain" style="margin-right: 4px">{{ member }}</el-tag>
+              抢救团队工号：<el-tag v-for="member in teamOf(row)" :key="member" size="small" effect="plain" style="margin-right: 4px">{{ member }}</el-tag>
+              <span v-if="teamOf(row).length === 0">—</span>
             </div>
             <div class="ca-section-title">抢救经过（{{ entriesOf(row).length }} 条）</div>
             <div v-if="entriesOf(row).length === 0" class="ca-meta">尚未补录抢救经过</div>
             <div v-for="item in entriesOf(row)" :key="item.entry_id || item.recorded_at_ms" class="sp-entry">
               <div class="ca-meta">
                 {{ formatDateTime(item.occurred_at_ms) }} ·
-                参与 {{ (item.participant_ids || []).join('、') || '—' }} ·
-                记录人 <span class="ca-mono">{{ item.recorded_by || '—' }}</span>
+                参与抢救工号 {{ (item.participant_ids || []).join('、') || '—' }} ·
+                记录人工号 {{ item.recorded_by || '—' }}
               </div>
               <div class="ca-pre">{{ contentText(item.content) }}</div>
             </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
+                开始 {{ formatDateTime(dataOf(row).started_at_ms) }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
       <el-table-column label="抢救原因 / 团队" min-width="230">
         <template #default="{ row }">
           <strong class="ca-pre">{{ dataOf(row).reason || '抢救' }}</strong>
-          <div class="ca-meta">团队 {{ teamOf(row).join('、') || '—' }}</div>
+          <div class="ca-meta">团队工号 {{ teamOf(row).join('、') || '—' }}</div>
         </template>
       </el-table-column>
       <el-table-column label="状态 / 版本" min-width="130">
@@ -71,11 +75,11 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="启动抢救" width="640px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">启动后立即进入 IN_PROGRESS，需在抢救过程中持续补录经过并完成结束复核。</div>
+      <div class="ca-dialog-tip">启动后立即进入进行中状态，需在抢救过程中持续补录经过并完成结束复核。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
-          <el-form-item label="参与抢救团队医生 ID（必填，逗号或换行分隔）" required>
+          <el-form-item label="参与抢救团队医生工号（必填，用逗号或换行分隔）" required>
             <el-input v-model="createForm.team_ids" maxlength="500" placeholder="DOC_001, DOC_002" :disabled="creating" />
           </el-form-item>
           <el-form-item label="抢救开始时间（必填）" required>
@@ -97,7 +101,7 @@
 
     <el-dialog v-model="entryVisible" title="补录抢救经过" width="640px" :close-on-click-modal="false">
       <div v-if="entryTarget" class="ca-dialog-tip">
-        <span class="ca-mono">{{ entryTarget.record_id }}</span> · {{ dataOf(entryTarget).reason || '抢救' }} · v{{ entryTarget.version }}
+        记录编号 <span class="ca-mono">{{ entryTarget.record_id }}</span> · {{ dataOf(entryTarget).reason || '抢救' }} · v{{ entryTarget.version }}
       </div>
       <div v-if="entryError" class="ca-dialog-error" role="alert">{{ entryError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitEntry">
@@ -105,7 +109,7 @@
           <el-form-item label="发生时间（必填）" required>
             <el-date-picker v-model="entryForm.occurred_at" type="datetime" placeholder="选择时间" style="width: 100%" :disabled="submitting" />
           </el-form-item>
-          <el-form-item label="参与抢救医生 ID（必填，逗号或换行分隔）" required>
+          <el-form-item label="参与抢救医生工号（必填，用逗号或换行分隔）" required>
             <el-input v-model="entryForm.participant_ids" maxlength="500" :disabled="submitting" />
           </el-form-item>
           <el-form-item label="抢救经过内容（必填）" required class="sp-grid-full">
@@ -121,7 +125,7 @@
 
     <el-dialog v-model="completeVisible" title="结束抢救并复核" width="640px" :close-on-click-modal="false">
       <div v-if="completeTarget" class="ca-dialog-tip">
-        <span class="ca-mono">{{ completeTarget.record_id }}</span> · 开始 {{ formatDateTime(dataOf(completeTarget).started_at_ms) }} · v{{ completeTarget.version }}
+        记录编号 <span class="ca-mono">{{ completeTarget.record_id }}</span> · 开始 {{ formatDateTime(dataOf(completeTarget).started_at_ms) }} · v{{ completeTarget.version }}
       </div>
       <div v-if="completeError" class="ca-dialog-error" role="alert">{{ completeError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitComplete">
@@ -132,7 +136,7 @@
           <el-form-item label="抢救转归（必填）" required>
             <el-input v-model="completeForm.outcome" maxlength="128" placeholder="例如 ROSC / 死亡 / 转 ICU" :disabled="submitting" />
           </el-form-item>
-          <el-form-item label="参与复核医生 ID（必填，至少 1 名，逗号或换行分隔）" required class="sp-grid-full">
+          <el-form-item label="参与复核医生工号（必填，至少 1 名，用逗号或换行分隔）" required class="sp-grid-full">
             <el-input v-model="completeForm.reviewer_ids" maxlength="500" placeholder="DOC_002" :disabled="submitting" />
           </el-form-item>
           <el-form-item label="抢救总结（必填）" required class="sp-grid-full">
@@ -231,7 +235,7 @@ async function submitCreate() {
   createError.value = ''
   const teamIds = splitListInput(createForm.team_ids)
   if (teamIds.length === 0) {
-    createError.value = '请填写至少一名参与抢救的医生 ID'
+    createError.value = '请填写至少一名参与抢救的医生工号'
     return null
   }
   const startedAt = toEpochMs(createForm.started_at)
@@ -294,7 +298,7 @@ async function submitEntry() {
   }
   const participantIds = splitListInput(entryForm.participant_ids)
   if (participantIds.length === 0) {
-    entryError.value = '请填写至少一名参与抢救的医生 ID'
+    entryError.value = '请填写至少一名参与抢救的医生工号'
     return null
   }
   if (!entryForm.note.trim()) {
@@ -357,7 +361,7 @@ async function submitComplete() {
   }
   const reviewerIds = splitListInput(completeForm.reviewer_ids)
   if (reviewerIds.length === 0) {
-    completeError.value = '请填写至少一名参与复核的医生 ID'
+    completeError.value = '请填写至少一名参与复核的医生工号'
     return null
   }
   if (!completeForm.summary.trim()) {
@@ -399,5 +403,7 @@ onMounted(loadRecords)
 .sp-detail { padding: 8px 16px 10px; }
 .sp-entry { margin-bottom: 8px; padding: 8px 10px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) { .sp-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

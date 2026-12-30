@@ -1,10 +1,9 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），不能展开新套餐。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），不能展开新套餐。</div>
     <div class="ca-hint">
-      医嘱套餐模板通过专用接口发布（状态 PUBLISHED），当前仅支持 ORDER / MEDICATION_ORDER 条目；展开时由服务端在单个事务中生成套餐父记录与全部子记录。
-      请勿使用包含临床申请（CLINICAL_REQUEST）的旧模板：后端会将其初始化为 SUBMITTED 且无法推进、会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。
-      当前后端未提供模板列表接口，本页仅在本会话内记住刚创建的模板，也可直接输入已有模板记录编号展开。
+      选择或填写已发布模板编号后应用到当前住院；模板发布后即可使用，本页会记住本次会话新建的模板。
+      医嘱套餐仅支持医嘱、药品医嘱条目，展开时会一次生成套餐及全部子项。含检验/影像申请条目的旧模板无法继续推进并会阻断出院，请勿使用；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="templateVisible = true">创建医嘱套餐模板</el-button>
@@ -13,11 +12,11 @@
     </div>
 
     <div class="ca-section-title">本会话已创建的模板（{{ templates.length }}）</div>
-    <el-table :data="templates" empty-text="本会话尚未创建模板；可点击「展开医嘱套餐」直接输入已有模板记录编号">
+    <el-table :data="templates" empty-text="本会话尚未创建模板；可点击「展开医嘱套餐」直接输入已有模板编号">
       <el-table-column label="套餐名称" min-width="220">
         <template #default="{ row }">{{ dataOf(row).name || '医嘱套餐' }}</template>
       </el-table-column>
-      <el-table-column label="模板记录编号" min-width="200">
+      <el-table-column label="模板编号" min-width="200">
         <template #default="{ row }"><span class="ca-mono">{{ row.record_id }}</span></template>
       </el-table-column>
       <el-table-column label="条目数 / 状态" min-width="190">
@@ -27,7 +26,7 @@
             {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, row.status) }}
           </el-tag>
           <div v-if="hasClinicalRequestItems(row)" class="ca-warn-text" role="alert" style="margin-top: 4px">
-            含临床申请（CLINICAL_REQUEST）旧模板，禁止展开
+            含临床申请条目，禁止展开
           </div>
         </template>
       </el-table-column>
@@ -38,25 +37,28 @@
       </el-table-column>
     </el-table>
 
-    <div class="ca-section-title">本住院周期已展开的套餐（{{ applied.length }}）</div>
+    <div class="ca-section-title">本次住院已展开的套餐（{{ applied.length }}）</div>
     <div v-if="appliedError" class="ca-error" role="alert">{{ appliedError }}</div>
     <el-table v-loading="appliedLoading" :data="applied" empty-text="暂无已展开的医嘱套餐">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="sp-detail">
-            <div class="ca-meta">
-              套餐记录 <span class="ca-mono">{{ row.record_id }}</span> ·
-              模板 <span class="ca-mono">{{ row.source_id }}</span> ·
-              展开时间 {{ formatDateTime(row.effective_at_ms) }}
-            </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <div class="ca-meta">展开时间 {{ formatDateTime(row.effective_at_ms) }}</div>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                套餐记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                模板编号 <span class="ca-mono">{{ row.source_id || '—' }}</span>
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="套餐名称 / 模板" min-width="240">
+      <el-table-column label="套餐名称 / 模板编号" min-width="240">
         <template #default="{ row }">
           <strong>{{ dataOf(row).name || '医嘱套餐' }}</strong>
-          <div class="ca-meta">模板 <span class="ca-mono">{{ row.source_id || '—' }}</span></div>
+          <div class="ca-meta">模板编号 <span class="ca-mono">{{ row.source_id || '—' }}</span></div>
         </template>
       </el-table-column>
       <el-table-column label="状态 / 版本" min-width="130">
@@ -75,22 +77,29 @@
     <div v-if="lastApplied.length > 0" class="ca-hint" style="margin-top: 12px">
       最近一次展开返回 {{ lastApplied.length }} 条记录：
       <span v-for="item in lastApplied" :key="item.record_id" class="ca-chip" style="margin-right: 4px">
-        {{ labelOf(INPATIENT_RECORD_TYPE_LABELS, item.resource_type) }} · {{ item.business_no || item.record_id }}
+        {{ labelOf(INPATIENT_RECORD_TYPE_LABELS, item.resource_type) }}
       </span>
+      <details class="ca-tech-details">
+        <summary>技术信息（仅供核对）</summary>
+        <div class="ca-meta" style="margin-top: 4px">
+          记录编号：
+          <span v-for="item in lastApplied" :key="item.record_id" class="ca-mono" style="margin-right: 6px">{{ item.business_no || item.record_id }}</span>
+        </div>
+      </details>
     </div>
 
     <el-dialog v-model="applyVisible" title="展开医嘱套餐" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">展开会按模板内容一次创建套餐父记录与所有子记录，请确认模板已发布且适用于当前住院周期。</div>
+      <div class="ca-dialog-tip">展开会按模板内容一次创建套餐及全部医嘱条目，请确认模板已发布且适用于当前住院记录。</div>
       <div v-if="applyError" class="ca-dialog-error" role="alert">{{ applyError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitApply">
-        <el-form-item label="模板记录编号（必填）" required>
-          <el-input v-model="applyForm.template_record_id" maxlength="64" placeholder="例如 IREC_xxx" :disabled="applying" />
+        <el-form-item label="模板编号（必填）" required>
+          <el-input v-model="applyForm.template_record_id" maxlength="64" placeholder="请输入模板编号" :disabled="applying" />
         </el-form-item>
         <div v-if="matchedTemplate" class="ca-meta">
           已匹配本会话模板：{{ dataOf(matchedTemplate).name }}（{{ itemCountOf(matchedTemplate) }} 条）
         </div>
         <div v-if="matchedTemplate && hasClinicalRequestItems(matchedTemplate)" class="ca-dialog-error" role="alert">
-          该模板包含临床申请（CLINICAL_REQUEST）子记录：后端会将其初始化为 SUBMITTED 且无法推进、会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。
+          该模板包含临床申请条目，展开后无法继续推进并会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。
         </div>
       </el-form>
       <template #footer>
@@ -183,11 +192,11 @@ async function submitApply() {
   applyError.value = ''
   const templateId = applyForm.template_record_id.trim()
   if (!templateId) {
-    applyError.value = '请填写医嘱套餐模板记录编号'
+    applyError.value = '请填写医嘱套餐模板编号'
     return null
   }
   if (matchedTemplate.value && hasClinicalRequestItems(matchedTemplate.value)) {
-    applyError.value = '该模板包含临床申请（CLINICAL_REQUEST）子记录：后端会将其初始化为 SUBMITTED 且无法推进、会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板'
+    applyError.value = '该模板包含临床申请条目，展开后无法继续推进并会阻断出院；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板'
     return null
   }
   applying.value = true
@@ -221,4 +230,6 @@ onMounted(loadApplied)
 <style scoped>
 .sp-detail { padding: 8px 16px 10px; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 </style>

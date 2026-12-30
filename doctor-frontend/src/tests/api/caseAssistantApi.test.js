@@ -23,6 +23,7 @@ import {
   createQualityRun,
   createExportTask,
   discardCaseImport,
+  getAssistantAiStatus,
   getDoctorMe,
   getExportContent,
   getStatisticsCsv,
@@ -30,6 +31,7 @@ import {
   listQualityDefects,
   normalizeLegacyCaseGender,
   searchArchives,
+  deleteDocumentDraft,
   signDocument,
   submitDocument,
   updateDocumentVersion,
@@ -57,6 +59,19 @@ describe('caseAssistant API 层路径与参数', () => {
   it('本人资料接口使用 /doctor/me', async () => {
     await getDoctorMe()
     expect(gatewayRequest).toHaveBeenCalledWith('/doctor/me')
+  })
+
+  it('AI 能力状态接口使用 /medical-record-assistant/ai-status 并返回 data', async () => {
+    const status = {
+      document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE' },
+      quality_ai: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE' }
+    }
+    gatewayRequest.mockResolvedValueOnce(status)
+    await expect(getAssistantAiStatus()).resolves.toEqual(status)
+    expect(gatewayRequest).toHaveBeenCalledWith('/medical-record-assistant/ai-status')
+
+    gatewayRequest.mockResolvedValueOnce(undefined)
+    await expect(getAssistantAiStatus()).resolves.toBeNull()
   })
 
   it('编辑住院信息即使 nursing_level 为空字符串也保留在 PATCH 载荷中防后端清空', async () => {
@@ -149,6 +164,34 @@ describe('caseAssistant API 层路径与参数', () => {
         priority: 'NORMAL',
         attention: '备血',
         reservation_expires_at_ms: 1700003600000
+      }
+    })
+
+    await createPreAdmission(
+      {
+        source: 'OUTPATIENT',
+        source_encounter_id: 'ENC_VISIT',
+        department: '呼吸内科',
+        ward_id: 'WARD_1',
+        admission_reason: '社区获得性肺炎',
+        preliminary_diagnosis: '社区获得性肺炎',
+        expected_admitted_at_ms: 0,
+        priority: 'NORMAL'
+      },
+      { requestId: 'req-transfer-1' }
+    )
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/pre-admissions', {
+      method: 'POST',
+      requestId: 'req-transfer-1',
+      data: {
+        source: 'OUTPATIENT',
+        source_encounter_id: 'ENC_VISIT',
+        department: '呼吸内科',
+        ward_id: 'WARD_1',
+        admission_reason: '社区获得性肺炎',
+        preliminary_diagnosis: '社区获得性肺炎',
+        expected_admitted_at_ms: 0,
+        priority: 'NORMAL'
       }
     })
 
@@ -281,6 +324,12 @@ describe('caseAssistant API 层路径与参数', () => {
     expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents/DOC_1/sign', {
       method: 'POST',
       data: { expected_version: 3, statement: '本人已核对' }
+    })
+
+    await deleteDocumentDraft('DOC_1', { expected_version: 2, reason: '重复创建的草稿' })
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/documents/DOC_1/delete-draft', {
+      method: 'POST',
+      data: { expected_version: 2, reason: '重复创建的草稿' }
     })
   })
 

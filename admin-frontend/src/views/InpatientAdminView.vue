@@ -2,9 +2,8 @@
   <div class="inpatient-admin">
     <div class="page-head">
       <div>
-        <span class="eyebrow">CONTROLLED OPERATIONS</span>
-        <h1>住院授权与受控运维</h1>
-        <p>为医生授予病区/患者访问范围，或重建归档检索索引。管理令牌仅保存在当前页面内存，不写入浏览器存储，刷新页面即清除。</p>
+        <h1>住院管理</h1>
+        <p>填写一次管理令牌，即可为医生授予病区或患者访问权限。管理令牌仅保存在当前页面内存，刷新页面即清除。</p>
       </div>
       <el-tag :type="hasToken ? 'success' : 'warning'" effect="plain">
         {{ hasToken ? '已填写管理令牌' : '尚未填写管理令牌' }}
@@ -12,7 +11,7 @@
     </div>
 
     <section class="card token-card">
-      <div class="card-title">管理网关凭据</div>
+      <div class="card-title">管理令牌 AdminToken</div>
       <div class="token-row">
         <el-input
           v-model="adminToken"
@@ -20,16 +19,18 @@
           show-password
           clearable
           autocomplete="off"
-          placeholder="请输入部署环境配置的 AdminToken（不会保存）"
+          placeholder="请输入管理令牌 AdminToken（仅保存在当前页面内存）"
         />
         <el-button :disabled="!hasToken" @click="clearToken">清除令牌</el-button>
       </div>
       <div class="hint">
-        医生-病区/患者授权与归档索引重建由业务网关（默认 8080）的 <code>/admin/medical-record-assistant/*</code> 提供；
-        住院主数据与运营页面由管理网关（默认 8090）的 <code>/v1/inpatient/admin/*</code> 提供。
-        医生端使用前还须确保目标医生具备有效登录凭据；授权角色 ATTENDING/COVERING/CONSULTANT 分别代表主管、值班覆盖与会诊角色。
+        两个授权表单共用此令牌，调用业务网关的 <code>/admin/medical-record-assistant/*</code> 接口；令牌不写入浏览器存储。
       </div>
     </section>
+
+    <div class="section-head">
+      <h2>医生授权</h2>
+    </div>
 
     <div class="grid">
       <section class="card">
@@ -101,29 +102,6 @@
       </section>
     </div>
 
-    <section class="card index-card">
-      <div class="card-title">归档检索索引</div>
-      <div class="hint">
-        归档检索索引由服务端持久化；如出现归档已生成但检索缺失，可由管理员重建索引。本操作不会修改归档快照与哈希。
-      </div>
-      <div v-if="indexError" class="error" role="alert">{{ indexError }}</div>
-      <div v-if="indexResult" class="result" role="status">
-        <strong>索引重建完成，共处理 {{ indexResult.rebuilt_count ?? 0 }} 条归档记录。</strong>
-      </div>
-      <div class="actions">
-        <el-button type="primary" plain :loading="indexBusy" :disabled="!hasToken || indexBusy" @click="submitIndex">重建归档检索索引</el-button>
-      </div>
-    </section>
-
-    <section class="card notes-card">
-      <div class="card-title">后续管理入口说明</div>
-      <ul>
-        <li>文书模板版本发布/回滚由服务端管理接口维护，需要管理员凭据及模板版本号；当前页面仅覆盖最常用的医生可见范围授权与检索索引重建。</li>
-        <li>住院组织（院区/科室）、护士站与床位归属、人员资质与临时覆盖授权请使用「住院主数据」页面（/inpatient-master-admin）的对应页签。</li>
-        <li>病区标准与迁移、病房排班、患者合并、审计与病案修订请使用「住院运营」页面（/inpatient-operations-admin）的对应页签；住院价格发布依赖业务网关工作人员通道生成的双人审批，暂未提供表单。</li>
-        <li>患者端与医生端构建产物不包含 AdminToken；请勿将通过此页面使用的令牌写入患者端或医生端。</li>
-      </ul>
-    </section>
   </div>
 </template>
 
@@ -131,7 +109,6 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  rebuildArchiveSearchIndex,
   upsertDoctorPatientGrant,
   upsertDoctorWardAssignment,
   type DoctorPatientGrantPayload,
@@ -294,47 +271,6 @@ async function submitPatient() {
   }
 }
 
-// 索引重建
-const indexBusy = ref(false)
-const indexError = ref('')
-const indexResult = ref<{ rebuilt_count?: number } | null>(null)
-const indexRequest = useIdempotentRequest(() => adminToken.value)
-
-async function submitIndex() {
-  if (indexBusy.value) return
-  indexError.value = ''
-  indexResult.value = null
-  if (!hasToken.value) {
-    indexError.value = '请先填写管理令牌 AdminToken'
-    return
-  }
-  try {
-    await ElMessageBox.confirm('重建归档检索索引不会修改归档快照与哈希，是否继续？', '重建归档检索索引', {
-      type: 'info',
-      confirmButtonText: '确认重建',
-      cancelButtonText: '取消',
-    })
-  } catch {
-    return
-  }
-  const token = adminToken.value
-  const payload = {}
-  const requestId = indexRequest.take(payload)
-  indexBusy.value = true
-  try {
-    const data = await rebuildArchiveSearchIndex(token, requestId)
-    if (token !== adminToken.value) return
-    indexRequest.reset()
-    indexResult.value = data || { rebuilt_count: 0 }
-    ElMessage.success('归档检索索引重建完成')
-  } catch (failure) {
-    if (token !== adminToken.value) return
-    indexError.value = failure instanceof Error ? failure.message : '重建归档检索索引失败'
-  } finally {
-    if (token === adminToken.value) indexBusy.value = false
-  }
-}
-
 function resetWriteState() {
   wardBusy.value = false
   wardError.value = ''
@@ -344,10 +280,6 @@ function resetWriteState() {
   patientError.value = ''
   patientResult.value = ''
   patientRequest.reset()
-  indexBusy.value = false
-  indexError.value = ''
-  indexResult.value = null
-  indexRequest.reset()
 }
 
 watch(adminToken, (next, previous) => {
@@ -359,8 +291,7 @@ watch(adminToken, (next, previous) => {
 <style scoped>
 .inpatient-admin { padding: 8px 0 32px; color: #202621; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-.eyebrow { display: block; color: #477f6b; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; }
-.page-head h1 { margin: 6px 0 8px; font-size: 26px; font-weight: 700; }
+.page-head h1 { margin: 0 0 8px; font-size: 26px; font-weight: 700; }
 .page-head p { max-width: 780px; margin: 0; color: #68716c; font-size: 13px; line-height: 1.7; }
 .card { margin-bottom: 16px; padding: 18px 20px; border: 1px solid #d5dad6; border-radius: 4px; background: #fff; }
 .card-title { margin-bottom: 8px; font-size: 16px; font-weight: 700; }
@@ -368,6 +299,8 @@ watch(adminToken, (next, previous) => {
 .hint code { padding: 1px 4px; border-radius: 3px; background: #f1f3f1; font-size: 11px; }
 .token-row { display: flex; gap: 10px; margin: 8px 0; }
 .token-row .el-input { max-width: 560px; }
+.section-head { display: flex; align-items: center; margin: 0 0 10px; }
+.section-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid .card { margin-bottom: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; margin-top: 10px; }
@@ -376,8 +309,6 @@ watch(adminToken, (next, previous) => {
 .result { margin: 8px 0; padding: 8px 10px; border: 1px solid #b9d1be; border-radius: 3px; background: #f7fbf8; color: #274d32; font-size: 12px; line-height: 1.6; }
 .result pre { max-height: 180px; margin: 6px 0 0; overflow: auto; color: #35533f; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; margin-top: 10px; }
-.index-card .actions { justify-content: flex-start; }
-.notes-card ul { margin: 6px 0 0; padding-left: 18px; color: #68716c; font-size: 12px; line-height: 1.8; }
 @media (max-width: 900px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
 }

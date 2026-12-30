@@ -1,8 +1,8 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），MDT 记录只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），MDT 记录只读。</div>
     <div class="ca-hint">
-      多学科讨论（MDT）创建后为 IN_PROGRESS；仅成员名单内的医生可提交意见与关闭讨论。
+      多学科讨论（MDT）创建后进入进行中状态；仅成员名单内的医生可提交意见与关闭讨论。
       每名成员只能提交一次意见，至少两名独立成员提交意见后才可汇总共同意见并关闭。
     </div>
     <div class="ca-toolbar">
@@ -16,12 +16,10 @@
         <template #default="{ row }">
           <div class="sp-detail">
             <div class="ca-meta">
-              记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
-              业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
               计划时间 {{ formatDateTime(dataOf(row).planned_at_ms) }} · v{{ row.version }}
             </div>
             <div class="ca-meta" style="margin-top: 6px">
-              成员：<el-tag v-for="member in membersOf(row)" :key="member" size="small" effect="plain" style="margin-right: 4px">{{ member }}</el-tag>
+              成员工号：<el-tag v-for="member in membersOf(row)" :key="member" size="small" effect="plain" style="margin-right: 4px">{{ member }}</el-tag>
               <span v-if="membersOf(row).length === 0">—</span>
             </div>
             <div class="ca-meta" style="margin-top: 6px">
@@ -31,19 +29,26 @@
             <div v-if="opinionsOf(row).length === 0" class="ca-meta">尚未提交意见</div>
             <div v-for="item in opinionsOf(row)" :key="item.opinion_id || `${item.author_id}-${item.recorded_at_ms}`" class="sp-opinion">
               <div class="ca-meta">
-                <strong>{{ item.author_id || '—' }}</strong> · {{ formatDateTime(item.recorded_at_ms) }}
+                <strong>作者工号 {{ item.author_id || '—' }}</strong> · {{ formatDateTime(item.recorded_at_ms) }}
               </div>
               <div class="ca-pre">{{ item.opinion || '—' }}</div>
               <div class="ca-meta">建议：<span class="ca-pre">{{ item.recommendation || '—' }}</span></div>
             </div>
             <div v-if="dataOf(row).common_opinion" class="ca-hint" style="margin-top: 10px">
               <strong>共同意见：</strong>{{ dataOf(row).common_opinion }}
-              <span v-if="dataOf(row).closed_at_ms">（{{ dataOf(row).closed_by || '—' }} · {{ formatDateTime(dataOf(row).closed_at_ms) }}）</span>
+              <span v-if="dataOf(row).closed_at_ms">（关闭人工号 {{ dataOf(row).closed_by || '—' }} · {{ formatDateTime(dataOf(row).closed_at_ms) }}）</span>
             </div>
             <div v-if="followupsOf(row).length > 0" class="ca-meta" style="margin-top: 6px">
               后续事项：{{ followupsOf(row).join('；') }}
             </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                业务编号 <span class="ca-mono">{{ row.business_no }}</span>
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
@@ -85,7 +90,7 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="创建多学科讨论（MDT）" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">至少填写两名成员（逗号或换行分隔），计划时间必须晚于当前时间。</div>
+      <div class="ca-dialog-tip">至少填写两名参与成员工号（逗号或换行分隔），且各位成员不能重复；计划时间必须晚于当前时间。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -95,7 +100,7 @@
           <el-form-item label="计划讨论时间（必填，需晚于当前时间）" required>
             <el-date-picker v-model="createForm.planned_at" type="datetime" placeholder="选择时间" style="width: 100%" :disabled="creating" />
           </el-form-item>
-          <el-form-item label="参与成员医生 ID（必填，至少 2 名，逗号或换行分隔）" required class="sp-grid-full">
+          <el-form-item label="参与成员医生工号（必填，至少 2 名，用逗号或换行分隔）" required class="sp-grid-full">
             <el-input v-model="createForm.member_ids" type="textarea" :rows="2" placeholder="DOC_001&#10;DOC_002" :disabled="creating" />
           </el-form-item>
           <el-form-item label="讨论目的（必填）" required class="sp-grid-full">
@@ -247,7 +252,7 @@ async function submitCreate() {
   }
   const members = splitListInput(createForm.member_ids)
   if (members.length < 2) {
-    createError.value = 'MDT 至少需要两名参与成员（医生 ID 不能重复）'
+    createError.value = 'MDT 至少需要两名参与成员（医生工号不能重复）'
     return null
   }
   const plannedAt = toEpochMs(createForm.planned_at)
@@ -402,6 +407,8 @@ onMounted(loadRecords)
 .sp-subtitle { margin: 12px 0 6px; color: #34443a; font-size: 13px; font-weight: 600; }
 .sp-opinion { margin-bottom: 8px; padding: 8px 10px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 @media (max-width: 640px) {
   .sp-grid { grid-template-columns: minmax(0, 1fr); }
 }

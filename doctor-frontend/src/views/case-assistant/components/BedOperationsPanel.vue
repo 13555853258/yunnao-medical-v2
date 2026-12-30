@@ -1,8 +1,8 @@
 <template>
   <div>
     <div class="ca-toolbar">
-      <el-button :loading="waitLoading || cleanLoading || historyLoading" @click="refreshAll">刷新床位运营数据</el-button>
-      <span class="ca-meta">等待队列、清洁任务和占用历史均由服务端流程生成，前端不能手工占用或释放床位。</span>
+      <el-button :loading="waitLoading || cleanLoading || historyLoading" @click="refreshAll">刷新床位数据</el-button>
+      <span class="ca-meta">床位占用与释放由入院、转床、出院流程自动完成。</span>
     </div>
 
     <el-tabs v-model="activeInner" @tab-change="onInnerTabChange">
@@ -21,10 +21,10 @@
           <el-table-column label="等待编号" min-width="170">
             <template #default="{ row }"><span class="ca-mono">{{ row.waitlist_id }}</span></template>
           </el-table-column>
-          <el-table-column label="预入院 / 患者" min-width="180">
+          <el-table-column label="预入院号 / 患者" min-width="180">
             <template #default="{ row }">
               <div class="ca-mono">{{ row.pre_admission_no }}</div>
-              <div class="ca-meta">患者 {{ row.patient_id }}</div>
+              <div class="ca-meta">患者编号 {{ row.patient_id }}</div>
             </template>
           </el-table-column>
           <el-table-column label="病区" min-width="120">
@@ -72,10 +72,10 @@
               <div class="ca-meta">{{ bedName(row.bed_id) }} · {{ wardName(row.ward_id) }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="来源" min-width="190">
+          <el-table-column label="来源 / 关联住院号" min-width="190">
             <template #default="{ row }">
               <div>{{ row.reason || '—' }}</div>
-              <div class="ca-meta ca-mono">{{ row.encounter_no || '—' }}</div>
+              <div class="ca-meta">关联住院号 <span class="ca-mono">{{ row.encounter_no || '—' }}</span></div>
             </template>
           </el-table-column>
           <el-table-column label="优先级 / 状态" min-width="140">
@@ -109,7 +109,7 @@
                 type="primary"
                 @click="openComplete(row)"
               >完成清洁</el-button>
-              <span v-else class="ca-meta">不可操作</span>
+              <span v-else class="ca-meta">{{ labelOf(CLEANING_STATUS_LABELS, row.status) }}</span>
             </template>
           </el-table-column>
         </el-table>

@@ -7,8 +7,8 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="ca-dialog-tip">
-      临床记录由医生录入，后续状态转换严格按服务端状态机执行。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口；
-      危急值、安全事件、隔离、不良事件与职业暴露可在此登记并按安全处置状态机确认/升级/解决/关闭。
+      临床记录由医生录入，后续操作按规范流程逐步推进。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口；
+      危急值、安全事件、隔离、不良事件与职业暴露可在此登记，并按规定确认、升级、解决或关闭。
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit')">
@@ -23,7 +23,7 @@
             <el-option
               v-for="item in createTypes"
               :key="item"
-              :label="INPATIENT_RECORD_TYPE_LABELS[item]"
+              :label="INPATIENT_RECORD_TYPE_LABELS[item] || '其他记录'"
               :value="item"
             />
           </el-select>
@@ -33,12 +33,12 @@
             <el-option
               v-for="value in INPATIENT_PRIORITY_OPTIONS"
               :key="value"
-              :label="PRIORITY_LABELS[value] || value"
+              :label="PRIORITY_LABELS[value] || '普通'"
               :value="value"
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="生效时间（可选，默认服务器时间）">
+        <el-form-item label="生效时间（可选，默认当前时间）">
           <el-date-picker v-model="form.effective_at" type="datetime" placeholder="可留空" style="width: 100%" :disabled="creating" />
         </el-form-item>
 
@@ -63,7 +63,7 @@
           </el-form-item>
           <el-form-item label="给药途径（必填）" required>
             <el-select v-model="form.route" filterable allow-create default-first-option style="width: 100%" :disabled="creating">
-              <el-option v-for="item in ROUTE_OPTIONS" :key="item" :label="item" :value="item" />
+              <el-option v-for="item in ROUTE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
             </el-select>
           </el-form-item>
           <el-form-item label="频次（必填）" required>
@@ -81,8 +81,53 @@
             </el-select>
             <div class="ca-meta" style="margin-top: 4px">通用入口仅支持检验/影像申请；手术、输血、会诊请使用对应专科面板。</div>
           </el-form-item>
+          <el-form-item
+            v-if="form.request_kind === 'IMAGING'"
+            label="检查项目目录（建议选择）"
+            class="rec-grid-full"
+          >
+            <el-select
+              v-model="form.exam_item_id"
+              filterable
+              clearable
+              placeholder="从检查项目目录选择，便于检查调度与检验工作台同步"
+              style="width: 100%"
+              :loading="examCatalogLoading"
+              :disabled="creating"
+              @change="$emit('exam-item-change', $event)"
+            >
+              <el-option
+                v-for="item in examCatalog"
+                :key="item.code"
+                :label="`${item.name}（${item.code}）${item.price_cents != null ? ' · ￥' + (Number(item.price_cents) / 100).toFixed(2) : ''}`"
+                :value="item.code"
+              />
+            </el-select>
+            <div v-if="examCatalogError" class="ca-meta" style="margin-top: 4px">
+              {{ examCatalogError }}
+              <el-button link type="primary" size="small" :disabled="examCatalogLoading" @click="$emit('retry-catalog')">重试</el-button>
+            </div>
+            <div v-else class="ca-meta" style="margin-top: 4px">
+              选择目录项目后会写入检查项目编码（exam_item_id）与名称，用于检查排程同步与检验端显示；目录不可用时可在下方手工填写项目名称。
+            </div>
+          </el-form-item>
+          <el-form-item
+            v-if="form.request_kind === 'IMAGING'"
+            label="检查项目名称（目录不可用时手填，可选）"
+            class="rec-grid-full"
+          >
+            <el-input
+              v-model="form.exam_name"
+              maxlength="120"
+              placeholder="例如 胸部 CT 平扫"
+              :disabled="creating || Boolean(form.exam_item_id)"
+            />
+          </el-form-item>
           <el-form-item label="申请项目（可选，每行或逗号分隔）">
             <el-input v-model="form.items" type="textarea" :rows="2" placeholder="例如 血常规、C反应蛋白" :disabled="creating" />
+            <div class="ca-meta" style="margin-top: 4px">
+              {{ form.request_kind === 'LAB' ? '检验项目清单会作为检验端工作台的显示名称（exam_name）。' : '可补充具体部位或说明。' }}
+            </div>
           </el-form-item>
           <el-form-item label="申请内容摘要（必填）" required class="rec-grid-full">
             <el-input v-model="form.summary" maxlength="2000" placeholder="例如 发热待查，申请胸部 CT 平扫" :disabled="creating" />
@@ -99,7 +144,7 @@
             </el-select>
           </el-form-item>
           <el-form-item :label="form.consent_type === 'TREATMENT_REFUSAL' ? '操作编码（拒绝治疗可留空）' : '操作/手术编码（必填）'" :required="form.consent_type !== 'TREATMENT_REFUSAL'">
-            <el-input v-model="form.procedure_code" maxlength="64" placeholder="例如 PROC_APPENDECTOMY" :disabled="creating" />
+            <el-input v-model="form.procedure_code" maxlength="64" placeholder="请输入操作或手术编码" :disabled="creating" />
           </el-form-item>
           <el-form-item label="标题（必填）" required class="rec-grid-full">
             <el-input v-model="form.title" maxlength="128" :disabled="creating" />
@@ -218,12 +263,26 @@ defineProps({
   type: { type: String, default: 'ORDER' },
   form: { type: Object, required: true },
   creating: { type: Boolean, default: false },
-  error: { type: String, default: '' }
+  error: { type: String, default: '' },
+  examCatalog: { type: Array, default: () => [] },
+  examCatalogLoading: { type: Boolean, default: false },
+  examCatalogError: { type: String, default: '' }
 })
-defineEmits(['update:modelValue', 'update:type', 'submit'])
+defineEmits(['update:modelValue', 'update:type', 'exam-item-change', 'retry-catalog', 'submit'])
 
 const createTypes = CLINICAL_CREATE_TYPES
-const ROUTE_OPTIONS = ['PO', 'IV', 'IM', 'SC', 'IH', 'INHALED', 'TOPICAL', 'RECTAL', 'SL', 'OTHER', '口服', '静脉', '肌内', '皮下', '雾化', '外用']
+const ROUTE_OPTIONS = [
+  { value: 'PO', label: '口服' },
+  { value: 'IV', label: '静脉注射' },
+  { value: 'IM', label: '肌内注射' },
+  { value: 'SC', label: '皮下注射' },
+  { value: 'IH', label: '吸入' },
+  { value: 'INHALED', label: '雾化吸入' },
+  { value: 'TOPICAL', label: '外用' },
+  { value: 'RECTAL', label: '直肠给药' },
+  { value: 'SL', label: '舌下含服' },
+  { value: 'OTHER', label: '其他' }
+]
 </script>
 
 <style scoped>

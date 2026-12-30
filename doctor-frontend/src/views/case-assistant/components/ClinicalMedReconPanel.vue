@@ -1,14 +1,14 @@
 <template>
   <div>
-    <div v-if="isClosed" class="ca-warn">住院周期已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），用药重整只读。</div>
+    <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），用药重整只读。</div>
     <div class="ca-hint">
-      用药重整由医生创建为 DRAFT 草稿，逐项记录药品名称、来源、处置决定与是否继续使用；确认后状态为 CONFIRMED 并保留核对明细。
-      草稿与已确认记录均不可修改，需重新发起新的用药重整。
+      用药重整先保存为草稿，逐项记录药品名称、来源、处置决定与是否继续使用；确认后保留完整核对明细。
+      草稿与已确认记录均不可修改，如需调整请重新发起新的用药重整。
     </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建用药重整</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
-      <span class="ca-meta">仅展示本住院周期的用药重整记录。</span>
+      <span class="ca-meta">仅展示本次住院的用药重整记录。</span>
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无用药重整记录">
@@ -16,19 +16,23 @@
         <template #default="{ row }">
           <div class="sp-detail">
             <div class="ca-meta">
-              记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
-              业务编号 <span class="ca-mono">{{ row.business_no }}</span> ·
-              创建人 <span class="ca-mono">{{ dataOf(row).created_by || '—' }}</span> ·
-              更新 {{ formatDateTime(row.updated_at_ms) }}
+              创建人工号 {{ dataOf(row).created_by || '—' }} · 更新 {{ formatDateTime(row.updated_at_ms) }}
             </div>
-            <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            <details class="ca-tech-details">
+              <summary>技术信息（仅供核对）</summary>
+              <div class="ca-meta" style="margin-top: 6px">
+                记录编号 <span class="ca-mono">{{ row.record_id }}</span> ·
+                业务编号 <span class="ca-mono">{{ row.business_no }}</span>
+              </div>
+              <pre class="sp-json">{{ prettyJson(row.data_json) }}</pre>
+            </details>
           </div>
         </template>
       </el-table-column>
       <el-table-column label="重整原因 / 版本" min-width="200">
         <template #default="{ row }">
           <div class="ca-pre">{{ dataOf(row).reason || '—' }}</div>
-          <div class="ca-meta">创建人 {{ dataOf(row).created_by || '—' }} · v{{ row.version }}</div>
+          <div class="ca-meta">创建人工号 {{ dataOf(row).created_by || '—' }} · v{{ row.version }}</div>
         </template>
       </el-table-column>
       <el-table-column label="状态" min-width="120">
@@ -42,7 +46,7 @@
         <template #default="{ row }">
           <div v-if="itemsOf(row).length === 0" class="ca-meta">—</div>
           <div v-for="(item, index) in itemsOf(row)" :key="index" class="ca-meta">
-            {{ item.drug_name }}（{{ item.source }}）→ {{ labelOf(DECISION_LABELS, item.decision, item.decision || '—') }}
+            {{ item.drug_name }}（{{ item.source }}）→ {{ decisionLabel(item.decision) }}
             · {{ item.continue ? '继续使用' : '不继续' }}<template v-if="item.notes"> · {{ item.notes }}</template>
           </div>
         </template>
@@ -63,7 +67,7 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="创建用药重整" width="820px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">每条药品需填写药品名称、来源与处置决定，并明确是否继续使用；创建后为 DRAFT 状态。</div>
+      <div class="ca-dialog-tip">每条药品需填写药品名称、来源与处置决定，并明确是否继续使用；创建后为草稿状态，确认后生效。</div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <el-form-item label="重整原因（必填）" required>
@@ -83,7 +87,7 @@
             </el-form-item>
             <el-form-item label="处置决定（必填）" required>
               <el-select v-model="item.decision" filterable allow-create default-first-option style="width: 100%" :disabled="creating">
-                <el-option v-for="(label, value) in DECISION_LABELS" :key="value" :label="`${label}（${value}）`" :value="value" />
+                <el-option v-for="(label, value) in DECISION_LABELS" :key="value" :label="label" :value="value" />
               </el-select>
             </el-form-item>
             <el-form-item label="备注（可选）">
@@ -104,7 +108,7 @@
 
     <el-dialog v-model="confirmVisible" title="确认用药重整" width="560px" :close-on-click-modal="false">
       <div v-if="confirmTarget" class="ca-dialog-tip">
-        用药重整 <span class="ca-mono">{{ confirmTarget.record_id }}</span> ·
+        记录编号 <span class="ca-mono">{{ confirmTarget.record_id }}</span> ·
         共 {{ itemsOf(confirmTarget).length }} 项 · v{{ confirmTarget.version }}
       </div>
       <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
@@ -170,6 +174,12 @@ function itemsOf(row) {
 
 function prettyJson(raw) {
   return prettyJsonText(raw || '{}')
+}
+
+function decisionLabel(value) {
+  const raw = String(value ?? '').trim()
+  if (DECISION_LABELS[raw]) return DECISION_LABELS[raw]
+  return /[\u3400-\u9fff]/.test(raw) ? raw : '其他处置'
 }
 
 function blankItem() {
@@ -300,6 +310,8 @@ onMounted(loadRecords)
 .sp-grid-full { grid-column: 1 / -1; }
 .sp-detail { padding: 8px 16px 10px; }
 .sp-json { margin: 8px 0 0; padding: 10px; overflow-x: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ca-tech-details { margin-top: 8px; color: #68716b; font-size: 12px; }
+.ca-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 .mr-item { margin-bottom: 14px; padding: 10px 12px 2px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; }
 .mr-item-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: #34443a; font-size: 13px; }
 @media (max-width: 640px) { .sp-grid { grid-template-columns: minmax(0, 1fr); } }

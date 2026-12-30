@@ -2,17 +2,27 @@
   <div class="ca-page">
     <div class="ca-page-head">
       <div>
-        <h1>预入院与床位运营</h1>
-        <p>正式入院必须先登记预入院并预留有效床位；无空闲床位时进入等待队列，取消预入院会自动释放预留床位。</p>
+        <h1>预入院与床位</h1>
+        <p>办理入院分三步：登记预入院 → 预留床位（无空闲床位时进入等待队列）→ 确认入院生成住院号并进入住院工作台。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="loading" @click="refreshCurrent">刷新</el-button>
+        <el-button plain @click="wardDialogVisible = true">病区与床位管理</el-button>
         <el-button type="primary" @click="openCreate">新建预入院</el-button>
       </div>
     </div>
 
     <div v-if="initialCaseNo" class="ca-hint">
-      当前为病案 <span class="ca-mono">{{ initialCaseNo }}</span> 办理入院：请点击“新建预入院”，选择病区与可选床位；已预留床位后在本页确认入院。
+      正在为病案号 <span class="ca-mono">{{ initialCaseNo }}</span><template v-if="initialPatientId">（患者 {{ initialPatientId }}）</template>办理入院：登记预入院并预留床位后，点击“确认入院”生成住院号并进入住院工作台。
+      <router-link
+        class="ca-link"
+        :to="{ name: 'CaseAssistantCaseDetail', params: { caseNo: initialCaseNo } }"
+      >查看病案详情</router-link>
+    </div>
+
+    <div v-if="facilityError" class="ca-error" role="alert">
+      {{ facilityError }}
+      <el-button size="small" text type="primary" @click="loadFacility">重试</el-button>
     </div>
 
     <el-tabs v-model="activeTab" @tab-change="onTopTabChange">
@@ -21,7 +31,7 @@
           <div class="ca-toolbar">
             <el-input
               v-model="patientFilter"
-              placeholder="按患者 ID 筛选"
+              placeholder="按患者编号筛选"
               clearable
               style="width: 190px"
               @keyup.enter="search"
@@ -40,11 +50,18 @@
           <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
           <el-table v-loading="loading" :data="preAdmissions" empty-text="暂无预入院记录">
-            <el-table-column label="预入院号 / 病案" min-width="190">
+            <el-table-column label="预入院号 / 病案号" min-width="190">
               <template #default="{ row }">
                 <div class="ca-mono">{{ row.pre_admission_no }}</div>
                 <div class="ca-meta">
-                  病案 <span class="ca-mono">{{ row.case_no }}</span> · 患者 <span class="ca-mono">{{ row.patient_id }}</span>
+                  病案号
+                  <router-link
+                    v-if="row.case_no"
+                    class="ca-link ca-mono"
+                    :to="{ name: 'CaseAssistantCaseDetail', params: { caseNo: row.case_no } }"
+                  >{{ row.case_no }}</router-link>
+                  <span v-else class="ca-mono">—</span>
+                  · 患者编号 <span class="ca-mono">{{ row.patient_id }}</span>
                 </div>
               </template>
             </el-table-column>
@@ -55,6 +72,13 @@
                 </el-tag>
                 <div class="ca-meta" style="margin-top: 4px">
                   {{ labelOf(PRIORITY_LABELS, row.priority) }} · {{ labelOf(PRE_ADMISSION_SOURCE_LABELS, row.source) }}
+                </div>
+                <div v-if="row.status === 'ADMITTED' && row.encounter_no" class="ca-meta" style="margin-top: 4px">
+                  住院号
+                  <router-link
+                    class="ca-link ca-mono"
+                    :to="{ name: 'CaseAssistantEncounter', params: { encounterNo: row.encounter_no }, query: { from: 'admissions' } }"
+                  >{{ row.encounter_no }}</router-link>
                 </div>
               </template>
             </el-table-column>
@@ -111,7 +135,10 @@
                     link
                     @click="goEncounter(row.encounter_no)"
                   >进入住院工作台</el-button>
-                  <span v-if="['CANCELLED', 'EXPIRED', 'ADMITTED'].includes(row.status) && !row.encounter_no" class="ca-meta">不可操作</span>
+                  <span v-else-if="row.status === 'ADMITTED'" class="ca-meta">已入院（缺少住院号）</span>
+                  <span v-else-if="row.status === 'CANCELLED'" class="ca-meta">已取消</span>
+                  <span v-else-if="row.status === 'EXPIRED'" class="ca-meta">已过期</span>
+                  <span v-else-if="!['PENDING', 'WAITING', 'RESERVED'].includes(row.status)" class="ca-meta">—</span>
                 </div>
               </template>
             </el-table-column>
@@ -135,6 +162,7 @@
       :patient-gender="createPatientGender"
       :creating="creating"
       :error="createError"
+      :facility-loaded="facilityLoaded"
       @ward-change="onWardChange($event, wards)"
       @submit="handleCreate"
     />
@@ -157,15 +185,18 @@
       :cancelling="cancelling"
       :cancel-error="cancelError"
       :wards="wards"
+      :bed-name="bedShortName"
       @submit-reserve="handleReserve"
       @submit-admit="handleAdmit"
       @submit-cancel="handleCancel"
     />
+
+    <WardBedDialog v-model="wardDialogVisible" />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { listBeds, listWards } from '@/api/caseAssistant'
 import {
@@ -181,6 +212,7 @@ import CaPager from './components/CaPager.vue'
 import BedOperationsPanel from './components/BedOperationsPanel.vue'
 import PreAdmissionCreateDialog from './components/PreAdmissionCreateDialog.vue'
 import PreAdmissionActionDialogs from './components/PreAdmissionActionDialogs.vue'
+import WardBedDialog from './components/WardBedDialog.vue'
 import { usePreAdmission } from './usePreAdmission'
 
 const route = useRoute()
@@ -191,6 +223,9 @@ const initialPatientId = computed(() => (typeof route.query.patient_id === 'stri
 const activeTab = ref('admissions')
 const wards = ref([])
 const beds = ref([])
+const wardDialogVisible = ref(false)
+const facilityLoaded = ref(false)
+const facilityError = ref('')
 
 const {
   preAdmissions,
@@ -237,8 +272,13 @@ const {
 } = usePreAdmission({
   initialCaseNo: () => initialCaseNo.value,
   initialPatientId: () => initialPatientId.value,
+  reserveBeds: () => reserveBeds.value,
   onAdmitted: (encounter) => {
-    router.push({ name: 'CaseAssistantEncounter', params: { encounterNo: encounter.encounter_no } })
+    router.push({
+      name: 'CaseAssistantEncounter',
+      params: { encounterNo: encounter.encounter_no },
+      query: { from: 'admissions' }
+    })
   }
 })
 
@@ -262,8 +302,17 @@ function bedName(bedId) {
   return bed ? `${wardName(bed.ward_id)} · ${bed.room_no} 房 ${bed.bed_no} 床` : (bedId || '—')
 }
 
+function bedShortName(bedId) {
+  const bed = beds.value.find((item) => item.bed_id === bedId)
+  return bed ? `${bed.room_no} 房 ${bed.bed_no} 床` : (bedId || '—')
+}
+
 function goEncounter(encounterNo) {
-  router.push({ name: 'CaseAssistantEncounter', params: { encounterNo } })
+  router.push({
+    name: 'CaseAssistantEncounter',
+    params: { encounterNo },
+    query: { from: 'admissions' }
+  })
 }
 
 let facilitySeq = 0
@@ -275,8 +324,18 @@ function isSelectableCreateBed(bed) {
     bedAllowedForPatient(bed, createPatientGender.value)
   )
 }
+function isSelectableReserveBed(bed) {
+  return (
+    bed &&
+    reserveTarget.value &&
+    bed.ward_id === reserveTarget.value.preferred_ward_id &&
+    bed.status === 'AVAILABLE' &&
+    bedAllowedForPatient(bed, reservePatientGender.value)
+  )
+}
 async function loadFacility() {
   const seq = ++facilitySeq
+  facilityError.value = ''
   try {
     const [wardData, bedData] = await Promise.all([
       listWards({ include_disabled: true, limit: 100 }),
@@ -285,11 +344,23 @@ async function loadFacility() {
     if (seq !== facilitySeq) return
     wards.value = Array.isArray(wardData?.wards) ? wardData.wards : []
     beds.value = Array.isArray(bedData?.beds) ? bedData.beds : []
+    facilityLoaded.value = true
     if (createForm.bed_id && !beds.value.some((bed) => bed.bed_id === createForm.bed_id && isSelectableCreateBed(bed))) {
       createForm.bed_id = ''
     }
-  } catch {
-    // 病区与床位仅用于展示与可选列表，失败时不覆盖已加载的新结果，仍可查询预入院。
+    if (
+      reserveForm.bed_id &&
+      reserveTarget.value &&
+      !beds.value.some((bed) => bed.bed_id === reserveForm.bed_id && isSelectableReserveBed(bed))
+    ) {
+      reserveForm.bed_id = ''
+    }
+  } catch (failure) {
+    if (seq !== facilitySeq) return
+    // 失败时保留已加载的旧数据，但不再展示“暂无可用病区”的空态提示。
+    facilityLoaded.value = false
+    const detail = failure?.message ? `（${failure.message}）` : ''
+    facilityError.value = `病区与床位信息加载失败，请重试${detail}`
   }
 }
 
@@ -307,9 +378,13 @@ async function handleCreate() {
   // 无论创建成功或冲突失败都刷新病区/床位；冲突后页面需展示最新设施并清理已不可用的预选床位。
   await loadFacility()
   if (!item) return
-  if (initialCaseNo.value) {
-    router.replace({ name: 'CaseAssistantAdmissions', query: { patient_id: item.patient_id || initialPatientId.value } })
-  }
+  // 保留病案上下文，便于继续为该病案办理确认入院；空值参数不写入地址栏。
+  const query = {}
+  const caseNo = item.case_no || initialCaseNo.value
+  const patientId = item.patient_id || initialPatientId.value
+  if (caseNo) query.case_no = caseNo
+  if (patientId) query.patient_id = patientId
+  router.replace({ name: 'CaseAssistantAdmissions', query })
 }
 
 async function handleReserve() {
@@ -329,6 +404,10 @@ async function handleCancel() {
   return result
 }
 
+watch(wardDialogVisible, (visible, previous) => {
+  if (previous && !visible) loadFacility()
+})
+
 onMounted(async () => {
   await Promise.all([loadFacility(), loadPreAdmissions()])
 })
@@ -337,4 +416,6 @@ onMounted(async () => {
 <style scoped>
 .pre-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pre-actions .el-button + .el-button { margin-left: 0; }
+.ca-link { color: #167346; font-weight: 600; text-decoration: none; }
+.ca-link:hover { text-decoration: underline; }
 </style>

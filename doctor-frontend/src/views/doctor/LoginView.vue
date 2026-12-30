@@ -68,6 +68,7 @@ const router = useRouter()
 const doctorStore = useDoctorStore()
 const regStore = useRegistrationStore()
 
+const RESUMABLE_PATH = /^\/(online|outpatient|history|workbench|inventory|case-assistant|inpatient)(?:[/?]|$)/
 const activeTab = ref('login'), loading = ref(false), remember = ref(true)
 const loginFormRef = ref(), registerFormRef = ref()
 const loginForm = reactive({ username: '', password: '' })
@@ -92,9 +93,7 @@ onMounted(() => {
   if (unified && router.currentRoute.value.query.expired === '1') {
     ElMessage.warning('登录已过期，请重新登录')
     const next = router.currentRoute.value.query.next
-    const resume =
-      typeof next === 'string' &&
-      /^\/(online|outpatient|history|workbench|inventory|case-assistant)(?:[/?]|$)/.test(next)
+    const resume = typeof next === 'string' && RESUMABLE_PATH.test(next)
     router.replace(resume ? { path: '/login', query: { next } } : '/login')
   }
   const saved = localStorage.getItem('doctor_username')
@@ -126,7 +125,7 @@ const handleLogin = async () => {
     ElMessage.success('登录成功，欢迎回来')
     if (!unified) await afterLoginSuccess()
     const next = router.currentRoute.value.query.next
-    const resume = unified && typeof next === 'string' && /^\/(online|outpatient|history|workbench|inventory|case-assistant)(?:[/?]|$)/.test(next)
+    const resume = unified && typeof next === 'string' && RESUMABLE_PATH.test(next)
     router.replace(resume ? next : '/')
   } catch (error) {
     if (unified) ElMessage.error(error.message)
