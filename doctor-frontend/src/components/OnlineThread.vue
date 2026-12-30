@@ -65,7 +65,7 @@ watch(
 </template>
 <style scoped>
 article {
-  padding: 10px 14px;
+  padding: 12px 14px;
   border-bottom: 1px dashed var(--yn-line);
   overflow-wrap: anywhere;
 }
@@ -74,11 +74,17 @@ article:last-child {
 }
 article p {
   white-space: pre-wrap;
-  margin-top: 3px;
+  margin-top: 5px;
+  line-height: 1.65;
 }
 small {
   color: #27639a;
   font-size: 13px;
+}
+.mine {
+  background: #f3f8f5;
+  border-left: 3px solid #95bda7;
+  padding-left: 11px;
 }
 .mine small {
   color: var(--yn-teal-text);

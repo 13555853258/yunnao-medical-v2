@@ -54,6 +54,7 @@
   </div>
 </template>
 <script setup>
+import { clearOnlineDrafts } from '../../utils/onlineDraft'
 import { gateway, unified, tokenKey } from '../../api/online'
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -115,6 +116,7 @@ const handleLogin = async () => {
       if (!doctor_token) throw Error('未收到医生登录凭据')
       // 新账号登录时清理上一位医生在病历助手的会话与资料缓存，再写入新令牌。
       useCaseAssistantStore().clearSession()
+      clearOnlineDrafts()
       sessionStorage.setItem(tokenKey, doctor_token)
     } else {
       const r = await doctorLogin(loginForm.username, loginForm.password)

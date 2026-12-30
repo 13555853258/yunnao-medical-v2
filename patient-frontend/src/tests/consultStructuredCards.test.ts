@@ -252,3 +252,56 @@ it('orders only after explicit confirmation and fills a published report for pat
     vi.stubGlobal('uni', original)
   }
 })
+
+it('keeps two reports separate, preserves edits on repeated imports and submits both once', async () => {
+  pageQuery.sessionId = 'SES_1'
+  const items = examAdvice.suggested_exams.map((name, i) => ({ code: String(i), name, price_cents: 2000 }))
+  const orders = items.map((item, i) => ({
+    ...item, exam_id: 'E' + i, status: 'PUBLISHED', published_at_ms: 1798500000000, summary: '摘要' + i,
+  }))
+  const step = { ...waiting, consult_mode: 'HUMAN', fsm_state: 'S_WAIT_EXAM', exam_advice: examAdvice }
+  request.mockResolvedValueOnce({ ...step, final_state: step.fsm_state, messages: [] })
+    .mockResolvedValueOnce(step).mockResolvedValueOnce({ turn_no: 3, items, orders }).mockResolvedValueOnce(waiting)
+  const page = mount(Consult, { global: { stubs } })
+  try {
+    await flushPromises()
+    await page.get('.online-exams .actions button').trigger('tap')
+    await flushPromises()
+    const fill = page.findAll('.exam-item button')
+    await fill[0].trigger('tap')
+    expect(page.find('.exam input').exists()).toBe(false)
+    await page.get('.report').setValue('补充信息')
+    await fill[1].trigger('tap')
+    await fill[0].trigger('tap')
+    expect((page.get('.report').element as HTMLTextAreaElement).value).toBe('补充信息')
+    expect(page.get('.exam .primary').text()).toContain('2 份报告')
+    await page.get('.exam .primary').trigger('tap')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: { exam_results: [
+        expect.objectContaining({ exam_name: '血常规', summary: '补充信息' }),
+        expect.objectContaining({ exam_name: '胸部CT', summary: '摘要1' }),
+      ] },
+    }))
+  } finally { page.unmount() }
+})
+
+it('selects a new manual report immediately and never edits the first report through it', async () => {
+  pageQuery.sessionId = 'SES_1'
+  const step = { ...waiting, consult_mode: 'HUMAN', fsm_state: 'S_WAIT_EXAM', exam_advice: examAdvice }
+  request.mockResolvedValueOnce({ ...step, final_state: step.fsm_state, messages: [] }).mockResolvedValueOnce(step)
+  const page = mount(Consult, { global: { stubs } })
+  try {
+    await flushPromises()
+    await page.get('.report-toggle').trigger('tap')
+    await page.get('.exam input').setValue('项目甲')
+    await page.get('.report').setValue('第一项')
+    await page.get('.tabs button:last-child').trigger('tap')
+    expect((page.get('.report').element as HTMLTextAreaElement).value).toBe('')
+    await page.get('.exam input').setValue('项目乙')
+    expect(page.get('.exam .primary').attributes('disabled')).toBeDefined()
+    await page.get('.report').setValue('第二项')
+    await page.get('.tabs button').trigger('tap')
+    expect((page.get('.report').element as HTMLTextAreaElement).value).toBe('第一项')
+  } finally { page.unmount() }
+})

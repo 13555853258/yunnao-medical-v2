@@ -1,4 +1,5 @@
-﻿import { defineStore } from 'pinia'
+﻿import { clearConsultDrafts } from '@/utils/consult-drafts'
+import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { devPatientLogin, getPatientInfo, testPatientLogin, wxLogin } from '@/api/patient'
 import {
@@ -146,6 +147,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function logout() {
+    clearConsultDrafts()
     uni.removeStorageSync(PATIENT_TOKEN_KEY)
     if (USE_UNIFIED_GATEWAY) uni.removeStorageSync(GATEWAY_USERNAME_KEY)
     patient.value = null

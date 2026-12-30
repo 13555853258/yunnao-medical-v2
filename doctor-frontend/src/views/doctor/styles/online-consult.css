@@ -252,3 +252,19 @@ textarea {
   color: var(--yn-muted);
   line-height: 1.55;
 }
+.desk .thread {
+  max-height: max(400px, calc(100vh - 210px));
+  overflow-anchor: none;
+}
+.patient-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.desk .latest {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--yn-teal-mark);
+  color: white;
+  font-size: 13px;
+}

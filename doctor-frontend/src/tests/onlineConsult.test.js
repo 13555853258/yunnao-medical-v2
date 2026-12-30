@@ -194,3 +194,74 @@ it('keeps the draft on failure and stays on the completed visit until explicit r
     wrapper.unmount()
   }
 })
+
+it('preserves reading position per patient and offers a jump when a reply arrives', async () => {
+  const rows = ['A', 'B'].map(session_id => ({ session_id, patient_id: 'P' + session_id, fsm_state: 'S1_CONSULTING' }))
+  gateway.mockImplementation(async path => {
+    if (path === '/doctor/sessions') return { sessions: [...rows] }
+    return { ...rows.find(row => path.endsWith('/' + row.session_id)) }
+  })
+  const wrapper = mount(OnlineConsult, { global: { stubs: {
+    ElButton: { template: '<button type="button"><slot /></button>' },
+    ElDialog: true, ElAlert: true, OnlineThread: true, DoctorAssist: true,
+  } } })
+  try {
+    await flushPromises()
+    const select = async index => {
+      await wrapper.findAll('button.patient')[index].trigger('click')
+      await flushPromises()
+    }
+    await select(0)
+    const thread = wrapper.get('.thread').element
+    Object.defineProperties(thread, { scrollHeight: { value: 1600 }, clientHeight: { value: 550 } })
+    thread.scrollTop = 200
+    rows[0] = { ...rows[0], fsm_state: 'S_WAIT_DOCTOR', messages: [{ role: 'patient', content: '新回复' }] }
+    await wrapper.get('.desk aside header button').trigger('click')
+    await flushPromises()
+    expect(thread.scrollTop).toBe(200)
+    expect(wrapper.get('.latest').text()).toContain('查看新消息')
+    await select(1)
+    expect(thread.scrollTop).toBeGreaterThanOrEqual(1050)
+    expect(wrapper.find('.latest').exists()).toBe(false)
+    await select(0)
+    expect(thread.scrollTop).toBe(200)
+    await wrapper.get('.latest').trigger('click')
+    expect(thread.scrollTop).toBeGreaterThanOrEqual(1050)
+    expect(wrapper.find('.latest').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('restores the draft only for the current doctor, patient and message turn', async () => {
+  const { ref } = await import('vue')
+  const doctor = ref({ doctor_id: 'DOC_A' })
+  const row = { session_id: 'S', patient_id: 'P', fsm_state: 'S_WAIT_DOCTOR', messages: [] }
+  gateway.mockImplementation(async path => path === '/doctor/sessions' ? { sessions: [{ ...row }] } : { ...row })
+  async function open() {
+    const page = mount(OnlineConsult, { global: {
+      provide: { onlineDoctor: doctor },
+      stubs: { ElButton: { template: '<button type="button"><slot /></button>' },
+        ElAlert: true, ElDialog: true, OnlineThread: true, DoctorAssist: true },
+    } })
+    await flushPromises()
+    await page.get('.patient').trigger('click')
+    await flushPromises()
+    return page
+  }
+  let page = await open()
+  await page.get('textarea').setValue('本轮问题')
+  page.unmount()
+  doctor.value = { doctor_id: 'DOC_B' }
+  page = await open()
+  expect(page.get('textarea').element.value).toBe('')
+  page.unmount()
+  doctor.value = { doctor_id: 'DOC_A' }
+  page = await open()
+  expect(page.get('textarea').element.value).toBe('本轮问题')
+  row.messages = [{ role: 'patient', content: '下一轮', created_at_ms: 200 }]
+  await page.get('.desk aside header button').trigger('click')
+  await flushPromises()
+  expect(page.get('textarea').element.value).toBe('')
+  page.unmount()
+})

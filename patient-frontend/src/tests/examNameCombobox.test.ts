@@ -108,3 +108,13 @@ describe('患者提交检查结果的项目 combobox', () => {
     page.unmount()
   })
 })
+
+it('完整输入项目名称后回车不会换成另一份报告', async () => {
+  const page = render({ modelValue: '血常规', suggestions: ['血常规', '胸部CT'] })
+  const input = page.get('input')
+  await input.trigger('focus')
+  await input.trigger('keydown', { key: 'Enter' })
+  expect(page.emitted('update:modelValue')).toBeUndefined()
+  expect(page.find('[role="listbox"]').exists()).toBe(false)
+  page.unmount()
+})
