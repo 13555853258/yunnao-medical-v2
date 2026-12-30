@@ -90,8 +90,16 @@
       </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="问题">{{ ignoreTarget?.message || '—' }}</el-form-item>
-        <el-form-item label="忽略理由（必填，最多 1000 字）" required>
-          <el-input v-model="ignoreForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="ignoreSubmitting" />
+        <el-form-item label="忽略理由（选填，最多 1000 字）">
+          <el-input
+            v-model="ignoreForm.reason"
+            type="textarea"
+            :rows="3"
+            maxlength="1000"
+            show-word-limit
+            placeholder="可不填；填写后会保留在审计记录中"
+            :disabled="ignoreSubmitting"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -103,16 +111,32 @@
     <el-dialog v-if="resolveVisible" v-model="resolveVisible" title="确认已修改并解决" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
       <div class="ca-dialog-help-row">
         <span class="ca-meta">说明</span>
-        <CaHelpTip label="确认已修改并解决说明" text="请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文。" />
+        <CaHelpTip label="确认已修改并解决说明" text="可填写你在文书正文中完成的修改说明或依据（选填）；提交后会记录说明并关闭这条 AI 问题，不会自动修改文书正文。" />
       </div>
       <div v-if="resolveError" class="ca-dialog-error" role="alert">{{ resolveError }}</div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="问题">{{ resolveTarget?.message || '—' }}</el-form-item>
-        <el-form-item label="修改说明 / 依据（必填，最多 2000 字）" required>
-          <el-input v-model="resolveForm.evidence" type="textarea" :rows="3" maxlength="2000" show-word-limit :disabled="resolveSubmitting" />
+        <el-form-item label="修改说明 / 依据（选填，最多 2000 字）">
+          <el-input
+            v-model="resolveForm.evidence"
+            type="textarea"
+            :rows="3"
+            maxlength="2000"
+            show-word-limit
+            placeholder="可不填；例如简要说明已在文书正文中修改的内容"
+            :disabled="resolveSubmitting"
+          />
         </el-form-item>
-        <el-form-item label="处理理由（必填，最多 1000 字）" required>
-          <el-input v-model="resolveForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="resolveSubmitting" />
+        <el-form-item label="处理理由（选填，最多 1000 字）">
+          <el-input
+            v-model="resolveForm.reason"
+            type="textarea"
+            :rows="3"
+            maxlength="1000"
+            show-word-limit
+            placeholder="可不填；可说明确认解决的依据"
+            :disabled="resolveSubmitting"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -244,10 +268,6 @@ async function submitIgnore() {
   }
   if (ignoreSubmitting.value || !ignoreTarget.value) return
   const reason = ignoreForm.reason.trim()
-  if (!reason) {
-    ElMessage.warning('请填写忽略理由')
-    return
-  }
   ignoreSubmitting.value = true
   try {
     await adjudicateDefect(ignoreTarget.value.defect_id, {
@@ -286,14 +306,6 @@ async function submitResolve() {
   if (resolveSubmitting.value || !resolveTarget.value) return
   const evidence = resolveForm.evidence.trim()
   const reason = resolveForm.reason.trim()
-  if (!evidence) {
-    ElMessage.warning('请填写修改说明 / 依据')
-    return
-  }
-  if (!reason) {
-    ElMessage.warning('请填写处理理由')
-    return
-  }
   resolveSubmitting.value = true
   resolveError.value = ''
   const defectId = resolveTarget.value.defect_id
