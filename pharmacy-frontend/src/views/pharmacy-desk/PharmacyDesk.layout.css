@@ -1,0 +1,57 @@
+.pharmacy {
+  --el-text-color-primary: #24352b;
+  --el-text-color-regular: #3d4c42;
+  --el-border-color: #d7e2d9;
+  --el-border-color-light: #d7e2d9;
+  --el-border-color-lighter: #e3ebe5;
+  --el-fill-color-light: #f4f8f5;
+  --el-fill-color-blank: #fff;
+  --el-table-border-color: #d7e2d9;
+  --el-table-header-bg-color: #edf4ef;
+  --el-table-row-hover-bg-color: #f4f8f5;
+  min-height: 100vh;
+  background: #fff;
+  color: #242724;
+  font:
+    14px/1.6 'Microsoft YaHei',
+    'PingFang SC',
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.bar {
+  background: #287c39;
+  color: #fff;
+  font-size: 13px;
+}
+.bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 20px;
+  width: min(1380px, calc(100% - 48px));
+  min-height: 36px;
+  margin: 0 auto;
+}
+.bar-date {
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+}
+.bar button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.bar button:hover {
+  text-decoration: underline;
+}
+.bar button:disabled {
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}

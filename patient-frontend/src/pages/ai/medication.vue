@@ -1,20 +1,18 @@
 <template>
   <view class="page">
     <view class="hero">
-      <text class="tag">MEDICATION GUIDE</text>
-      <text class="title">AI个性化用药指导</text>
+      <text class="title">{{ USE_UNIFIED_GATEWAY ? '用药指导' : 'AI个性化用药指导' }}</text>
       <text class="sub">先选择一张已发药处方，再进入专属说明单查看服用时间、饮食禁忌和风险提醒。</text>
     </view>
 
     <view class="card prescription-picker">
       <view class="picker-head">
         <view>
-          <text class="picker-tag">MY PRESCRIPTIONS</text>
           <text class="picker-title">选择我的处方</text>
         </view>
         <text class="picker-count">{{ prescriptions.length }} 张</text>
       </view>
-      <text class="picker-tip">点击已发药处方后，会跳转到单独的“个性化用药说明单”页面，界面更清楚。</text>
+      <text class="picker-tip">点击已发药处方，查看对应用药说明。</text>
 
       <view v-if="listLoading" class="list-state">正在加载我的处方...</view>
       <view
@@ -24,14 +22,14 @@
         :class="{ disabled: item.status !== '已发药' }"
         @tap="openGuide(item)"
       >
-        <view class="rx-icon">Rx</view>
+        <view class="rx-icon"><image class="care-icon" src="/static/icons/care/clipboard-pill.svg" mode="aspectFit" aria-hidden="true" /></view>
         <view class="rx-main">
           <view class="rx-top">
             <text class="rx-doctor">{{ item.doctorName || '医生处方' }}</text>
             <text class="rx-status" :class="{ ready: item.status === '已发药' }">{{ item.status || '待处理' }}</text>
           </view>
           <text class="rx-drugs">{{ prescriptionMedicineNames(item) }}</text>
-          <text class="rx-meta">{{ formatDate(item.createTime) }} · RX{{ String(item.id).padStart(6, '0') }}</text>
+          <text class="rx-meta">{{ formatDate(item.createTime) }}　{{ formatCareId(item.id, 'RX') }}</text>
         </view>
         <text class="rx-arrow">{{ item.status === '已发药' ? '查看说明' : '待发药' }}</text>
       </view>
@@ -42,10 +40,10 @@
     </view>
 
     <view class="hint-card">
-      <view class="hint-icon">AI</view>
+      <view class="hint-icon"><image class="care-icon" src="/static/icons/care/pill.svg" mode="aspectFit" aria-hidden="true" /></view>
       <view>
         <text class="hint-title">为什么只能选择已发药处方？</text>
-        <text class="hint-text">用药指导会结合药房最终发出的药品生成，避免医生刚开方但药房还未确认时信息不准确。</text>
+        <text class="hint-text">{{ USE_UNIFIED_GATEWAY ? '可查看已发药处方随附的用药说明。' : '用药指导会结合药房最终发出的药品生成，避免医生刚开方但药房还未确认时信息不准确。' }}</text>
       </view>
     </view>
   </view>
@@ -54,18 +52,19 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { getPatientPrescriptions } from '@/api/patient'
-import type { Prescription, PrescriptionDrug } from '@/types/api'
+import { formatCareId, getPatientPrescriptions, type CarePrescription } from '@/api/gateway-care'
+import type { PrescriptionDrug } from '@/types/api'
+import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { showError } from '@/utils/request'
 
-const prescriptions = ref<Prescription[]>([])
+const prescriptions = ref<CarePrescription[]>([])
 const listLoading = ref(false)
 
 onLoad(loadPrescriptions)
 
 async function loadPrescriptions() {
-  if (!uni.getStorageSync('patient_token')) {
-    return uni.showToast({ title: '请先完成微信授权登录', icon: 'none' })
+  if (!uni.getStorageSync(PATIENT_TOKEN_KEY)) {
+    return uni.showToast({ title: '请先登录', icon: 'none' })
   }
   listLoading.value = true
   try {
@@ -78,14 +77,14 @@ async function loadPrescriptions() {
   }
 }
 
-function openGuide(item: Prescription) {
+function openGuide(item: CarePrescription) {
   if (item.status !== '已发药') {
     return uni.showToast({ title: '药房发药后即可生成用药指导', icon: 'none' })
   }
-  uni.navigateTo({ url: `/pages/ai/medication-detail?prescriptionId=${item.id}` })
+  uni.navigateTo({ url: `/pages/ai/medication-detail?prescriptionId=${encodeURIComponent(item.id)}` })
 }
 
-function prescriptionMedicineNames(item: Prescription) {
+function prescriptionMedicineNames(item: CarePrescription) {
   try {
     const drugs = JSON.parse(item.drugs || '[]') as PrescriptionDrug[]
     return drugs.map(drug => drug.name).filter(Boolean).join('、') || '药品明细待完善'
@@ -101,7 +100,7 @@ function formatDate(value?: string) {
 </script>
 
 <style scoped>
-.page{min-height:100vh;background:var(--yn-canvas);padding:28rpx 28rpx 70rpx;color:var(--yn-teal-ink)}
+.page{min-height:100vh;background:var(--yn-canvas);padding:28rpx 28rpx 70rpx;color:var(--yn-teal-ink)}.care-icon{width:30rpx;height:30rpx;display:block}
 .hero{padding:36rpx;border-radius:34rpx;background:var(--yn-teal);color:var(--yn-teal-ink);box-shadow:none}
 .tag,.title,.sub{display:block}.tag{font-size:19rpx;letter-spacing:3rpx;opacity:.72}.title{font-size:40rpx;font-weight:800;margin:12rpx 0}.sub{font-size:24rpx;line-height:1.7;opacity:.88}
 .card,.hint-card{margin-top:22rpx;background:var(--yn-paper);border-radius:30rpx;box-shadow:var(--yn-edge)}

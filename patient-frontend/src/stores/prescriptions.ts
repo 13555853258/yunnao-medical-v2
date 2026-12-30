@@ -1,10 +1,9 @@
 ﻿import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { getPatientPrescriptions } from '@/api/patient'
-import type { Prescription } from '@/types/api'
+import { getPatientPrescriptions, type CarePrescription } from '@/api/gateway-care'
 
 export const usePrescriptionsStore = defineStore('patient-prescriptions', () => {
-  const records = ref<Prescription[]>([])
+  const records = ref<CarePrescription[]>([])
   const loading = ref(false)
   const page = ref(1)
   const size = 10

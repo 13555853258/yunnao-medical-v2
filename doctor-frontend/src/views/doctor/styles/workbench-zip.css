@@ -1,0 +1,105 @@
+.zip-workbench-page{max-width:100%;padding:0;color:var(--yn-ink)}
+.zip-workbench-page .heading-meta{color:var(--yn-muted);font-size:14px}.zip-workbench-page .content-view{overflow:visible}
+.zip-workbench-page .portal-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 24px}.zip-workbench-page .portal-tile{height:132px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border:1px solid rgba(38,51,46,.08);color:#fff;font-size:16px;font-weight:600;text-decoration:none}.zip-workbench-page .portal-tile .el-icon{font-size:38px}.zip-workbench-page .tile-teal{background:#59a3a6}.zip-workbench-page .tile-sand{background:#e6cc91}.zip-workbench-page .tile-paper{background:#f3f4f2;color:#26332e}.zip-workbench-page .tile-green{background:#08783f}
+.zip-workbench-page .portal-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}.zip-workbench-page .portal-card{min-width:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .portal-card-image{display:block;width:100%;height:150px;object-fit:cover;border:0;margin:0}.zip-workbench-page .portal-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;border-bottom:1px solid #dfe6e2}.zip-workbench-page .portal-card-heading h2{margin:0;font-size:20px;font-weight:500}.zip-workbench-page .portal-card-heading a,.zip-workbench-page .portal-card-heading button{padding:5px 12px;border:1px solid #dfe6e2;background:#fff;color:#68766f;font-size:12px;text-decoration:none;cursor:pointer}
+.zip-workbench-page .toolbar-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0}.zip-workbench-page .toolbar-row strong{font-size:16px}.zip-workbench-page .primary-btn{padding:9px 15px;border:1px solid #08783f;background:#08783f;color:#fff;font-weight:700}.zip-workbench-page .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}.zip-workbench-page .metric{border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .metric-head{padding:8px 10px;background:#edf4ef;border-bottom:1px solid #dfe6e2;color:#68766f;font-size:12px}.zip-workbench-page .metric-value{padding:10px;font-size:24px;font-weight:700}
+.zip-workbench-page .schedule-grid{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(290px,1fr);gap:12px;min-height:0;align-items:start}.zip-workbench-page .panel{display:flex;flex-direction:column;min-width:0;min-height:0;border:1px solid #dfe6e2;background:#fff}.zip-workbench-page .panel-head{display:flex;align-items:center;justify-content:space-between;min-height:47px;padding:0 14px;background:#edf4ef;border-bottom:1px solid #dfe6e2}.zip-workbench-page .panel-sub{color:#68766f;font-size:12px}.zip-workbench-page .panel-body{padding:12px 14px}.zip-workbench-page .appointments-panel{padding:0}.zip-workbench-page .appointment{display:grid;grid-template-columns:62px minmax(0,1fr) 76px;align-items:center;width:100%;padding:10px;border:0;border-bottom:1px solid #e7eeea;background:#fff;color:#26332e;text-align:left;cursor:pointer}.zip-workbench-page .appointment:hover{background:#f7faf8}.zip-workbench-page .appointment-time{color:#68766f;font-size:12px}.zip-workbench-page .appointment-name,.zip-workbench-page .appointment-complaint{display:block}.zip-workbench-page .appointment-name{font-size:14px}.zip-workbench-page .appointment-complaint{margin-top:3px;color:#68766f;font-size:12px}.zip-workbench-page .appointment strong{font-size:12px;text-align:right}.zip-workbench-page .waiting{color:#8b6500}.zip-workbench-page .active{color:#08783f}.zip-workbench-page .done{color:#68766f}.zip-workbench-page .empty-hint{padding:24px;text-align:center;color:#8b9b92}
+@media(max-width:1100px){.zip-workbench-page .portal-card-grid{grid-template-columns:1fr}.zip-workbench-page .schedule-grid{grid-template-columns:1fr}}@media(max-width:760px){.zip-workbench-page .portal-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.zip-workbench-page .portal-tile{height:96px;font-size:14px}.zip-workbench-page .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.zip-workbench-page .appointment{grid-template-columns:48px minmax(0,1fr) 70px}}
+/* 工作台快捷入口保留各自的色块，其他页面仍以白底和绿色结构线为主。 */
+.zip-workbench-page .portal-tile { border-color:transparent; }
+.zip-workbench-page .tile-teal { background:#59a3a6; color:#fff; }
+.zip-workbench-page .tile-teal .el-icon { color:#fff; }
+.zip-workbench-page .tile-sand { background:#e6cc91; color:#25352b; }
+.zip-workbench-page .tile-sand .el-icon { color:#25352b; }
+.zip-workbench-page .tile-paper { background:#f3f4f2; color:#26332e; }
+.zip-workbench-page .tile-paper .el-icon { color:#287c39; }
+.zip-workbench-page .tile-green { background:#08783f; border-color:#08783f; color:#fff; }
+.zip-workbench-page .tile-green .el-icon { color:#fff; }
+.zip-workbench-page .portal-tile:hover { filter:brightness(.96); }
+.zip-workbench-page .metric-head,.zip-workbench-page .panel-head { background:#fff; color:#526158; }
+
+.zip-workbench-page .schedule-grid { scroll-margin-top: 16px; }
+.reception-link { padding: 0; border: 0; background: transparent; color: var(--yn-teal-text); font-size: 14px; cursor: pointer; }
+.reception-link:hover { text-decoration: underline; }
+.zip-workbench-page .toolbar-row .heading-meta { margin-left: 12px; }
+.zip-workbench-page .workbench-module-title { font-size: 16px; font-weight: 700; }
+.zip-workbench-page .metric,
+.zip-workbench-page .schedule-grid > .panel { border-color: var(--yn-line); border-radius: var(--yn-radius-card); }
+.zip-workbench-page .metric-head { padding: 6px 12px; border-color: var(--yn-line); font-size: 13px; }
+.zip-workbench-page .metric-head small { margin-left: 4px; color: var(--yn-muted); }
+.zip-workbench-page .metric-value { padding: 8px 12px; font-size: 20px; font-variant-numeric: tabular-nums; }
+.metric-value span { font-size: 13px; font-weight: 400; }
+.zip-workbench-page .today-shift { min-height: 40px; font-size: 16px; line-height: 24px; }
+.zip-workbench-page .schedule-grid .panel-head { flex-wrap: wrap; gap: 4px 8px; min-height: 44px; padding: 4px 12px; border-color: var(--yn-line); }
+.week-navigation { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+.week-navigation button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--yn-radius-card);
+  background: transparent;
+  color: var(--yn-ink);
+  cursor: pointer;
+}
+.week-navigation button:hover:not(:disabled) { background: var(--yn-teal-light); color: var(--yn-teal-ink); }
+.week-navigation button:disabled { opacity: .35; cursor: default; }
+
+.week-scroll { overflow-x: auto; margin-inline: 8px; }
+.week-schedule { width: 100%; min-width: 555px; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+.week-schedule th, .week-schedule td { padding: 6px 3px; }
+.week-schedule thead th { text-align: center; font-weight: 400; }
+.week-schedule thead th:first-child, .week-schedule tbody th { width: 54px; text-align: left; }
+.week-schedule thead th:first-child, .week-day-name { color: var(--yn-muted); font-size: 13px; }
+.week-day-name { display: block; }
+.week-date {
+  display: inline-grid;
+  place-items: center;
+  min-width: 25px;
+  height: 25px;
+  margin-top: 3px;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.week-date.is-today { border-radius: 50%; background: var(--yn-accent); color: var(--yn-accent-ink); }
+.week-schedule tbody tr { border-top: 1px solid var(--yn-line); }
+.week-schedule tbody th { vertical-align: middle; font-size: 13px; font-weight: 600; }
+.shift-time { display: block; margin-top: 2px; color: var(--yn-muted); font-size: 12px; font-weight: 400; }
+.shift-card, .shift-empty { min-height: 58px; border-radius: 4px; }
+.shift-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 5px;
+  border-left: 3px solid var(--yn-teal-mark);
+  background: #edf4ef;
+  color: var(--yn-teal-ink);
+}
+.shift-card strong { color: inherit; font-weight: 600; }
+.shift-card span { color: var(--yn-muted); font-size: 12px; }
+.shift-department { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shift-capacity { font-variant-numeric: tabular-nums; }
+.shift-card.is-stopped { border-color: #b39250; background: #f6f0e5; color: #76561d; }
+.shift-empty { display: grid; place-items: center; color: #858e88; font-size: 12px; }
+.shift-empty abbr { text-decoration: none; }
+.schedule-note { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--yn-line); color: var(--yn-muted); font-size: 12px; }
+
+.zip-workbench-page .reception-panel .appointment { grid-template-columns: 50px minmax(0, 1fr) 55px; gap: 6px; padding: 8px 12px; }
+.zip-workbench-page .reception-panel .appointment-complaint { overflow-wrap: anywhere; }
+.zip-workbench-page .portal-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+.zip-workbench-page .portal-card { min-height: 0; padding: 0; }
+.zip-workbench-page .portal-card-image { height: 116px; }
+.zip-workbench-page .portal-card-heading { min-height: 46px; padding: 8px 12px; border-bottom: 0; }
+.zip-workbench-page .portal-card-heading h2 { font-size: var(--yn-type-section); font-weight: 600; }
+@media (max-width: 760px) {
+  .zip-workbench-page .portal-card-grid { gap: 8px; }
+  .zip-workbench-page .portal-card-image { height: 82px; }
+  .zip-workbench-page .portal-card-heading { flex-wrap: wrap; padding: 6px 8px; }
+}
+@media (max-width: 520px) {
+  .zip-workbench-page .portal-card-grid { grid-template-columns: 1fr; }
+  .zip-workbench-page .portal-card { display: grid; grid-template-columns: 100px minmax(0, 1fr); }
+  .zip-workbench-page .portal-card-image { height: 62px; }
+}

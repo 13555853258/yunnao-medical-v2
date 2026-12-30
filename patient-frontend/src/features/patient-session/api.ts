@@ -1,3 +1,4 @@
+import { PATIENT_TOKEN_KEY } from '@/utils/patient-api-config'
 import { gatewayRequest, GATEWAY_BASE_URL } from '@/utils/gateway-request'
 import type { Patient } from '@/types/api'
 interface Contact { display_name:string;phone:string;avatar_media_id:string }
@@ -13,7 +14,7 @@ export const gatewayWxLogin=(code:string)=>authenticate('/v1/auth/patient/wechat
 async function contact(){return (await gatewayRequest<{profile:Contact}>('/v1/ai-triage/profile')).profile}
 function avatarFile(id:string):Promise<string>{
   if(!id) return Promise.resolve('')
-  return new Promise((resolve)=>{uni.downloadFile({url:GATEWAY_BASE_URL+'/v1/media/images/'+encodeURIComponent(id),header:{Authorization:'Bearer '+uni.getStorageSync('patient_token')},success:r=>resolve(r.statusCode===200?r.tempFilePath:''),fail:()=>resolve('')})})
+  return new Promise((resolve)=>{uni.downloadFile({url:GATEWAY_BASE_URL+'/v1/media/images/'+encodeURIComponent(id),header:{Authorization:'Bearer '+uni.getStorageSync(PATIENT_TOKEN_KEY)},success:r=>resolve(r.statusCode===200?r.tempFilePath:''),fail:()=>resolve('')})})
 }
 export async function gatewayPatientInfo():Promise<Patient>{
   const [profile,identity]=await Promise.all([contact(),gatewayRequest<{profile:{patient_id:string}}>('/v1/records/profile')])
@@ -26,7 +27,7 @@ export async function gatewayUpdatePatient(data:Partial<Patient>):Promise<string
   return '保存成功'
 }
 export function gatewayUploadAvatar(filePath:string):Promise<string>{
-  return new Promise((resolve,reject)=>{uni.uploadFile({url:GATEWAY_BASE_URL+'/v1/media/images',filePath,name:'file',header:{Authorization:'Bearer '+uni.getStorageSync('patient_token')},success:r=>{
+  return new Promise((resolve,reject)=>{uni.uploadFile({url:GATEWAY_BASE_URL+'/v1/media/images',filePath,name:'file',header:{Authorization:'Bearer '+uni.getStorageSync(PATIENT_TOKEN_KEY)},success:r=>{
     try{const body=JSON.parse(r.data); if(r.statusCode>=200 && r.statusCode<300 && body.code===0 && body.data?.media_id)resolve(body.data.media_id);else reject(new Error(body.msg || '头像上传失败'))}catch{reject(new Error('头像上传响应异常'))}
   },fail:()=>reject(new Error('头像上传失败，请重试'))})})
 }

@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { usePatientAiStore } from '@/stores/ai'
 import { usePrescriptionsStore } from '@/stores/prescriptions'
 import { useRegistrationsStore } from '@/stores/registrations'
+import type { PageData } from '@/types/api'
 import '@/tests/setup.js'
 
 // Mock API modules to control request behavior
@@ -25,6 +26,10 @@ vi.mock('@/utils/sse', () => ({ streamSse: streamSseMock }))
 
 import { getPatientInfo, getPatientPrescriptions, getRegistrations, testPatientLogin } from '@/api/patient'
 
+function page<T>(fields: Partial<PageData<T>>): PageData<T> {
+  return { content: [], totalElements: 0, totalPages: 0, size: 10, number: 1, numberOfElements: 0, ...fields }
+}
+
 describe('patient stores', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -39,13 +44,13 @@ describe('patient stores', () => {
   // =============================================
   describe('auth store', () => {
     it('isLoggedIn returns true when token exists', () => {
-      uni.getStorageSync.mockReturnValue('valid-token')
+      vi.mocked(uni.getStorageSync).mockReturnValue('valid-token')
       const store = useAuthStore()
       expect(store.isLoggedIn()).toBe(true)
     })
 
     it('isLoggedIn returns false when token is empty', () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       const store = useAuthStore()
       expect(store.isLoggedIn()).toBe(false)
     })
@@ -66,14 +71,14 @@ describe('patient stores', () => {
     })
 
     it('loadProfile re-throws non-token errors', async () => {
-      uni.getStorageSync.mockReturnValue('token')
+      vi.mocked(uni.getStorageSync).mockReturnValue('token')
       vi.mocked(getPatientInfo).mockRejectedValue(new Error('服务器错误'))
       const store = useAuthStore()
       await expect(store.loadProfile()).rejects.toThrow('服务器错误')
     })
 
     it('loadProfile logs out on patient-not-found error', async () => {
-      uni.getStorageSync.mockReturnValue('token')
+      vi.mocked(uni.getStorageSync).mockReturnValue('token')
       vi.mocked(getPatientInfo).mockRejectedValue(new Error('患者不存在'))
       const store = useAuthStore()
       await expect(store.loadProfile()).rejects.toThrow()
@@ -108,11 +113,11 @@ describe('patient stores', () => {
     })
 
     it('load reset clears records and sets fresh data', async () => {
-      vi.mocked(getPatientPrescriptions).mockResolvedValue({
+      vi.mocked(getPatientPrescriptions).mockResolvedValue(page({
         content: [{ id: 1 } as any],
         totalElements: 1,
         totalPages: 1
-      })
+      }))
       const store = usePrescriptionsStore()
       await store.load(true)
       expect(store.records).toHaveLength(1)
@@ -120,11 +125,11 @@ describe('patient stores', () => {
     })
 
     it('load appends records without reset', async () => {
-      vi.mocked(getPatientPrescriptions).mockResolvedValue({
+      vi.mocked(getPatientPrescriptions).mockResolvedValue(page({
         content: [{ id: 2 } as any],
         totalElements: 2,
         totalPages: 2
-      })
+      }))
       const store = usePrescriptionsStore()
       store.records = [{ id: 1 }] as any
       await store.load(false)
@@ -134,20 +139,20 @@ describe('patient stores', () => {
     })
 
     it('load handles missing content gracefully', async () => {
-      vi.mocked(getPatientPrescriptions).mockResolvedValue({
+      vi.mocked(getPatientPrescriptions).mockResolvedValue(page({
         content: undefined as any,
         totalElements: 0
-      })
+      }))
       const store = usePrescriptionsStore()
       await store.load(true)
       expect(store.records).toHaveLength(0)
     })
 
     it('load handles missing totalPages gracefully', async () => {
-      vi.mocked(getPatientPrescriptions).mockResolvedValue({
+      vi.mocked(getPatientPrescriptions).mockResolvedValue(page({
         content: [] as any,
         totalElements: 0
-      })
+      }))
       const store = usePrescriptionsStore()
       await store.load(true)
       expect(store.hasMore).toBe(false)
@@ -159,17 +164,17 @@ describe('patient stores', () => {
   // =============================================
   describe('registrations store', () => {
     it('load returns early when no patient_token', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       const store = useRegistrationsStore()
       await store.load()
       expect(store.records).toEqual([])
     })
 
     it('load fetches records when patient_token exists', async () => {
-      uni.getStorageSync.mockReturnValue('patient-token')
-      vi.mocked(getRegistrations).mockResolvedValue({
+      vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
+      vi.mocked(getRegistrations).mockResolvedValue(page({
         content: [{ id: 1, status: '待就诊' } as any]
-      })
+      }))
       const store = useRegistrationsStore()
       await store.load()
       expect(store.records).toHaveLength(1)
@@ -177,10 +182,10 @@ describe('patient stores', () => {
     })
 
     it('load filters by status and sets activeStatus', async () => {
-      uni.getStorageSync.mockReturnValue('patient-token')
-      vi.mocked(getRegistrations).mockResolvedValue({
+      vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
+      vi.mocked(getRegistrations).mockResolvedValue(page({
         content: [{ id: 1, status: '已就诊' } as any]
-      })
+      }))
       const store = useRegistrationsStore()
       await store.load('已就诊')
       expect(store.records).toHaveLength(1)
@@ -188,8 +193,8 @@ describe('patient stores', () => {
     })
 
     it('changeStatus updates activeStatus and reloads', async () => {
-      uni.getStorageSync.mockReturnValue('patient-token')
-      vi.mocked(getRegistrations).mockResolvedValue({ content: [] as any })
+      vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
+      vi.mocked(getRegistrations).mockResolvedValue(page({ content: [] }))
       const store = useRegistrationsStore()
       await store.changeStatus('待就诊')
       expect(store.activeStatus).toBe('待就诊')
@@ -197,20 +202,20 @@ describe('patient stores', () => {
     })
 
     it('computed allCount returns correct length', async () => {
-      uni.getStorageSync.mockReturnValue('patient-token')
-      vi.mocked(getRegistrations).mockResolvedValue({
+      vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
+      vi.mocked(getRegistrations).mockResolvedValue(page({
         content: [{ id: 1 } as any, { id: 2 } as any]
-      })
+      }))
       const store = useRegistrationsStore()
       await store.load()
       expect(store.allCount).toBe(2)
     })
 
     it('computed pendingCount returns correct count', async () => {
-      uni.getStorageSync.mockReturnValue('patient-token')
-      vi.mocked(getRegistrations).mockResolvedValue({
+      vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
+      vi.mocked(getRegistrations).mockResolvedValue(page({
         content: [{ id: 1, status: '待就诊' } as any, { id: 2, status: '已就诊' } as any]
-      })
+      }))
       const store = useRegistrationsStore()
       await store.load()
       expect(store.pendingCount).toBe(1)
@@ -242,7 +247,7 @@ describe('patient stores', () => {
     })
 
     it('ask uses unauthenticated endpoint when not logged in', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       const store = usePatientAiStore()
       await store.ask('test question')
       expect(streamSseMock).toHaveBeenCalledWith(
@@ -251,7 +256,7 @@ describe('patient stores', () => {
     })
 
     it('ask sends sessionId when not logged in', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       const store = usePatientAiStore()
       const initialSid = store.sessionId
       await store.ask('test')
@@ -261,7 +266,7 @@ describe('patient stores', () => {
     })
 
     it('ask uses authenticated endpoint when logged in', async () => {
-      uni.getStorageSync.mockReturnValue('patient-token')
+      vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
       const store = usePatientAiStore()
       await store.ask('test')
       expect(streamSseMock).toHaveBeenCalledWith(
@@ -270,7 +275,7 @@ describe('patient stores', () => {
     })
 
     it('ask sends includeHistory when logged in', async () => {
-      uni.getStorageSync.mockReturnValue('patient-token')
+      vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
       const store = usePatientAiStore()
       await store.ask('test')
       expect(streamSseMock).toHaveBeenCalledWith(
@@ -279,7 +284,7 @@ describe('patient stores', () => {
     })
 
     it('ask appends user and ai messages', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       streamSseMock.mockImplementationOnce(async ({ handlers }: any) => {
         if (handlers.onDelta) handlers.onDelta('response content')
         if (handlers.onDone) await handlers.onDone('{}')
@@ -292,7 +297,7 @@ describe('patient stores', () => {
     })
 
     it('ask sets default message when no content returned', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       streamSseMock.mockImplementationOnce(async ({ handlers }: any) => {
         if (handlers.onDone) await handlers.onDone('')
       })
@@ -305,7 +310,7 @@ describe('patient stores', () => {
     })
 
     it('onDone parses related questions and department from JSON', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       streamSseMock.mockImplementationOnce(async ({ handlers }: any) => {
         if (handlers.onDone) {
           await handlers.onDone(JSON.stringify({ relatedQuestions: ['Q1'], recommendDepartment: '内科', recommendDepartmentId: 1 }))
@@ -320,7 +325,7 @@ describe('patient stores', () => {
     })
 
     it('onDone handles malformed JSON gracefully', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       streamSseMock.mockImplementationOnce(async ({ handlers }: any) => {
         if (handlers.onDone) await handlers.onDone('not-valid-json')
       })
@@ -332,7 +337,7 @@ describe('patient stores', () => {
     })
 
     it('onError throws with message from handler', async () => {
-      uni.getStorageSync.mockReturnValue('')
+      vi.mocked(uni.getStorageSync).mockReturnValue('')
       streamSseMock.mockImplementationOnce(async ({ handlers }: any) => {
         if (handlers.onError) handlers.onError('stream failed')
       })

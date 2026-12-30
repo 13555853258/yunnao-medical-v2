@@ -15,7 +15,7 @@ const requestMock = vi.hoisted(() => ({
 vi.mock('@/utils/request', () => ({ default: requestMock }))
 
 // Stub global fetch so real streamSse can work (fetch returns a mock ReadableStream)
-function makeStream(chunks) {
+function makeStream(chunks: string[]) {
   let index = 0
   const encoder = new TextEncoder()
   vi.stubGlobal('fetch', vi.fn(async () => ({

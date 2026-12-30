@@ -13,7 +13,6 @@ export const useDoctorStore = defineStore('doctor', () => {
   const isLoading = ref(false)
 
   const doctorName = computed(() => doctorInfo.value?.name || '医生')
-  const doctorInitial = computed(() => (doctorInfo.value?.name || '医').slice(0, 1))
   const doctorId = computed(() => doctorInfo.value?.id || null)
   const departmentName = computed(() => doctorInfo.value?.departmentName || '未分配科室')
   const doctorTitle = computed(() => doctorInfo.value?.title || '专业医生')
@@ -87,7 +86,7 @@ export const useDoctorStore = defineStore('doctor', () => {
     // state
     doctorInfo, isLoading, notifications, wsConnected,
     // computed
-    doctorName, doctorInitial, doctorId, departmentName, doctorTitle, unreadCount,
+    doctorName, doctorId, departmentName, doctorTitle, unreadCount,
     // actions
     fetchDoctorInfo, restoreFromCache, updateDoctorInfo, clearDoctorInfo,
     addNotification, markRead, markAllRead, setWsConnected

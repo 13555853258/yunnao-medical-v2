@@ -1,0 +1,143 @@
+.field {
+  display: block;
+  margin: 0 0 16px;
+}
+
+.field > span {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.field :deep(.el-input__wrapper),
+.field :deep(.el-textarea__inner) {
+  border-radius: 2px;
+}
+
+.desk {
+  padding: 16px 0 36px;
+}
+
+.desk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0 12px;
+}
+
+.desk-head h1 {
+  display: inline;
+  margin: 0 10px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.desk-count {
+  color: var(--lab-muted);
+  font-size: 13px;
+}
+
+.desk :deep(.el-tabs__header) {
+  margin-bottom: 14px;
+}
+
+.desk :deep(.el-tabs__item) {
+  height: 40px;
+  font-size: 14px;
+}
+
+.desk :deep(.el-tabs__item.is-active) {
+  color: var(--lab-green);
+}
+
+.desk :deep(.el-tabs__active-bar) {
+  background: var(--lab-green);
+}
+
+.error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid #efc7c2;
+  background: #fff5f4;
+  color: #a03522;
+  font-size: 13px;
+}
+
+.desk-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.desk-body.has-detail {
+  grid-template-columns: minmax(0, 1fr) 390px;
+}
+
+.queue-panel {
+  min-width: 0;
+}
+
+.queue-table {
+  width: 100%;
+  border: 1px solid var(--lab-line);
+}
+
+.queue-table :deep(.el-table__header th.el-table__cell) {
+  background: #f1f6f2;
+  color: #34443a;
+  font-weight: 600;
+}
+
+.queue-table :deep(.el-table__cell) {
+  padding: 7px 0;
+}
+
+.queue-table :deep(.el-table__body tr.is-selected > td.el-table__cell) {
+  background: #f1f8f2;
+}
+
+.queue-table :deep(.el-table__empty-block) {
+  min-height: 160px;
+}
+
+.queue-table :deep(.el-table__empty-text) {
+  color: var(--lab-muted);
+  font-size: 13px;
+}
+
+.patient-id {
+  display: block;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.time-cell small {
+  display: block;
+  color: var(--lab-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.row-actions {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.queue-pagination {
+  justify-content: flex-end;
+  margin-top: 14px;
+}

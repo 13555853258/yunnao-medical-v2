@@ -1,6 +1,7 @@
 // Historical local routing fixtures. Never imported by the live navigation page.
-import { demoConnections, destinations, doorCenter, heightBetween, roomById, zones } from '../layout'
+import { destinations, heightBetween, roomById, zones } from '../layout'
 import type { Position, Room } from '../layout'
+import snapshot from './navigation-graph.json'
 
 type Connection = 'elevator' | 'stairs'
 type EdgeKind = 'walk' | Connection
@@ -10,71 +11,23 @@ interface Edge { to: Node; kind: EdgeKind; distance: number; weight: number }
 
 const graph = new Map<string, Edge[]>()
 const nodes = new Map<string, Node>()
-function connect(a: Node, b: Node, kind: EdgeKind = 'walk') {
+// The snapshot includes forward references and shared access nodes. Register all
+// nodes first, then only enabled directed edges; do not invent missing entrances.
+for (const [id, floor, x, z] of snapshot.nodes as [string, number, number, number][]) {
+  const room = roomById.get(id)
+  const node = room && room.floor === floor && room.x === x && room.z === z ? room : { id, floor, x, z }
+  nodes.set(id, node)
+  graph.set(id, [])
+}
+for (const [from, to, kind] of snapshot.edges as [string, string, EdgeKind][]) {
+  const a = nodes.get(from)!, b = nodes.get(to)!
   const distance = Math.hypot(a.x - b.x, a.z - b.z, heightBetween(a.floor, b.floor))
   const transferCost = kind === 'elevator' ? 13 : 9
   const weight = distance + (a.floor === b.floor ? 0 : transferCost)
-  for (const [from, to] of [[a, b], [b, a]]) {
-    nodes.set(from.id, from)
-    if (!graph.has(from.id)) graph.set(from.id, [])
-    graph.get(from.id)!.push({ to, kind, distance, weight })
-  }
+  graph.get(from)!.push({ to: b, kind, distance, weight })
 }
 
-// Each chain follows a walkable centreline. Numbers are IFC door IDs.
-// Shared coordinates join paths, including both directions through the lift lobby.
-function path(floor: number, ...points: (string | number | [number, number])[]) {
-  let previous: Node | undefined
-  for (const point of points) {
-    let node: Node
-    if (typeof point === 'string') node = roomById.get(point)!
-    else if (typeof point === 'number') node = { id: 'door-' + point, ...doorCenter(floor, point) }
-    else node = { id: floor + ':' + point.join(','), floor, x: point[0], z: point[1] }
-    if (previous) connect(previous, node)
-    previous = node
-  }
-}
-
-path(1, 'lobby', [8.69, 9], [4, 9], [4, 4.6], 873178, [4, .93])
-path(1, [4, 9], [4, 10.43], 866227, [0, 10.43], [0, 2.7], [-6.38, 2.7], 866343, 'blood')
-path(1, [4, -4.8], [8.69, -4.8], 'lift1')
-path(1, [4, .93], [4, -4.8], [4, -8.79], 874330, [-1.5, -8.79], 'pharmacy')
-path(1, [4, -8.79], [4, -11.43], 874766, [-10.24, -11.43], 874214, [-10.24, -6], 'service')
-path(1, [8.69, -4.8], [13.8, -4.8], 'stairs1')
-path(2, 'lift2', [8.69, -4.8], [14.8, -4.8], [14.8, -7.04], 'stairs2')
-path(2, [14.8, -7.04], [14.8, -8.23], 883254, [24, -8.23], 'wait')
-path(2, [24, -8.23], [27, -8.23], 'report')
-path(2, [27, -8.23], [31.9, -8.23], [31.9, -4.55], [34, -4.55], [34, -2.61], [36.6, -2.61], 883041, [38.4, -2.85], 'ultrasound')
-path(2, [34, -2.61], [34, -1.4], 882979, 'ct')
-path(3, 'lift3', [8.69, -4.8], [14.8, -4.8], [14.8, -7.04], 'stairs3')
-path(3, [14.8, -4.8], [16.2, -2], [25.79, -2], [25.79, .19], 'clinic3')
-connect(roomById.get('lift1')!, roomById.get('lift2')!, 'elevator')
-connect(roomById.get('lift2')!, roomById.get('lift3')!, 'elevator')
-// Follow the two opposed runs of #801661 and switch the displayed section at its landing.
-const lowerLanding = { id: 'lower', x: 7.75, z: -8.48, floor: 1 }
-const upperLanding = { id: 'upper', x: 7.75, z: -7.04, floor: 2 }
-connect(roomById.get('stairs1')!, lowerLanding, 'stairs')
-connect(lowerLanding, upperLanding, 'stairs')
-connect(upperLanding, roomById.get('stairs2')!, 'stairs')
-const middleLanding = { id: 'middle-landing', x: 7.75, z: -8.48, floor: 2 }
-const thirdLanding = { id: 'third-landing', x: 7.75, z: -7.04, floor: 3 }
-connect(roomById.get('stairs2')!, { id: 'stairs2-turn', floor: 2, x: 13.8, z: -8.48 }, 'stairs')
-connect({ id: 'stairs2-turn', floor: 2, x: 13.8, z: -8.48 }, middleLanding, 'stairs')
-connect(middleLanding, thirdLanding, 'stairs')
-connect(thirdLanding, roomById.get('stairs3')!, 'stairs')
-
-// Each demo connection was checked against the wall, window and column footprints.
-for (const { room, entry, points } of demoConnections) {
-  let previous = nodes.get(entry)!
-  points.slice(0, -1).forEach(([x, z], index) => {
-    const waypoint = { id: `${room.id}-${index}`, floor: room.floor, x, z }
-    connect(previous, waypoint)
-    previous = waypoint
-  })
-  connect(previous, room)
-}
-
-function shortestPath(start: Room, end: Room, mode: TravelMode): Edge[] | null {
+function shortestPath(start: Node, end: Node, mode: TravelMode): Edge[] | null {
   const pending = new Set(graph.keys())
   const costs = new Map([[start.id, 0]])
   const previous = new Map<string, { from: string; edge: Edge }>()
@@ -112,10 +65,16 @@ function shortestPath(start: Room, end: Room, mode: TravelMode): Edge[] | null {
 }
 
 export function planRoute(start: Room, stops: Room[], mode: TravelMode): Route | null {
-  const route: Route = { steps: [], points: [start], walking: 0 }
-  let origin = start
+  // Model room labels may be inside a room. Published demo targets are its
+  // walkable doorway/access point, not a fabricated segment to the label.
+  const endpoint = (room: Room) => room.id.startsWith('demo-')
+    ? nodes.get((snapshot.locations as Record<string, string>)[room.id])!
+    : room
+  let origin = endpoint(start)
+  const route: Route = { steps: [], points: [origin], walking: 0 }
   for (const stop of stops) {
-    const edges = shortestPath(origin, stop, mode)
+    const target = endpoint(stop)
+    const edges = shortestPath(origin, target, mode)
     if (!edges) return null
     const steps: RouteStep[] = []
     let current: Node = origin
@@ -135,7 +94,7 @@ export function planRoute(start: Room, stops: Room[], mode: TravelMode): Route |
       current = edge.to
     }
     route.steps.push(...steps)
-    origin = stop
+    origin = target
   }
   return route
 }

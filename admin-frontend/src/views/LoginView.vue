@@ -1,7 +1,31 @@
 <template>
-  <div class="login-page">
-    <section class="visual"><div class="visual-content"><div class="logo"><span><el-icon><DataAnalysis /></el-icon></span><div><strong>云脑诊疗</strong><small>NEUSOFT SMART CARE</small></div></div><div class="hero-copy"><div class="tag">智慧运营 · 安全管理</div><h1>让医疗管理，<br/>更清晰、更高效</h1><p>统一管理科室、医生与药品资源，以数据洞察支撑医院日常运营。</p></div><div class="features"><div><el-icon><CircleCheckFilled /></el-icon><span><b>全局数据概览</b><small>关键运营指标一目了然</small></span></div><div><el-icon><CircleCheckFilled /></el-icon><span><b>精细资源管理</b><small>科室、医生、药品统一维护</small></span></div><div><el-icon><CircleCheckFilled /></el-icon><span><b>角色权限保护</b><small>JWT 身份认证与接口鉴权</small></span></div></div></div></section>
-    <section class="form-side"><div class="login-card"><div class="form-head"><span>ADMIN PORTAL</span><h2>欢迎登录管理中心</h2><p>请输入管理员账号，继续平台运营管理</p></div><el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit"><el-form-item label="管理员账号" prop="username"><el-input v-model="form.username" size="large" :prefix-icon="User" placeholder="请输入管理员账号" clearable /></el-form-item><el-form-item label="登录密码" prop="password"><el-input v-model="form.password" size="large" :prefix-icon="Lock" type="password" show-password placeholder="请输入登录密码" /></el-form-item><div class="form-meta"><el-checkbox v-model="remember">记住账号</el-checkbox><span>账户问题请联系系统负责人</span></div><el-button class="login-btn" type="primary" size="large" :loading="loading" @click="submit">进入管理中心 <el-icon><ArrowRight /></el-icon></el-button></el-form><div class="security"><el-icon><Lock /></el-icon> 您的登录信息将通过安全连接传输</div></div></section>
+  <div class="login-page pumch-login-page">
+    <section class="visual"><div class="visual-content"><div class="logo"><span><el-icon><DataAnalysis /></el-icon></span><div><strong>云脑诊疗</strong><small>NEUSOFT SMART CARE</small></div></div><div v-if="schedulingMode" class="hero-copy"><h1>门诊排班管理</h1><p>按周编制、核对和发布各科室的门诊排班。</p></div><template v-else><div class="hero-copy"><div class="tag">智慧运营与安全管理</div><h1>让医疗管理，<br/>更清晰、更高效</h1><p>统一管理科室、医生与药品资源，以数据洞察支撑医院日常运营。</p></div><div class="features"><div><el-icon><CircleCheckFilled /></el-icon><span><b>全局数据概览</b><small>关键运营指标一目了然</small></span></div><div><el-icon><CircleCheckFilled /></el-icon><span><b>精细资源管理</b><small>科室、医生、药品统一维护</small></span></div><div><el-icon><CircleCheckFilled /></el-icon><span><b>角色权限保护</b><small>JWT 身份认证与接口鉴权</small></span></div></div></template></div></section>
+    <section class="form-side">
+      <div class="login-card">
+        <div class="form-head">
+          <span v-if="!schedulingMode">ADMIN PORTAL</span>
+          <h2>{{ schedulingMode ? '排班管理员登录' : '欢迎登录管理中心' }}</h2>
+          <p v-if="!schedulingMode">请输入管理员账号，继续平台运营管理</p>
+        </div>
+        <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">
+          <el-form-item label="管理员账号" prop="username">
+            <el-input v-model="form.username" size="large" :prefix-icon="User" placeholder="请输入管理员账号" clearable />
+          </el-form-item>
+          <el-form-item label="登录密码" prop="password">
+            <el-input v-model="form.password" size="large" :prefix-icon="Lock" type="password" show-password placeholder="请输入登录密码" />
+          </el-form-item>
+          <div class="form-meta">
+            <el-checkbox v-model="remember">记住账号</el-checkbox>
+            <span>账户问题请联系系统负责人</span>
+          </div>
+          <el-button class="login-btn" type="primary" size="large" :loading="loading" @click="submit">
+            {{ schedulingMode ? '登录' : '进入管理中心' }} <el-icon><ArrowRight /></el-icon>
+          </el-button>
+        </el-form>
+        <div v-if="!schedulingMode" class="security"><el-icon><Lock /></el-icon> 您的登录信息将通过安全连接传输</div>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -11,12 +35,39 @@ import { useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { User, Lock } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { loginScheduleAdmin, schedulingAccountKey, schedulingHome, schedulingMode, schedulingTokenKey } from '@/api/scheduling'
 
-const router = useRouter(); const auth = useAuthStore(); const formRef = ref<FormInstance>(); const loading = ref(false); const remember = ref(true)
+const router = useRouter()
+const auth = schedulingMode ? null : useAuthStore()
+const formRef = ref<FormInstance>()
+const loading = ref(false)
+const remember = ref(true)
 const form = reactive({ username: '', password: '' })
 const rules: FormRules = { username: [{ required: true, message: '请输入管理员账号', trigger: 'blur' }], password: [{ required: true, message: '请输入登录密码', trigger: 'blur' }] }
-onMounted(() => { form.username = localStorage.getItem('admin_username') || '' })
-const submit = async () => { if (!await formRef.value?.validate().catch(() => false)) return; loading.value = true; try { await auth.login(form.username, form.password); if (remember.value) localStorage.setItem('admin_username', form.username); else localStorage.removeItem('admin_username'); ElMessage.success('登录成功，欢迎进入管理中心'); router.push('/dashboard') } finally { loading.value = false } }
+const usernameKey = schedulingMode ? 'schedule_admin_username' : 'admin_username'
+onMounted(() => { form.username = localStorage.getItem(usernameKey) || '' })
+
+async function submit() {
+  if (loading.value || !await formRef.value?.validate().catch(() => false)) return
+  loading.value = true
+  try {
+    if (schedulingMode) {
+      const { admin_id, admin_token } = await loginScheduleAdmin(form.username, form.password)
+      localStorage.setItem(schedulingAccountKey, admin_id)
+      localStorage.setItem(schedulingTokenKey, admin_token)
+    } else if (auth) {
+      await auth.login(form.username, form.password)
+    }
+    if (remember.value) localStorage.setItem(usernameKey, form.username)
+    else localStorage.removeItem(usernameKey)
+    ElMessage.success('登录成功，欢迎进入管理中心')
+    await router.push(schedulingMode ? schedulingHome : '/dashboard')
+  } catch (error) {
+    if (schedulingMode) ElMessage.error(error instanceof Error ? error.message : '登录失败')
+  } finally {
+    loading.value = false
+  }
+}
 </script>
 
 <style scoped>

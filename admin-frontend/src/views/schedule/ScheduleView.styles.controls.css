@@ -1,0 +1,282 @@
+.draft-actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+  border-top: 1px solid var(--schedule-border);
+  padding-top: 16px;
+}
+
+.unsaved {
+  margin-right: auto;
+  color: #745817;
+}
+
+.rule-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.global-schedule-rules {
+  margin-top: 18px;
+  border: 1px solid var(--schedule-border);
+  background: #fbfcfb;
+  padding: 18px;
+}
+
+.rule-form label {
+  display: grid;
+  gap: 8px;
+  color: var(--schedule-text);
+}
+
+.rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.global-scope {
+  margin: 0;
+  color: var(--schedule-muted);
+}
+
+.global-rule-note {
+  margin: -8px 0 0;
+  color: var(--schedule-muted);
+  font-size: 13px;
+}
+
+.department-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.department-summary li {
+  border: 1px solid var(--schedule-border);
+  background: #f7faf8;
+  padding: 5px 9px;
+  color: var(--schedule-text);
+  font-size: 13px;
+}
+
+.global-scope-options {
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid #e2e8e4;
+  padding-top: 14px;
+}
+
+.global-scope-options summary {
+  width: fit-content;
+  color: var(--schedule-active);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.combined-department {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--schedule-border);
+  background: #fff;
+}
+
+.split-notice {
+  margin: 0;
+  border-left: 3px solid var(--schedule-active);
+  background: #f3f8f5;
+  padding: 10px 12px;
+  color: var(--schedule-text);
+}
+
+.combined-constraints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+
+.combined-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-left: 3px solid var(--schedule-active);
+  background: #f3f6f4;
+  padding: 12px 14px;
+}
+
+.notice {
+  margin-top: 14px;
+  border: 1px solid #dfe3df;
+  border-left: 3px solid var(--schedule-active);
+  background: #fff;
+  padding: 12px 14px;
+}
+
+.notice ul {
+  margin-bottom: 0;
+  padding-left: 24px;
+}
+
+.error {
+  border-color: #e4c9c5;
+  border-left-color: #a33a32;
+  background: #fff;
+  color: #8e3030;
+}
+
+.issues {
+  border-color: #e4d6b4;
+  border-left-color: #917027;
+  background: #fff;
+  color: #6d541e;
+}
+
+.slot-error {
+  color: #8e3030;
+}
+
+.slot-actions {
+  justify-content: flex-end;
+}
+
+.slot-actions > .el-button {
+  margin-right: auto;
+}
+
+.history-panel {
+  min-width: 0;
+}
+
+.history-controls {
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.history-buttons {
+  justify-content: flex-end;
+}
+
+.history-note {
+  color: var(--schedule-muted);
+  line-height: 1.6;
+}
+
+.revision-preview,
+.revision-diff {
+  margin-top: 18px;
+  border-top: 1px solid var(--schedule-border);
+  padding-top: 16px;
+}
+
+.revision-summary {
+  color: var(--schedule-muted);
+}
+
+.revision-summary strong {
+  color: var(--schedule-text);
+}
+
+.revision-rule {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.revision-slot-list,
+.revision-diff ul {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+}
+
+.revision-slot-list {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.revision-diff h3 {
+  font-size: 16px;
+}
+
+.diff-added {
+  color: #167346;
+}
+
+.diff-removed {
+  color: #963939;
+}
+
+.diff-changed {
+  color: #77591b;
+}
+
+@media (max-width: 900px) {
+  .schedule-panel {
+    padding: 16px;
+  }
+
+  .schedule-filter-row {
+    grid-template-columns: 1fr;
+  }
+
+  .schedule-filter-row > .field,
+  .schedule-filter-row > .el-checkbox {
+    justify-self: start;
+  }
+
+  .schedule-version-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .history-controls {
+    align-items: stretch;
+  }
+
+  .history-controls .field,
+  .history-controls .el-select,
+  .history-buttons {
+    width: 100%;
+  }
+
+  .history-buttons {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .schedule-heading-main {
+    justify-content: flex-start;
+    padding-top: 42px;
+  }
+
+  .schedule-heading-main > .el-button {
+    top: 0;
+  }
+
+  .week-controls,
+  .week-controls .field,
+  .week-controls .el-date-editor,
+  .week-controls .el-select {
+    width: 100%;
+  }
+
+  .week-controls > .el-button {
+    flex: 1;
+  }
+
+  .schedule-actions,
+  .draft-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .schedule-version-actions,
+  .draft-actions > .el-button {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

@@ -22,7 +22,7 @@ describe('patient sse utility (H5 branch)', () => {
   // streamSse — H5 / fetch branch
   // =============================================
   it('sends POST with auth token when token exists', async () => {
-    uni.getStorageSync.mockReturnValue('patient-token')
+    vi.mocked(uni.getStorageSync).mockReturnValue('patient-token')
     const chunks = []
     const encoder = new TextEncoder()
     let callCount = 0
@@ -39,13 +39,13 @@ describe('patient sse utility (H5 branch)', () => {
       handlers: { onDone: vi.fn() }
     })
     expect(fetch).toHaveBeenCalled()
-    const [url, opts] = fetch.mock.calls[0]
-    expect(opts.headers.Authorization).toBe('Bearer patient-token')
-    expect(opts.body).toBe(JSON.stringify({ question: 'hello' }))
+    const [url, opts] = vi.mocked(fetch).mock.calls[0]
+    expect(new Headers(opts?.headers).get('Authorization')).toBe('Bearer patient-token')
+    expect(opts?.body).toBe(JSON.stringify({ question: 'hello' }))
   })
 
   it('sends GET without body when no data provided', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     vi.stubGlobal('fetch', vi.fn(async () => makeStreamResponse()))
     const { streamSse } = await import('@/utils/sse')
     await streamSse({
@@ -53,12 +53,12 @@ describe('patient sse utility (H5 branch)', () => {
       method: 'GET'
     })
     expect(fetch).toHaveBeenCalled()
-    const [, opts] = fetch.mock.calls[0]
-    expect(opts.body).toBeUndefined()
+    const [, opts] = vi.mocked(fetch).mock.calls[0]
+    expect(opts?.body).toBeUndefined()
   })
 
   it('throws when response.ok is false', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     vi.stubGlobal('fetch', vi.fn(async () => makeStreamResponse({ ok: false, status: 500 })))
     const { streamSse } = await import('@/utils/sse')
     await expect(streamSse({ url: '/test/stream' }))
@@ -66,7 +66,7 @@ describe('patient sse utility (H5 branch)', () => {
   })
 
   it('throws when response.body is null', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     vi.stubGlobal('fetch', vi.fn(async () => makeStreamResponse({ body: null })))
     const { streamSse } = await import('@/utils/sse')
     await expect(streamSse({ url: '/test/stream' }))
@@ -74,7 +74,7 @@ describe('patient sse utility (H5 branch)', () => {
   })
 
   it('parses delta SSE events and calls onDelta', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     const encoder = new TextEncoder()
     const chunks = [
       encoder.encode('event: delta\ndata: part1\n\n'),
@@ -99,7 +99,7 @@ describe('patient sse utility (H5 branch)', () => {
   })
 
   it('joins multi-line data blocks', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     const encoder = new TextEncoder()
     const chunks = [
       encoder.encode('event: delta\ndata: line1\ndata: line2\n\n'),
@@ -121,7 +121,7 @@ describe('patient sse utility (H5 branch)', () => {
   })
 
   it('handles CR+LF line endings', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     const encoder = new TextEncoder()
     const chunks = [
       encoder.encode('event: delta\r\ndata: crlftext\r\n\r\n'),
@@ -144,7 +144,7 @@ describe('patient sse utility (H5 branch)', () => {
   })
 
   it('accumulates partial chunks across multiple reads', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     const encoder = new TextEncoder()
     // Chunk is split mid-event
     const chunks = [
@@ -169,7 +169,7 @@ describe('patient sse utility (H5 branch)', () => {
   })
 
   it('calls onError handler on error event', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     const encoder = new TextEncoder()
     const chunks = [
       encoder.encode('event: error\ndata: server error\n\n'),
@@ -190,7 +190,7 @@ describe('patient sse utility (H5 branch)', () => {
   })
 
   it('re-throws fetch error as rejected promise', async () => {
-    uni.getStorageSync.mockReturnValue('')
+    vi.mocked(uni.getStorageSync).mockReturnValue('')
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new Error('network error')
     }))

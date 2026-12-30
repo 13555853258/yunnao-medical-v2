@@ -9,221 +9,8 @@ import { areaLabels, roomAtPoint, roomOutline, roomsAt, sectionAt, zones } from 
 import type { Position, Room } from './layout'
 import type { simulationFrame } from './simulation'
 
-const floorColor = '#f9f8f2'
-const wallHeight = 2.4
-const roomSurface = .02
-
-type Bounds = [number, number, number, number]
-type Box = { x: number; y: number; z: number; width: number; height: number; depth: number; color: string }
-type Ring = { x: number; y: number; z: number; radius: number; tube: number; color: string }
-
-// Coordinates use the survey's X/Z plane. Keep furniture to the side of the
-// route and leave room entry, transfer and stop anchors accessible.
-export function floorFixtures(floor: number) {
-  const boxes: Box[] = []
-  const rings: Ring[] = []
-  const white = '#e8eeec'
-  const metal = '#849b9e'
-  const upholstery = '#57928a'
-  const wood = '#ab8e6f'
-  const screen = '#385964'
-
-  function box(x: number, y: number, z: number, width: number, height: number, depth: number, color: string) {
-    boxes.push({ x, y, z, width, height, depth, color })
-  }
-
-  function bench(x: number, z: number) {
-    box(x, .24, z, 1.8, .10, .18, metal)
-    for (const offset of [-.64, .64]) box(x + offset, .16, z, .13, .30, .37, metal)
-    for (const offset of [-.60, 0, .60]) {
-      box(x + offset, .44, z, .55, .16, .55, upholstery)
-      box(x + offset, .69, z + .24, .55, .44, .10, upholstery)
-    }
-  }
-
-  function counter(x: number, z: number, width: number) {
-    box(x, .49, z, width - .12, .96, .63, white)
-    box(x, .99, z, width, .11, .78, wood)
-    box(x, 1.12, z, .32, .15, .20, metal)
-    box(x, 1.28, z + .06, .47, .28, .07, screen)
-  }
-
-  function bed(x: number, z: number, length: number) {
-    box(x, .25, z, .49, .45, .93, metal)
-    box(x, .50, z, .66, .10, length, white)
-    box(x, .62, z, .62, .16, length - .06, upholstery)
-    box(x, .73, z + length / 2 - .28, .49, .09, .36, white)
-  }
-
-  if (floor === 1) {
-    counter(13.7, 6.6, 2.4)
-    bench(7, 11.2)
-    bench(14.1, 8.1)
-    counter(-3.9, -6.5, 1.65)
-    counter(-8.0, 6.8, .95)
-  } else if (floor === 2) {
-    bench(21, -5.3)
-    bench(25.7, -5.3)
-    counter(28.7, -13.0, 2)
-    bed(40.1, -4.55, 1.75)
-    box(39.2, .40, -5.1, .38, .78, .43, metal)
-    box(39.2, .87, -5.1, .38, .23, .10, screen)
-    // A low-sided gantry and sliding patient table read clearly at map scale.
-    rings.push({ x: 41.04, y: 1.17, z: -.66, radius: .57, tube: .19, color: white })
-    box(41.04, .23, -.66, 1.35, .42, .45, metal)
-    box(41.04, .43, -.35, .38, .27, .75, metal)
-    box(41.04, .63, -.55, .42, .13, 1.44, upholstery)
-  } else if (floor === 3) {
-    bed(24.53, 2.82, 1.85)
-  }
-  return { boxes, rings }
-}
-
-// The longest surveyed edge gives a stable axis for the thin opening footprints.
-function opening(outline: number[]) {
-  let axisX = 1, axisZ = 0, length = 0
-  for (let i = 0; i < outline.length; i += 2) {
-    const j = (i + 2) % outline.length
-    const dx = outline[j] - outline[i], dz = outline[j + 1] - outline[i + 1]
-    const edge = Math.hypot(dx, dz)
-    if (edge <= length) continue
-    length = edge
-    axisX = dx / edge
-    axisZ = dz / edge
-  }
-  let left = Infinity, right = -Infinity, back = Infinity, front = -Infinity
-  for (let i = 0; i < outline.length; i += 2) {
-    const u = outline[i] * axisX + outline[i + 1] * axisZ
-    const v = -outline[i] * axisZ + outline[i + 1] * axisX
-    left = Math.min(left, u)
-    right = Math.max(right, u)
-    back = Math.min(back, v)
-    front = Math.max(front, v)
-  }
-  const u = (left + right) / 2, v = (back + front) / 2
-  return {
-    x: u * axisX - v * axisZ, z: u * axisZ + v * axisX,
-    axisX, axisZ, width: right - left, depth: front - back,
-    angle: -Math.atan2(axisZ, axisX),
-  }
-}
-
-type Part = { geometry: Three.BufferGeometry; color: string; cap?: string; base?: string }
-
-// The static floor is submitted as one lit batch plus one flat colour batch.
-// Vertex colours keep the palette without per-room or per-opening draw calls.
-function batch(three: typeof Three, parts: Part[], material: Three.Material) {
-  const vertexCount = parts.reduce((count, part) => count + part.geometry.getAttribute('position').count, 0)
-  const positions = new Float32Array(vertexCount * 3)
-  const normals = new Float32Array(vertexCount * 3)
-  const colors = new Float32Array(vertexCount * 3)
-  const shade = new three.Color()
-  let offset = 0
-  for (const { geometry, color, cap, base } of parts) {
-    const position = geometry.getAttribute('position') as Three.BufferAttribute
-    const normal = geometry.getAttribute('normal') as Three.BufferAttribute
-    positions.set(position.array, offset)
-    normals.set(normal.array, offset)
-    const surface = new three.Color(color)
-    const top = new three.Color(cap ?? color)
-    const bottom = new three.Color(base ?? color)
-    for (let i = 0; i < position.count; i++) {
-      if (cap && normal.getY(i) > .9) shade.copy(top)
-      else shade.copy(bottom).lerp(surface, Math.min(1, Math.max(0, position.getY(i) / .65)))
-      const index = offset + i * 3
-      colors[index] = shade.r
-      colors[index + 1] = shade.g
-      colors[index + 2] = shade.b
-    }
-    offset += position.count * 3
-    geometry.dispose()
-  }
-  const merged = new three.BufferGeometry()
-  merged.addAttribute('position', new three.BufferAttribute(positions, 3))
-  merged.addAttribute('normal', new three.BufferAttribute(normals, 3))
-  merged.addAttribute('color', new three.BufferAttribute(colors, 3))
-  return new three.Mesh(merged, material)
-}
-
-export function buildFloorModel(three: typeof Three, floor: number, [left, back, right, front]: Bounds) {
-  const group = new three.Group()
-  const section = sectionAt(floor, true)
-  const solids: Part[] = []
-  const surfaces: Part[] = []
-  function add(parts: Part[], geometry: Three.BufferGeometry, color: string, cap?: string, base?: string) {
-    const vertices = geometry.index ? geometry.toNonIndexed() : geometry
-    if (vertices !== geometry) geometry.dispose()
-    parts.push({ geometry: vertices, color, cap, base })
-  }
-  function footprint(outline: number[]) {
-    const shape = new three.Shape()
-    shape.moveTo(outline[0], -outline[1])
-    for (let i = 2; i < outline.length; i += 2) shape.lineTo(outline[i], -outline[i + 1])
-    return shape
-  }
-  function extrude(outlines: number[][], depth: number, color: string, cap?: string, base?: string) {
-    if (!outlines.length) return
-    const geometry = new three.ExtrudeBufferGeometry(outlines.map(footprint), { depth, bevelEnabled: false })
-    geometry.rotateX(-Math.PI / 2)
-    add(solids, geometry, color, cap, base)
-  }
-  function box(parts: Part[], x: number, y: number, z: number, width: number, height: number, depth: number,
-    color: string, angle = 0, cap?: string) {
-    const geometry = new three.BoxBufferGeometry(width, height, depth)
-    if (angle) geometry.rotateY(angle)
-    geometry.translate(x, y, z)
-    add(parts, geometry, color, cap)
-  }
-
-  box(surfaces, (left + right) / 2, -.13, (back + front) / 2, right - left, .25, front - back,
-    '#a5b7b6', 0, floorColor)
-  for (const [index, room] of [...roomsAt(floor)].reverse().entries()) {
-    const outline = roomOutline(room)
-    if (!outline) continue
-    const geometry = new three.ShapeBufferGeometry(footprint(outline))
-    geometry.rotateX(-Math.PI / 2).translate(0, roomSurface + index * .0004, 0)
-    add(surfaces, geometry, zones[room.zone].color)
-  }
-  extrude(section.walls, wallHeight, '#d1dbd8', '#77918e', '#9aafab')
-  extrude(section.columns, 2.7, '#bccdc9', '#728a88', '#8fa5a3')
-  extrude(section.stairs, .60, '#a4b5c1', '#d9e3e8')
-  extrude(section.doors, .035, '#cfab7e', '#d7b88e')
-
-  function frame(outline: number[], glazed: boolean) {
-    const { x, z, axisX, axisZ, width, depth, angle } = opening(outline)
-    const lower = glazed ? .83 : .035
-    const upper = glazed ? 2.04 : 2.15
-    const trim = glazed ? .055 : .075
-    const color = glazed ? '#728e96' : '#9caa9e'
-    const thickness = Math.min(.29, depth + .045)
-    const middle = (lower + upper) / 2
-    function bar(offset: number, y: number, w: number, h: number, d: number, paint = color) {
-      box(solids, x + offset * axisX, y, z + offset * axisZ, w, h, d, paint, angle)
-    }
-    bar(0, upper, width, trim, thickness)
-    for (const offset of [-1, 1]) bar(offset * (width - trim) / 2, middle, trim, upper - lower, thickness)
-    if (glazed) {
-      bar(0, lower, width, .11, thickness + .06, '#9cb4b9')
-      bar(0, middle, width - trim * 2, upper - lower - .12, .038, '#a9cdd6')
-      if (width > 2.2) bar(0, middle, trim, upper - lower, .075)
-    }
-  }
-  section.doors.forEach(outline => frame(outline, false))
-  section.windows.forEach(outline => frame(outline, true))
-
-  const fixtures = floorFixtures(floor)
-  for (const item of fixtures.boxes) box(solids, item.x, item.y, item.z, item.width, item.height, item.depth, item.color)
-  for (const { x, y, z, radius, tube, color } of fixtures.rings) {
-    const geometry = new three.TorusBufferGeometry(radius, tube, 6, 16)
-    geometry.translate(x, y, z)
-    add(solids, geometry, color)
-  }
-  group.add(
-    batch(three, surfaces, new three.MeshBasicMaterial({ vertexColors: three.VertexColors })),
-    batch(three, solids, new three.MeshLambertMaterial({ vertexColors: three.VertexColors })),
-  )
-  return group
-}
+import { buildFloorModel, floorColor, wallHeight, roomSurface, type Bounds } from './floor-model'
+export { buildFloorModel, floorFixtures } from './floor-model'
 
 type Point = [number, number]
 type Frame = ReturnType<typeof simulationFrame>
@@ -273,37 +60,53 @@ export function planPan(camera: Camera, floor: number, dx: number, dy: number): 
 
 type MapLabel = {
   name: string; x: number; y: number; width: number; height: number
-  worldX: number; z: number; room?: Room; ink: string; color: string; active: boolean
+  worldX: number; z: number; room?: Room; preview?: Room; ink: string; color: string; active: boolean; selectable: boolean
 }
 type Project = (x: number, z: number, room?: Room) => Point | undefined
 type LabelMetrics = (name: string, prominent: boolean) => number
 
 export function mapLabels(camera: Camera, floor: number, project: Project, measure: LabelMetrics,
-  activeRooms: Room[] = [], markers: Point[] = []) {
+  activeRooms: Room[] = [], markers: Point[] = [], locations?: Room[]) {
   const overview = camera.full && camera.zoom < 2.1
   const showAreas = overview || camera.zoom < 3
+  const onFloor = locations?.filter(room => room.floor === floor)
+  const occupied = new Set(onFloor?.map(room => roomAtPoint(floor, room.x, room.z)))
+  const names = new Set(onFloor?.map(room => room.name))
+  // Model annotations can be previewed; only API catalog locations can be navigation targets.
+  const annotations = onFloor ? roomsAt(floor).filter(room => !occupied.has(room) && !names.has(room.name)) : []
   const candidates = [
-    ...areaLabels(floor).map(zone => ({ ...zone, room: undefined, priority: 1, active: false })),
-    ...roomsAt(floor).map(room => {
+    ...areaLabels(floor).map(zone => {
+      const preview: Room = { id: `area:${floor}:${zone.id}`, name: zone.name, floor, x: zone.x, z: zone.z,
+        code: '', aliases: [], bounds: [zone.x, zone.z, zone.x, zone.z], zone: zone.id, navigable: false }
+      const active = activeRooms.some(item => item.id === preview.id)
+      return { ...zone, room: undefined, preview, priority: active ? 0 : overview ? 1 : 3, active, selectable: false }
+    }),
+    ...(onFloor ?? roomsAt(floor)).map(room => {
       const [left, back, right, front] = room.bounds
       const active = activeRooms.some(item => item.id === room.id)
       return { ...zones[room.zone], room, active, name: room.name,
-        x: room.id.startsWith('demo-') ? room.x : (left + right) / 2,
-        z: room.id.startsWith('demo-') ? room.z : (back + front) / 2,
-        priority: active ? 0 : 2 }
+        x: locations || room.id.startsWith('demo-') ? room.x : (left + right) / 2,
+        z: locations || room.id.startsWith('demo-') ? room.z : (back + front) / 2,
+        preview: undefined, priority: active ? 0 : 1, selectable: true }
+    }),
+    ...annotations.map(room => {
+      const preview: Room = { ...room, id: `model:${room.id}`, navigable: false }
+      const active = activeRooms.some(item => item.id === preview.id)
+      return { ...zones[room.zone], room, preview, name: room.name, x: room.x, z: room.z,
+        active, priority: active ? 0 : 2, selectable: false }
     }),
   ].sort((a, b) => a.priority - b.priority)
   const placed: MapLabel[] = []
-  for (const { name, x: worldX, z, room, active, ink, color } of candidates) {
-    if (!room && !showAreas) continue
+  for (const { name, x: worldX, z, room, preview, active, ink, color, selectable } of candidates) {
+    if (!room && !showAreas && !active) continue
     if (room && !active) {
       if (overview) continue
       const [left, back, right, front] = room.bounds
       const a = project(left, back, room)
       const b = project(right, back, room)
       const c = project(left, front, room)
-      if (!a || !b || !c || Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]),
-        Math.hypot(c[0] - a[0], c[1] - a[1])) < 14) continue
+      if (!locations && (!a || !b || !c || Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]),
+        Math.hypot(c[0] - a[0], c[1] - a[1])) < 14)) continue
     }
     const anchor = project(worldX, z, room)
     if (!anchor) continue
@@ -316,7 +119,7 @@ export function mapLabels(camera: Camera, floor: number, project: Project, measu
       if (markers.some(([a, b]) => Math.abs(x - a) < width / 2 + 10 && Math.abs(y - b) < height / 2 + 10)) continue
       if (placed.some(label => Math.abs(x - label.x) < (width + label.width) / 2 + 3 &&
         Math.abs(y - label.y) < (height + label.height) / 2 + 2)) continue
-      placed.push({ room, x, y, worldX, z, name, width, height, active, color, ink })
+      placed.push({ room, preview, x, y, worldX, z, name, width, height, active, color, ink, selectable })
       break
     }
   }
@@ -328,13 +131,25 @@ function activeLabels(start?: Room, stops: Room[] = [], selected?: Room) {
 }
 
 function labelAt(labels: MapLabel[], x: number, y: number) {
-  return labels.find(label => label.room &&
-    Math.abs(label.x - x) <= label.width / 2 && Math.abs(label.y - y) <= label.height / 2)?.room
+  const label = labels.find(label => (label.preview || label.room && label.selectable) &&
+    Math.abs(label.x - x) <= label.width / 2 && Math.abs(label.y - y) <= label.height / 2)
+  return label?.preview ?? label?.room
 }
 
-export function hitRoom(camera: Camera, floor: number, x: number, y: number, labels: MapLabel[] = []) {
+function locationAtPoint(floor: number, x: number, z: number, locations?: Room[]) {
+  if (!locations) return roomAtPoint(floor, x, z)
+  const nearby = locations.filter(room => room.floor === floor && Math.hypot(x - room.x, z - room.z) <= .8)
+  if (nearby.length) return nearby.length === 1 ? nearby[0] : undefined
+  const footprint = roomAtPoint(floor, x, z)
+  if (!footprint) return undefined
+  // Geometry identifies a footprint, never a business ID. Shared rooms require label selection.
+  const inside = locations.filter(room => room.floor === floor && roomAtPoint(floor, room.x, room.z) === footprint)
+  return inside.length === 1 ? inside[0] : undefined
+}
+
+export function hitRoom(camera: Camera, floor: number, x: number, y: number, labels: MapLabel[] = [], locations?: Room[]) {
   const [u, v] = planProjection(camera, floor).ground(x, y)
-  return labelAt(labels, x, y) ?? roomAtPoint(floor, u, v)
+  return labelAt(labels, x, y) ?? locationAtPoint(floor, u, v, locations)
 }
 
 function rect(x: number, z: number, w: number, d: number) {
@@ -342,7 +157,7 @@ function rect(x: number, z: number, w: number, d: number) {
 }
 
 export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: number,
-  route: Position[], start?: Room, stops: Room[] = [], selected?: Room, frame?: Frame) {
+  route: Position[], start?: Room, stops: Room[] = [], selected?: Room, frame?: Frame, locations?: Room[]) {
   const { width, height } = camera
   const { point } = planProjection(camera, floor)
   const section = sectionAt(floor, true)
@@ -428,7 +243,8 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
     ctx.stroke()
   }
 
-  function marker(p: Position, color: string, label: string) {
+  type MarkerIcon = 'start' | 'stop' | 'transfer' | 'position' | number
+  function marker(p: Position, color: string, icon: MarkerIcon) {
     if (p.floor !== floor) return
     const [x, y] = point(p.x, p.z)
     ctx.beginPath()
@@ -438,9 +254,54 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
     ctx.lineWidth = 2
     ctx.strokeStyle = '#fff'
     ctx.stroke()
+    ctx.save()
+    ctx.strokeStyle = '#fff'
     ctx.fillStyle = '#fff'
-    ctx.font = 'bold 10px sans-serif'
-    ctx.fillText(label, x, y)
+    ctx.lineWidth = 1.6
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    if (icon === 'start') {
+      ctx.beginPath()
+      ctx.moveTo(x - 3.5, y + 4)
+      ctx.lineTo(x - 3.5, y - 4.5)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(x - 3.5, y - 4.5)
+      ctx.lineTo(x + 3.5, y - 2.5)
+      ctx.lineTo(x - 3.5, y - .5)
+      ctx.closePath()
+      ctx.fill()
+    } else if (icon === 'stop') {
+      ctx.beginPath()
+      ctx.arc(x, y, 3.2, 0, 2 * Math.PI)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x, y, 1.2, 0, 2 * Math.PI)
+      ctx.fill()
+    } else if (icon === 'transfer') {
+      ctx.beginPath()
+      ctx.moveTo(x - 2.8, y + 4)
+      ctx.lineTo(x - 2.8, y - 4)
+      ctx.moveTo(x - 5, y - 1.2)
+      ctx.lineTo(x - 2.8, y - 4)
+      ctx.lineTo(x - .6, y - 1.2)
+      ctx.moveTo(x + 2.8, y - 4)
+      ctx.lineTo(x + 2.8, y + 4)
+      ctx.moveTo(x + .6, y + 1.2)
+      ctx.lineTo(x + 2.8, y + 4)
+      ctx.lineTo(x + 5, y + 1.2)
+      ctx.stroke()
+    } else if (icon === 'position') {
+      ctx.beginPath()
+      ctx.arc(x, y, 3.2, 0, 2 * Math.PI)
+      ctx.fill()
+    } else {
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 10px sans-serif'
+      ctx.fillText(String(icon), x, y)
+    }
+    ctx.restore()
   }
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -449,25 +310,25 @@ export function drawFloor(ctx: CanvasRenderingContext2D, camera: Camera, floor: 
   const labels = mapLabels(camera, floor, point, (name, prominent) => {
     ctx.font = labelFont(prominent)
     return ctx.measureText(name).width
-  }, activeLabels(start, stops, selected), markerPositions)
+  }, activeLabels(start, stops, selected), markerPositions, locations)
   for (const label of labels) {
     paintLabel(ctx, label)
   }
   for (let i = 1; i < route.length; i++) {
     if (route[i].floor !== route[i - 1].floor) {
-      marker(route[i - 1], '#437493', '⇅')
-      marker(route[i], '#437493', '⇅')
+      marker(route[i - 1], '#437493', 'transfer')
+      marker(route[i], '#437493', 'transfer')
     }
   }
-  stops.forEach((room, index) => marker(room, '#00806e', stops.length > 1 ? String(index + 1) : '终'))
-  if (start) marker(start, '#d64d4a', '起')
+  stops.forEach((room, index) => marker(room, '#00806e', stops.length > 1 ? index + 1 : 'stop'))
+  if (start) marker(start, '#d64d4a', 'start')
   if (frame && frame.position.floor === floor) {
     const [x, y] = point(frame.position.x, frame.position.z)
     ctx.beginPath()
     ctx.arc(x, y, 15, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(234,79,56,.24)'
     ctx.fill()
-    marker(frame.position, '#eb5039', '●')
+    marker(frame.position, '#eb5039', 'position')
   }
   return labels
 }
@@ -562,6 +423,7 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
   let latestRoute: Position[] | undefined
   let latestStart: Room | undefined
   let latestStops: Room[] | undefined
+  let latestLocations: Room[] | undefined
   let lastWidth = 0
   let lastHeight = 0
   let panScale = 0
@@ -619,7 +481,8 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
     floor = id
   }
 
-  function draw(view: Camera, route: Position[], start: Room | undefined, stops: Room[], selected?: Room, progress?: Position) {
+  function draw(view: Camera, route: Position[], start: Room | undefined, stops: Room[], selected?: Room, progress?: Position, locations?: Room[]) {
+    latestLocations = locations
     const { width, height, zoom, angle } = view
     if (width < 21 || height < 23 || disposed || !floor) return
     if (lastWidth !== width || lastHeight !== height) {
@@ -727,7 +590,7 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
     visibleLabels = ctx ? mapLabels(view, floor, (x, z, room) => project(x, z, labelY(room)), (name, prominent) => {
       ctx.font = labelFont(prominent)
       return ctx.measureText(name).width
-    }, activeLabels(start, stops, selected), markerPositions) : []
+    }, activeLabels(start, stops, selected), markerPositions, locations) : []
     const screenScale = 2 * halfFov / (height * camera.zoom)
     for (const label of visibleLabels) {
       const entry = roomLabel(label)
@@ -749,7 +612,7 @@ export function createWebglView(canvas: HTMLCanvasElement, ratio: number) {
     if (label) return label
     ray.setFromCamera(new three.Vector2(2 * x / lastWidth - 1, 1 - 2 * y / lastHeight), camera)
     const hit = ray.ray.intersectPlane(ground, new three.Vector3())
-    return hit ? roomAtPoint(floor, hit.x, hit.z) : undefined
+    return hit ? locationAtPoint(floor, hit.x, hit.z, latestLocations) : undefined
   }
 
   return {

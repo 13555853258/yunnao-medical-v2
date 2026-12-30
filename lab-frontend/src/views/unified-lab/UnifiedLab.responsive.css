@@ -1,0 +1,59 @@
+@media (max-width: 1180px) {
+  .desk-body.has-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .strip-inner,
+  .brand-bar-inner,
+  .desk {
+    width: calc(100% - 32px);
+  }
+
+  .desk-head {
+    flex-wrap: wrap;
+  }
+
+  .brand-photo {
+    flex-basis: 150px;
+    width: 150px;
+  }
+
+  .desk :deep(.el-tabs__nav-wrap) {
+    overflow-x: auto;
+  }
+
+  .detail-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 620px) {
+  .brand-bar-inner {
+    min-height: 56px;
+  }
+
+  .brand-copy {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .brand-copy strong {
+    font-size: 19px;
+    line-height: 1.25;
+  }
+
+  .brand-copy small {
+    font-size: 11px;
+  }
+
+  .brand-photo {
+    display: none;
+  }
+
+  .desk-head h1 {
+    font-size: 18px;
+  }
+}
