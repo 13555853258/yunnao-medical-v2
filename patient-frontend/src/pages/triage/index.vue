@@ -1,5 +1,5 @@
 <template>
-  <view class="page">
+  <view class="page" :class="{ 'voice-mode': voiceMode }">
     <view v-if="collapsed" class="new-triage-bar">
       <button class="new-triage" aria-label="新导诊" :disabled="busy" @tap="reset">
         <image src="/static/icons/care/new-chat.svg" mode="aspectFit" aria-hidden="true" />

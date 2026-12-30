@@ -55,7 +55,12 @@ page {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
 }
 
+/* Keep text and its chevron together inside the H5 navigator's link. */
+.navigator-inline { display: inline-flex; align-items: center; gap: 6rpx; max-width: 100%; vertical-align: middle; }
+.navigator-inline > text { min-width: 0; }
+.navigator-inline > image { flex: none; }
 button::after { border: 0; }
+.avatar-symbol { display: block; width: 60%; height: 60%; }
 .safe-bottom { padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); }
 
 /* The H5 runtime renders native-looking overlays outside page components. */

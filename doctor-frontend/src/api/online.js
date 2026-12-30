@@ -71,7 +71,7 @@ export function decision(draft) {
 }
 
 export const splitNames = (value) =>
-  value
+  (value || '')
     .split(/[,，、\n]/)
     .map((s) => s.trim())
     .filter(Boolean)

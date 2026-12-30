@@ -58,6 +58,7 @@ describe('online consultation', () => {
         advice: '检查说明',
       },
     })
+    expect(() => decision({ kind: 'ADVISE_EXAM' })).toThrow('请填写检查项目')
     expect(reportText('[{"exam_name":"项目一","summary":"结果","reported_at":"2026-12-24"}]')).toBe(
       '2026-12-24　项目一　结果',
     )

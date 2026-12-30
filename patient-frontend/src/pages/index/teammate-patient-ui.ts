@@ -12,7 +12,7 @@ import {
 } from '@/api/patient'
 import type { ScheduleAvailability, TriageReply, TriageSlot } from '@/api/patient'
 import type { Department, Doctor, Registration } from '@/types/api'
-import { USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
+import { PATIENT_TOKEN_KEY, USE_UNIFIED_GATEWAY } from '@/utils/patient-api-config'
 import { API_BASE_URL, showError } from '@/utils/request'
 import { useAuthStore } from '@/stores/auth'
 import { doctorAvatarUrl } from '@/utils/doctor-avatar'
@@ -234,21 +234,33 @@ export function useTeammatePatientUi() {
     toastTimer.value = setTimeout(() => { toast.value = '' }, 1800)
   }
 
-  async function loadPostVisitFeedback() {
-    if (!USE_UNIFIED_GATEWAY || !auth.isLoggedIn()) {
-      feedbackCandidates.value = []
+  async function openPostVisitFeedback() {
+    if (feedbackBusy.value) return
+    if (feedbackExpanded.value) {
+      feedbackExpanded.value = false
       return
     }
+    if (!USE_UNIFIED_GATEWAY || !auth.isLoggedIn()) {
+      showToast('请先登录后再提交反馈')
+      return
+    }
+    const token = uni.getStorageSync(PATIENT_TOKEN_KEY)
+    feedbackBusy.value = true
     try {
-      feedbackCandidates.value = await listGatewayTriageFeedbackCandidates()
-      if (!feedbackCandidates.value.length) {
+      const candidates = await listGatewayTriageFeedbackCandidates()
+      if (token !== uni.getStorageSync(PATIENT_TOKEN_KEY)) return
+      if (feedbackCandidates.value[0]?.recommendationId !== candidates[0]?.recommendationId) {
         feedbackChoice.value = null
         feedbackReason.value = ''
-        feedbackError.value = ''
-        feedbackExpanded.value = false
       }
+      feedbackError.value = ''
+      feedbackCandidates.value = candidates
+      if (candidates.length) feedbackExpanded.value = true
+      else showToast('完成就诊后才可以提交反馈')
     } catch {
-      // The home page remains usable when the optional feedback list is unavailable.
+      showToast('暂时无法加载就诊反馈，请稍后重试')
+    } finally {
+      feedbackBusy.value = false
     }
   }
 
@@ -268,14 +280,6 @@ export function useTeammatePatientUi() {
     } finally {
       feedbackBusy.value = false
     }
-  }
-
-  function openPostVisitFeedback() {
-    if (!feedbackCandidates.value.length) {
-      showToast('完成就诊后才可以提交反馈')
-      return
-    }
-    feedbackExpanded.value = !feedbackExpanded.value
   }
 
   async function loadDepartments() {
@@ -606,10 +610,10 @@ export function useTeammatePatientUi() {
   }
 
   onShow(() => {
+    feedbackExpanded.value = false
     if (!USE_UNIFIED_GATEWAY) void loadDepartments()
     if (auth.isLoggedIn()) {
       void auth.loadProfile().catch(() => undefined)
-      void loadPostVisitFeedback()
     }
   })
 
@@ -617,7 +621,7 @@ export function useTeammatePatientUi() {
     view, homeSearchText, homeServiceResults, searchText, toast, selectedCategory, expandedDepartment,
     loading, selectedDoctor, selectedDate, selectedTime, selectedSlot, showBookingConfirm,
     bookingDone, bookingSubmitting, bookingRecord, feedbackCandidates, feedbackChoice, feedbackReason,
-    feedbackBusy, feedbackError, feedbackExpanded, submitPostVisitFeedback, openPostVisitFeedback, loadPostVisitFeedback,
+    feedbackBusy, feedbackError, feedbackExpanded, submitPostVisitFeedback, openPostVisitFeedback,
     symptomText, aiStep, aiBusy, aiError,
     aiMessages, aiReply, aiResult, aiSymptomSummary, aiScrollAnchor,
     categories, visibleDepartments, dateOptions, filteredSlots,

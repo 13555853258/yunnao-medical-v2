@@ -28,7 +28,9 @@
       <view v-if="ordersError" class="empty" role="alert">{{ ordersError }}</view>
       <view v-else-if="!orders.length" class="empty">{{ loadingOrders ? '正在查询处方…' : '暂无已生成药费订单的处方。' }}</view>
       <button v-if="hasMoreOrders" class="load-more" :loading="loadingOrders" :disabled="loadingOrders" @tap="loadOrders(true)">加载更多</button>
-      <navigator class="record-link" url="/pages/medical-records/list"><text>刚签署的门诊处方可在本次病历中查看</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></navigator>
+      <navigator class="record-link" url="/pages/medical-records/list">
+        <view class="navigator-inline"><text>刚签署的门诊处方可在本次病历中查看</text><image class="care-chevron" src="/static/icons/care/chevron-right.svg" mode="aspectFit" aria-hidden="true" /></view>
+      </navigator>
     </template>
     <template v-else>
       <view class="summary">

@@ -125,7 +125,7 @@ export function useConsultationPage() {
     try {
       await completeConsultation(regId)
       ElMessage.success('看诊已完成')
-      router.push('/workbench')
+      registration.value = { ...registration.value, status: '已就诊' }
     } finally {
       completing.value = false
     }

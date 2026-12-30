@@ -55,12 +55,10 @@
         >
           <view class="doctor-main" @tap="openDoctor(entry.doctor.id)">
             <image
-              v-if="doctorAvatar(entry.doctor)"
               class="doctor-avatar"
               :src="doctorAvatar(entry.doctor)"
               mode="aspectFill"
             />
-            <view v-else class="doctor-avatar avatar-fallback">{{ entry.doctor.name.slice(0, 1) }}</view>
             <view class="doctor-copy">
               <view class="doctor-heading">
                 <text class="doctor-name">{{ entry.doctor.name }}</text>

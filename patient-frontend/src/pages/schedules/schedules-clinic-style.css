@@ -140,15 +140,6 @@
   background: var(--yn-neutral);
 }
 
-.avatar-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--yn-teal-mark);
-  font-size: 35rpx;
-  font-weight: 700;
-}
-
 .doctor-copy {
   flex: 1;
   min-width: 0;

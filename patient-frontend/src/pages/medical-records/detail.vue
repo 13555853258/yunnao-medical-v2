@@ -34,7 +34,8 @@
       <navigator v-if="followUpDate" class="resume-link" url="/pages/ai/followup">随访计划　{{ followUpDate }} ›</navigator>
       <navigator v-if="origin" class="origin" :url="recordDetailUrl(origin, 'consult')">查看转诊前的 AI 问诊记录 ›</navigator>
       <navigator v-if="consultation && canResumeConsult(consultation.final_state)" class="resume-link" :url="resumeConsultUrl(consultation.session_id)">继续问诊</navigator>
-      <view v-if="sections.length || !messages.length" class="sections">
+      <ConsultStructuredCard v-if="summary" :summary="summary" :ai="consultation?.consult_mode === 'AI'" />
+      <view v-if="sections.length || (!messages.length && !summary)" class="sections">
         <view v-for="section in sections" :key="section.title" class="section">
           <text class="section-title">{{ section.title }}</text>
           <text class="section-body">{{ section.content }}</text>
@@ -63,6 +64,7 @@
 import { markViewed } from '@/utils/timeline-notices'
 import RecordPrescription from '@/components/RecordPrescription.vue'
 import PrescriptionHistory from '@/components/PrescriptionHistory.vue'
+import ConsultStructuredCard from '@/components/ConsultStructuredCard.vue'
 import ConsultImages from '@/components/ConsultImages.vue'
 import { computed, ref } from 'vue'
 import { getActivePinia } from 'pinia'
@@ -95,11 +97,23 @@ const loading = ref(false)
 const errorMessage = ref('')
 
 const messageRoles: Record<string, string> = { patient: '患者', assistant: '问诊回复', exam_upload: '检查回传' }
-const messages = computed(() => consultation.value ? patientTranscript(consultation.value) : [])
+const summary = computed(() => {
+  const detail = consultation.value
+  if (detail?.final_state === 'S4_COMPLETED' && !detail.prescription && detail.diagnosis && detail.advice) {
+    return { diagnosis: detail.diagnosis, advice: detail.advice }
+  }
+})
+const messages = computed(() => {
+  const rows = consultation.value ? patientTranscript(consultation.value) : []
+  const last = rows[rows.length - 1]
+  if (summary.value && last?.role === 'assistant' &&
+      last.content === [summary.value.diagnosis, summary.value.advice].join('\n')) return rows.slice(0, -1)
+  return rows
+})
 const sections = computed(() => {
   const examAdvice = consultation.value?.exam_advice
   const entries = consultation.value ? [
-    { title: '医嘱', content: consultation.value.advice },
+    { title: '医嘱', content: summary.value ? undefined : consultation.value.advice },
     { title: '初步判断', content: examAdvice?.preliminary_judgment },
     { title: '建议检查', content: examAdvice?.suggested_exams?.join('、') },
     { title: '检查说明', content: examAdvice?.advice },
