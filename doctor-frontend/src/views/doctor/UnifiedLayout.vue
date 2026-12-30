@@ -1,4 +1,5 @@
 <script setup>
+import { clearOnlineDrafts } from '../../utils/onlineDraft'
 import { computed, onMounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -45,6 +46,7 @@ async function toggleOnline() {
 async function logout() {
   // A visit with unsaved edits may cancel navigation.
   if (!(await router.replace('/login'))) {
+    clearOnlineDrafts()
     sessionStorage.removeItem(tokenKey)
     // 共用统一令牌的病历助手缓存与内存身份随退出一起清理，避免下一位医生沿用。
     useCaseAssistantStore().clearSession()

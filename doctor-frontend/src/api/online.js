@@ -1,3 +1,4 @@
+import { clearOnlineDrafts } from '../utils/onlineDraft'
 export const unified = import.meta.env.VITE_DOCTOR_API_MODE === 'unified'
 export const tokenKey = 'yunnao_online_doctor'
 
@@ -26,6 +27,7 @@ export async function gateway(path, { method = 'GET', data, requestId, image = f
     headers.Authorization &&
     token === sessionStorage.getItem(tokenKey)
   ) {
+    clearOnlineDrafts()
     sessionStorage.removeItem(tokenKey)
     location.replace(import.meta.env.BASE_URL + 'login?expired=1')
     throw Error('登录已过期，请重新登录')
@@ -44,7 +46,7 @@ export function decision(draft) {
   const action_kind = draft.kind
   if (action_kind === 'ASK') return { action_kind, question: draft.question }
   if (action_kind === 'ADVISE_EXAM') {
-    const suggested_exams = splitNames(draft.exams)
+    const suggested_exams = [...new Set(splitNames(draft.exams))]
     if (!suggested_exams.length) throw Error('请填写检查项目')
     return {
       action_kind,

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { gateway, decision, reportText } from '../../api/online'
 import { genderLabel } from '../../utils/clinical'
@@ -7,16 +7,24 @@ import ExamSuggestionInput from '../../components/ExamSuggestionInput.vue'
 import PrescriptionDrugSearch from '../../components/PrescriptionDrugSearch.vue'
 import DoctorAssist from '../../components/DoctorAssist.vue'
 import OnlineThread from '../../components/OnlineThread.vue'
+import { decisionDraftKey, restoreDecision, saveDecision, turnKey } from '../../utils/onlineDraft'
+import { useOnlineThreadScroll } from './consultation/useOnlineThreadScroll'
 
 const doctor = inject('onlineDoctor', null)
 const queue = ref([])
 const view = ref()
+const { thread, unread, latest, onScroll } = useOnlineThreadScroll(view)
 const record = ref({})
 const past = ref()
 const busy = ref(false)
 const syncError = ref('')
 const drafts = reactive(new Map())
 const draft = computed(() => drafts.get(view.value?.session_id))
+const examField = ref()
+const storageKey = computed(() => decisionDraftKey(doctor?.value, view.value))
+watch(draft, (value, previous) => {
+  if (value && value === previous) saveDecision(storageKey.value, value)
+}, { deep: true, flush: 'sync' })
 const actions = {
   ASK: '追问',
   ADVISE_EXAM: '建议检查',
@@ -64,6 +72,7 @@ function updated(row) {
     ? new Date(row.updated_at_ms).toLocaleTimeString('zh-CN', { hour12: false })
     : ''
 }
+const loadedAt = ref()
 let revision = 0
 let timer
 
@@ -72,7 +81,16 @@ async function load(row, version) {
   if (revision !== version) return
   const summary = JSON.parse(detail.patient_record_json || '{}')
   if (detail.session_id !== row.session_id) throw Error('问诊编号不匹配，请刷新重试。')
-  if (waiting(detail) && !drafts.has(row.session_id)) drafts.set(row.session_id, { kind: 'ASK', items: [] })
+  loadedAt.value = row.updated_at_ms
+  const prior = drafts.get(row.session_id)
+  const turn = turnKey(detail)
+  if (prior && prior.turn !== turn) drafts.delete(row.session_id)
+  if (!waiting(detail)) drafts.delete(row.session_id)
+  else if (!drafts.has(row.session_id)) {
+    const restored = restoreDecision(decisionDraftKey(doctor?.value, detail), detail)
+    drafts.set(row.session_id, restored || { kind: 'ASK', items: [], turn })
+    if (restored) ElMessage.info('已恢复本轮接诊草稿，请核对后提交')
+  }
   if (view.value?.session_id !== detail.session_id) past.value = null
   view.value = detail
   record.value = summary || {}
@@ -89,7 +107,7 @@ async function refresh(force = false) {
     const current = selectedRow.value
     // The active queue omits exams and closed visits. Only the doctor changes
     // the selection. Re-read details when the patient returns or replies.
-    if (current && (force || !wasActive || current.fsm_state !== view.value.fsm_state)) {
+    if (current && (force || !wasActive || current.fsm_state !== view.value.fsm_state || current.updated_at_ms !== loadedAt.value)) {
       await load(current, version)
     } else if (!current && view.value && (wasActive || force) && (waiting(view.value) || view.value.fsm_state === 'S1_CONSULTING')) {
       await load(view.value, version)
@@ -151,9 +169,10 @@ function history(id) {
 }
 
 async function submit() {
-  if (!view.value || !canRespond.value || busy.value || syncError.value) return
+  if (!view.value || !canRespond.value || busy.value || syncError.value || selectedRow.value.updated_at_ms !== loadedAt.value) return
   await run(async () => {
     const d = draft.value
+    if (d.kind === 'ADVISE_EXAM' && !examField.value?.validate()) return
     const data = decision(d)
     if (
       d.kind === 'PRESCRIBE' &&
@@ -171,6 +190,7 @@ async function submit() {
       requestId: d.pending.id,
     })
     if (step.session_id !== id) throw Error('问诊编号不匹配，请刷新重试。')
+    saveDecision(storageKey.value, null)
     drafts.delete(id)
     if (view.value?.session_id !== id) return
     const messages = [...(view.value.messages || [])]
@@ -286,9 +306,10 @@ async function submit() {
           <span class="brief">{{ r.chief_complaint }}</span>
         </button>
       </aside>
-      <section>
-        <header>
+      <section ref="thread" class="thread" @scroll="onScroll">
+        <header class="patient-heading">
           <h2>患者信息</h2>
+          <button v-if="unread" class="latest" type="button" @click="latest">查看新消息 ↓</button>
           <span>{{ view.patient_id }}</span>
         </header>
         <dl>
@@ -323,13 +344,13 @@ async function submit() {
           <p v-if="!record.recent_exams?.length && !record.past_visits?.length">暂无记录</p>
         </details>
         <header><h2>问诊记录</h2></header>
-        <OnlineThread :detail="view" />
+        <OnlineThread :key="view.session_id" :detail="view" />
       </section>
       <aside>
         <header><h2>接诊操作</h2></header>
         <p v-if="!canRespond" class="hint" role="status">{{ statusText }}</p>
         <form v-else :key="view.session_id" @submit.prevent="submit">
-          <fieldset :disabled="busy || !!syncError">
+          <fieldset :disabled="busy || !!syncError || selectedRow?.updated_at_ms !== loadedAt">
             <div class="actions">
               <button
                 v-for="(title, kind) in actions"
@@ -351,7 +372,7 @@ async function submit() {
             </label>
             <template v-else-if="draft.kind === 'ADVISE_EXAM'">
               <label>初步判断<input required v-model.trim="draft.judgment" /></label>
-              <ExamSuggestionInput v-model="draft.exams" required />
+              <ExamSuggestionInput ref="examField" v-model="draft.exams" required />
               <p class="exam-note">请核对项目和部位。发送后，患者可确认院内项目并生成待缴费检查单。</p>
               <label>检查注意事项<textarea required v-model.trim="draft.examAdvice"></textarea></label>
             </template>

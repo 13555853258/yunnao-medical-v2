@@ -19,7 +19,10 @@ const loadError = ref('')
 const activeIndex = ref(0)
 
 const browsing = ref(false)
-const entries = computed(() => (model.value || '').split(/[,，、\n]/).map(name => name.trim()).filter(Boolean))
+const entries = computed(() => [...new Set((model.value || '').split(/[,，、\n]/).map(name => name.trim()).filter(Boolean))])
+const custom = ref(new Set())
+const warning = ref('')
+let navigated = false
 const classifications = computed(() => entries.value.map(name => ({
   name, item: items.value.find(item => item.name === name),
 })))
@@ -98,6 +101,8 @@ function browse() {
 }
 
 function close() {
+  navigated = false
+  if (entries.value.length < (model.value || '').split(/[,，、\n]/).filter(part => part.trim()).length) model.value = entries.value.join('，')
   open.value = false
   browsing.value = false
 }
@@ -109,13 +114,36 @@ function show() {
 }
 
 function onInput(event) {
+  warning.value = ''
+  navigated = false
   browsing.value = false
   model.value = event.target.value
   activeIndex.value = 0
   show()
 }
 
+function remove(name) {
+  model.value = entries.value.filter(entry => entry !== name).join('，')
+  custom.value.delete(name)
+  warning.value = ''
+}
+
+function partial(name) {
+  return !custom.value.has(name) && items.value.some(item => item.name !== name && matches(item, name.toLowerCase().replace(/\s+/g, '')))
+}
+
+function validate() {
+  warning.value = ''
+  if (loading.value) warning.value = '正在核对检查目录，请稍后提交。'
+  const incomplete = classifications.value.find(entry => !entry.item && partial(entry.name))
+  if (incomplete) warning.value = '“' + incomplete.name + '”可能尚未输入完整，请选择院内项目或确认保留为自定义建议。'
+  if (warning.value) close()
+  return !warning.value
+}
+defineExpose({ validate })
+
 function select(item) {
+  warning.value = ''
   const value = model.value || ''
   const { known, query } = current.value
   if (known || (browsing.value && query && !matches(item, query))) {
@@ -129,13 +157,15 @@ function select(item) {
     )
     model.value = boundary < 0 ? item.name : value.slice(0, boundary + 1) + item.name
   }
-  close()
+  open.value = false
+  browsing.value = navigated = false
   activeIndex.value = 0
   nextTick(() => input.value?.focus())
 }
 
 function onKeydown(event) {
   if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') navigated = true
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     if (!open.value) {
@@ -154,9 +184,11 @@ function onKeydown(event) {
   } else if (event.key === 'Escape' && open.value) {
     event.preventDefault()
     close()
-  } else if (event.key === 'Enter' && open.value && candidates.value[activeIndex.value]) {
+  } else if (event.key === 'Enter') {
     event.preventDefault()
-    select(candidates.value[activeIndex.value])
+    const choice = candidates.value[activeIndex.value]
+    if (open.value && choice && (navigated || (current.value.query && !browsing.value))) select(choice)
+    else close()
   }
 }
 
@@ -229,12 +261,16 @@ function price(item) {
         </li>
       </ul>
     </div>
-    <div v-if="!open && items.length && entries.length" class="matches">
+    <div v-if="!open && !loading && entries.length" class="matches">
       <span v-for="(entry, index) in classifications" :key="index" :class="{ custom: !entry.item }">
-        {{ entry.name }} · {{ entry.item ? '院内 ' + price(entry.item) : '自定义，仅作建议' }}
+        {{ entry.name }} · {{ entry.item ? '院内 ' + price(entry.item) : partial(entry.name) ? '待核对' : '自定义，仅作建议' }}
+        <button v-if="!entry.item && partial(entry.name)" type="button"
+          @click="custom.add(entry.name); warning = ''">保留为自定义</button>
+        <button type="button" :aria-label="'移除' + entry.name" @click="remove(entry.name)">×</button>
       </span>
     </div>
-    <p v-else class="hint">输入名称或编码搜索，多项用逗号分隔。自定义项目仅作建议。</p>
+    <p v-if="warning" role="alert" class="hint error">{{ warning }}</p>
+    <p v-else-if="open || !entries.length" class="hint">输入名称或编码搜索，多项用逗号分隔。自定义项目仅作建议。</p>
   </div>
 </template>
 
@@ -244,6 +280,8 @@ function price(item) {
 .browse { font-size: 13px; color: var(--yn-teal-text); border: none; background: none; padding: 0; cursor: pointer; }
 .matches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 13px; }
 .matches span { padding: 3px 7px; background: #eaf5ed; color: #23603e; border-radius: 4px; }
+.matches button { border: 0; background: transparent; padding: 3px 6px; color: inherit; cursor: pointer; text-decoration: underline; }
+.hint.error { color: #a33123; }
 .matches .custom { background: #fff6e7; color: #855718; }
 .control { position: relative; }
 .control input {

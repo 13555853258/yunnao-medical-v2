@@ -40,49 +40,31 @@
       <text v-if="loading" class="muted">正在查询在线医生…</text>
       <text v-else-if="!doctors.length" class="muted">{{ loadError || '暂无医生在线，请稍后重试。' }}</text>
       <template v-else>
-        <button v-if="doctor" class="row chosen" :disabled="busy" :aria-expanded="changing" @tap="toggleChange">
+        <text v-if="loadError" class="error">{{ loadError }}</text>
+        <button v-if="doctor" class="row chosen" :disabled="busy" :aria-expanded="changing" @tap="changing = !changing">
           <view>
             <text>{{ doctor.name }}　{{ doctor.title }}</text>
             <text class="muted">{{ doctor.departmentName }}　{{ doctor.specialty }}</text>
           </view>
-          <text class="change">{{ changing ? '收起' : '更换' }}</text>
+          <text class="change">{{ changing ? '取消更换' : '更换' }}</text>
         </button>
-        <view v-if="!doctor || changing" class="directory">
-          <view class="row search">
-            <input v-model="query" :disabled="busy" placeholder="搜索医生、科室或专长" aria-label="搜索医生、科室或专长" />
-            <button v-if="query" class="link" :disabled="busy" @tap="query = ''">清空</button>
-          </view>
-          <view v-if="!keyword && departments.length > 1" class="departments">
-            <button v-for="group in departments" :key="group.name" class="department"
-              :class="{ active: expanded === group.name }" :aria-expanded="expanded === group.name"
-              :disabled="busy" @tap="expanded = expanded === group.name ? '' : group.name">
-              <text>{{ group.name }}</text>
-              <text class="muted">{{ group.count }}人</text>
-              <image class="arrow" :src="expanded === group.name ? '/static/icons/care/chevron-up.svg' : '/static/icons/care/chevron-down.svg'" mode="aspectFit" aria-hidden="true" />
-            </button>
-          </view>
-          <scroll-view v-if="visibleDoctors.length" :key="keyword || expanded" class="results" scroll-y>
-            <button v-for="item in visibleDoctors" :key="item.id" class="doctor" :disabled="busy"
-              :class="{ active: item.id === doctorId }" :aria-pressed="item.id === doctorId" @tap="choose(item.id)">
-              <text>{{ item.name }}　{{ item.title }}</text>
-              <text class="muted">{{ item.departmentName }}　{{ item.specialty }}</text>
-            </button>
-          </scroll-view>
-          <text v-else class="muted hint">{{ keyword ? '没有匹配的在线医生，请换个关键词。' : '选择科室展开医生名单' }}</text>
-        </view>
+        <ConsultDoctorDirectory v-if="!doctor || changing" :doctors="doctors" :selected-id="doctorId"
+          :busy="busy" @choose="choose" />
       </template>
     </view>
     <text class="intro">接诊医生可按诊疗权限查看健康档案和既往就诊记录。原问诊的处方和订单不会变更。</text>
     <text v-if="error" class="error" role="alert">{{ error }}</text>
-    <button class="confirm" :loading="busy" :disabled="busy || confirming || loading || !doctor || !complaint.trim()" @tap="confirm">
+    <button class="confirm" :loading="busy" :disabled="busy || confirming || loading || changing || !doctor || !complaint.trim()" @tap="confirm">
       确认并发起真人问诊
     </button>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, onUnmounted } from 'vue'
+import { computed, onMounted, ref, onUnmounted, watch } from 'vue'
 import { listGatewayDoctors, type DirectoryDoctor } from '@/api/gateway-doctors'
+import type { HandoffDraft } from '@/utils/consult-drafts'
+import ConsultDoctorDirectory from './ConsultDoctorDirectory.vue'
 import ConsultImages from './ConsultImages.vue'
 
 const props = defineProps<{
@@ -96,44 +78,25 @@ const emit = defineEmits<{
   (e: 'transfer', id: DirectoryDoctor['id'], complaint: string, media: string[]): void
 }>()
 
+const draft = defineModel<HandoffDraft>()
 const review = props.suggestions?.length ? '请医生复核 AI 建议的检查项目：' + props.suggestions.join('、') : ''
 const original = Array.from([review, ...props.statements.map(line => line.text?.trim())].filter(Boolean).join('\n'))
 const truncated = original.length > 2000
-const complaint = ref(original.slice(0, 2000).join(''))
+const complaint = ref(draft.value?.complaint ?? original.slice(0, 2000).join(''))
 const pictures = [...new Set(props.statements.flatMap(line => line.images || []))]
-const selected = ref<string[]>([])
+const selected = ref<string[]>((draft.value?.selected || []).filter(id => pictures.includes(id)).slice(0, 3))
 const doctors = ref<DirectoryDoctor[]>([])
-const doctorId = ref<DirectoryDoctor['id']>()
+const doctorId = ref<DirectoryDoctor['id'] | undefined>(draft.value?.doctorId)
 const doctor = computed(() => doctors.value.find(item => item.id === doctorId.value))
-const query = ref('')
-const keyword = computed(() => query.value.trim().toLowerCase())
-const expanded = ref('')
-const changing = ref(false)
-const departmentOf = (item: DirectoryDoctor) => item.departmentName || '其他科室'
-const departments = computed(() => {
-  const counts = new Map<string, number>()
-  for (const item of doctors.value) {
-    const name = departmentOf(item)
-    counts.set(name, (counts.get(name) || 0) + 1)
-  }
-  return Array.from(counts, ([name, count]) => ({ name, count }))
-})
-const visibleDoctors = computed(() => doctors.value.filter(item => {
-  if (keyword.value) return [item.name, departmentOf(item), item.specialty].join(' ').toLowerCase().includes(keyword.value)
-  return departments.value.length === 1 || departmentOf(item) === expanded.value
-}))
+const changing = ref(draft.value?.changing ?? false)
+watch([complaint, doctorId, selected, changing], () => {
+  draft.value = { complaint: complaint.value, doctorId: doctorId.value, selected: [...selected.value], changing: changing.value }
+}, { deep: true, flush: 'sync' })
 
 function choose(id: DirectoryDoctor['id']) {
+  loadError.value = ''
   doctorId.value = id
   changing.value = false
-  query.value = ''
-  expanded.value = ''
-}
-
-function toggleChange() {
-  changing.value = !changing.value
-  query.value = ''
-  expanded.value = doctor.value ? departmentOf(doctor.value) : ''
 }
 
 const loading = ref(false)
@@ -152,10 +115,13 @@ async function refresh() {
   loadError.value = ''
   try {
     doctors.value = await listGatewayDoctors(true)
-    if (!doctor.value) doctorId.value = undefined
+    if (doctorId.value !== undefined && !doctor.value) {
+      doctorId.value = undefined
+      changing.value = false
+      loadError.value = '原医生已下线，请重新选择。'
+    }
   } catch (e) {
     doctors.value = []
-    doctorId.value = undefined
     loadError.value = e instanceof Error ? e.message : '医生名单加载失败，请重试。'
   } finally {
     loading.value = false
@@ -167,7 +133,7 @@ function confirm() {
   const clinician = doctor.value
   const text = complaint.value.trim()
   const images = [...selected.value]
-  if (!clinician || !text || props.busy || confirming.value || loading.value) return
+  if (changing.value || !clinician || !text || props.busy || confirming.value || loading.value) return
   confirming.value = true
   uni.showModal({
     title: '确认发送给医生',
@@ -196,19 +162,9 @@ function confirm() {
 button { margin: 0; border-radius: 10rpx; background: transparent; color: inherit; font-size: 26rpx; line-height: 1.55; }
 button::after { border: none; }
 .link { padding: 12rpx 0; color: var(--yn-teal-mark); }
-.doctor, .select-image { padding: 14rpx; text-align: left; border: 1rpx solid var(--yn-line); }
-.doctor { margin-top: 12rpx; }
+.select-image { padding: 14rpx; text-align: left; border: 1rpx solid var(--yn-line); }
 .chosen { width: 100%; padding: 16rpx; text-align: left; background: var(--yn-teal-light); }
 .change { flex: none; color: var(--yn-teal-ink); }
-.search { margin-top: 10rpx; padding: 0 18rpx; background: var(--yn-hover); border-radius: 10rpx; }
-.search input { flex: 1; min-width: 0; height: 76rpx; font-size: 26rpx; }
-.departments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; margin-top: 16rpx; }
-.department { display: flex; align-items: center; gap: 6rpx; padding: 14rpx 10rpx; min-height: 76rpx; border: 1rpx solid var(--yn-line); text-align: left; }
-.department .muted { flex: none; margin-left: auto; font-size: 22rpx; }
-.arrow { flex: none; width: 24rpx; height: 24rpx; }
-.results { max-height: 36vh; }
-.hint { margin-top: 16rpx; text-align: center; }
-.active { border-color: var(--yn-teal-mark); background: var(--yn-teal-light); }
 .photo { border-top: 1rpx solid var(--yn-rail); }
 .confirm { line-height: 84rpx; color: white; font-weight: 650; font-size: 30rpx; background: var(--yn-accent); }
 .confirm[disabled] { background: #e5eae7; color: var(--yn-muted); }

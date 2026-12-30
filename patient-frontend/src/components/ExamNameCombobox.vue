@@ -68,6 +68,7 @@ const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
 const listId = `exam-combobox-list-${++comboboxSeed}`
 const open = ref(false)
 const activeIndex = ref(0)
+let navigated = false
 let closeTimer: ReturnType<typeof setTimeout> | undefined
 
 const text = computed(() => props.modelValue || '')
@@ -115,7 +116,7 @@ function clearCloseTimer() {
 function show() {
   if (props.disabled) return
   clearCloseTimer()
-  if (!open.value) activeIndex.value = 0
+  if (!open.value) { activeIndex.value = 0; navigated = false }
   open.value = true
 }
 
@@ -137,6 +138,7 @@ function onInput(event: Event) {
   const target = (event as unknown as { target?: { value?: unknown } | null }).target
   const value = typeof detail?.value === 'string' ? detail.value : target?.value
   if (typeof value !== 'string') return
+  navigated = false
   emit('update:modelValue', value)
   activeIndex.value = 0
   show()
@@ -152,6 +154,7 @@ function select(name: string) {
 
 function onKeydown(event: KeyEventLike) {
   if (props.disabled || event.isComposing || event.keyCode === 229) return
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') navigated = true
   if (event.key === 'ArrowDown') {
     event.preventDefault?.()
     if (!open.value) {
@@ -166,7 +169,8 @@ function onKeydown(event: KeyEventLike) {
   } else if (event.key === 'Enter') {
     if (!open.value || !candidates.value[activeIndex.value]) return
     event.preventDefault?.()
-    select(candidates.value[activeIndex.value])
+    if (!navigated && (!text.value.trim() || options.value.includes(text.value.trim()))) open.value = false
+    else select(candidates.value[activeIndex.value])
   } else if (event.key === 'Escape' && open.value) {
     event.preventDefault?.()
     open.value = false

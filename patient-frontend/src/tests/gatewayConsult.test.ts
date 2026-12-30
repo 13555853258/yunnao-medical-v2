@@ -56,7 +56,7 @@ it('shows the online directory and sends the selected doctor, then enables repli
   await page.get('.report-toggle').trigger('tap')
   await page.get('.exam input').setValue('检查项目')
   await page.get('.report').setValue('演示结果')
-  await page.get('.exam button').trigger('tap')
+  await page.get('.exam .primary').trigger('tap')
   await flushPromises()
   expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ url: '/v1/consult/sessions/SES_1/exam-results' }))
   expect(page.text()).toContain('演示结果')
@@ -151,7 +151,7 @@ it('allows snapshot recovery only for exam follow-up, not expired chats', async 
       .mockRejectedValueOnce(Object.assign(Error('会话不存在'), { code: 40401 }))
     const page = render()
     await flushPromises()
-    expect(page.find('.exam').exists()).toBe(final_state === 'S_WAIT_EXAM')
+    expect(page.find('.report-toggle').exists()).toBe(final_state === 'S_WAIT_EXAM')
     expect(page.find('.answer').exists()).toBe(false)
     if (final_state === 'S1_CONSULTING') expect(page.text()).toContain('失效')
     page.unmount()
@@ -299,6 +299,7 @@ it('groups the handoff directory, filters by specialty and collapses after selec
   expect(page.find('.directory').exists()).toBe(false)
   expect(page.get('.confirm').attributes('disabled')).toBeUndefined()
   await page.get('.chosen').trigger('tap')
+  expect(page.get('.confirm').attributes('disabled')).toBeDefined()
   expect(page.findAll('.doctor')).toHaveLength(6)
   await page.get('.handoff .panel .link').trigger('tap')
   await flushPromises()
@@ -392,4 +393,56 @@ it('shows the pending AI turn once and restores the draft when a follow-up fails
   expect(page.findAll('.mine .bubble')).toHaveLength(1)
   expect((page.get('.answer').element as HTMLTextAreaElement).value).toBe('两天')
   page.unmount()
+})
+
+it('groups doctors on direct intake and expands long results without a nested scroll view', async () => {
+  const doctors = Array.from({ length: 12 }, (_, i) => ({
+    doctor_id: 'D' + i, name: '医生' + i, department: i < 9 ? '全科' : '外科', specialties: ['专长' + i],
+  }))
+  request.mockResolvedValueOnce({ doctors }).mockResolvedValueOnce(waiting)
+  const page = render()
+  try {
+    await flushPromises()
+    await page.get('.manual').trigger('tap')
+    expect(page.findAll('.department')).toHaveLength(2)
+    expect(page.findAll('.option')).toHaveLength(0)
+    await page.get('.department').trigger('tap')
+    expect(page.findAll('.option')).toHaveLength(6)
+    await page.get('.more').trigger('tap')
+    expect(page.findAll('.option')).toHaveLength(9)
+    await page.get('.search input').setValue('专长11')
+    expect(page.findAll('.option')).toHaveLength(1)
+    await page.get('.option').trigger('tap')
+    expect(page.get('.manual').text()).toContain('医生11')
+    expect(page.find('.directory').exists()).toBe(false)
+    await page.get('.complaint').setValue('主诉')
+    await page.get('.primary').trigger('tap')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: { chief_complaint: '主诉', doctor_id: 'D11', consult_mode: 'HUMAN' },
+    }))
+  } finally { page.unmount() }
+})
+
+it('requires a deliberate new choice after the selected doctor goes offline', async () => {
+  request.mockResolvedValueOnce(directory)
+    .mockResolvedValueOnce({ doctors: [{ ...directory.doctors[0], doctor_id: 'D_OTHER' }] })
+    .mockResolvedValueOnce(waiting)
+  const page = render()
+  try {
+    await flushPromises()
+    await page.get('.manual').trigger('tap')
+    await page.get('.option').trigger('tap')
+    await page.get('.complaint').setValue('主诉')
+    await page.get('.toggle').trigger('tap')
+    await page.get('.refresh').trigger('tap')
+    await flushPromises()
+    await page.get('.toggle').trigger('tap')
+    expect(page.find('.manual-auto .checked').exists()).toBe(false)
+    expect(page.get('.primary').attributes('disabled')).toBeDefined()
+    await page.get('.primary').trigger('tap')
+    expect(request).toHaveBeenCalledTimes(2)
+    await page.get('.manual-auto').trigger('tap')
+    expect(page.get('.primary').attributes('disabled')).toBeUndefined()
+  } finally { page.unmount() }
 })
