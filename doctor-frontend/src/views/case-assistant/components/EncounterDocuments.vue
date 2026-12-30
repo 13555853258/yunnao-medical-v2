@@ -4,7 +4,7 @@
       <el-button type="primary" :disabled="!canCreateManualDraft" @click="openDraftDialog">新建文书草稿</el-button>
       <span class="toolbar-btn-with-help">
         <el-button plain :disabled="!canCreateNew || aiGenerationDisabled" @click="openGenerationDialog">AI 生成文书初稿</el-button>
-        <CaHelpTip label="AI 生成文书初稿说明" text="AI 生成文书初稿会保存为新的文书版本，不是只读试写。" />
+        <CaHelpTip label="AI 生成文书初稿说明" text="不选已有文书时会新建一份独立文书初稿，不会修改已有文书；选择已有文书则在这份文书上生成下一版。" />
       </span>
       <el-button :loading="loading" @click="loadDocuments">刷新</el-button>
       <span class="ca-toolbar-label">类型</span>
@@ -137,7 +137,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="基于已有文书（可选）">
-          <el-select v-model="generationForm.document_id" clearable placeholder="不选则由系统自动找同类文书，或新建一份" style="width: 100%">
+          <el-select v-model="generationForm.document_id" clearable placeholder="不选则新建一份独立文书；选择后会在该文书上生成下一版" style="width: 100%">
             <el-option
               v-for="doc in generationCandidateDocuments"
               :key="doc.document_id"
@@ -145,6 +145,9 @@
               :value="doc.document_id"
             />
           </el-select>
+          <div v-if="selectedGenerationHint" class="ca-meta" style="margin-top: 4px">
+            {{ selectedGenerationHint }}
+          </div>
         </el-form-item>
         <el-form-item label="想补充给 AI 的要点（选填）">
           <el-input
@@ -218,7 +221,7 @@ import DeleteDocumentDraftDialog from './DeleteDocumentDraftDialog.vue'
 import EncounterDocumentGenerationTask from './EncounterDocumentGenerationTask.vue'
 
 const DOCUMENTS_GUIDE_TEXT = '这里管理本次住院的正式文书：可新建文书草稿或让 AI 生成初稿；每保存一次都会生成新版本，核对无误并通过检查后再提交、签署；签署后如需修改，请发起修订。'
-const GENERATION_DIALOG_HELP_TEXT = 'AI 会在后台写一份初稿并保存为新版本，生成后请核对、修改，再检查、提交和签署；生成失败不会产生新版本。只有草稿或 AI 初稿可以继续让 AI 修改；这里只列出当前页的文书，不选时系统会自动找同类文书或新建。'
+const GENERATION_DIALOG_HELP_TEXT = '不选已有文书时，AI 会新建一份独立的同类型文书初稿，不会修改已有文书；如选择了已有草稿，则在该文书上生成下一版（旧版本保留，但当前版本会切换为新版本）；生成后请核对、修改，再检查、提交和签署；生成失败不会产生新文书或新版本。只有草稿或 AI 初稿可以继续让 AI 修改；这里只列出当前页的文书。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
@@ -307,6 +310,24 @@ const generationCandidateDocuments = computed(() =>
     (doc) => doc.doc_type === generationForm.doc_type && AI_EDITABLE_DOCUMENT_STATUSES.includes(doc.status)
   )
 )
+
+const selectedGenerationDocument = computed(() => {
+  if (!generationForm.document_id) return null
+  return generationCandidateDocuments.value.find((doc) => doc.document_id === generationForm.document_id) || null
+})
+
+const selectedGenerationHint = computed(() => {
+  const doc = selectedGenerationDocument.value
+  if (!doc) return ''
+  const title = documentTypeTitle(doc)
+  const custom = documentCustomTitle(doc)
+  const label = custom ? `${title} · ${custom}` : title
+  const rawVersion = doc.current_version
+  const currentVersion = Number(rawVersion)
+  const hasVersion = rawVersion !== undefined && rawVersion !== null && rawVersion !== '' && Number.isFinite(currentVersion)
+  const nextPart = hasVersion ? `（第 ${currentVersion + 1} 版）` : ''
+  return `已选择基于《${label}》生成下一版${nextPart}；旧版本保留在版本历史中，但这份文书的当前版本会切换为新版本。`
+})
 
 async function loadTemplates() {
   try {
@@ -631,12 +652,14 @@ async function submitGeneration() {
   }
   generationSubmitting.value = true
   try {
-    const data = await createDocumentGenerationTask({
+    const payload = {
       encounter_no: props.encounter.encounter_no,
       doc_type: generationForm.doc_type,
-      document_id: generationForm.document_id || undefined,
       clinician_notes: generationForm.clinician_notes.trim() || undefined
-    })
+    }
+    if (generationForm.document_id) payload.document_id = generationForm.document_id
+    else payload.create_new_document = true
+    const data = await createDocumentGenerationTask(payload)
     const task = data?.task
     if (!task?.task_id) throw new Error('未获取到初稿编号，请稍后重试')
     stopGenerationPolling()

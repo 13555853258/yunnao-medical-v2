@@ -10,7 +10,19 @@
         <strong>第 {{ version.version_no }} 版</strong>
         <span v-if="version.version_no === document.current_version" class="ca-chip">当前版本</span>
         <span v-if="version.signed" class="ca-chip" style="border-color: #9bc2a0; color: #287c39">已签署</span>
-        <el-button size="small" text type="primary" @click="emit('preview', version)">查看</el-button>
+        <div class="version-actions">
+          <el-button
+            v-if="canRestore && Number(version.version_no) !== Number(document.current_version)"
+            size="small"
+            text
+            type="primary"
+            :disabled="Boolean(restoreDisabledReason) || Number(restoringVersionNo) === Number(version.version_no)"
+            :loading="Number(restoringVersionNo) === Number(version.version_no)"
+            :title="restoreDisabledReason || '把这一版的内容恢复为一个新版本，旧版本都会保留'"
+            @click="emit('restore', version)"
+          >恢复此版本</el-button>
+          <el-button size="small" text type="primary" @click="emit('preview', version)">查看</el-button>
+        </div>
       </div>
       <div class="ca-meta">
         {{ labelOf(DOCUMENT_SOURCE_LABELS, version.source_type) }}
@@ -31,10 +43,13 @@ import { DOCUMENT_SOURCE_LABELS, formatDateTime, labelOf } from '@/utils/caseAss
 const props = defineProps({
   document: { type: Object, required: true },
   versions: { type: Array, default: () => [] },
-  versionsLoading: { type: Boolean, default: false }
+  versionsLoading: { type: Boolean, default: false },
+  canRestore: { type: Boolean, default: false },
+  restoreDisabledReason: { type: String, default: '' },
+  restoringVersionNo: { type: [Number, String], default: 0 }
 })
 
-const emit = defineEmits(['refresh', 'preview'])
+const emit = defineEmits(['refresh', 'preview', 'restore'])
 
 const sortedVersions = computed(() =>
   [...props.versions].sort((a, b) => Number(b.version_no || 0) - Number(a.version_no || 0))
@@ -46,5 +61,5 @@ const sortedVersions = computed(() =>
 .version-item.current { border-color: #9bc2a0; background: #f7fbf8; }
 .version-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 3px; }
 .version-head strong { color: #242724; font-size: 14px; }
-.version-head .el-button { margin-left: auto; }
+.version-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 </style>

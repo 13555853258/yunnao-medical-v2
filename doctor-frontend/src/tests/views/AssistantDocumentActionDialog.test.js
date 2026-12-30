@@ -166,7 +166,7 @@ afterEach(() => {
 })
 
 describe('AssistantDocumentActionDialog generate 模式', () => {
-  it('预填住院号自动读取文书，提交初稿任务（未选草稿不含 document_id）并轮询到 READY 后可打开文书', async () => {
+  it('预填住院号自动读取文书，未选草稿时传 create_new_document 且不含 document_id，轮询到 READY 后可打开文书', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       api.listDocuments.mockResolvedValue({ documents: docsFixture })
@@ -206,7 +206,9 @@ describe('AssistantDocumentActionDialog generate 模式', () => {
       expect(optionTexts(draftSelect)[0]).toContain('日常病程记录')
       expect(optionTexts(draftSelect)[0]).toContain('今日查房')
 
-      expect(dialogText(wrapper)).toContain('AI 会在后台写一份初稿并保存为新版本')
+      expect(dialogText(wrapper)).toContain('不选已有草稿时，AI 会新建一份独立的文书初稿（草稿），不会修改已有文书')
+      expect(dialogText(wrapper)).toContain('生成失败不会产生新文书')
+      expect(draftSelect.attributes('placeholder')).toBe('不选则新建一份独立文书；选择后会在该文书上生成下一版')
 
       await findTextarea(wrapper, '想补充给 AI 的要点').setValue('  今日体温正常，继续观察  ')
       await findButton(wrapper, '开始写初稿').trigger('click')
@@ -216,9 +218,10 @@ describe('AssistantDocumentActionDialog generate 模式', () => {
       expect(payload).toEqual({
         encounter_no: 'ENC_001',
         doc_type: 'DAILY_PROGRESS_NOTE',
-        document_id: undefined,
+        create_new_document: true,
         clinician_notes: '今日体温正常，继续观察'
       })
+      expect(payload).not.toHaveProperty('document_id')
       expect(ElMessage.success).toHaveBeenCalledWith('已开始写初稿')
       expect(dialogText(wrapper)).toContain('排队中')
 
@@ -227,7 +230,7 @@ describe('AssistantDocumentActionDialog generate 模式', () => {
 
       expect(api.getDocumentGenerationTask).toHaveBeenCalledWith('TASK_GEN_1')
       const text = dialogText(wrapper)
-      expect(text).toContain('初稿已生成（第 3 版），请核对后检查、提交、签署')
+      expect(text).toContain('已新建文书并生成初稿（第 3 版），请核对后检查、提交、签署')
       expect(text).not.toContain('READY')
       expect(text).not.toContain('PENDING')
 
@@ -243,7 +246,7 @@ describe('AssistantDocumentActionDialog generate 模式', () => {
     }
   })
 
-  it('选择已有草稿时提交 document_id，切换文书类型会清空已选草稿；READY 直接展示成功文案', async () => {
+  it('选择已有草稿时展示下一版提示并只传 document_id，切换文书类型会清空已选草稿；READY 直接展示成功文案', async () => {
     api.listDocuments.mockResolvedValue({ documents: docsFixture })
     api.createDocumentGenerationTask.mockResolvedValue({
       task: {
@@ -259,13 +262,19 @@ describe('AssistantDocumentActionDialog generate 模式', () => {
     await findSelect(wrapper, '基于已有草稿').setValue('DOC_DAILY_DRAFT')
     await flushPromises()
     expect(findSelect(wrapper, '基于已有草稿').element.value).toBe('DOC_DAILY_DRAFT')
+    let text = dialogText(wrapper)
+    expect(text).toContain('已选择基于《日常病程记录 · 今日查房》生成下一版（第 2 版）')
+    expect(text).toContain('旧版本保留在版本历史中，但这份文书的当前版本会切换为新版本')
 
     await findSelect(wrapper, '文书类型').setValue('ADMISSION_RECORD')
     await flushPromises()
     expect(findSelect(wrapper, '基于已有草稿').element.value).toBe('')
     expect(optionValues(findSelect(wrapper, '基于已有草稿'))).toEqual(['DOC_ADMISSION_DRAFT'])
+    expect(dialogText(wrapper)).not.toContain('已选择基于')
 
     await findSelect(wrapper, '基于已有草稿').setValue('DOC_ADMISSION_DRAFT')
+    await flushPromises()
+    expect(dialogText(wrapper)).toContain('已选择基于《入院记录》生成下一版（第 2 版）')
     await findButton(wrapper, '开始写初稿').trigger('click')
     await flushPromises()
 
@@ -275,8 +284,31 @@ describe('AssistantDocumentActionDialog generate 模式', () => {
       document_id: 'DOC_ADMISSION_DRAFT',
       clinician_notes: undefined
     })
+    expect(api.createDocumentGenerationTask.mock.calls[0][0]).not.toHaveProperty('create_new_document')
     expect(api.getDocumentGenerationTask).not.toHaveBeenCalled()
     expect(dialogText(wrapper)).toContain('初稿已生成（第 2 版），请核对后检查、提交、签署')
+  })
+
+  it('读取后没有同类型草稿或 AI 初稿时提示可直接新建独立文书', async () => {
+    api.listDocuments.mockResolvedValue({
+      documents: [
+        {
+          document_id: 'DOC_DAILY_SIGNED',
+          encounter_no: 'ENC_001',
+          doc_type: 'DAILY_PROGRESS_NOTE',
+          title: '日常病程记录',
+          current_version: 2,
+          status: 'SIGNED'
+        }
+      ]
+    })
+    const wrapper = mountDialog({ mode: 'generate', initialEncounterNo: 'ENC_001' })
+    await flushPromises()
+
+    const text = dialogText(wrapper)
+    expect(text).toContain('当前没有同类型的草稿或 AI 初稿；不选即可新建一份独立文书，不会改动已有文书。')
+    expect(text).not.toContain('已选择基于')
+    expect(findSelect(wrapper, '基于已有草稿').findAll('option')).toHaveLength(0)
   })
 
   it('任务失败时把 MODEL_DISABLED 等错误码转成中文提示', async () => {
@@ -377,7 +409,7 @@ describe('AssistantDocumentActionDialog generate 模式', () => {
 
       expect(api.getDocumentGenerationTask).toHaveBeenCalledTimes(91)
       const text = dialogText(wrapper)
-      expect(text).toContain('初稿已生成（第 4 版），请核对后检查、提交、签署')
+      expect(text).toContain('已新建文书并生成初稿（第 4 版），请核对后检查、提交、签署')
       expect(text).not.toContain('还在处理中')
       expect(findButton(wrapper, '打开这份文书')).toBeTruthy()
     } finally {

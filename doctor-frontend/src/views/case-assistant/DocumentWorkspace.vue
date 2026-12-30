@@ -77,6 +77,9 @@
           <DocumentQualityCard
             :document="document"
             :quality-run="qualityRun"
+            :quality-run-history="qualityRunHistory"
+            :quality-runs-loading="qualityRunsLoading"
+            :quality-runs-error="qualityRunsError"
             :quality-creating="qualityCreating"
             :quality-polling="qualityPolling"
             :defects="defects"
@@ -86,7 +89,11 @@
             :current-version-id="currentVersionId"
             :is-run-current="isRunCurrent"
             :current-version-defects="currentVersionDefects"
+            :active-current-defects="activeCurrentDefects"
+            :closed-current-defects="closedCurrentDefects"
             :historical-defects="historicalDefects"
+            :active-blocker-count="activeBlockerCount"
+            :active-defect-count="activeDefectCount"
             @refresh-defects="handleDefectsUpdated"
             @start-quality="handleStartQuality"
             @refresh-quality="refreshQualityRun"
@@ -123,8 +130,12 @@
             :document="document"
             :versions="versions"
             :versions-loading="versionsLoading"
+            :can-restore="restoreAvailable"
+            :restore-disabled-reason="restoreDisabledReason"
+            :restoring-version-no="restoringVersionNo"
             @refresh="loadVersions"
             @preview="previewVersion"
+            @restore="restoreVersion"
           />
         </div>
       </div>
@@ -190,17 +201,19 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   deleteDocumentDraft,
   getAssistantAiStatus,
   getEncounter,
-  listDocumentVersions
+  listDocumentVersions,
+  updateDocumentVersion
 } from '@/api/caseAssistant'
 import {
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_STATUS_TONES,
   DOC_TYPE_LABELS,
+  EDITABLE_DOCUMENT_STATUSES,
   labelOf
 } from '@/utils/caseAssistant'
 import {
@@ -232,6 +245,7 @@ const document = ref(null)
 const versions = ref([])
 const loading = ref(false)
 const versionsLoading = ref(false)
+const restoringVersionNo = ref(0)
 const fatalError = ref('')
 const encounterArchived = ref(false)
 let disposed = false
@@ -333,6 +347,7 @@ editor = useDocumentEditor({
   isDisposed: () => disposed,
   loadVersions,
   refreshDefects: quality.refreshDefects,
+  refreshQualityRuns: quality.refreshQualityRuns,
   stopQualityPolling: quality.stopQualityPolling,
   clearQualityRun: quality.clearQualityRun
 })
@@ -358,6 +373,9 @@ const {
 
 const {
   qualityRun,
+  qualityRunHistory,
+  qualityRunsLoading,
+  qualityRunsError,
   qualityCreating,
   qualityPolling,
   defects,
@@ -366,6 +384,10 @@ const {
   isRunCurrent,
   currentVersionDefects,
   historicalDefects,
+  activeCurrentDefects,
+  closedCurrentDefects,
+  activeBlockerCount,
+  activeDefectCount,
   handleDefectsUpdated,
   refreshQualityRun,
   startDocumentQuality
@@ -379,6 +401,7 @@ const generation = useDocumentGeneration({
   loadDocument: editor.loadDocument,
   loadVersions,
   refreshDefects: quality.refreshDefects,
+  refreshQualityRuns: quality.refreshQualityRuns,
   stopQualityPolling: quality.stopQualityPolling,
   clearQualityRun: quality.clearQualityRun,
   isGenerationDisabled: () => aiGenerationDisabled.value,
@@ -460,6 +483,132 @@ const effectiveCanGenerate = computed(() => canGenerate.value && !isHomepageProj
 const effectiveCanGenerateRevision = computed(() => canGenerateRevision.value && !isHomepageProjection.value)
 const effectiveCanRevise = computed(() => canRevise.value && !isHomepageProjection.value)
 
+const restoreAvailable = computed(() =>
+  Boolean(document.value && EDITABLE_DOCUMENT_STATUSES.includes(document.value.status)) &&
+  effectiveCanEdit.value &&
+  !isArchived.value &&
+  !isHomepageProjection.value &&
+  !generationActive.value
+)
+
+const restoreDisabledReason = computed(() => {
+  if (dirty.value) return '当前有未保存的修改，请先保存或放弃修改后再恢复'
+  if (editorStale.value) return '编辑区还不是最新版本，请先载入最新版本内容后再恢复'
+  if (versionConflict.value) return '文书已被更新，请先刷新最新内容后再恢复'
+  if (Number(restoringVersionNo.value) > 0) return '正在恢复版本，请稍候'
+  return ''
+})
+
+async function restoreVersion(version) {
+  if (Number(restoringVersionNo.value) > 0) return
+  const currentDoc = document.value
+  if (!currentDoc || !version || !version.version_no) return
+  if (!restoreAvailable.value) {
+    if (isArchived.value) ElMessage.warning('已归档文书不能恢复历史版本')
+    else if (isHomepageProjection.value) ElMessage.warning('病案首页投影不能恢复历史版本')
+    else if (generationActive.value) ElMessage.warning('AI 生成任务进行中，请等待完成后再恢复历史版本')
+    else ElMessage.warning('当前文书状态不可编辑，不能恢复历史版本')
+    return
+  }
+  const versionNo = version.version_no
+  const targetId = currentDoc.document_id
+  const expectedVersion = currentDoc.current_version
+  if (Number(versionNo) === Number(expectedVersion)) {
+    ElMessage.warning('当前版本不需要恢复')
+    return
+  }
+  if (dirty.value) {
+    ElMessage.warning('当前有未保存的修改，请先保存或放弃修改后再恢复')
+    return
+  }
+  if (editorStale.value) {
+    ElMessage.warning('编辑区还不是最新版本，请先载入最新版本内容后再恢复')
+    return
+  }
+  if (versionConflict.value) {
+    ElMessage.warning('文书已被更新，请先刷新最新内容后再恢复')
+    return
+  }
+
+  const nextVersion = Number(expectedVersion) + 1
+  try {
+    await ElMessageBox.confirm(
+      `将把第 ${versionNo} 版的内容保存为新的第 ${nextVersion} 版，当前版本不会丢失（历史版本都会保留）。是否继续？`,
+      '恢复历史版本',
+      {
+        confirmButtonText: '恢复此版本',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+  } catch {
+    return
+  }
+  if (disposed || props.documentId !== targetId) return
+  const latestDoc = document.value
+  if (!latestDoc || latestDoc.document_id !== targetId) return
+  if (Number(latestDoc.current_version) !== Number(expectedVersion)) {
+    ElMessage.warning('文书已被更新，请先刷新最新内容后再恢复')
+    return
+  }
+  if (dirty.value || editorStale.value || versionConflict.value) {
+    ElMessage.warning(restoreDisabledReason.value || '当前状态不能恢复历史版本，请刷新后重试')
+    return
+  }
+
+  restoringVersionNo.value = versionNo
+  try {
+    const data = await updateDocumentVersion(targetId, {
+      expected_version: expectedVersion,
+      sections: version.sections || {},
+      narrative: version.narrative || '',
+      reason: `恢复第 ${versionNo} 版内容`
+    })
+    if (disposed || props.documentId !== targetId) return
+    const updated = data?.document
+    if (!updated) throw new Error('未获取到恢复后的文书，请稍后重试')
+    const restoredVersion = Number(updated.current_version) || nextVersion
+    const activeDoc = document.value
+    if (!activeDoc || activeDoc.document_id !== targetId) return
+    if (Number(activeDoc.current_version) > restoredVersion) {
+      // 恢复请求返回前页面已载入更新的版本：保留较新版本，仅刷新列表数据。
+      ElMessage.success(`已将第 ${versionNo} 版内容恢复为新版本（第 ${restoredVersion} 版）`)
+    } else {
+      quality.stopQualityPolling()
+      quality.clearQualityRun()
+      document.value = updated
+      editor.syncEditorFromDocument()
+      saveReason.value = '人工修订文书内容'
+      ElMessage.success(`已将第 ${versionNo} 版内容恢复为新版本（第 ${restoredVersion} 版）`)
+    }
+    await Promise.all([
+      loadVersions(),
+      quality.refreshDefects(),
+      quality.refreshQualityRuns({ retryEmpty: true, retries: 1, delayMs: 400 })
+    ])
+  } catch (failure) {
+    if (disposed || props.documentId !== targetId) return
+    if (failure?.code === 40901) {
+      versionConflict.value = true
+      const ok = await editor.loadDocument()
+      if (ok) {
+        await Promise.all([
+          loadVersions(),
+          quality.refreshDefects(),
+          quality.refreshQualityRuns()
+        ])
+        ElMessage.warning('文书已被更新，已刷新最新内容，请重新确认后再恢复')
+      } else {
+        ElMessage.warning('文书已被更新，请刷新最新内容后重新确认再恢复')
+      }
+    } else {
+      ElMessage.error(failure?.message || '恢复版本失败')
+    }
+  } finally {
+    restoringVersionNo.value = 0
+  }
+}
+
 const deleteVisible = ref(false)
 const deleteBusy = ref(false)
 const deleteError = ref('')
@@ -529,6 +678,7 @@ watch(
   () => {
     versionsSeq += 1
     versionsLoading.value = false
+    restoringVersionNo.value = 0
     deleteSeq += 1
     deleteVisible.value = false
     deleteError.value = ''

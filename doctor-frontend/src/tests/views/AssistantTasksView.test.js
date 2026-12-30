@@ -147,10 +147,10 @@ function findFormInput(root, label) {
   return findFormItem(root, label).find('input, textarea')
 }
 
-function stageByKey(root, key) {
-  const stage = root.find(`[data-stage="${key}"]`)
-  if (!stage.exists()) throw new Error(`找不到流程阶段：${key}`)
-  return stage
+function groupByKey(root, key) {
+  const group = root.find(`[data-group="${key}"]`)
+  if (!group.exists()) throw new Error(`找不到能力分组：${key}`)
+  return group
 }
 
 const RouterLinkStub = {
@@ -190,7 +190,7 @@ describe('AI 病历助手页面', () => {
     caseApi.listQualityDefects.mockResolvedValue({ defects: [] })
   })
 
-  it('展示按流程分组的能力入口与 AI 模型状态，技术能力目录默认折叠且主区域不含技术字段', async () => {
+  it('按功能分组展示紧凑能力入口与 AI 模型状态，技术能力目录默认折叠且主区域不含技术字段', async () => {
     const wrapper = mount(AssistantTasksView, {
       global: { plugins: [ElementPlus], stubs: { RouterLink: RouterLinkStub } }
     })
@@ -216,26 +216,27 @@ describe('AI 病历助手页面', () => {
     expect(status.text()).toContain('AI 检查模型：')
     expect(status.text()).toContain('已就绪')
 
-    const stages = wrapper.findAll('.cap-stage')
-    expect(stages).toHaveLength(6)
-    expect(stages.map((stage) => stage.find('.cap-step').text())).toEqual([
-      '先了解', '第 1 步', '第 2 步', '由你完成', '第 3 步', '第 4 步'
+    const groups = wrapper.findAll('.cap-group')
+    expect(groups).toHaveLength(3)
+    expect(groups.map((group) => group.attributes('data-group'))).toEqual(['insight', 'documents', 'archive'])
+    expect(groups.map((group) => group.find('.cap-group-title').text())).toEqual(['了解病情', '病历文书', '归档'])
+    expect(groups.map((group) => group.find('.cap-group-hint').text())).toEqual([
+      '先看清住院情况；只看资料或生成草稿，不会自动改动病历',
+      '按需要写草稿、查问题或修改已签文书；签署和提交始终由你本人完成',
+      '归档前检查是否齐全，满足条件才会办理'
     ])
-    expect(stages.map((stage) => stage.find('.cap-stage-title').text())).toEqual([
-      '先了解患者情况', '写草稿', '查文书', '核对、提交并签署', '改已签文书', '归档'
-    ])
-    expect(stages.map((stage) => stage.find('.cap-stage-hint').text())).toEqual([
-      '只看资料，不会改病历',
-      '先让 AI 写草稿，内容都需要你核对',
-      'AI 写出的初稿要先通过检查才能提交；检查出的问题由你决定怎么处理',
-      'AI 不会替你签署；检查通过后由你本人核对、提交和签署',
-      '已签署的文书需要修改时，让 AI 生成下一版修订稿，旧签名和旧版本保留',
-      '归档要求全部满足才会办理；不满足时会停下来告诉你缺什么'
-    ])
-    const signStage = stageByKey(wrapper, 'sign')
-    expect(signStage.findAll('button.action-card')).toHaveLength(0)
-    expect(signStage.find('.cap-human-node').text()).toContain('由你完成')
-    expect(signStage.find('.cap-human-node').text()).toContain('AI 不会替你签署')
+    for (const group of groups) {
+      expect(group.find('.action-grid').exists()).toBe(true)
+    }
+    expect(groupByKey(wrapper, 'insight').findAll('.action-grid button.action-card')).toHaveLength(2)
+    expect(groupByKey(wrapper, 'documents').findAll('.action-grid button.action-card')).toHaveLength(3)
+    expect(groupByKey(wrapper, 'archive').findAll('.action-grid button.action-card')).toHaveLength(1)
+    for (const legacySelector of ['.cap-stage', '.cap-rail', '.cap-step', '.cap-connector', '.cap-human-node', '[data-stage]']) {
+      expect(wrapper.find(legacySelector).exists()).toBe(false)
+    }
+    for (const stepWord of ['先了解', '第 1 步', '第 2 步', '第 3 步', '第 4 步', '由你完成']) {
+      expect(wrapper.text()).not.toContain(stepWord)
+    }
 
     // 当前能力目录只开放了汇总只读能力：6 张卡片中 4 张可用（整理诊疗记录 / 归档置灰）。
     const cards = wrapper.findAll('button.action-card')
@@ -252,14 +253,18 @@ describe('AI 病历助手页面', () => {
     for (const keyword of ['AI 写文书初稿', 'AI 检查文书', 'AI 修订已签署文书']) {
       expect(findActionCard(wrapper, keyword).attributes('disabled')).toBeUndefined()
     }
+    const generateCard = findActionCard(wrapper, 'AI 写文书初稿')
+    expect(generateCard.text()).toContain('选一种文书类型并填写要点，AI 会写一份带依据的初稿；默认新建一份，不改动已有文书')
+    expect(generateCard.text()).toContain('新建草稿，需你核对')
     expect(wrapper.text()).not.toContain('只生成未确认初稿，不会自动写入正式病历')
+    expect(wrapper.text()).not.toContain('AI 按模板和住院资料写一份初稿并保存为新版本')
 
     expect(wrapper.find('.action-guide-card').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('需要生成正式文书初稿')
     expect(wrapper.text()).not.toContain('前往该患者病历文书')
     expect(cards.some((card) => card.text().includes('需要生成正式文书初稿'))).toBe(false)
 
-    // 主区域（不含折叠技术信息）不暴露 capability_id、风险等级、治理字段等平台术语。
+    // 主区域（不含折叠技术信息）不暴露 capability_id、风险等级、治理字段等平台术语与步骤叙事。
     const primary = primaryTextWithoutDetails(wrapper)
     for (const forbidden of [
       'doctor.inpatient_clinical.read',
@@ -273,7 +278,13 @@ describe('AI 病历助手页面', () => {
       '风险：',
       '能力编号',
       '治理',
-      '版本 v'
+      '版本 v',
+      '先了解',
+      '第 1 步',
+      '第 2 步',
+      '第 3 步',
+      '第 4 步',
+      '由你完成'
     ]) {
       expect(primary).not.toContain(forbidden)
     }

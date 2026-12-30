@@ -1,4 +1,4 @@
-// 住院 AI 助手能力流程：把后端能力目录与 AI 模型就绪状态翻译成医生能看懂的流程分组与可用性。
+// 住院 AI 助手能力：把后端能力目录与 AI 模型就绪状态翻译成按功能分组的能力卡片与可用性。
 // 纯函数，面向医生展示；title / description / tag / hint / reason / notice 不出现 capability_id、
 // 风险等级、能力编号、治理、版本号等技术词（原始目录仅在页面折叠的「技术信息」中展示）。
 
@@ -22,8 +22,8 @@ const SUMMARY_COPY = {
 
 const GENERATE_COPY = {
   title: 'AI 写文书初稿',
-  description: '选一种文书类型，AI 按模板和住院资料写一份初稿并保存为新版本；每个结论都附上可核对的依据',
-  tag: '会生成草稿，需你核对'
+  description: '选一种文书类型并填写要点，AI 会写一份带依据的初稿；默认新建一份，不改动已有文书',
+  tag: '新建草稿，需你核对'
 }
 
 const TREATMENT_COPY = {
@@ -127,8 +127,8 @@ function buildAction(key, copy, state) {
 }
 
 /**
- * 解析住院 AI 助手的能力流程分组（固定顺序）：
- * 先了解 → 第 1 步写草稿 → 第 2 步查文书 → 由你完成（人工说明节点）→ 第 3 步改已签文书 → 第 4 步归档。
+ * 解析住院 AI 助手的能力分组（固定顺序，按功能划分）：
+ * 了解病情（汇总住院资料、整理诊疗记录）→ 病历文书（AI 写文书初稿、AI 检查文书、AI 修订已签署文书）→ 归档（检查并办理归档）。
  *
  * 可用性规则：
  * - summary 需要 doctor.inpatient_clinical.read；
@@ -153,48 +153,28 @@ export function resolveAssistantCapabilityGroups({ capabilities = [], aiStatus =
 
   return [
     {
-      key: 'understand',
-      step: '先了解',
-      title: '先了解患者情况',
-      hint: '只看资料，不会改病历',
-      actions: [buildAction('summary', SUMMARY_COPY, summaryState)]
-    },
-    {
-      key: 'draft',
-      step: '第 1 步',
-      title: '写草稿',
-      hint: '先让 AI 写草稿，内容都需要你核对',
+      key: 'insight',
+      title: '了解病情',
+      hint: '先看清住院情况；只看资料或生成草稿，不会自动改动病历',
       actions: [
-        buildAction('generate', GENERATE_COPY, generationState),
+        buildAction('summary', SUMMARY_COPY, summaryState),
         buildAction('treatment', TREATMENT_COPY, treatmentState)
       ]
     },
     {
-      key: 'check',
-      step: '第 2 步',
-      title: '查文书',
-      hint: 'AI 写出的初稿要先通过检查才能提交；检查出的问题由你决定怎么处理',
-      actions: [buildAction('quality', QUALITY_COPY, qualityStateValue)]
-    },
-    {
-      key: 'sign',
-      step: '由你完成',
-      title: '核对、提交并签署',
-      hint: 'AI 不会替你签署；检查通过后由你本人核对、提交和签署',
-      actions: []
-    },
-    {
-      key: 'revise',
-      step: '第 3 步',
-      title: '改已签文书',
-      hint: '已签署的文书需要修改时，让 AI 生成下一版修订稿，旧签名和旧版本保留',
-      actions: [buildAction('revise', REVISE_COPY, generationState)]
+      key: 'documents',
+      title: '病历文书',
+      hint: '按需要写草稿、查问题或修改已签文书；签署和提交始终由你本人完成',
+      actions: [
+        buildAction('generate', GENERATE_COPY, generationState),
+        buildAction('quality', QUALITY_COPY, qualityStateValue),
+        buildAction('revise', REVISE_COPY, generationState)
+      ]
     },
     {
       key: 'archive',
-      step: '第 4 步',
       title: '归档',
-      hint: '归档要求全部满足才会办理；不满足时会停下来告诉你缺什么',
+      hint: '归档前检查是否齐全，满足条件才会办理',
       actions: [buildAction('archive', ARCHIVE_COPY, archiveState)]
     }
   ]

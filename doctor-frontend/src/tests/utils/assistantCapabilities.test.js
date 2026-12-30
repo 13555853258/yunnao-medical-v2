@@ -38,7 +38,7 @@ function actionOf(groups, key) {
 
 function allVisibleText(groups) {
   return [
-    ...groups.flatMap((group) => [group.step, group.title, group.hint]),
+    ...groups.flatMap((group) => [group.title, group.hint]),
     ...flattenActions(groups).flatMap((action) => [
       action.title,
       action.description,
@@ -49,38 +49,29 @@ function allVisibleText(groups) {
   ].join('\n')
 }
 
-describe('assistantCapabilities 能力流程解析', () => {
-  it('按流程顺序返回 6 个分组与固定文案，sign 为无行动卡片的人工说明节点', () => {
+describe('assistantCapabilities 能力分组解析', () => {
+  it('按功能固定顺序返回 3 个分组与固定文案，不再有步骤叙事或空说明节点', () => {
     const groups = resolveAssistantCapabilityGroups({
       capabilities: ALL_ENABLED,
       aiStatus: AI_READY
     })
 
-    expect(groups.map((group) => group.key)).toEqual([
-      'understand', 'draft', 'check', 'sign', 'revise', 'archive'
-    ])
-    expect(groups.map((group) => group.step)).toEqual([
-      '先了解', '第 1 步', '第 2 步', '由你完成', '第 3 步', '第 4 步'
-    ])
-    expect(groups.map((group) => group.title)).toEqual([
-      '先了解患者情况', '写草稿', '查文书', '核对、提交并签署', '改已签文书', '归档'
-    ])
+    expect(groups.map((group) => group.key)).toEqual(['insight', 'documents', 'archive'])
+    expect(groups.map((group) => group.title)).toEqual(['了解病情', '病历文书', '归档'])
     expect(groups.map((group) => group.hint)).toEqual([
-      '只看资料，不会改病历',
-      '先让 AI 写草稿，内容都需要你核对',
-      'AI 写出的初稿要先通过检查才能提交；检查出的问题由你决定怎么处理',
-      'AI 不会替你签署；检查通过后由你本人核对、提交和签署',
-      '已签署的文书需要修改时，让 AI 生成下一版修订稿，旧签名和旧版本保留',
-      '归档要求全部满足才会办理；不满足时会停下来告诉你缺什么'
+      '先看清住院情况；只看资料或生成草稿，不会自动改动病历',
+      '按需要写草稿、查问题或修改已签文书；签署和提交始终由你本人完成',
+      '归档前检查是否齐全，满足条件才会办理'
     ])
     expect(groups.map((group) => group.actions.map((action) => action.key))).toEqual([
-      ['summary'],
-      ['generate', 'treatment'],
-      ['quality'],
-      [],
-      ['revise'],
+      ['summary', 'treatment'],
+      ['generate', 'quality', 'revise'],
       ['archive']
     ])
+    for (const group of groups) {
+      expect(group).not.toHaveProperty('step')
+      expect(group.actions.length).toBeGreaterThan(0)
+    }
 
     const expectedCopy = {
       summary: {
@@ -88,15 +79,15 @@ describe('assistantCapabilities 能力流程解析', () => {
         description: '把住院期间的病历、医嘱、检查结果整理成一页，方便你快速了解病情',
         tag: '只查看，不会修改病历'
       },
-      generate: {
-        title: 'AI 写文书初稿',
-        description: '选一种文书类型，AI 按模板和住院资料写一份初稿并保存为新版本；每个结论都附上可核对的依据',
-        tag: '会生成草稿，需你核对'
-      },
       treatment: {
         title: '整理诊疗记录',
         description: '读取病案、病历、医嘱和检查结果，帮你写一份诊疗记录草稿，并自动做基础检查',
         tag: '生成草稿并检查，不会自动生效'
+      },
+      generate: {
+        title: 'AI 写文书初稿',
+        description: '选一种文书类型并填写要点，AI 会写一份带依据的初稿；默认新建一份，不改动已有文书',
+        tag: '新建草稿，需你核对'
       },
       quality: {
         title: 'AI 检查文书',
@@ -124,10 +115,14 @@ describe('assistantCapabilities 能力流程解析', () => {
         reason: '',
         notice: ''
       })
+      expect(action).not.toHaveProperty('step')
     }
 
     const text = allVisibleText(groups)
-    for (const forbidden of ['doctor.', 'L0', 'L1', '风险等级', '能力编号', '治理', '版本 v']) {
+    for (const forbidden of [
+      'doctor.', 'L0', 'L1', '风险等级', '能力编号', '治理', '版本 v',
+      '先了解', '第 1 步', '第 2 步', '第 3 步', '第 4 步', '由你完成'
+    ]) {
       expect(text).not.toContain(forbidden)
     }
   })

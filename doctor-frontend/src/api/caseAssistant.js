@@ -389,14 +389,17 @@ export function createDocumentGenerationTask({
   encounter_no,
   document_id,
   doc_type,
-  clinician_notes
+  clinician_notes,
+  create_new_document
 }) {
-  return post(`${ROOT}/document-generation-tasks`, {
+  const payload = {
     encounter_no,
     document_id,
     doc_type,
     clinician_notes
-  })
+  }
+  if (create_new_document === true) payload.create_new_document = true
+  return post(`${ROOT}/document-generation-tasks`, payload)
 }
 
 export function getDocumentGenerationTask(taskId) {
@@ -413,6 +416,12 @@ export function createQualityRun({ encounter_no, document_id }) {
 
 export function getQualityRun(runId) {
   return gatewayRequest(`${ROOT}/quality-runs/${enc(runId)}`)
+}
+
+export function listDocumentQualityRuns(documentId, { limit, offset } = {}) {
+  return gatewayRequest(
+    withQuery(`${ROOT}/documents/${enc(documentId)}/quality-runs`, { limit, offset })
+  )
 }
 
 export function listQualityDefects({

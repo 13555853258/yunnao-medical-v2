@@ -28,6 +28,7 @@ import {
   getExportContent,
   getStatisticsCsv,
   listCases,
+  listDocumentQualityRuns,
   listQualityDefects,
   normalizeLegacyCaseGender,
   searchArchives,
@@ -349,6 +350,35 @@ describe('caseAssistant API 层路径与参数', () => {
         clinician_notes: '体温正常'
       }
     })
+    await createDocumentGenerationTask({
+      encounter_no: 'ENC_1',
+      doc_type: 'DAILY_PROGRESS_NOTE',
+      clinician_notes: '新建独立文书',
+      create_new_document: true
+    })
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/document-generation-tasks', {
+      method: 'POST',
+      data: {
+        encounter_no: 'ENC_1',
+        doc_type: 'DAILY_PROGRESS_NOTE',
+        clinician_notes: '新建独立文书',
+        create_new_document: true
+      }
+    })
+    await createDocumentGenerationTask({
+      encounter_no: 'ENC_1',
+      document_id: 'DOC_1',
+      doc_type: 'DAILY_PROGRESS_NOTE',
+      create_new_document: false
+    })
+    expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/document-generation-tasks', {
+      method: 'POST',
+      data: {
+        encounter_no: 'ENC_1',
+        document_id: 'DOC_1',
+        doc_type: 'DAILY_PROGRESS_NOTE'
+      }
+    })
     await createQualityRun({ encounter_no: 'ENC_1', document_id: 'DOC_1' })
     expect(gatewayRequest).toHaveBeenLastCalledWith('/medical-record-assistant/quality-runs', {
       method: 'POST',
@@ -357,6 +387,20 @@ describe('caseAssistant API 层路径与参数', () => {
     await listQualityDefects({ encounter_no: 'ENC_1', status: 'OPEN', limit: 100, offset: 0 })
     expect(gatewayRequest).toHaveBeenLastCalledWith(
       '/medical-record-assistant/quality-defects?encounter_no=ENC_1&status=OPEN&limit=100&offset=0'
+    )
+  })
+
+  it('文书检查记录列表接口使用文档路径并透传分页查询', async () => {
+    gatewayRequest.mockResolvedValueOnce({ runs: [{ run_id: 'QRUN_1' }] })
+    const data = await listDocumentQualityRuns('DOC 1', { limit: 20, offset: 0 })
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      '/medical-record-assistant/documents/DOC%201/quality-runs?limit=20&offset=0'
+    )
+    expect(data).toEqual({ runs: [{ run_id: 'QRUN_1' }] })
+
+    await listDocumentQualityRuns('DOC_1')
+    expect(gatewayRequest).toHaveBeenLastCalledWith(
+      '/medical-record-assistant/documents/DOC_1/quality-runs'
     )
   })
 

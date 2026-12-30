@@ -7,16 +7,20 @@ import {
 import { AI_EDITABLE_DOCUMENT_STATUSES } from '@/utils/caseAssistant'
 import { documentAiRequestErrorText } from '@/utils/documentLabels'
 
+const noop = () => {}
+const noopAsync = async () => {}
+
 export function useDocumentGeneration({
   document,
-  isDisposed,
+  isDisposed = () => false,
   dirty,
-  editorStale,
-  loadDocument,
-  loadVersions,
-  refreshDefects,
-  stopQualityPolling,
-  clearQualityRun,
+  editorStale = ref(false),
+  loadDocument = noopAsync,
+  loadVersions = noopAsync,
+  refreshDefects = noopAsync,
+  refreshQualityRuns = noopAsync,
+  stopQualityPolling = noop,
+  clearQualityRun = noop,
   isGenerationDisabled = () => false,
   generationDisabledNotice = () => '',
   isArchived = () => false,
@@ -255,6 +259,8 @@ export function useDocumentGeneration({
     stopQualityPolling()
     clearQualityRun()
     await refreshDefects()
+    // AI 生成完成后后端会自动创建检查运行，短暂重试以等待列表同步。
+    await refreshQualityRuns({ retryEmpty: true, retries: 2, delayMs: 500 })
     if (generationTask.value?.status === 'READY') {
       const isRevision = generationTaskMode.value === 'REVISION'
       if (editorStale.value) {

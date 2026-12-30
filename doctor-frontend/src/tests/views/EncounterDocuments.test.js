@@ -219,6 +219,66 @@ describe('EncounterDocuments AI 生成任务与来源保留', () => {
     return wrapper
   }
 
+  it('未选已有文书时提交 create_new_document: true 且不传 document_id', async () => {
+    const wrapper = await submitGenerationTask(readyTask)
+
+    expect(api.createDocumentGenerationTask).toHaveBeenCalledWith({
+      encounter_no: 'ENC_001',
+      doc_type: 'DAILY_PROGRESS_NOTE',
+      create_new_document: true,
+      clinician_notes: undefined
+    })
+    expect(api.createDocumentGenerationTask.mock.calls[0][0]).not.toHaveProperty('document_id')
+    expect(wrapper.text()).toContain('初稿已生成')
+  })
+
+  it('选择已有草稿时展示下一版提示，提交只传 document_id 且不传 create_new_document', async () => {
+    const draft = {
+      document_id: 'DOC_DAILY_DRAFT',
+      encounter_no: 'ENC_001',
+      doc_type: 'DAILY_PROGRESS_NOTE',
+      title: '今日查房',
+      current_version: 1,
+      status: 'DRAFT',
+      current: { source_type: 'MANUAL' }
+    }
+    api.createDocumentGenerationTask.mockResolvedValue({
+      task: {
+        ...readyTask,
+        task_id: 'TASK_EXISTING',
+        result_document_id: 'DOC_DAILY_DRAFT'
+      }
+    })
+    const wrapper = mountComponent('IN_HOSPITAL', [draft])
+    await flushPromises()
+    await findButton(wrapper, 'AI 生成文书初稿').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.find('.test-dialog')
+    const formItem = dialog.findAll('.el-form-item').find((item) =>
+      item.find('.el-form-item__label').text().trim() === '基于已有文书（可选）'
+    )
+    expect(formItem).toBeTruthy()
+    const select = formItem.find('select')
+    expect(select.attributes('placeholder')).toBe('不选则新建一份独立文书；选择后会在该文书上生成下一版')
+    expect(select.findAll('option').map((option) => option.element.value)).toEqual(['DOC_DAILY_DRAFT'])
+
+    await select.setValue('DOC_DAILY_DRAFT')
+    await flushPromises()
+    expect(dialog.text()).toContain('已选择基于《日常病程记录 · 今日查房》生成下一版（第 2 版）')
+    expect(dialog.text()).toContain('旧版本保留在版本历史中，但这份文书的当前版本会切换为新版本')
+
+    await findButton(dialog, '开始生成').trigger('click')
+    await flushPromises()
+
+    expect(api.createDocumentGenerationTask).toHaveBeenCalledWith({
+      encounter_no: 'ENC_001',
+      doc_type: 'DAILY_PROGRESS_NOTE',
+      document_id: 'DOC_DAILY_DRAFT',
+      clinician_notes: undefined
+    })
+    expect(api.createDocumentGenerationTask.mock.calls[0][0]).not.toHaveProperty('create_new_document')
+  })
+
   it('READY 任务展示中文状态并使用 result_document_id 打开初稿文书', async () => {
     const wrapper = await submitGenerationTask(readyTask)
 
@@ -359,6 +419,7 @@ describe('EncounterDocuments AI 生成任务与来源保留', () => {
   it('新建与 AI 初稿弹窗使用通俗短句与字段名称', async () => {
     const wrapper = mountComponent('IN_HOSPITAL')
     await flushPromises()
+    expect(wrapper.text()).toContain('不选已有文书时会新建一份独立文书初稿，不会修改已有文书；选择已有文书则在这份文书上生成下一版。')
     await findButton(wrapper, '新建文书草稿').trigger('click')
     await flushPromises()
     let dialog = wrapper.find('.test-dialog')
@@ -371,7 +432,11 @@ describe('EncounterDocuments AI 生成任务与来源保留', () => {
     await findButton(wrapper, 'AI 生成文书初稿').trigger('click')
     await flushPromises()
     dialog = wrapper.find('.test-dialog')
-    expect(dialog.text()).toContain('AI 会在后台写一份初稿并保存为新版本')
+    expect(dialog.text()).toContain('不选已有文书时，AI 会新建一份独立的同类型文书初稿，不会修改已有文书')
+    expect(dialog.text()).toContain('如选择了已有草稿，则在该文书上生成下一版')
+    expect(dialog.text()).toContain('旧版本保留，但当前版本会切换为新版本')
+    expect(dialog.text()).toContain('生成失败不会产生新文书或新版本')
+    expect(dialog.text()).not.toContain('不选时系统会自动找同类文书或新建')
     expect(dialog.text()).toContain('想补充给 AI 的要点（选填）')
     expect(dialog.text()).toContain('开始生成')
   })

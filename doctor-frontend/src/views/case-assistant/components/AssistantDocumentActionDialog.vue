@@ -42,7 +42,7 @@
             v-model="form.document_id"
             clearable
             :disabled="submitting || !generationCandidates.length"
-            placeholder="不选则由系统自动找同类文书，或新建一份"
+            placeholder="不选则新建一份独立文书；选择后会在该文书上生成下一版"
             style="width: 100%"
           >
             <el-option
@@ -52,8 +52,11 @@
               :value="doc.document_id"
             />
           </el-select>
-          <div v-if="hasCurrentDocuments && !generationCandidates.length" class="ca-meta ada-field-hint">
-            当前没有同类型的草稿或 AI 初稿，可不选直接生成新文书。
+          <div v-if="selectedGenerationHint" class="ca-meta ada-field-hint">
+            {{ selectedGenerationHint }}
+          </div>
+          <div v-else-if="hasCurrentDocuments && !generationCandidates.length" class="ca-meta ada-field-hint">
+            当前没有同类型的草稿或 AI 初稿；不选即可新建一份独立文书，不会改动已有文书。
           </div>
         </el-form-item>
         <el-form-item label="想补充给 AI 的要点（选填）">
@@ -316,6 +319,8 @@ const generationTaskEncounterNo = ref('')
 const generationPolling = ref(false)
 const generationRefreshing = ref(false)
 const generationPaused = ref(false)
+// 本次 generate 提交是否为“新建独立文书”，用于 READY 结果文案，避免误写成修改已有文书。
+const createdAsNewDocument = ref(false)
 
 // 质控运行（quality）
 const qualityRun = ref(null)
@@ -360,7 +365,7 @@ const modeTip = computed(() => {
   if (activeMode.value === 'revise') {
     return 'AI 会以已签署的内容为基础生成下一版修订稿，旧版本和签名会保留；生成后请核对，并重新检查、提交、签署。'
   }
-  return 'AI 会在后台写一份初稿并保存为新版本（草稿），生成后请核对再检查、提交、签署；生成失败不会产生新版本。'
+  return '不选已有草稿时，AI 会新建一份独立的文书初稿（草稿），不会修改已有文书；生成后请核对再检查、提交、签署。生成失败不会产生新文书。'
 })
 
 const submitButtonText = computed(() => {
@@ -400,6 +405,24 @@ const generationCandidates = computed(() => {
     AI_EDITABLE_DOCUMENT_STATUSES.includes(doc?.status) &&
     !isHomepageDocument(doc)
   )
+})
+
+const selectedGenerationDocument = computed(() => {
+  if (!form.document_id) return null
+  return generationCandidates.value.find((doc) => doc.document_id === form.document_id) || null
+})
+
+const selectedGenerationHint = computed(() => {
+  const doc = selectedGenerationDocument.value
+  if (!doc) return ''
+  const title = documentTypeTitle(doc)
+  const custom = documentCustomTitle(doc)
+  const label = custom ? `${title} · ${custom}` : title
+  const rawVersion = doc.current_version
+  const currentVersion = Number(rawVersion)
+  const hasVersion = rawVersion !== undefined && rawVersion !== null && rawVersion !== '' && Number.isFinite(currentVersion)
+  const nextPart = hasVersion ? `（第 ${currentVersion + 1} 版）` : ''
+  return `已选择基于《${label}》生成下一版${nextPart}；旧版本保留在版本历史中，但这份文书的当前版本会切换为新版本。`
 })
 
 const qualityCandidates = computed(() => {
@@ -458,6 +481,9 @@ const generationReadyText = computed(() => {
     : ''
   if (activeMode.value === 'revise') {
     return `修订稿已生成${versionPart}，旧签名保留，请核对后重新检查、提交、签署`
+  }
+  if (createdAsNewDocument.value) {
+    return `已新建文书并生成初稿${versionPart}，请核对后检查、提交、签署`
   }
   return `初稿已生成${versionPart}，请核对后检查、提交、签署`
 })
@@ -531,6 +557,7 @@ function resetDialogState() {
   generationRefreshing.value = false
   generationPaused.value = false
   generationAttempts = 0
+  createdAsNewDocument.value = false
 
   qualityRun.value = null
   qualityRunEncounterNo.value = ''
@@ -743,27 +770,38 @@ async function submitGeneration() {
   generationTaskEncounterNo.value = ''
   generationAttempts = 0
   generationPaused.value = false
+  createdAsNewDocument.value = false
   try {
     const clinicianNotes = form.clinician_notes.trim() || undefined
-    const payload = mode === 'revise'
-      ? {
-          encounter_no: encounterNo,
-          document_id: selectedDoc.document_id,
-          doc_type: selectedDoc.doc_type,
-          clinician_notes: clinicianNotes
-        }
-      : {
-          encounter_no: encounterNo,
-          doc_type: form.doc_type,
-          document_id: form.document_id || undefined,
-          clinician_notes: clinicianNotes
-        }
+    let payload
+    let submittedAsNewDocument = false
+    if (mode === 'revise') {
+      payload = {
+        encounter_no: encounterNo,
+        document_id: selectedDoc.document_id,
+        doc_type: selectedDoc.doc_type,
+        clinician_notes: clinicianNotes
+      }
+    } else {
+      payload = {
+        encounter_no: encounterNo,
+        doc_type: form.doc_type,
+        clinician_notes: clinicianNotes
+      }
+      if (form.document_id) {
+        payload.document_id = form.document_id
+      } else {
+        payload.create_new_document = true
+        submittedAsNewDocument = true
+      }
+    }
     const data = await createDocumentGenerationTask(payload)
     if (disposed || life !== activeSeq) return
     const task = data?.task
     if (!task?.task_id) throw new Error('未获取到任务编号，请稍后重试')
     generationTask.value = task
     generationTaskEncounterNo.value = encounterNo
+    createdAsNewDocument.value = mode === 'generate' && submittedAsNewDocument
     ElMessage.success(mode === 'revise'
       ? 'AI 修订任务已提交，完成后会生成下一版'
       : '已开始写初稿')

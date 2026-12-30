@@ -14,16 +14,20 @@ import {
   snapshotFromDocument as makeSnapshot
 } from './documentWorkspaceModel'
 
+const noop = () => {}
+const noopAsync = async () => {}
+
 export function useDocumentEditor({
   props,
   document,
   loading,
   fatalError,
-  isDisposed,
-  loadVersions,
-  refreshDefects,
-  stopQualityPolling,
-  clearQualityRun
+  isDisposed = () => false,
+  loadVersions = noopAsync,
+  refreshDefects = noopAsync,
+  refreshQualityRuns = noopAsync,
+  stopQualityPolling = noop,
+  clearQualityRun = noop
 }) {
   const editError = ref('')
   const versionConflict = ref(false)
@@ -160,7 +164,7 @@ export function useDocumentEditor({
 
   async function refreshDocument() {
     const ok = await loadDocument()
-    if (ok) await Promise.all([loadVersions(), refreshDefects()])
+    if (ok) await Promise.all([loadVersions(), refreshDefects(), refreshQualityRuns()])
     if (ok && editorStale.value) {
       ElMessage.info('系统已有新版本，当前编辑区仍基于旧版本；请载入最新版本内容后再保存')
     }
@@ -192,7 +196,7 @@ export function useDocumentEditor({
       saveReason.value = '人工修订文书内容'
       versionConflict.value = false
       editorStale.value = false
-      await Promise.all([loadVersions(), refreshDefects()])
+      await Promise.all([loadVersions(), refreshDefects(), refreshQualityRuns()])
     } catch (failure) {
       if (!isCurrentLoad(seq, requestedId)) return
       fatalError.value = failure?.message || '加载文书失败'
@@ -322,7 +326,12 @@ export function useDocumentEditor({
       }
       // 若保存挂起期间已切到另一份文书，旧文书的保存结果只提示成功，不得改写新文书的基线、脏状态或提示。
       ElMessage.success(`已保存为第 ${updated.current_version} 版，系统会自动检查这一版`)
-      await Promise.all([loadVersions(), refreshDefects()])
+      // 后端保存新版本时会同步创建自动检查运行，刷新运行列表让新 run 立即展示；若列表短暂滞后则稍后重试一次。
+      await Promise.all([
+        loadVersions(),
+        refreshDefects(),
+        refreshQualityRuns({ retryEmpty: true, retries: 1, delayMs: 400 })
+      ])
     } catch (failure) {
       if (document.value?.document_id !== saveDocumentId) {
         ElMessage.error(failure?.message || '上一份文书保存失败')
@@ -370,7 +379,7 @@ export function useDocumentEditor({
       fatalError.value = ''
       editError.value = ''
       ElMessage.success('已载入最新版本内容')
-      await Promise.all([loadVersions(), refreshDefects()])
+      await Promise.all([loadVersions(), refreshDefects(), refreshQualityRuns()])
     } catch (failure) {
       if (!isCurrentLoad(seq, targetId)) return
       ElMessage.error(failure?.message || '获取最新版本失败，请稍后重试')
