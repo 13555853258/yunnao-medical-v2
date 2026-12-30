@@ -388,6 +388,22 @@ describe('assistantChat 对话历史与错误提示', () => {
     ])
   })
 
+  it('buildChatHistory 截断超长单条历史，避免超过后端 2000 字限制', () => {
+    const longReply = '长'.repeat(2100)
+    const history = buildChatHistory([
+      { role: 'assistant', content: longReply },
+      { role: 'user', content: `  ${'短'.repeat(10)}  ` }
+    ])
+    expect(Array.from(history[0].content)).toHaveLength(2000)
+    expect(history[0].content).toBe('长'.repeat(2000))
+    expect(history[1]).toEqual({ role: 'user', content: '短'.repeat(10) })
+
+    const emojiReply = '😀'.repeat(2005)
+    const emojiHistory = buildChatHistory([{ role: 'assistant', content: emojiReply }])
+    expect(Array.from(emojiHistory[0].content)).toHaveLength(2000)
+    expect(emojiHistory[0].content).toBe('😀'.repeat(2000))
+  })
+
   it('assistantChatErrorText 返回中文友好提示，不暴露英文原始错误', () => {
     expect(assistantChatErrorText({ message: '请先填写住院号' }, '兜底')).toBe('请先填写住院号')
     expect(

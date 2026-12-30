@@ -6,7 +6,12 @@ vi.mock('@/api/caseAssistantGateway', async (importOriginal) => {
 })
 
 import { gatewayRequest } from '@/api/caseAssistantGateway'
-import { ASSISTANT_CHAT_PATH, ROOT, sendAssistantChat } from '@/api/assistantChat'
+import {
+  ASSISTANT_CHAT_PATH,
+  ASSISTANT_CHAT_TIMEOUT_MS,
+  ROOT,
+  sendAssistantChat
+} from '@/api/assistantChat'
 
 describe('住院 AI 助手对话 API', () => {
   beforeEach(() => {
@@ -41,8 +46,10 @@ describe('住院 AI 助手对话 API', () => {
         message: '帮我汇总住院资料',
         history
       },
+      timeoutMs: 60000,
       requestId: expect.any(String)
     })
+    expect(ASSISTANT_CHAT_TIMEOUT_MS).toBe(60000)
     const requestId = gatewayRequest.mock.calls[0][1].requestId
     expect(requestId).toMatch(/^[A-Za-z0-9_.:-]{1,128}$/)
   })
@@ -63,6 +70,7 @@ describe('住院 AI 助手对话 API', () => {
         message: '这个患者目前有什么异常检查结果？',
         history: []
       },
+      timeoutMs: 60000,
       requestId: 'chat-req-1'
     })
   })

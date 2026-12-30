@@ -3,6 +3,8 @@ import { newRequestId } from '@/utils/caseAssistant'
 
 export const ROOT = '/medical-record-assistant'
 export const ASSISTANT_CHAT_PATH = `${ROOT}/assistant/chat`
+// 对话会调用模型，后端网关超时为 45s，前端需留出余量，避免默认 20s 提前中断。
+export const ASSISTANT_CHAT_TIMEOUT_MS = 60000
 
 /**
  * 住院 AI 助手对话：医生发送问题/指令，后端返回回答与待确认的功能提案。
@@ -13,6 +15,7 @@ export function sendAssistantChat({ encounter_no, patient_id, message, history, 
   return gatewayRequest(ASSISTANT_CHAT_PATH, {
     method: 'POST',
     data: cleanPayload({ encounter_no, patient_id, message, history }),
-    requestId: requestId || newRequestId()
+    requestId: requestId || newRequestId(),
+    timeoutMs: ASSISTANT_CHAT_TIMEOUT_MS
   })
 }

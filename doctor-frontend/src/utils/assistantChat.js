@@ -18,6 +18,8 @@ export const ASSISTANT_CHAT_ACTION_KEYS = [
 ]
 
 export const ASSISTANT_CHAT_HISTORY_LIMIT = 8
+// 后端限制单条历史内容最多 2000 个字符（按 Unicode 码点计），超长回复会在下一轮被整单拒绝。
+export const ASSISTANT_CHAT_HISTORY_CONTENT_LIMIT = 2000
 
 export const SUMMARY_TASK_KIND = 'DOCTOR_INPATIENT_SUMMARY'
 export const WORKFLOW_TASK_KIND = 'DOCTOR_TREATMENT_RECORD_WORKFLOW'
@@ -200,6 +202,12 @@ export function describeProposalParams(proposal, fallback = {}) {
   return rows
 }
 
+function truncateHistoryContent(text) {
+  const chars = Array.from(text)
+  if (chars.length <= ASSISTANT_CHAT_HISTORY_CONTENT_LIMIT) return text
+  return chars.slice(0, ASSISTANT_CHAT_HISTORY_CONTENT_LIMIT).join('').trim()
+}
+
 /**
  * 从对话记录中提取最近 limit（默认 8）条有效的医生/助手消息，作为多轮上下文。
  * 兼容条目对象 { type:'message', role, content } 与纯消息 { role, content }；忽略提案条目和空内容。
@@ -215,7 +223,7 @@ export function buildChatHistory(entries, limit = ASSISTANT_CHAT_HISTORY_LIMIT) 
     if (entry.type && entry.type !== 'message') continue
     const role = toText(entry.role).toLowerCase()
     if (role !== 'user' && role !== 'assistant') continue
-    const content = toText(entry.content)
+    const content = truncateHistoryContent(toText(entry.content))
     if (!content) continue
     result.push({ role, content })
   }
