@@ -57,6 +57,7 @@
           <text v-if="order.reviewed_at_ms" class="value-text">医生阅毕　{{ timestamp(order.reviewed_at_ms) }}</text>
           <text class="value-text" selectable>{{ order.summary }}</text>
           <text class="report-text" selectable>{{ order.report_text }}</text>
+          <button v-if="!order.appointment_id" class="journey-button" @tap="sendToOnlineConsult">复制报告并前往在线问诊</button>
         </view>
         <view v-else-if="order.status === 'PAID'" class="section">
           <text v-if="isBillingRefunded" class="value-text">检查费已退款，检查申请状态正在更新。</text>
@@ -296,6 +297,25 @@ function billingStatusLabel(status?: string | null) {
 
 function openJourney() {
   uni.navigateTo({ url: examJourneyUrl + '&appointmentId=' + encodeURIComponent(order.value?.appointment_id || '') })
+}
+function sendToOnlineConsult() {
+  const current = order.value
+  if (!current) return
+  const parts = [
+    `${current.name || '检查项目'}报告`,
+    current.summary ? `摘要：${current.summary}` : '',
+    current.report_text ? `详情：${current.report_text}` : '',
+  ].filter(Boolean)
+  uni.setClipboardData({
+    data: parts.join('\n'),
+    success: () => {
+      uni.showToast({ title: '已复制报告内容', icon: 'success' })
+      uni.navigateTo({ url: '/pages/consult/index' })
+    },
+    fail: () => {
+      uni.navigateTo({ url: '/pages/consult/index' })
+    },
+  })
 }
 
 async function request() {

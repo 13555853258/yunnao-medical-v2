@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { examStatus, examUrl, type ExamOrder } from '@/api/gateway-exams'
 import { money } from '@/api/gateway-billing'
 import { requestGateway } from '@/utils/request'
@@ -52,6 +52,10 @@ const current = () => !disposed && !!owner && owner === uni.getStorageSync(PATIE
 const rows = computed(() => (quote.value?.items || []).map(item => ({
   ...item, order: quote.value?.orders.find(order => order.code === item.code),
 })))
+
+onMounted(() => {
+  void load()
+})
 
 onUnmounted(() => {
   disposed = true
