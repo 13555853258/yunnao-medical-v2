@@ -1,4 +1,5 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { listExamOrders } from '@/api/gateway-exams'
 import {
   getAppointmentQueue,
   getVisitJourney,
@@ -44,6 +45,7 @@ export function useVisitGuidance() {
   const appointment = ref<VisitAppointment>()
   const queue = ref<AppointmentQueue>()
   const exams = ref<VisitExam[]>([])
+  const standaloneCalledExams = ref<VisitExam[]>([])
   const ownAppointments = ref<VisitAppointment[]>([])
   const checkedInAppointments = ref<VisitAppointment[]>([])
   const orders = ref<VisitBillingOrder[]>([])
@@ -368,6 +370,18 @@ export function useVisitGuidance() {
     }
   }
 
+  async function loadStandaloneCalledExams(requestToken: string, requestRevision: number) {
+    try {
+      const page = await listExamOrders('', 0)
+      if (!isCurrent(requestToken, requestRevision)) return
+      standaloneCalledExams.value = (page.items || []).filter(exam =>
+        exam.status === 'PAID' && exam.called_at_ms != null && exam.performed_at_ms == null,
+      )
+    } catch {
+      if (isCurrent(requestToken, requestRevision)) standaloneCalledExams.value = []
+    }
+  }
+
   async function refreshAll() {
     if (!USE_UNIFIED_GATEWAY || fullLoading) return
     if (queueRequest) {
@@ -402,6 +416,8 @@ export function useVisitGuidance() {
       if (!chosen) {
         clearVisit()
         loading.value = false
+        await loadStandaloneCalledExams(requestToken, requestRevision)
+        if (!isCurrent(requestToken, requestRevision)) return
         scheduleFullRefresh()
         return
       }
@@ -418,6 +434,8 @@ export function useVisitGuidance() {
       loading.value = false
 
       await loadRelated(chosen, requestToken, requestRevision)
+      if (!isCurrent(requestToken, requestRevision)) return
+      await loadStandaloneCalledExams(requestToken, requestRevision)
       if (!isCurrent(requestToken, requestRevision)) return
       scheduleFullRefresh()
       scheduleQueuePoll()
@@ -449,15 +467,20 @@ export function useVisitGuidance() {
     record: record.value,
   }))
   const visibleActions = computed(() => actions.value.slice(0, 5))
-  const examCalls = computed(() => exams.value.flatMap(exam => {
-    if (exam.status !== 'PAID' || exam.called_at_ms == null || exam.performed_at_ms != null) return []
-    return [{
-      examId: exam.exam_id,
-      calledAt: exam.called_at_ms,
-      name: exam.name || '检查项目',
-      location: examRoom(exam.exam_id, journey.value).name,
-    }]
-  }))
+  const examCalls = computed(() => {
+    const seen = new Set<string>()
+    const all = [...exams.value, ...standaloneCalledExams.value]
+    return all.flatMap(exam => {
+      if (seen.has(exam.exam_id) || exam.status !== 'PAID' || exam.called_at_ms == null || exam.performed_at_ms != null) return []
+      seen.add(exam.exam_id)
+      return [{
+        examId: exam.exam_id,
+        calledAt: exam.called_at_ms,
+        name: exam.name || '检查项目',
+        location: examRoom(exam.exam_id, journey.value).name,
+      }]
+    })
+  })
   const periodLabel = computed(() => periodLabelOf(appointment.value))
   const visitTitle = computed(() => visitTitleOf(appointment.value, queue.value, today.value))
   const statusLabel = computed(() => statusLabelOf(appointment.value, queue.value, today.value))

@@ -1,4 +1,5 @@
 <template>
+  <ExamCallDialog :calls="examCalls" :blocked="outpatientDialogOpen" />
   <view v-if="appointment" class="visit-guide">
     <view class="guide-header">
       <view class="guide-heading">
@@ -34,7 +35,6 @@
       :error="queueError"
     />
     <OutpatientQueueDialog :appointment-id="appointment.appointment_id" :queue="queue" @visibility-change="outpatientDialogOpen = $event" />
-    <ExamCallDialog :calls="examCalls" :blocked="outpatientDialogOpen" />
 
     <view v-if="visibleActions.length" class="guide-actions">
       <navigator
