@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { inbox } from '../../api/outpatient-exams'
+import { inbox, reviewExam } from '../../api/outpatient-exams'
 import { listPreAdmissions } from '../../api/caseAssistant'
 import {
   findOutpatientTransfer,
@@ -42,6 +42,35 @@ const openError = ref('')
 const queueError = ref('')
 const actionError = ref('')
 const notice = ref('')
+const selectedReport = ref(null)
+const reviewingReport = ref(false)
+const reportDialogError = ref('')
+
+function openReport(row) {
+  if (row.appointment_id) {
+    router.push('/outpatient/' + encodeURIComponent(row.encounter_id))
+    return
+  }
+  reportDialogError.value = ''
+  selectedReport.value = row
+}
+
+async function confirmReviewReport() {
+  const current = selectedReport.value
+  if (!current || reviewingReport.value) return
+  reviewingReport.value = true
+  reportDialogError.value = ''
+  try {
+    await reviewExam(current.exam_id)
+    selectedReport.value = null
+    notice.value = '已确认阅览报告：' + current.name
+    await refresh()
+  } catch (err) {
+    reportDialogError.value = err?.message || '确认已阅失败，请重试。'
+  } finally {
+    reviewingReport.value = false
+  }
+}
 const checkedTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   timeStyle: 'short',
@@ -346,7 +375,7 @@ async function runQueueAction(kind, row) {
               <el-button
                 type="primary"
                 size="small"
-                @click="router.push('/outpatient/' + encodeURIComponent(row.encounter_id))"
+                @click="openReport(row)"
                 >查看报告</el-button
               >
             </td>
@@ -477,6 +506,40 @@ async function runQueueAction(kind, row) {
       layout="prev, pager, next"
       :disabled="!!opening"
     />
+    <el-dialog
+      :model-value="!!selectedReport"
+      :title="selectedReport ? selectedReport.name + '（在线问诊）' : '检验报告'"
+      width="560px"
+      @close="selectedReport = null"
+    >
+      <template v-if="selectedReport">
+        <p style="margin: 0 0 8px"><strong>患者编号：</strong>{{ selectedReport.patient_id }}</p>
+        <p v-if="selectedReport.published_at_ms" style="margin: 0 0 8px">
+          <strong>发布时间：</strong>{{ checkedTime.format(selectedReport.published_at_ms) }}
+        </p>
+        <p style="margin: 0 0 8px"><strong>报告摘要：</strong>{{ selectedReport.summary || '—' }}</p>
+        <div
+          style="padding: 12px; border: 1px solid #d5dad6; border-radius: 6px; white-space: pre-wrap; line-height: 1.6"
+        >
+          {{ selectedReport.report_text || '暂无正文' }}
+        </div>
+        <el-alert
+          v-if="reportDialogError"
+          :title="reportDialogError"
+          type="error"
+          :closable="false"
+          style="margin-top: 12px"
+        />
+      </template>
+      <template #footer>
+        <el-button @click="selectedReport = null">关闭</el-button>
+        <el-button
+          type="primary"
+          :loading="reviewingReport"
+          @click="confirmReviewReport"
+        >确认已阅</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

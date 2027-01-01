@@ -2,6 +2,7 @@
 import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { gateway, decision, reportText } from '../../api/online'
+import { inbox as fetchPendingReports } from '../../api/outpatient-exams'
 import { genderLabel } from '../../utils/clinical'
 import ExamSuggestionInput from '../../components/ExamSuggestionInput.vue'
 import PrescriptionDrugSearch from '../../components/PrescriptionDrugSearch.vue'
@@ -12,6 +13,7 @@ import { useOnlineThreadScroll } from './consultation/useOnlineThreadScroll'
 
 const doctor = inject('onlineDoctor', null)
 const queue = ref([])
+const pendingReportCount = ref(0)
 const view = ref()
 const { thread, unread, latest, onScroll } = useOnlineThreadScroll(view)
 const record = ref({})
@@ -117,6 +119,13 @@ async function refresh(force = false) {
     for (const id of drafts.keys()) {
       if (!active.has(id) && id !== view.value?.session_id) drafts.delete(id)
     }
+    fetchPendingReports(20, 0)
+      .then((res) => {
+        if (version === revision && res && typeof res === 'object') {
+          pendingReportCount.value = Number(res.total ?? (res.items || []).length) || 0
+        }
+      })
+      .catch(() => {})
     syncError.value = ''
   } catch (err) {
     if (revision === version) syncError.value = err.message
@@ -222,6 +231,20 @@ async function submit() {
       <span v-if="doctor">{{ doctor.online_status ? '正在接诊' : '已暂停接诊' }}</span>
       <el-button v-if="view" link type="primary" @click="showQueue">返回问诊列表</el-button>
     </header>
+    <el-alert
+      v-if="pendingReportCount > 0"
+      type="warning"
+      show-icon
+      :closable="false"
+      style="margin-bottom: 12px"
+    >
+      <template #title>
+        <span>有 {{ pendingReportCount }} 份已发布的检验报告等待阅览</span>
+        <router-link to="/outpatient?scope=reports" style="margin-left: 12px; font-weight: 600; color: inherit; text-decoration: underline">
+          前往「门诊接诊 → 待阅报告」
+        </router-link>
+      </template>
+    </el-alert>
     <el-alert
       v-if="syncError"
       :title="'同步失败，请刷新重试。' + syncError"
