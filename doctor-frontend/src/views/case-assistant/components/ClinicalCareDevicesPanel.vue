@@ -1,14 +1,12 @@
 <template>
   <div>
-    <div class="ca-hint">
-      约束具与各类管路请在此登记和复核；每日复核后会生成下一次复核的护理任务。使用中的设备在确认出院前需明确处置，并勾选离院处置确认。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openPlace">登记护理设备</el-button>
       <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 150px" @change="search">
         <el-option v-for="(label, value) in CARE_DEVICE_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
       <el-button :loading="loading" @click="loadDevices">刷新</el-button>
+      <CaHelpTip class="ca-help-toolbar-end" label="约束与管路说明" text="约束具与各类管路请在此登记和复核；每日复核后会生成下一次复核的护理任务。使用中的设备在确认出院前需明确处置，并勾选离院处置确认。" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
 
@@ -157,6 +155,7 @@ import {
 } from '@/utils/caseAssistant'
 import { clinicalErrorMessage, clinicalLabelOr } from '@/utils/clinicalLabels'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

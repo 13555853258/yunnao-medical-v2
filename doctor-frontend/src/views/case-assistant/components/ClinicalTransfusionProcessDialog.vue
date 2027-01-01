@@ -10,7 +10,10 @@
       记录编号 <span class="ca-mono">{{ target.record_id }}</span> · 血袋 {{ dataOf.blood_bag_no || '—' }} ·
       当前状态 {{ labelOf(INPATIENT_RECORD_STATUS_LABELS, target.status) }} · v{{ target.version }}
     </div>
-    <div class="ca-hint">过程观察时间需晚于上一次记录，剩余血量不能大于上一次记录；生命体征需按 JSON 对象填写且不能为空。</div>
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip label="记录输血过程观察说明" text="过程观察时间需晚于上一次记录，剩余血量不能大于上一次记录；生命体征需按 JSON 对象填写且不能为空。" />
+    </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submit">
       <div class="sp-grid">
@@ -49,6 +52,7 @@ import {
   recordDataOf,
   toEpochMs
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

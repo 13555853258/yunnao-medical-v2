@@ -82,7 +82,7 @@ describe('文书检查问题操作', () => {
     expect(wrapper.text()).toContain('基础规则提示（可选修改）')
   })
 
-  it('AI 非阻断建议不显示处理按钮，也不显示待医生确认', () => {
+  it('AI 非阻断建议也显示忽略误报与确认解决两个按钮，并标为不影响提交', () => {
     const wrapper = mountDefects([
       {
         ...baseDefect,
@@ -94,12 +94,35 @@ describe('文书检查问题操作', () => {
       }
     ])
 
-    expect(buttonTexts(wrapper).filter((text) => text && text !== '?')).toHaveLength(0)
-    expect(wrapper.text()).toContain('AI 建议（仅供参考，不影响提交）')
+    const texts = buttonTexts(wrapper).filter((text) => text && text !== '?')
+    expect(texts).toEqual(['AI 误报，忽略此条', '已修改，确认解决'])
+    expect(wrapper.text()).toContain('AI 建议（不影响提交）')
+    expect(wrapper.text()).not.toContain('AI 建议（仅供参考，不影响提交）')
+    expect(wrapper.text()).not.toContain('必须先改（阻断提交）')
     expect(wrapper.text()).not.toContain('待医生确认')
     const actionsText = wrapper.find('.ca-inline-actions').text()
-    expect(actionsText).not.toContain('AI 误报，忽略此条')
-    expect(actionsText).not.toContain('已修改，确认解决')
+    expect(actionsText).toContain('AI 误报，忽略此条')
+    expect(actionsText).toContain('已修改，确认解决')
+  })
+
+  it('已提交说明的非阻断 AI 缺陷仍显示两个处理按钮并提示待确认解决', () => {
+    const wrapper = mountDefects([
+      {
+        ...baseDefect,
+        defect_id: 'DEF_AI_WARN_SUBMITTED',
+        source: 'AI',
+        blocking: false,
+        severity: 'WARNING',
+        status: 'REMEDIATION_SUBMITTED'
+      }
+    ])
+
+    const texts = buttonTexts(wrapper).filter((text) => text && text !== '?')
+    expect(texts).toEqual(['AI 误报，忽略此条', '已修改，确认解决'])
+    expect(wrapper.text()).toContain('已提交说明，待确认解决')
+    expect(wrapper.text()).not.toContain('已提交说明，待确认解决（阻断提交）')
+    expect(wrapper.text()).not.toContain('AI 建议（不影响提交）')
+    expect(wrapper.text()).not.toContain('必须先改（阻断提交）')
   })
 
   it('AI 阻断缺陷只显示忽略误报与确认解决两个按钮', () => {

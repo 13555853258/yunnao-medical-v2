@@ -10,11 +10,6 @@
       </div>
     </div>
 
-    <div class="ca-hint">
-      仅显示当前登录医生接收的通知（含已授权病区与临时覆盖病区）。通知按严重程度与到期时间排序，
-      危急值等紧急提醒请优先处理；确认通知仅更新通知状态，不会替代对应的临床处置记录。
-    </div>
-
     <div class="ca-toolbar">
       <el-input v-model="wardFilter" clearable placeholder="按病区编号筛选（可选）" style="width: 220px" @keyup.enter="search" @clear="search" />
       <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 150px" @change="search">
@@ -22,6 +17,7 @@
       </el-select>
       <el-button type="primary" plain :loading="loading" @click="search">查询</el-button>
       <el-button @click="resetFilters">重置</el-button>
+      <CaHelpTip class="ca-help-toolbar-end" label="医生通知说明" text="仅显示当前登录医生接收的通知（含已授权病区与临时覆盖病区）。通知按严重程度与到期时间排序，危急值等紧急提醒请优先处理；确认通知仅更新通知状态，不会替代对应的临床处置记录。" />
     </div>
 
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
@@ -154,6 +150,7 @@ import {
   recipientRoleLabel
 } from '@/utils/caseAssistant'
 import CaPager from './components/CaPager.vue'
+import CaHelpTip from './components/CaHelpTip.vue'
 
 const notifications = ref([])
 const loading = ref(false)

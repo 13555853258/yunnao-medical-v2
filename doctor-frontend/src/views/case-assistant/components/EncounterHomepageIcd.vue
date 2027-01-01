@@ -1,8 +1,8 @@
 <template>
   <div>
-    <div class="ca-section-title">ICD-10 编码映射</div>
-    <div class="ca-hint">
-      编码仅从已导入的 ICD-10 词表返回候选，未匹配时保持“未匹配”。请核对编码后再确认，系统不会自动生成编码。
+    <div class="ca-section-title">
+      ICD-10 编码映射
+      <CaHelpTip class="ca-help-toolbar-end" label="ICD-10 编码映射说明" text="编码仅从已导入的 ICD-10 词表返回候选，未匹配时保持“未匹配”。请核对编码后再确认，系统不会自动生成编码。" />
     </div>
     <div class="ca-toolbar">
       <el-input v-model="icdForm.diagnosis" class="ca-grow" placeholder="输入诊断名称，例如 社区获得性肺炎" maxlength="1000" :disabled="archived" />
@@ -70,8 +70,9 @@
     </details>
 
     <el-dialog v-model="icdConfirmVisible" title="确认 ICD-10 映射" width="520px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        编码来自已导入的 ICD-10 词表建议，确认时不能手动修改。如需其他编码，请重新生成编码建议后再确认。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="确认 ICD-10 映射说明" text="编码来自已导入的 ICD-10 词表建议，确认时不能手动修改。如需其他编码，请重新生成编码建议后再确认。" />
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitIcdConfirm">
         <el-form-item label="诊断">{{ icdConfirmTarget?.diagnosis }}（{{ labelOf(ICD_ROLE_LABELS, icdConfirmTarget?.diagnosis_role) }}）</el-form-item>
@@ -111,6 +112,7 @@ import {
   formatDateTime,
   labelOf
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   encounter: { type: Object, required: true },

@@ -405,7 +405,7 @@ describe('M8 请求期间输入禁用', () => {
 
     const dialog = findBodyDialogByButton('确认忽略')
     expect(dialog.textContent).toContain('确认是 AI 误报后，该问题不再阻断提交，并保留审计记录')
-    const reasonInput = findDomFormInput(dialog, '忽略理由（必填，最多 1000 字）')
+    const reasonInput = findDomFormInput(dialog, '忽略理由（选填，最多 1000 字）')
     setDomInput(reasonInput, 'AI 把正常病情描述误判为问题')
     await flushPromises()
     findDomButton(dialog, '确认忽略').click()
@@ -448,9 +448,9 @@ describe('M8 请求期间输入禁用', () => {
     await flushPromises()
 
     const dialog = findBodyDialogByButton('确认解决')
-    expect(dialog.textContent).toContain('请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文')
-    const evidenceInput = findDomFormInput(dialog, '修改说明 / 依据（必填，最多 2000 字）')
-    const reasonInput = findDomFormInput(dialog, '处理理由（必填，最多 1000 字）')
+    expect(dialog.textContent).toContain('可填写你在文书正文中完成的修改说明或依据（选填）；提交后会记录说明并关闭这条 AI 问题，不会自动修改文书正文')
+    const evidenceInput = findDomFormInput(dialog, '修改说明 / 依据（选填，最多 2000 字）')
+    const reasonInput = findDomFormInput(dialog, '处理理由（选填，最多 1000 字）')
     setDomInput(evidenceInput, '已在病程记录中补充鉴别诊断')
     setDomInput(reasonInput, '已核对修改内容')
     await flushPromises()
@@ -473,6 +473,116 @@ describe('M8 请求期间输入禁用', () => {
     expect(calls.filter((item) => item[0] === 'remediation')).toHaveLength(2)
     expect(calls.filter((item) => item[0] === 'adjudicate')).toHaveLength(2)
     expect(ElMessage.success).toHaveBeenCalledWith('已确认解决')
+  }, 20000)
+
+  it('忽略 AI 误报不填写理由也可直接提交成功', async () => {
+    api.adjudicateDefect.mockResolvedValue({})
+    ElMessage.success.mockClear()
+
+    const wrapper = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
+    await findButton(wrapper, 'AI 误报，忽略此条').trigger('click')
+    await flushPromises()
+
+    const dialog = findBodyDialogByButton('确认忽略')
+    const reasonInput = findDomFormInput(dialog, '忽略理由（选填，最多 1000 字）')
+    expect(reasonInput.value).toBe('')
+    findDomButton(dialog, '确认忽略').click()
+    await flushPromises()
+
+    expect(api.adjudicateDefect).toHaveBeenCalledTimes(1)
+    expect(api.adjudicateDefect).toHaveBeenCalledWith('DEF_AI', {
+      decision: 'DISMISS',
+      reason: ''
+    })
+    expect(api.submitDefectRemediation).not.toHaveBeenCalled()
+    expect(ElMessage.success).toHaveBeenCalledWith('已忽略该问题')
+    expect(wrapper.emitted('updated')).toBeTruthy()
+  }, 20000)
+
+  it('确认已修改并解决不填写任何理由也可按顺序提交成功', async () => {
+    api.submitDefectRemediation.mockResolvedValue({})
+    api.adjudicateDefect.mockResolvedValue({})
+    ElMessage.success.mockClear()
+
+    const wrapper = mountComponent(QualityDefectList, { props: { defects: [defectAi] } })
+    await findButton(wrapper, '已修改，确认解决').trigger('click')
+    await flushPromises()
+
+    const dialog = findBodyDialogByButton('确认解决')
+    expect(findDomFormInput(dialog, '修改说明 / 依据（选填，最多 2000 字）').value).toBe('')
+    expect(findDomFormInput(dialog, '处理理由（选填，最多 1000 字）').value).toBe('')
+    findDomButton(dialog, '确认解决').click()
+    await flushPromises()
+
+    expect(api.submitDefectRemediation).toHaveBeenCalledTimes(1)
+    expect(api.submitDefectRemediation).toHaveBeenCalledWith('DEF_AI', { evidence: '', reason: '' })
+    expect(api.adjudicateDefect).toHaveBeenCalledTimes(1)
+    expect(api.adjudicateDefect).toHaveBeenCalledWith('DEF_AI', { decision: 'RESOLVE', reason: '' })
+    expect(api.submitDefectRemediation.mock.invocationCallOrder[0]).toBeLessThan(
+      api.adjudicateDefect.mock.invocationCallOrder[0]
+    )
+    expect(ElMessage.success).toHaveBeenCalledWith('已确认解决')
+    expect(wrapper.emitted('updated')).toBeTruthy()
+  }, 20000)
+
+  it('非阻断 AI 建议也可忽略误报，调用 DISMISS 裁决且不提交修改说明', async () => {
+    api.adjudicateDefect.mockResolvedValue({})
+    const nonBlockingDefect = {
+      ...defectAi,
+      defect_id: 'DEF_AI_WARN_DISMISS',
+      blocking: false,
+      severity: 'WARNING',
+      message: 'AI 非阻断建议描述'
+    }
+    const wrapper = mountComponent(QualityDefectList, { props: { defects: [nonBlockingDefect] } })
+    expect(wrapper.text()).toContain('AI 建议（不影响提交）')
+    await findButton(wrapper, 'AI 误报，忽略此条').trigger('click')
+    await flushPromises()
+    const dialog = findBodyDialogByButton('确认忽略')
+    setDomInput(findDomFormInput(dialog, '忽略理由（选填，最多 1000 字）'), '该建议不适用于当前病情')
+    await flushPromises()
+    findDomButton(dialog, '确认忽略').click()
+    await flushPromises()
+
+    expect(api.adjudicateDefect).toHaveBeenCalledTimes(1)
+    expect(api.adjudicateDefect).toHaveBeenCalledWith('DEF_AI_WARN_DISMISS', {
+      decision: 'DISMISS',
+      reason: '该建议不适用于当前病情'
+    })
+    expect(api.submitDefectRemediation).not.toHaveBeenCalled()
+    expect(wrapper.emitted('updated')).toBeTruthy()
+  }, 20000)
+
+  it('非阻断 AI 建议也可确认解决，按顺序提交修改说明并调用 RESOLVE 裁决', async () => {
+    api.submitDefectRemediation.mockResolvedValue({})
+    api.adjudicateDefect.mockResolvedValue({})
+    const nonBlockingDefect = {
+      ...defectAi,
+      defect_id: 'DEF_AI_WARN_RESOLVE',
+      blocking: false,
+      severity: 'WARNING',
+      message: 'AI 非阻断建议描述'
+    }
+    const wrapper = mountComponent(QualityDefectList, { props: { defects: [nonBlockingDefect] } })
+    expect(wrapper.text()).toContain('AI 建议（不影响提交）')
+    await findButton(wrapper, '已修改，确认解决').trigger('click')
+    await flushPromises()
+    const dialog = findBodyDialogByButton('确认解决')
+    setDomInput(findDomFormInput(dialog, '修改说明 / 依据（选填，最多 2000 字）'), '已根据建议补充说明')
+    setDomInput(findDomFormInput(dialog, '处理理由（选填，最多 1000 字）'), '已核对修改内容')
+    await flushPromises()
+    findDomButton(dialog, '确认解决').click()
+    await flushPromises()
+
+    expect(api.submitDefectRemediation).toHaveBeenCalledWith('DEF_AI_WARN_RESOLVE', {
+      evidence: '已根据建议补充说明',
+      reason: '已核对修改内容'
+    })
+    expect(api.adjudicateDefect).toHaveBeenCalledWith('DEF_AI_WARN_RESOLVE', {
+      decision: 'RESOLVE',
+      reason: '已核对修改内容'
+    })
+    expect(wrapper.emitted('updated')).toBeTruthy()
   }, 20000)
 
   it('真实护理任务派发挂起时弹窗输入禁用并按契约提交', async () => {
@@ -560,7 +670,7 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     await findButton(ignoreWrapper, 'AI 误报，忽略此条').trigger('click')
     await flushPromises()
     const ignoreDialog = findBodyDialogByButton('确认忽略')
-    setDomInput(findDomFormInput(ignoreDialog, '忽略理由（必填，最多 1000 字）'), '误报理由')
+    setDomInput(findDomFormInput(ignoreDialog, '忽略理由（选填，最多 1000 字）'), '误报理由')
     await ignoreWrapper.setProps({ archived: true })
     await flushPromises()
     findDomButton(ignoreDialog, '确认忽略').click()
@@ -572,8 +682,8 @@ describe('M4 归档后写入口禁用与只读保护', () => {
     await findButton(resolveWrapper, '已修改，确认解决').trigger('click')
     await flushPromises()
     const resolveDialog = findBodyDialogByButton('确认解决')
-    setDomInput(findDomFormInput(resolveDialog, '修改说明 / 依据（必填，最多 2000 字）'), '修改说明')
-    setDomInput(findDomFormInput(resolveDialog, '处理理由（必填，最多 1000 字）'), '处理理由')
+    setDomInput(findDomFormInput(resolveDialog, '修改说明 / 依据（选填，最多 2000 字）'), '修改说明')
+    setDomInput(findDomFormInput(resolveDialog, '处理理由（选填，最多 1000 字）'), '处理理由')
     await resolveWrapper.setProps({ archived: true })
     await flushPromises()
     findDomButton(resolveDialog, '确认解决').click()

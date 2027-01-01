@@ -1,9 +1,5 @@
 <template>
-  <div>
-    <div class="ca-hint">
-      专科流程覆盖院内会诊、多学科讨论（MDT）、手术与安全核查、输血与核对、抢救，以及口头医嘱、用药重整与医嘱套餐。
-      各流程请按步骤完成核对、执行与确认，操作记录会留存备查。
-    </div>
+  <div class="ca-tabs-with-help">
     <el-tabs v-model="activeTab" type="border-card">
       <el-tab-pane label="院内会诊" name="consultation" lazy>
         <ClinicalConsultationPanel :encounter="encounter" />
@@ -24,6 +20,7 @@
         <ClinicalCpoePanel :encounter="encounter" />
       </el-tab-pane>
     </el-tabs>
+    <CaHelpTip class="ca-help-abs" label="专科流程说明" :text="SPECIALTY_GUIDE_TEXT" />
   </div>
 </template>
 
@@ -35,6 +32,9 @@ import ClinicalSurgeryPanel from './ClinicalSurgeryPanel.vue'
 import ClinicalTransfusionPanel from './ClinicalTransfusionPanel.vue'
 import ClinicalRescuePanel from './ClinicalRescuePanel.vue'
 import ClinicalCpoePanel from './ClinicalCpoePanel.vue'
+import CaHelpTip from './CaHelpTip.vue'
+
+const SPECIALTY_GUIDE_TEXT = '专科流程覆盖院内会诊、多学科讨论（MDT）、手术与安全核查、输血与核对、抢救，以及口头医嘱、用药重整与医嘱套餐。各流程请按步骤完成核对、执行与确认，操作记录会留存备查。'
 
 defineProps({
   encounter: { type: Object, required: true }

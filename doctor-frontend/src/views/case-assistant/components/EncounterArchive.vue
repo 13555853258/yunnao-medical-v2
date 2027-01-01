@@ -1,9 +1,5 @@
 <template>
   <div>
-    <div class="ca-hint">
-      归档前会核对出院状态、必需文书签署、时限、病案首页确认、当前文书检查及“必须先改”的问题；核对通过后才能完成归档，归档后内容不可修改。
-    </div>
-
     <div v-if="archiveError" class="ca-error" role="alert">
       {{ archiveError }}
       <el-button size="small" type="primary" link :loading="archiveLoading" @click="loadArchive">重新加载</el-button>
@@ -23,6 +19,7 @@
           <div class="ca-inline-actions">
             <span class="ca-meta">操作人工号 <span class="ca-mono">{{ archive.created_by || '—' }}</span></span>
             <el-button size="small" plain :loading="archiveLoading" @click="loadArchive">刷新归档信息</el-button>
+            <CaHelpTip label="归档说明" :text="ARCHIVE_GUIDE_TEXT" />
           </div>
         </div>
         <div class="ca-kv-grid">
@@ -59,11 +56,17 @@
 
       <div v-else-if="!archiveError" class="not-archived-card">
         <template v-if="canArchive">
-          <div class="ca-meta">该住院记录尚未归档，已办理出院，可完成归档。</div>
+          <div class="archive-meta-row">
+            <span class="ca-meta">该住院记录尚未归档，已办理出院，可完成归档。</span>
+            <CaHelpTip label="归档说明" :text="ARCHIVE_GUIDE_TEXT" />
+          </div>
           <el-button type="primary" style="margin-top: 10px" :loading="archiving" :disabled="archiving" @click="openArchiveDialog">归档病案</el-button>
         </template>
         <template v-else>
-          <div class="ca-meta">该住院记录尚未归档（当前状态：{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}）。</div>
+          <div class="archive-meta-row">
+            <span class="ca-meta">该住院记录尚未归档（当前状态：{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}）。</span>
+            <CaHelpTip label="归档说明" :text="ARCHIVE_GUIDE_TEXT" />
+          </div>
           <div class="ca-hint" style="margin: 10px 0 0">
             {{ encounter.status === 'ARCHIVED' ? '请刷新归档信息后再试。' : '请先办理出院并完成必需文书，出院后方可归档。' }}
           </div>
@@ -140,8 +143,9 @@
     </template>
 
     <el-dialog v-model="archiveDialogVisible" title="归档病案" width="500px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        归档前核对：已办理出院、必需文书已签署、时限已完成、病案首页已确认、文书检查通过且没有“必须先改”的问题。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="归档病案说明" text="归档前核对：已办理出院、必需文书已签署、时限已完成、病案首页已确认、文书检查通过且没有“必须先改”的问题。" />
       </div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitArchive">
         <el-form-item label="归档原因（必填）" required>
@@ -179,6 +183,9 @@ import {
   prettyJsonText
 } from '@/utils/caseAssistant'
 import { useCaseAssistantStore } from '@/stores/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
+
+const ARCHIVE_GUIDE_TEXT = '归档前会核对出院状态、必需文书签署、时限、病案首页确认、当前文书检查及“必须先改”的问题；核对通过后才能完成归档，归档后内容不可修改。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }
@@ -504,6 +511,7 @@ onBeforeUnmount(() => {
 .archive-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .archive-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .not-archived-card { padding: 16px; border: 1px dashed #cbd3ce; border-radius: 3px; background: #fafcfa; }
+.archive-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ca-details { margin-top: 8px; color: #68716b; font-size: 12px; }
 .ca-details summary { color: #35553d; font-size: 13px; cursor: pointer; }
 .ca-details pre { margin: 8px 0 0; padding: 8px; max-height: 200px; overflow: auto; border: 1px solid #e1e7e2; background: #fff; white-space: pre-wrap; }

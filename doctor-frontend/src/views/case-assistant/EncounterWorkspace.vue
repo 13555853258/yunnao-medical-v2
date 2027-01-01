@@ -115,35 +115,38 @@
         </div>
       </div>
 
-      <div class="workspace-tab-guide-row">
-        <CaHelpTip label="住院页签说明" :text="TAB_GUIDE_TEXT" />
-      </div>
-
       <div class="ca-card">
-        <el-tabs v-model="activeTab" @tab-change="onTabChange">
-          <el-tab-pane label="病历文书" name="documents" lazy>
-            <EncounterDocuments :key="encounter.encounter_no" :encounter="encounter" />
-          </el-tab-pane>
-          <el-tab-pane label="医嘱与记录" name="records" lazy>
-            <EncounterClinical :key="`clinical-${encounter.encounter_no}`" :encounter="encounter" @refresh-encounter="loadEncounter" />
-          </el-tab-pane>
-          <el-tab-pane label="首页与归档" name="archive" lazy>
-            <el-tabs v-model="archiveTab" class="workspace-subtabs">
-              <el-tab-pane label="病案首页" name="homepage">
-                <EncounterHomepage :key="encounter.encounter_no" :encounter="encounter" />
-              </el-tab-pane>
-              <el-tab-pane label="出院归档与导出" name="archive">
-                <EncounterArchive :key="encounter.encounter_no" :encounter="encounter" @status-changed="loadEncounter" />
-              </el-tab-pane>
-            </el-tabs>
-          </el-tab-pane>
-        </el-tabs>
+        <div class="ca-tabs-with-help">
+          <el-tabs v-model="activeTab" @tab-change="onTabChange">
+            <el-tab-pane label="病历文书" name="documents" lazy>
+              <EncounterDocuments :key="encounter.encounter_no" :encounter="encounter" />
+            </el-tab-pane>
+            <el-tab-pane label="医嘱与记录" name="records" lazy>
+              <EncounterClinical :key="`clinical-${encounter.encounter_no}`" :encounter="encounter" @refresh-encounter="loadEncounter" />
+            </el-tab-pane>
+            <el-tab-pane label="首页与归档" name="archive" lazy>
+              <el-tabs v-model="archiveTab" class="workspace-subtabs">
+                <el-tab-pane label="病案首页" name="homepage">
+                  <EncounterHomepage :key="encounter.encounter_no" :encounter="encounter" />
+                </el-tab-pane>
+                <el-tab-pane label="出院归档与导出" name="archive">
+                  <EncounterArchive :key="encounter.encounter_no" :encounter="encounter" @status-changed="loadEncounter" />
+                </el-tab-pane>
+              </el-tabs>
+            </el-tab-pane>
+          </el-tabs>
+          <CaHelpTip class="ca-help-abs" label="住院页签说明" :text="TAB_GUIDE_TEXT" />
+        </div>
       </div>
 
       <!-- 编辑住院信息 -->
       <el-dialog v-model="editVisible" title="编辑住院信息" width="640px" :close-on-click-modal="false">
-        <div class="ca-dialog-tip">
-          保存后会更新本次住院信息；病情变化和修改必须填写原因。护理级别在办理入院时确定，当前页面只读。
+        <div class="ca-dialog-help-row">
+          <span class="ca-meta">说明</span>
+          <CaHelpTip
+            label="编辑住院信息说明"
+            text="保存后会更新本次住院信息；病情变化和修改必须填写原因。护理级别在办理入院时确定，当前页面只读。"
+          />
         </div>
         <div v-if="editConflict" class="ca-dialog-warn" role="alert">
           住院信息已被其他操作更新，已刷新最新住院信息。为避免覆盖他人修改，请关闭本窗口后重新打开并核对最新信息。
@@ -182,7 +185,10 @@
 
       <!-- 转床 -->
       <el-dialog v-model="transferVisible" title="办理转床" width="560px" :close-on-click-modal="false">
-        <div class="ca-dialog-tip">转床后会占用新床位并释放原床位；这里只列出当前空闲床位。</div>
+        <div class="ca-dialog-help-row">
+          <span class="ca-meta">说明</span>
+          <CaHelpTip label="转床说明" text="转床后会占用新床位并释放原床位；这里只列出当前空闲床位。" />
+        </div>
         <div v-if="transferError" class="ca-dialog-error">{{ transferError }}</div>
         <el-form class="ca-dialog-form" label-position="top">
           <el-form-item label="目标病区（必填）" required>
@@ -576,7 +582,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.workspace-tab-guide-row { display: flex; justify-content: flex-end; align-items: center; min-height: 20px; margin-bottom: 6px; }
 .ca-link { color: #167346; text-decoration: none; }
 .ca-link:hover { text-decoration: underline; }
 .enc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }

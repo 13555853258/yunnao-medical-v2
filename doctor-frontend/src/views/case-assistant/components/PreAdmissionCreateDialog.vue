@@ -6,9 +6,12 @@
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="ca-dialog-tip">
-      正式入院前需先登记预入院。选择床位后，登记时会为您预留该床位；不指定床位时进入所选病区的床位等待队列。
-      预留过期时间可选，留空默认 24 小时，最长 7 天。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip
+        label="新建预入院说明"
+        text="正式入院前需先登记预入院。选择床位后，登记时会为您预留该床位；不指定床位时进入所选病区的床位等待队列。预留过期时间可选，留空默认 24 小时，最长 7 天。"
+      />
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit')">
@@ -118,6 +121,7 @@ import {
   bedAllowedForPatient,
   labelOf
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

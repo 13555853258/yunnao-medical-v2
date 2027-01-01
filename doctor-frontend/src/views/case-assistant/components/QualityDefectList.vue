@@ -1,9 +1,9 @@
 <template>
-  <div>
+  <div class="defect-list">
     <div v-if="!historical" class="defect-help-row">
       <CaHelpTip label="文书检查问题说明" :text="DEFECT_HELP_TEXT" />
     </div>
-    <div v-else class="defect-help-row">
+    <div v-else class="defect-help-row defect-help-note">
       <span class="ca-meta">历史版本问题仅供查看，不能操作。</span>
     </div>
     <div v-if="defects.length === 0" class="ca-empty">暂无检查问题</div>
@@ -41,7 +41,7 @@
           <template v-else-if="archived">
             <span class="ca-meta">病案已归档，问题只读</span>
           </template>
-          <template v-else-if="isAiBlocking(defect)">
+          <template v-else-if="isAiAdjudicable(defect)">
             <el-button size="small" plain @click="openIgnore(defect)">AI 误报，忽略此条</el-button>
             <el-button size="small" type="primary" plain @click="openResolve(defect)">已修改，确认解决</el-button>
           </template>
@@ -84,11 +84,22 @@
     </div>
 
     <el-dialog v-if="ignoreVisible" v-model="ignoreVisible" title="忽略 AI 检查问题" width="520px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-tip">确认是 AI 误报后，该问题不再阻断提交，并保留审计记录。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="忽略 AI 检查问题说明" text="确认是 AI 误报后，该问题不再阻断提交，并保留审计记录。" />
+      </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="问题">{{ ignoreTarget?.message || '—' }}</el-form-item>
-        <el-form-item label="忽略理由（必填，最多 1000 字）" required>
-          <el-input v-model="ignoreForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="ignoreSubmitting" />
+        <el-form-item label="忽略理由（选填，最多 1000 字）">
+          <el-input
+            v-model="ignoreForm.reason"
+            type="textarea"
+            :rows="3"
+            maxlength="1000"
+            show-word-limit
+            placeholder="可不填；填写后会保留在审计记录中"
+            :disabled="ignoreSubmitting"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -98,15 +109,34 @@
     </el-dialog>
 
     <el-dialog v-if="resolveVisible" v-model="resolveVisible" title="确认已修改并解决" width="540px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-tip">请填写你在文书正文中完成的修改说明或依据；提交后会记录修改说明并关闭这条 AI 问题，不会自动修改文书正文。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="确认已修改并解决说明" text="可填写你在文书正文中完成的修改说明或依据（选填）；提交后会记录说明并关闭这条 AI 问题，不会自动修改文书正文。" />
+      </div>
       <div v-if="resolveError" class="ca-dialog-error" role="alert">{{ resolveError }}</div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="问题">{{ resolveTarget?.message || '—' }}</el-form-item>
-        <el-form-item label="修改说明 / 依据（必填，最多 2000 字）" required>
-          <el-input v-model="resolveForm.evidence" type="textarea" :rows="3" maxlength="2000" show-word-limit :disabled="resolveSubmitting" />
+        <el-form-item label="修改说明 / 依据（选填，最多 2000 字）">
+          <el-input
+            v-model="resolveForm.evidence"
+            type="textarea"
+            :rows="3"
+            maxlength="2000"
+            show-word-limit
+            placeholder="可不填；例如简要说明已在文书正文中修改的内容"
+            :disabled="resolveSubmitting"
+          />
         </el-form-item>
-        <el-form-item label="处理理由（必填，最多 1000 字）" required>
-          <el-input v-model="resolveForm.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="resolveSubmitting" />
+        <el-form-item label="处理理由（选填，最多 1000 字）">
+          <el-input
+            v-model="resolveForm.reason"
+            type="textarea"
+            :rows="3"
+            maxlength="1000"
+            show-word-limit
+            placeholder="可不填；可说明确认解决的依据"
+            :disabled="resolveSubmitting"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -135,7 +165,7 @@ import {
 } from '@/utils/caseAssistant'
 import CaHelpTip from './CaHelpTip.vue'
 
-const DEFECT_HELP_TEXT = '基础规则问题：请修改文书正文并保存新版本，系统会自动重新检查并关闭；AI 建议（非阻断）仅供参考，不影响提交；AI 阻断问题请选择“AI 误报，忽略此条”或“已修改，确认解决”。AI 检查没有完成时，不能当作检查通过。'
+const DEFECT_HELP_TEXT = '基础规则问题：请修改文书正文并保存新版本，系统会自动重新检查并关闭；AI 建议和 AI 阻断问题都由你决定：可点击“AI 误报，忽略此条”或“已修改，确认解决”，确认后该问题会从当前列表移入“已处理的问题”，不会由 AI 自动关闭。AI 检查没有完成时，不能当作检查通过。'
 
 const props = defineProps({
   defects: { type: Array, default: () => [] },
@@ -164,6 +194,11 @@ function isAiBlocking(defect) {
   return defect?.source === 'AI' && Boolean(defect?.blocking) && !isTerminal(defect?.status)
 }
 
+// 后端允许对任意未关闭的 AI 缺陷做裁决（不限阻断与非阻断），前端按钮条件与之一致。
+function isAiAdjudicable(defect) {
+  return defect?.source === 'AI' && !isTerminal(defect?.status)
+}
+
 function defectStatusText(defect) {
   if (props.historical) {
     return labelOf(DEFECT_STATUS_LABELS, defect?.status)
@@ -175,7 +210,11 @@ function defectStatusText(defect) {
     return defect.blocking ? '需修改文书（阻断提交）' : '建议修改（不影响提交）'
   }
   if (defect?.source === 'AI') {
-    if (!defect.blocking) return 'AI 建议（仅供参考，不影响提交）'
+    if (!defect.blocking) {
+      return defect.status === 'REMEDIATION_SUBMITTED'
+        ? '已提交说明，待确认解决'
+        : 'AI 建议（不影响提交）'
+    }
     if (defect.status === 'REMEDIATION_SUBMITTED') return '已提交说明，待确认解决（阻断提交）'
     return '需你判断（阻断提交）'
   }
@@ -187,8 +226,8 @@ function defectStatusTone(defect) {
   if (isTerminal(defect?.status)) return DEFECT_STATUS_TONES[defect.status] || 'info'
   if (defect?.source === 'DETERMINISTIC') return defect.blocking ? 'danger' : 'warning'
   if (defect?.source === 'AI') {
-    if (!defect.blocking) return 'info'
-    return defect.status === 'REMEDIATION_SUBMITTED' ? 'warning' : 'danger'
+    if (defect.status === 'REMEDIATION_SUBMITTED') return 'warning'
+    return defect.blocking ? 'danger' : 'info'
   }
   return DEFECT_STATUS_TONES[defect?.status] || 'info'
 }
@@ -229,10 +268,6 @@ async function submitIgnore() {
   }
   if (ignoreSubmitting.value || !ignoreTarget.value) return
   const reason = ignoreForm.reason.trim()
-  if (!reason) {
-    ElMessage.warning('请填写忽略理由')
-    return
-  }
   ignoreSubmitting.value = true
   try {
     await adjudicateDefect(ignoreTarget.value.defect_id, {
@@ -271,14 +306,6 @@ async function submitResolve() {
   if (resolveSubmitting.value || !resolveTarget.value) return
   const evidence = resolveForm.evidence.trim()
   const reason = resolveForm.reason.trim()
-  if (!evidence) {
-    ElMessage.warning('请填写修改说明 / 依据')
-    return
-  }
-  if (!reason) {
-    ElMessage.warning('请填写处理理由')
-    return
-  }
   resolveSubmitting.value = true
   resolveError.value = ''
   const defectId = resolveTarget.value.defect_id
@@ -302,8 +329,12 @@ async function submitResolve() {
 </script>
 
 <style scoped>
-.defect-help-row { display: flex; justify-content: flex-end; align-items: center; min-height: 20px; margin-bottom: 4px; }
+.defect-list { position: relative; }
+.defect-help-row { margin: 0; }
+.defect-help-row:not(.defect-help-note) { position: absolute; top: 12px; right: 14px; z-index: 2; line-height: 0; }
+.defect-help-note { margin-bottom: 4px; }
 .defect-item { margin-bottom: 12px; padding: 12px 14px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fff; }
+.defect-help-row:not(.defect-help-note) + .defect-item .defect-head { padding-right: 26px; }
 .defect-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .defect-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .defect-message { margin-bottom: 4px; color: #242724; font-size: 14px; font-weight: 600; line-height: 1.6; }

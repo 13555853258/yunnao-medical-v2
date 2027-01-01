@@ -1,15 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），手术申请只读。</div>
-    <div class="ca-hint">
-      手术申请可依次办理排期、加台、术前准备、开始手术、转入恢复室、术后返回病房与关闭流程。
-      开始手术前必须完成独立双人手术安全核查（需关联已确认的手术知情同意），请在下方「手术安全核查」登记并完成。
-      手术进行中可填写完成手术记录，随后转入恢复室、术后返回病房并关闭流程。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建手术申请</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
       <span class="ca-meta">仅展示本次住院的手术申请。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="手术与安全核查说明" :text="SURGERY_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无手术申请">
@@ -93,7 +89,10 @@
     />
 
     <el-dialog v-model="createVisible" title="创建手术申请" width="720px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">提交后状态为已申请，可继续排期、加台、术前准备并开始手术；开始前需完成独立双人手术安全核查。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="创建手术申请说明" text="提交后状态为已申请，可继续排期、加台、术前准备并开始手术；开始前需完成独立双人手术安全核查。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -179,8 +178,11 @@ import {
   surgerySideLabel
 } from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
 import ClinicalSurgerySafetyPanel from './ClinicalSurgerySafetyPanel.vue'
 import ClinicalSurgeryTransitionDialog from './ClinicalSurgeryTransitionDialog.vue'
+
+const SURGERY_GUIDE_TEXT = '手术申请可依次办理排期、加台、术前准备、开始手术、转入恢复室、术后返回病房与关闭流程。开始手术前必须完成独立双人手术安全核查（需关联已确认的手术知情同意），请在下方「手术安全核查」登记并完成。手术进行中可填写完成手术记录，随后转入恢复室、术后返回病房并关闭流程。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

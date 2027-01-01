@@ -1,14 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），不能展开新套餐。</div>
-    <div class="ca-hint">
-      选择或填写已发布模板编号后应用到当前住院；模板发布后即可使用，本页会记住本次会话新建的模板。
-      医嘱套餐仅支持医嘱、药品医嘱条目，展开时会一次生成套餐及全部子项。含检验/影像申请条目的旧模板无法继续推进并会阻断出院，请勿使用；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="templateVisible = true">创建医嘱套餐模板</el-button>
       <el-button :disabled="isClosed" @click="openApply('')">展开医嘱套餐</el-button>
       <el-button :loading="appliedLoading" @click="loadApplied">刷新</el-button>
+      <CaHelpTip class="ca-help-toolbar-end" label="医嘱套餐说明" :text="ORDER_SET_GUIDE_TEXT" />
     </div>
 
     <div class="ca-section-title">本会话已创建的模板（{{ templates.length }}）</div>
@@ -89,7 +86,10 @@
     </div>
 
     <el-dialog v-model="applyVisible" title="展开医嘱套餐" width="600px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">展开会按模板内容一次创建套餐及全部医嘱条目，请确认模板已发布且适用于当前住院记录。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="展开医嘱套餐说明" text="展开会按模板内容一次创建套餐及全部医嘱条目，请确认模板已发布且适用于当前住院记录。" />
+      </div>
       <div v-if="applyError" class="ca-dialog-error" role="alert">{{ applyError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitApply">
         <el-form-item label="模板编号（必填）" required>
@@ -128,7 +128,10 @@ import {
   recordDataOf
 } from '@/utils/caseAssistant'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
 import ClinicalOrderSetTemplateDialog from './ClinicalOrderSetTemplateDialog.vue'
+
+const ORDER_SET_GUIDE_TEXT = '选择或填写已发布模板编号后应用到当前住院；模板发布后即可使用，本页会记住本次会话新建的模板。医嘱套餐仅支持医嘱、药品医嘱条目，展开时会一次生成套餐及全部子项。含检验/影像申请条目的旧模板无法继续推进并会阻断出院，请勿使用；请改用临床记录页签单独创建申请，或重新发布仅含医嘱的模板。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

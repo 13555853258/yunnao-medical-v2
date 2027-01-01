@@ -1,13 +1,10 @@
 <template>
   <div>
-    <div class="ca-hint">
-      临床结果由检验、影像、病理等科室发布，医生可只读查看；被修正的报告保留旧版本并标记为“已被新版本取代”。
-      出现危急值时会自动生成对应的危急值处置记录。
-    </div>
     <div class="ca-toolbar">
       <el-checkbox v-model="includeSuperseded" @change="search">包含已被新版本取代的历史版本</el-checkbox>
       <el-button :loading="loading" @click="loadResults">刷新</el-button>
       <span class="ca-meta">临床结果仅供查看，不能在此修改。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="检查检验结果说明" :text="RESULTS_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="results" empty-text="暂无临床结果">
@@ -77,6 +74,9 @@ import {
   clinicalResultStatusLabel
 } from '@/utils/clinicalLabels'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
+
+const RESULTS_GUIDE_TEXT = '临床结果由检验、影像、病理等科室发布，医生可只读查看；被修正的报告保留旧版本并标记为“已被新版本取代”。出现危急值时会自动生成对应的危急值处置记录。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

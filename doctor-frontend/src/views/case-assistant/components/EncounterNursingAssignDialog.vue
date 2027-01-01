@@ -1,8 +1,11 @@
 <template>
   <el-dialog v-model="visible" title="改派护理任务" width="500px" :close-on-click-modal="false">
-    <div v-if="task" class="ca-dialog-tip">
-      任务“{{ task.title }}”当前负责人工号：<span class="ca-mono">{{ task.assigned_staff_id || '待分派' }}</span>，
-      第 {{ task.version }} 版。新负责人必须是该病区具备护理执行资格的护士。
+    <div v-if="task" class="ca-dialog-help-row">
+      <span class="ca-meta">
+        任务“{{ task.title }}”当前负责人工号：<span class="ca-mono">{{ task.assigned_staff_id || '待分派' }}</span>，
+        第 {{ task.version }} 版。
+      </span>
+      <CaHelpTip label="改派护理任务说明" text="新负责人必须是该病区具备护理执行资格的护士。" />
     </div>
     <div v-if="formError" class="ca-dialog-error" role="alert">{{ formError }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitAssign">
@@ -24,6 +27,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { assignDoctorNursingTask } from '@/api/inpatient'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

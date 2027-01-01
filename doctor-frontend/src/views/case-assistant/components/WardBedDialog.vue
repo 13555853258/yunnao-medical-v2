@@ -6,10 +6,6 @@
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="ca-hint">
-      入院、转床、出院时会自动占用或释放床位。这里只维护病区、空床，以及空闲床位的清洁、停用、维修和恢复状态。
-    </div>
-
     <div class="ca-toolbar">
       <span class="ca-toolbar-label">选择病区</span>
       <el-select
@@ -29,6 +25,7 @@
       <el-button :loading="wardsLoading" @click="reloadAll">刷新</el-button>
       <el-button type="primary" plain @click="openWardDialog">新建病区</el-button>
       <el-button type="primary" plain :disabled="!selectedWardId" @click="openBedDialog">新建床位</el-button>
+      <CaHelpTip class="ca-help-toolbar-end" label="病区与床位管理说明" text="入院、转床、出院时会自动占用或释放床位。这里只维护病区、空床，以及空闲床位的清洁、停用、维修和恢复状态。" />
     </div>
 
     <div v-if="error" class="ca-error">{{ error }}</div>
@@ -89,7 +86,10 @@
     </el-dialog>
 
     <el-dialog v-model="bedDialogVisible" title="新建床位" width="500px" append-to-body :close-on-click-modal="false" class="ca-dialog">
-      <div class="ca-dialog-tip">新床位将归属当前选中的病区，初始状态：空闲。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="新建床位说明" text="新床位将归属当前选中的病区，初始状态：空闲。" />
+      </div>
       <el-form class="ca-dialog-form" label-position="top">
         <el-form-item label="房间号（必填）" required>
           <el-input v-model="bedForm.room_no" maxlength="64" placeholder="例如 301" />
@@ -158,6 +158,7 @@ import {
   GENDER_LABELS_MAP,
   GENDER_OPTIONS
 } from '@/utils/caseAssistant'
+import CaHelpTip from './CaHelpTip.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false }

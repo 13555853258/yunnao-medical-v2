@@ -1,14 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），输血申请只读。</div>
-    <div class="ca-hint">
-      输血申请可依次办理配血、发血、开始输注、记录输注过程、上报输血反应、废弃或退回血袋与完成输血。
-      开始输注前必须完成独立双人输血核对（血袋号需一致）；上报输血反应后仍需继续完成并记录输注结果。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建输血申请</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
       <span class="ca-meta">仅展示本次住院的输血申请。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="输血与核对说明" :text="TRANSFUSION_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无输血申请">
@@ -115,7 +112,10 @@
     />
 
     <el-dialog v-model="createVisible" title="创建输血申请" width="680px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">提交后状态为已申请，需按配血、发血、输血核对、开始输注的顺序推进。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="创建输血申请说明" text="提交后状态为已申请，需按配血、发血、输血核对、开始输注的顺序推进。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -194,9 +194,12 @@ import {
   vitalSignsText
 } from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
 import ClinicalTransfusionSafetyPanel from './ClinicalTransfusionSafetyPanel.vue'
 import ClinicalTransfusionDialog from './ClinicalTransfusionDialog.vue'
 import ClinicalTransfusionProcessDialog from './ClinicalTransfusionProcessDialog.vue'
+
+const TRANSFUSION_GUIDE_TEXT = '输血申请可依次办理配血、发血、开始输注、记录输注过程、上报输血反应、废弃或退回血袋与完成输血。开始输注前必须完成独立双人输血核对（血袋号需一致）；上报输血反应后仍需继续完成并记录输注结果。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

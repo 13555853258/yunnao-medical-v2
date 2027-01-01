@@ -6,9 +6,12 @@
     :close-on-click-modal="false"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="ca-dialog-tip">
-      临床记录由医生录入，后续操作按规范流程逐步推进。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口；
-      危急值、安全事件、隔离、不良事件与职业暴露可在此登记，并按规定确认、升级、解决或关闭。
+    <div class="ca-dialog-help-row">
+      <span class="ca-meta">说明</span>
+      <CaHelpTip
+        label="新建住院临床记录说明"
+        text="临床记录由医生录入，后续操作按规范流程逐步推进。医嘱套餐、口头医嘱、手术/输血/抢救、MDT 等专用流程请使用对应专用入口；危急值、安全事件、隔离、不良事件与职业暴露可在此登记，并按规定确认、升级、解决或关闭。"
+      />
     </div>
     <div v-if="error" class="ca-dialog-error" role="alert">{{ error }}</div>
     <el-form class="ca-dialog-form" label-position="top" @submit.prevent="$emit('submit')">
@@ -250,6 +253,7 @@
 
 <script setup>
 import { CLINICAL_CREATE_TYPES } from '../useClinicalRecords'
+import CaHelpTip from './CaHelpTip.vue'
 import {
   GENERAL_CLINICAL_REQUEST_KINDS,
   INFORMED_CONSENT_TYPES,

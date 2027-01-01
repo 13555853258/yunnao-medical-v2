@@ -1,14 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），口头/代录医嘱只读。</div>
-    <div class="ca-hint">
-      口头或代录药品医嘱提交后状态为待确认，仅下达医生本人可确认；确认后进入常规药品医嘱执行流程。
-      药品须在药房目录中且库存充足，用药安全要求与普通药品医嘱一致。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">录入代录 / 口头医嘱</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
       <span class="ca-meta">仅展示口头/代录的药品医嘱。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="口头/代录医嘱说明" :text="VERBAL_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无口头/代录医嘱">
@@ -76,7 +73,10 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="录入代录 / 口头医嘱" width="720px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">提交后状态为待确认，需下达医生本人确认；药品目录、库存与用药安全由系统自动校验。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="录入代录 / 口头医嘱说明" text="提交后状态为待确认，需下达医生本人确认；药品目录、库存与用药安全由系统自动校验。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -129,7 +129,10 @@
         {{ dataOf(confirmTarget).drug_name || '药品医嘱' }} {{ dataOf(confirmTarget).dose || '' }} ·
         记录编号 <span class="ca-mono">{{ confirmTarget.record_id }}</span> · v{{ confirmTarget.version }}
       </div>
-      <div class="ca-dialog-tip">仅下达医生本人可确认（下达医生工号 {{ dataOf(confirmTarget).ordered_by_doctor_id || '—' }}）。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">下达医生工号：<span class="ca-mono">{{ dataOf(confirmTarget).ordered_by_doctor_id || '—' }}</span></span>
+        <CaHelpTip label="确认口头 / 代录医嘱说明" text="仅下达医生本人可确认该医嘱；确认后进入常规药品医嘱执行流程。" />
+      </div>
       <div v-if="confirmError" class="ca-dialog-error" role="alert">{{ confirmError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitConfirm">
         <el-form-item label="确认原因（必填）" required>
@@ -163,6 +166,9 @@ import {
 } from '@/utils/caseAssistant'
 import { ROUTE_OPTIONS, routeLabel } from '@/utils/specialtyLabels'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
+
+const VERBAL_GUIDE_TEXT = '口头或代录药品医嘱提交后状态为待确认，仅下达医生本人可确认；确认后进入常规药品医嘱执行流程。药品须在药房目录中且库存充足，用药安全要求与普通药品医嘱一致。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

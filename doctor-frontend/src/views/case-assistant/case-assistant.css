@@ -135,6 +135,7 @@
   font-size: 15px;
   font-weight: 500;
   line-height: 1;
+  text-decoration: none;
   cursor: pointer;
   transition: border-color .15s ease, background-color .15s ease, color .15s ease;
 }
@@ -258,8 +259,23 @@
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
-.ca-dialog-help-row { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ca-dialog-help-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
 .ca-dialog-form .el-form-item { margin-bottom: 14px; }
+/* 紧凑帮助提示：内联在工具栏/标题行中，或绝对定位于页签栏右侧，不额外占用整行高度。 */
+.ca-help-inline { display: inline-flex; align-items: center; gap: 6px; }
+.ca-help-toolbar-end { margin-left: auto; flex: 0 0 auto; }
+.ca-help-abs {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+}
+.ca-tabs-with-help { position: relative; }
+.ca-tabs-with-help > .el-tabs > .el-tabs__header { padding-right: 34px; }
+.ca-shell .ca-tabs-with-help > .ca-help-abs { height: 44px; }
 .ca-dialog-form .el-form-item__label { color: #4d5e52; }
 .ca-dialog-tip { margin-bottom: 12px; padding: 8px 10px; border: 1px solid #d7e5da; border-radius: 3px; background: #f5faf6; color: #35553d; font-size: 13px; line-height: 1.6; }
 .ca-dialog-warn { margin-bottom: 12px; padding: 8px 10px; border: 1px solid #efd6b0; border-radius: 3px; background: #fff9ef; color: #83530f; font-size: 13px; line-height: 1.6; }

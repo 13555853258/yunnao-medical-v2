@@ -4,6 +4,18 @@
       <div>
         <h1>住院管理</h1>
         <p>按待入院、在院和已出院查看患者；进入患者页后完成病历文书、医嘱记录、护理与归档。</p>
+        <div v-if="aiStatus" class="home-ai-status" role="status">
+          <span class="home-ai-status-label">AI 助手状态</span>
+          <span class="home-ai-status-item">
+            <span>AI 生成文书</span>
+            <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.document_generation)">{{ aiReadinessText(aiStatus.document_generation) }}</el-tag>
+          </span>
+          <span class="home-ai-status-item">
+            <span>AI 检查文书</span>
+            <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.quality_ai)">{{ aiReadinessText(aiStatus.quality_ai) }}</el-tag>
+          </span>
+          <CaHelpTip label="AI 助手状态说明" :text="aiStatusHelpText" />
+        </div>
       </div>
       <div class="ca-page-actions">
         <InpatientNotificationsBell />
@@ -11,27 +23,6 @@
         <el-button :loading="refreshing" @click="refreshAll">刷新</el-button>
         <el-button plain @click="wardDialogVisible = true">病区/床位设置</el-button>
         <el-button type="primary" @click="openNewPatientDialog">新建住院</el-button>
-      </div>
-    </div>
-
-    <div v-if="aiStatus" class="ca-card ai-status-card" role="status">
-      <div class="ai-status-head">
-        <strong>AI 助手状态</strong>
-        <CaHelpTip label="AI 助手状态说明" :text="aiStatusHelpText" />
-      </div>
-      <div class="ai-status-grid">
-        <div class="ai-status-item">
-          <span class="ca-meta">AI 生成文书：</span>
-          <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.document_generation)">
-            {{ aiReadinessText(aiStatus.document_generation) }}
-          </el-tag>
-        </div>
-        <div class="ai-status-item">
-          <span class="ca-meta">AI 检查文书：</span>
-          <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.quality_ai)">
-            {{ aiReadinessText(aiStatus.quality_ai) }}
-          </el-tag>
-        </div>
       </div>
     </div>
 
@@ -261,8 +252,9 @@
 
     <!-- 新建住院第一步：确定患者病案 -->
     <el-dialog v-model="newPatientVisible" title="新建住院：第一步 选择患者" width="500px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">
-        输入患者编号建立或打开病案，下一步填写预入院登记。患者已有病案时会直接复用，不会重复建档。
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="新建住院选择患者说明" text="输入患者编号建立或打开病案，下一步填写预入院登记。患者已有病案时会直接复用，不会重复建档。" />
       </div>
       <div v-if="newPatientError" class="ca-dialog-error" role="alert">{{ newPatientError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitNewPatient">
@@ -801,11 +793,21 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.ai-status-card { padding: 10px 14px; margin-bottom: 12px; }
-.ai-status-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
-.ai-status-grid { display: flex; flex-wrap: wrap; gap: 8px 24px; }
-.ai-status-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ai-status-note { margin-top: 6px; }
+.home-ai-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  margin-left: 18px;
+  color: #68716b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.home-ai-status-label { color: #68716b; font-weight: 500; }
+.home-ai-status-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.home-ai-status :deep(.el-tag) { height: 18px; padding: 0 5px; font-size: 11px; line-height: 16px; }
+.home-ai-status :deep(.ca-help) { vertical-align: middle; }
 .pre-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pre-actions .el-button + .el-button { margin-left: 0; }
 @media (max-width: 720px) {

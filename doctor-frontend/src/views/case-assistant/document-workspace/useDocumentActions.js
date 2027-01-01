@@ -280,7 +280,7 @@ export function useDocumentActions({
       } else {
         ElMessage.success('已创建修订稿，请修改后重新保存、检查、提交和签署')
       }
-      await Promise.all([loadVersions(), refreshDefects()])
+      await Promise.all([loadVersions(), refreshDefects(), quality.refreshQualityRuns?.()])
     } catch (failure) {
       if (isDisposed() || props.documentId !== documentId) return
       if (failure?.code === 40901) {

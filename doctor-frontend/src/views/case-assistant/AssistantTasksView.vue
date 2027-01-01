@@ -1,10 +1,10 @@
 <template>
   <div class="ca-page">
-    <router-link class="ca-back-link" :to="backTarget.to">{{ backTarget.label }}</router-link>
+    <router-link class="ca-back" :to="backTarget.to">{{ backTarget.label }}</router-link>
     <div class="ca-page-head">
       <div>
         <h1>AI 病历助手</h1>
-        <p>AI 可以帮你汇总住院资料，并在这里查看处理进度。汇总结果仅供你核对参考，不会写入或修改正式病历。</p>
+        <p>汇总病情、整理和检查病历文书都可以交给 AI 助手。AI 生成的是草稿或建议，需要你核对；提交和签署由你本人完成。</p>
       </div>
       <div class="ca-page-actions">
         <el-button :loading="capLoading || tasksLoading" @click="refreshAll">刷新</el-button>
@@ -15,55 +15,61 @@
       {{ patientContextText }}
     </div>
 
-    <div class="ca-card">
-      <div class="ca-card-head">
-        <div>
-          <h3>AI 能帮你做什么</h3>
-          <p>AI 只会在你授权的范围内工作，汇总结果需要你核对。</p>
+    <div class="assistant-workbench">
+      <div class="assistant-workbench-chat">
+        <AssistantChatPanel
+          :patient-id="initialPatientId"
+          :encounter-no="initialEncounterNo"
+          @task-created="handleChatTaskCreated"
+          @open-task="openDetail"
+          @open-document="handleOpenDocument"
+        />
+      </div>
+
+      <div class="assistant-workbench-capabilities">
+        <div class="ca-card">
+          <div class="ca-card-head cap-card-head">
+            <div>
+              <h3>点击使用 AI 能力</h3>
+              <p>点一下卡片就能开始；AI 给出的内容需要你核对。</p>
+            </div>
+            <div v-if="aiStatus" class="cap-ai-status" role="status">
+              <span class="cap-ai-status-item">
+                <span class="ca-meta">AI 写稿模型：</span>
+                <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.document_generation)">
+                  {{ aiReadinessText(aiStatus.document_generation) }}
+                </el-tag>
+              </span>
+              <span class="cap-ai-status-item">
+                <span class="ca-meta">AI 检查模型：</span>
+                <el-tag size="small" effect="plain" :type="aiReadinessTone(aiStatus.quality_ai)">
+                  {{ aiReadinessText(aiStatus.quality_ai) }}
+                </el-tag>
+              </span>
+            </div>
+          </div>
+          <div v-if="capError" class="ca-error" role="alert">
+            {{ capError }}
+            <el-button size="small" text type="primary" @click="retryCapabilities">重试</el-button>
+          </div>
+          <div v-if="capLoading && capabilities.length === 0" class="ca-empty">正在加载 AI 功能…</div>
+          <AssistantCapabilityFlow v-else :groups="capabilityGroups" @use="handleUseAction" />
+          <details class="ca-tech-details cap-tech-details">
+            <summary>技术信息（能力目录，仅供核对）</summary>
+            <div v-if="sortedCapabilities.length === 0" class="ca-meta" style="margin-top: 6px">暂无能力目录数据</div>
+            <div v-for="cap in sortedCapabilities" :key="`${cap.capability_id}-${cap.capability_version}`" class="cap-tech-item">
+              <div class="ca-meta">能力编号：<span class="ca-mono">{{ cap.capability_id || '—' }}</span></div>
+              <div class="ca-meta">
+                名称：{{ cap.display_name || '—' }} · 版本：v{{ capabilityVersion(cap) || '—' }}
+                · enabled={{ cap.enabled ? 'true' : 'false' }}
+              </div>
+              <div class="ca-meta">风险等级：{{ cap.risk_level || '—' }}（{{ agentRiskLevelLabel(cap.risk_level) }}）</div>
+              <div class="ca-meta">不可用原因：{{ cap.unavailable_reason || '—' }}</div>
+              <div v-if="cap.description" class="ca-meta">说明：{{ cap.description }}</div>
+            </div>
+          </details>
         </div>
       </div>
-      <div v-if="capError" class="ca-error" role="alert">
-        {{ capError }}
-        <el-button size="small" text type="primary" @click="loadCapabilities">重试</el-button>
-      </div>
-      <div v-if="capLoading && capabilities.length === 0" class="ca-empty">正在加载 AI 功能…</div>
-      <div v-else class="action-grid">
-        <button
-          v-for="action in actionCards"
-          :key="action.kind"
-          type="button"
-          class="action-card"
-          :class="{ disabled: !action.enabled }"
-          :disabled="!action.enabled"
-          @click="openCreateFor(action.kind)"
-        >
-          <div class="action-head">
-            <strong>{{ action.title }}</strong>
-            <el-tag size="small" effect="plain" :type="action.enabled ? 'success' : 'info'">
-              {{ action.enabled ? '可用' : '暂不可用' }}
-            </el-tag>
-          </div>
-          <div class="action-desc">{{ action.description }}</div>
-          <div class="action-tags">
-            <el-tag size="small" effect="plain" type="info">{{ action.tag }}</el-tag>
-            <span v-if="!action.enabled" class="ca-warn-text">暂不可用：{{ action.reason }}</span>
-          </div>
-        </button>
-      </div>
-      <details class="ca-tech-details cap-tech-details">
-        <summary>技术信息（能力目录，仅供核对）</summary>
-        <div v-if="sortedCapabilities.length === 0" class="ca-meta" style="margin-top: 6px">暂无能力目录数据</div>
-        <div v-for="cap in sortedCapabilities" :key="`${cap.capability_id}-${cap.capability_version}`" class="cap-tech-item">
-          <div class="ca-meta">能力编号：<span class="ca-mono">{{ cap.capability_id || '—' }}</span></div>
-          <div class="ca-meta">
-            名称：{{ cap.display_name || '—' }} · 版本：v{{ capabilityVersion(cap) || '—' }}
-            · enabled={{ cap.enabled ? 'true' : 'false' }}
-          </div>
-          <div class="ca-meta">风险等级：{{ cap.risk_level || '—' }}（{{ agentRiskLevelLabel(cap.risk_level) }}）</div>
-          <div class="ca-meta">不可用原因：{{ cap.unavailable_reason || '—' }}</div>
-          <div v-if="cap.description" class="ca-meta">说明：{{ cap.description }}</div>
-        </div>
-      </details>
     </div>
 
     <div class="ca-card">
@@ -127,7 +133,16 @@
       :initial-encounter-no="initialEncounterNo"
       :initial-patient-id="initialPatientId"
       :initial-task-kind="presetTaskKind"
+      :initial-workflow-rule="presetWorkflowRule"
       @created="handleCreated"
+    />
+
+    <AssistantDocumentActionDialog
+      v-model="documentDialogVisible"
+      :mode="documentDialogMode"
+      :initial-encounter-no="initialEncounterNo"
+      :ai-status="aiStatus"
+      @open-document="handleOpenDocument"
     />
 
     <el-dialog v-model="detailVisible" title="AI 处理详情" width="760px" :close-on-click-modal="false">
@@ -223,6 +238,42 @@
           <div class="task-result-summary ca-pre">{{ detailResultSummary }}</div>
         </template>
 
+        <template v-if="detailWorkflowSummary">
+          <div class="ca-section-title">{{ detailResultSummary ? '处理结果' : '结果摘要' }}</div>
+          <div class="task-result-summary wf-summary">
+            <div v-if="detailWorkflowSummary.waitingForHuman" class="wf-blocked" role="status">
+              归档要求还没满足，已停下来等你处理。请按归档要求补齐后，再重新发起归档。
+            </div>
+            <div v-if="detailWorkflowSummary.documentId" class="wf-row">
+              <span class="wf-label">生成的草稿</span>
+              <span class="wf-value">
+                <strong>{{ detailWorkflowSummary.documentTitle }}</strong>
+                <template v-if="detailWorkflowSummary.documentStatusText"> · {{ detailWorkflowSummary.documentStatusText }}</template>
+                <template v-if="detailWorkflowSummary.documentVersionText"> · {{ detailWorkflowSummary.documentVersionText }}</template>
+              </span>
+            </div>
+            <div v-if="detailWorkflowSummary.qualityPassed !== null" class="wf-row">
+              <span class="wf-label">基础检查</span>
+              <span class="wf-value">
+                <el-tag size="small" effect="plain" :type="detailWorkflowSummary.qualityPassed ? 'success' : 'danger'">
+                  {{ detailWorkflowSummary.qualityPassed ? '基础检查通过' : '基础检查未通过' }}
+                </el-tag>
+                <span class="ca-meta">
+                  待改问题 {{ detailWorkflowSummary.blockerCount }} 项<template v-if="detailWorkflowSummary.defectCount !== null"> · 共发现 {{ detailWorkflowSummary.defectCount }} 项问题</template>
+                </span>
+              </span>
+            </div>
+            <div v-if="detailWorkflowSummary.documentId" class="wf-actions">
+              <el-button type="primary" size="small" @click="openWorkflowDocument">打开这份草稿</el-button>
+              <span class="ca-meta">草稿不会自动生效，请核对后检查、提交并签署。</span>
+            </div>
+            <div v-if="detailWorkflowSummary.archived" class="wf-row">
+              <span class="wf-label">归档结果</span>
+              <span class="wf-value">已完成归档</span>
+            </div>
+          </div>
+        </template>
+
         <template v-if="detailResultCitations.length">
           <div class="ca-section-title">内容依据（{{ detailResultCitations.length }}）</div>
           <div class="citation-list">
@@ -314,7 +365,9 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { getAssistantAiStatus } from '@/api/caseAssistant'
 import {
   controlAgentTask,
   getAgentTask,
@@ -325,6 +378,8 @@ import {
   AGENT_ACTIVE_STATES,
   AGENT_TASK_STATE_LABELS,
   AGENT_TERMINAL_STATES,
+  DOCUMENT_STATUS_LABELS,
+  DOC_TYPE_LABELS,
   actorRoleLabel,
   agentErrorCodeLabel,
   agentResultStatusLabel,
@@ -332,13 +387,19 @@ import {
   agentTaskKindLabel,
   agentTaskStateLabel,
   agentTaskStateTone,
-  agentUnavailableReasonLabel,
   formatDateTime,
   prettyJsonText
 } from '@/utils/caseAssistant'
-import { documentSectionLabel } from '@/utils/documentLabels'
+import { aiReadinessText, aiReadinessTone, documentSectionLabel } from '@/utils/documentLabels'
+import {
+  findAssistantCapabilityAction,
+  resolveAssistantCapabilityGroups
+} from '@/utils/assistantCapabilities'
 import CaPager from './components/CaPager.vue'
+import AssistantCapabilityFlow from './components/AssistantCapabilityFlow.vue'
 import AssistantTaskCreateDialog from './components/AssistantTaskCreateDialog.vue'
+import AssistantDocumentActionDialog from './components/AssistantDocumentActionDialog.vue'
+import AssistantChatPanel from './components/AssistantChatPanel.vue'
 
 const props = defineProps({
   initialEncounterNo: { type: String, default: '' },
@@ -346,6 +407,8 @@ const props = defineProps({
   initialFrom: { type: String, default: '' },
   initialFromTab: { type: String, default: '' }
 })
+
+const router = useRouter()
 
 const backTarget = computed(() => {
   if (props.initialFrom === 'encounter' && props.initialEncounterNo) {
@@ -368,19 +431,17 @@ const patientContextText = computed(() => {
   return parts.length ? `当前患者：${parts.join('，')}；新建处理时会自动填好，可自行修改。` : ''
 })
 
-const ACTION_CAPABILITY_ID = 'doctor.inpatient_clinical.read'
-const ACTION_DEFS = [
-  {
-    kind: 'DOCTOR_INPATIENT_SUMMARY',
-    title: '汇总住院资料',
-    description: '把住院期间的病历、医嘱、检查结果汇总成一页，方便快速了解病情',
-    tag: '只查看，不会修改病历'
-  }
-]
+const CREATE_ACTION_PRESETS = {
+  summary: { taskKind: 'DOCTOR_INPATIENT_SUMMARY', workflowRule: '' },
+  treatment: { taskKind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW', workflowRule: 'INPATIENT_PROGRESS_V1' },
+  archive: { taskKind: 'DOCTOR_TREATMENT_RECORD_WORKFLOW', workflowRule: 'ARCHIVE_SIGNED_RECORD_V1' }
+}
+const DOCUMENT_ACTION_MODES = ['generate', 'quality', 'revise']
 
 const capabilities = ref([])
 const capLoading = ref(false)
 const capError = ref('')
+const aiStatus = ref(null)
 const tasks = ref([])
 const tasksLoading = ref(false)
 const tasksError = ref('')
@@ -389,6 +450,9 @@ const page = ref(1)
 const limit = ref(20)
 const createVisible = ref(false)
 const presetTaskKind = ref('')
+const presetWorkflowRule = ref('')
+const documentDialogVisible = ref(false)
+const documentDialogMode = ref('generate')
 const detailVisible = ref(false)
 const detailTask = ref(null)
 const detailLoading = ref(false)
@@ -400,6 +464,8 @@ const controlError = ref('')
 const controlBusy = ref(false)
 
 let capSeq = 0
+let aiStatusSeq = 0
+
 async function loadCapabilities() {
   const seq = ++capSeq
   capLoading.value = true
@@ -417,39 +483,30 @@ async function loadCapabilities() {
   }
 }
 
+// AI 模型就绪状态：失败或返回空时静默降级为 null，不阻塞能力流程与已有入口。
+async function loadAiStatus() {
+  const seq = ++aiStatusSeq
+  try {
+    const data = await getAssistantAiStatus()
+    if (seq !== aiStatusSeq) return
+    aiStatus.value = data && typeof data === 'object' && !Array.isArray(data) ? data : null
+  } catch {
+    if (seq !== aiStatusSeq) return
+    aiStatus.value = null
+  }
+}
+
+function retryCapabilities() {
+  return Promise.all([loadCapabilities(), loadAiStatus()])
+}
+
 const sortedCapabilities = computed(() =>
   [...capabilities.value].sort((a, b) => String(a.capability_id).localeCompare(String(b.capability_id))
     || Number(b.capability_version || 0) - Number(a.capability_version || 0))
 )
 
-const capabilityMap = computed(() => {
-  const map = {}
-  for (const item of capabilities.value || []) {
-    if (!item?.capability_id) continue
-    const current = map[item.capability_id]
-    if (!current || Number(item.capability_version || 0) > Number(current.capability_version || 0)) {
-      map[item.capability_id] = item
-    }
-  }
-  return map
-})
-
-function actionAvailability() {
-  const capability = capabilityMap.value[ACTION_CAPABILITY_ID]
-  if (!capability) {
-    return { enabled: false, reason: '管理员尚未开放' }
-  }
-  if (capability.enabled !== true) {
-    return {
-      enabled: false,
-      reason: agentUnavailableReasonLabel(capability.unavailable_reason) || '管理员尚未开放'
-    }
-  }
-  return { enabled: true, reason: '' }
-}
-
-const actionCards = computed(() =>
-  ACTION_DEFS.map((item) => ({ ...item, ...actionAvailability() }))
+const capabilityGroups = computed(() =>
+  resolveAssistantCapabilityGroups({ capabilities: capabilities.value, aiStatus: aiStatus.value })
 )
 
 function capabilityVersion(cap) {
@@ -457,14 +514,29 @@ function capabilityVersion(cap) {
   return version === undefined || version === null || version === '' ? '' : String(version)
 }
 
-function openCreateFor(kind) {
-  const availability = actionAvailability()
-  if (!availability.enabled) {
-    ElMessage.warning(`暂不可用：${availability.reason}`)
+function handleUseAction(key) {
+  const action = findAssistantCapabilityAction(capabilityGroups.value, key)
+  if (!action) return
+  if (!action.enabled) {
+    ElMessage.warning(`暂不可用：${action.reason}`)
     return
   }
-  presetTaskKind.value = kind
-  createVisible.value = true
+  const preset = CREATE_ACTION_PRESETS[key]
+  if (preset) {
+    presetTaskKind.value = preset.taskKind
+    presetWorkflowRule.value = preset.workflowRule
+    createVisible.value = true
+    return
+  }
+  if (DOCUMENT_ACTION_MODES.includes(key)) {
+    documentDialogMode.value = key
+    documentDialogVisible.value = true
+  }
+}
+
+function handleOpenDocument({ encounterNo, documentId } = {}) {
+  if (!encounterNo || !documentId) return
+  router.push({ name: 'CaseAssistantDocument', params: { encounterNo, documentId } })
 }
 
 const CITATION_TYPE_LABELS = {
@@ -628,7 +700,7 @@ function search() {
 }
 
 async function refreshAll() {
-  await Promise.all([loadCapabilities(), loadTasks()])
+  await Promise.all([loadCapabilities(), loadAiStatus(), loadTasks()])
 }
 
 function upsertTask(task, { remember = false } = {}) {
@@ -733,6 +805,16 @@ function handleCreated(task) {
   openDetail(task)
 }
 
+// 对话提案确认后只把新任务并入列表并刷新，不自动弹窗；医生点“查看处理详情”才打开详情。
+function handleChatTaskCreated(task) {
+  if (!task?.task_id) return
+  stopTaskPoll()
+  tasksSeq += 1
+  tasksLoading.value = false
+  upsertTask(task, { remember: true })
+  void loadTasks()
+}
+
 function openControl(action) {
   controlAction.value = action
   controlReason.value = ''
@@ -790,7 +872,10 @@ function resultObject(task) {
 function resultSummaryText(task) {
   const data = resultObject(task)
   if (!data) return ''
+  const isTreatmentWorkflow = task?.task_kind === 'DOCTOR_TREATMENT_RECORD_WORKFLOW'
   for (const key of ['summary', 'output', 'content', 'message', 'title', 'draft_summary']) {
+    // 诊疗记录整理任务的 output 是结构化工具结果 JSON，只展示中文摘要，不透出原始字段。
+    if (isTreatmentWorkflow && key === 'output') continue
     const value = data[key]
     if (typeof value === 'string' && value.trim()) return value.trim()
   }
@@ -806,6 +891,100 @@ const detailResultCitations = computed(() => {
   return list.filter((item) => item && typeof item === 'object')
 })
 
+function parseJsonValue(value) {
+  if (!value) return null
+  if (typeof value === 'object') return Array.isArray(value) ? null : value
+  if (typeof value !== 'string') return null
+  try {
+    const parsed = JSON.parse(value)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function workflowDocumentTitle(document) {
+  const docType = String(document?.doc_type ?? '').trim().toUpperCase()
+  const typeLabel = DOC_TYPE_LABELS[docType] || ''
+  const rawTitle = String(document?.title ?? '').trim()
+  if (typeLabel && rawTitle && rawTitle !== typeLabel) return `${typeLabel} · ${rawTitle}`
+  return typeLabel || rawTitle || '病历文书'
+}
+
+// 诊疗记录整理任务的结果：result_json.output 是 JSON 字符串，
+// 内含 workflow_status 与 tool_results（按能力编号存生成结果/归档结果）。
+// 结构缺失或异常时返回 null，不展示任何原始技术字段。
+const detailWorkflowSummary = computed(() => {
+  const task = detailTask.value
+  if (!task || task.task_kind !== 'DOCTOR_TREATMENT_RECORD_WORKFLOW') return null
+  const result = resultObject(task)
+  if (!result) return null
+  const output = parseJsonValue(result.output)
+  if (!output) return null
+  const toolResults = parseJsonValue(output.tool_results) || {}
+  const generate = parseJsonValue(toolResults['doctor.treatment_record.generate'])
+  const archiveResult = parseJsonValue(toolResults['doctor.inpatient.archive'])
+  const document = parseJsonValue(generate?.document)
+  const qualityRun = parseJsonValue(generate?.quality_run)
+  const archive = parseJsonValue(archiveResult?.archive)
+  const workflowStatus = String(output.workflow_status ?? '').trim().toUpperCase()
+  const errorCode = String(task.error_code ?? '').trim().toUpperCase()
+  const archiveBlocked = Boolean(archiveResult?.archive_blocked) || errorCode === 'ARCHIVE_GATE_BLOCKED'
+  const waitingForHuman = workflowStatus === 'HUMAN_ACTION_REQUIRED' || archiveBlocked
+  const archived = Boolean(archive) || archiveResult?.archived === true
+
+  const documentId = String(document?.document_id ?? '').trim()
+  const statusCode = String(document?.status ?? '').trim().toUpperCase()
+  const documentStatusText = statusCode ? (DOCUMENT_STATUS_LABELS[statusCode] || '') : ''
+  const versionRaw = document?.current_version ?? document?.version
+  const documentVersionText = versionRaw === undefined || versionRaw === null || versionRaw === ''
+    ? ''
+    : `第 ${versionRaw} 版`
+
+  let qualityPassed = null
+  let blockerCount = 0
+  let defectCount = null
+  if (qualityRun) {
+    const deterministic = String(qualityRun.deterministic_status ?? '').trim().toUpperCase()
+    const rawBlockers = qualityRun.blocker_count
+    const blockersNumber = rawBlockers === undefined || rawBlockers === null || rawBlockers === ''
+      ? NaN
+      : Number(rawBlockers)
+    const hasBlockers = Number.isFinite(blockersNumber)
+    if (deterministic === 'PASS') qualityPassed = true
+    else if (deterministic === 'FAIL') qualityPassed = false
+    else if (typeof qualityRun.passed === 'boolean') qualityPassed = qualityRun.passed
+    else if (hasBlockers) qualityPassed = blockersNumber === 0
+    blockerCount = hasBlockers ? Math.max(0, blockersNumber) : 0
+    const rawDefects = qualityRun.defect_count
+    const defectsNumber = rawDefects === undefined || rawDefects === null || rawDefects === ''
+      ? NaN
+      : Number(rawDefects)
+    if (Number.isFinite(defectsNumber)) defectCount = Math.max(0, defectsNumber)
+  }
+
+  if (!documentId && !archived && !waitingForHuman && qualityPassed === null) return null
+
+  return {
+    documentId,
+    documentTitle: document ? workflowDocumentTitle(document) : '',
+    documentStatusText,
+    documentVersionText,
+    qualityPassed,
+    blockerCount,
+    defectCount,
+    waitingForHuman,
+    archived
+  }
+})
+
+function openWorkflowDocument() {
+  const encounterNo = String(detailTask.value?.encounter_no ?? '').trim()
+  const documentId = detailWorkflowSummary.value?.documentId || ''
+  if (!encounterNo || !documentId) return
+  router.push({ name: 'CaseAssistantDocument', params: { encounterNo, documentId } })
+}
+
 function prettyJson(raw) {
   if (!raw) return '（暂无）'
   return prettyJsonText(raw)
@@ -819,6 +998,7 @@ watch(detailVisible, (visible) => {
 
 onMounted(() => {
   loadCapabilities()
+  loadAiStatus()
   loadTasks()
 })
 onBeforeUnmount(() => {
@@ -826,36 +1006,31 @@ onBeforeUnmount(() => {
   stopDetailPoll()
   stopTaskPoll()
   capSeq += 1
+  aiStatusSeq += 1
   tasksSeq += 1
   detailSeq += 1
 })
 </script>
 
 <style scoped>
-.ca-back-link { display: inline-block; margin-bottom: 8px; color: #167346; font-size: 13px; text-decoration: none; }
-.ca-back-link:hover { text-decoration: underline; }
 .ai-context-hint { margin-bottom: 12px; }
-.action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-.action-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid #cfe0d3;
-  border-radius: 4px;
-  background: #f7fbf8;
-  color: #242724;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+.assistant-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 16px;
 }
-.action-card:hover:not(:disabled) { border-color: #287c39; box-shadow: 0 2px 8px rgba(40, 124, 57, 0.12); }
-.action-card.disabled { border-color: #e1e7e2; background: #f7f8f7; color: #68716b; cursor: not-allowed; }
-.action-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.action-head strong { font-size: 15px; }
-.action-desc { font-size: 13px; line-height: 1.65; color: #34443a; }
-.action-card.disabled .action-desc { color: #7c8b80; }
-.action-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.assistant-workbench-chat,
+.assistant-workbench-capabilities { min-width: 0; }
+.assistant-workbench .ca-card { margin-bottom: 0; }
+.assistant-workbench-chat .assistant-chat-card { margin-bottom: 0; }
+@media (max-width: 960px) {
+  .assistant-workbench { grid-template-columns: minmax(0, 1fr); }
+}
+.cap-card-head { flex-wrap: wrap; }
+.cap-ai-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.cap-ai-status-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .cap-tech-details { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #e1e7e2; color: #68716b; font-size: 12px; }
 .cap-tech-details summary { color: #4f5a52; cursor: pointer; user-select: none; }
 .cap-tech-item { margin-top: 8px; padding: 8px 10px; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; line-height: 1.65; }
@@ -871,6 +1046,12 @@ onBeforeUnmount(() => {
 .det-actions { display: flex; gap: 8px; margin-top: 12px; }
 .task-error-text { color: #9c2a2a; }
 .task-result-summary { padding: 10px 12px; border: 1px solid #dfe3df; border-radius: 3px; background: #fafcfa; line-height: 1.7; }
+.wf-summary { display: flex; flex-direction: column; gap: 8px; }
+.wf-blocked { padding: 8px 10px; border: 1px solid #f0d9a8; border-radius: 3px; background: #fffaf0; color: #83530f; font-size: 13px; line-height: 1.6; }
+.wf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: #242724; font-size: 13px; }
+.wf-label { flex: 0 0 auto; min-width: 68px; color: #68716b; }
+.wf-value { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.wf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .citation-list { margin-top: 6px; }
 .citation-item { margin-bottom: 8px; padding: 6px 8px; border-left: 2px solid #cbd3ce; background: #fafcfa; }
 .ca-tech-details { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #e1e7e2; }
@@ -878,7 +1059,4 @@ onBeforeUnmount(() => {
 .tech-kv-grid { margin-top: 6px; }
 .tech-json-title { margin: 10px 0 2px; color: #4f5a52; font-size: 13px; }
 .det-json { max-height: 240px; margin: 4px 0 8px; padding: 10px; overflow: auto; border: 1px solid #e1e7e2; border-radius: 3px; background: #fafcfa; font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 720px) {
-  .action-grid { grid-template-columns: minmax(0, 1fr); }
-}
 </style>

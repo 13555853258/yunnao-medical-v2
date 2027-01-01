@@ -273,12 +273,21 @@ describe('住院管理首页（统一住院入口）', () => {
     wrapper.unmount()
   })
 
-  it('展示 AI 助手状态卡片，未就绪时给出中文原因与模板模式说明', async () => {
+  it('在页头行内展示 AI 助手状态小字，未就绪时给出中文原因与模板模式说明', async () => {
     api.getAssistantAiStatus.mockResolvedValue({
       document_generation: { enabled: false, ready: false, reason: 'MODEL_ENABLED_FALSE', provider: 'openai-compatible', model: '' },
       quality_ai: { enabled: true, ready: true, reason: 'READY', provider: 'openai-compatible-qc', model: 'qc-model' }
     })
     const wrapper = await mountHub()
+
+    // 不再使用独立大卡片，改为页头标题区内的低干扰行内状态。
+    expect(wrapper.find('.ca-card.ai-status-card').exists()).toBe(false)
+    const statusRow = wrapper.find('.ca-page-head .home-ai-status')
+    expect(statusRow.exists()).toBe(true)
+    expect(statusRow.attributes('role')).toBe('status')
+    expect(statusRow.find('.home-ai-status-label').text()).toBe('AI 助手状态')
+    expect(statusRow.findAll('.home-ai-status-item')).toHaveLength(2)
+    expect(statusRow.findAll('.el-tag')).toHaveLength(2)
 
     expect(wrapper.text()).toContain('AI 助手状态')
     expect(wrapper.text()).toContain('AI 生成文书')
@@ -338,6 +347,7 @@ describe('住院管理首页（统一住院入口）', () => {
 
     expect(wrapper.find('h1').text()).toBe('住院管理')
     expect(wrapper.text()).toContain('待入院（1）')
+    expect(wrapper.find('.home-ai-status').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('AI 助手状态')
     expect(wrapper.text()).not.toContain('status service unavailable')
     wrapper.unmount()

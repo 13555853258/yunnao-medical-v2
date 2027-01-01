@@ -1,14 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），抢救记录只读。</div>
-    <div class="ca-hint">
-      抢救记录启动后进入进行中状态，抢救经过按时间补录；
-      结束时必须填写转归、总结和至少一名参与复核医生，系统会记录结束复核。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">启动抢救</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
       <span class="ca-meta">仅展示本次住院的抢救记录。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="抢救记录说明" :text="RESCUE_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无抢救记录">
@@ -75,7 +72,10 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="启动抢救" width="640px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">启动后立即进入进行中状态，需在抢救过程中持续补录经过并完成结束复核。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="启动抢救说明" text="启动后立即进入进行中状态，需在抢救过程中持续补录经过并完成结束复核。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <div class="sp-grid">
@@ -173,6 +173,9 @@ import {
   toEpochMs
 } from '@/utils/caseAssistant'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
+
+const RESCUE_GUIDE_TEXT = '抢救记录启动后进入进行中状态，抢救经过按时间补录；结束时必须填写转归、总结和至少一名参与复核医生，系统会记录结束复核。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

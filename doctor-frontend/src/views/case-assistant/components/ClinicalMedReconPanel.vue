@@ -1,14 +1,11 @@
 <template>
   <div>
     <div v-if="isClosed" class="ca-warn">住院记录已关闭（{{ labelOf(ENCOUNTER_STATUS_LABELS, encounter.status) }}），用药重整只读。</div>
-    <div class="ca-hint">
-      用药重整先保存为草稿，逐项记录药品名称、来源、处置决定与是否继续使用；确认后保留完整核对明细。
-      草稿与已确认记录均不可修改，如需调整请重新发起新的用药重整。
-    </div>
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="isClosed" @click="openCreate">创建用药重整</el-button>
       <el-button :loading="loading" @click="loadRecords">刷新</el-button>
       <span class="ca-meta">仅展示本次住院的用药重整记录。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="用药重整说明" :text="MED_RECON_GUIDE_TEXT" />
     </div>
     <div v-if="error" class="ca-error" role="alert">{{ error }}</div>
     <el-table v-loading="loading" :data="records" empty-text="暂无用药重整记录">
@@ -67,7 +64,10 @@
     </el-table>
 
     <el-dialog v-model="createVisible" title="创建用药重整" width="820px" :close-on-click-modal="false">
-      <div class="ca-dialog-tip">每条药品需填写药品名称、来源与处置决定，并明确是否继续使用；创建后为草稿状态，确认后生效。</div>
+      <div class="ca-dialog-help-row">
+        <span class="ca-meta">说明</span>
+        <CaHelpTip label="创建用药重整说明" text="每条药品需填写药品名称、来源与处置决定，并明确是否继续使用；创建后为草稿状态，确认后生效。" />
+      </div>
       <div v-if="createError" class="ca-dialog-error" role="alert">{{ createError }}</div>
       <el-form class="ca-dialog-form" label-position="top" @submit.prevent="submitCreate">
         <el-form-item label="重整原因（必填）" required>
@@ -143,6 +143,9 @@ import {
   recordDataOf
 } from '@/utils/caseAssistant'
 import { useSpecialtyRecords } from '../useSpecialtyRecords'
+import CaHelpTip from './CaHelpTip.vue'
+
+const MED_RECON_GUIDE_TEXT = '用药重整先保存为草稿，逐项记录药品名称、来源、处置决定与是否继续使用；确认后保留完整核对明细。草稿与已确认记录均不可修改，如需调整请重新发起新的用药重整。'
 
 const props = defineProps({
   encounter: { type: Object, required: true }

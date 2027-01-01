@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 
 vi.mock('@/api/caseAssistant', async (importOriginal) => {
@@ -19,6 +19,7 @@ import DocumentWorkspace from '@/views/case-assistant/DocumentWorkspace.vue'
 import DocumentActionsCard from '@/views/case-assistant/document-workspace/DocumentActionsCard.vue'
 import DocumentGenerationTaskCard from '@/views/case-assistant/document-workspace/DocumentGenerationTaskCard.vue'
 import DocumentQualityCard from '@/views/case-assistant/document-workspace/DocumentQualityCard.vue'
+import QualityDefectList from '@/views/case-assistant/components/QualityDefectList.vue'
 import { useDocumentActions } from '@/views/case-assistant/document-workspace/useDocumentActions'
 import { useDocumentQuality } from '@/views/case-assistant/document-workspace/useDocumentQuality'
 
@@ -62,19 +63,27 @@ function makeQualityRun({
   runId = 'QRUN_1',
   aiStatus = 'PROCESSING',
   documentVersion = 1,
-  deterministicStatus = 'PASS'
+  documentVersionId = '',
+  deterministicStatus = 'PASS',
+  status,
+  blockerCount = 0,
+  defectCount = 0,
+  createdAtMs = 1700000000000,
+  ...extra
 } = {}) {
   return {
     run_id: runId,
     encounter_no: 'ENC_001',
     document_id: 'DOC_001',
     document_version: documentVersion,
-    status: aiStatus === 'NOT_REQUESTED' ? 'COMPLETED' : 'PROCESSING',
+    ...(documentVersionId ? { document_version_id: documentVersionId } : {}),
+    status: status ?? (aiStatus === 'NOT_REQUESTED' ? 'COMPLETED' : 'PROCESSING'),
     deterministic_status: deterministicStatus,
     ai_status: aiStatus,
-    blocker_count: 0,
-    defect_count: 0,
-    created_at_ms: 1700000000000
+    blocker_count: blockerCount,
+    defect_count: defectCount,
+    created_at_ms: createdAtMs,
+    ...extra
   }
 }
 
@@ -149,6 +158,7 @@ describe('文书工作区交互', () => {
       ]
     })
     api.listQualityDefects.mockResolvedValue({ defects: [] })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [] })
     api.listDocumentTemplates.mockResolvedValue({ templates: [] })
   })
 
@@ -650,20 +660,34 @@ describe('文书工作区交互', () => {
     expect(wrapper.text()).not.toContain('有未保存修改')
   }, 30000)
 
-  it('刷新质控运行期间发起新运行时，旧响应不覆盖新运行也不残留轮询', async () => {
+  it('已有进行中检查时只刷新状态不重复创建，旧响应迟到不覆盖新运行也不残留轮询', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      api.createQualityRun
-        .mockResolvedValueOnce({ run: makeQualityRun({ runId: 'QRUN_1', aiStatus: 'PROCESSING' }) })
-        .mockResolvedValueOnce({ run: makeQualityRun({ runId: 'QRUN_2', aiStatus: 'NOT_REQUESTED' }) })
+      const run1 = makeQualityRun({
+        runId: 'QRUN_1',
+        aiStatus: 'PROCESSING',
+        documentVersion: 1,
+        documentVersionId: 'VER_1'
+      })
+      const run2 = makeQualityRun({
+        runId: 'QRUN_2',
+        aiStatus: 'READY',
+        documentVersion: 1,
+        documentVersionId: 'VER_1',
+        status: 'COMPLETED'
+      })
+      api.createQualityRun.mockResolvedValueOnce({ run: run1 })
       api.getQualityRun.mockRejectedValueOnce(new Error('查询质控状态失败'))
       const wrapper = await mountWorkspace()
       await flushPromises()
 
+      api.listDocumentQualityRuns.mockResolvedValueOnce({ runs: [run1] })
       await findButton(wrapper, '检查当前版本').trigger('click')
       await flushPromises()
-      expect(wrapper.text()).toContain('QRUN_1')
+      expect(api.createQualityRun).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_1')
       expect(findButton(wrapper, '刷新状态')).toBeTruthy()
+      expect(findButton(wrapper, '检查当前版本')).toBeFalsy()
 
       // 自动轮询查询失败后停止轮询，刷新按钮恢复可点击
       await vi.advanceTimersByTimeAsync(2000)
@@ -677,24 +701,28 @@ describe('文书工作区交互', () => {
       await findButton(wrapper, '刷新状态').trigger('click')
       await flushPromises()
       expect(api.getQualityRun).toHaveBeenLastCalledWith('QRUN_1')
+      expect(api.createQualityRun).toHaveBeenCalledTimes(1)
 
-      // 旧刷新请求挂起期间发起新的质控运行
-      await findButton(wrapper, '检查当前版本').trigger('click')
+      // 旧刷新请求挂起期间，列表已出现新的当前检查
+      api.listDocumentQualityRuns.mockResolvedValue({ runs: [run2] })
+      await findButton(wrapper, '刷新问题列表').trigger('click')
       await flushPromises()
-      expect(api.createQualityRun).toHaveBeenCalledTimes(2)
-      expect(wrapper.text()).toContain('QRUN_2')
-      expect(wrapper.text()).not.toContain('QRUN_1')
+      expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_2')
+      expect(wrapper.find('.quality-current-run').text()).not.toContain('QRUN_1')
+      expect(wrapper.find('.quality-summary').text()).toContain('AI 检查完成')
+      expect(findButton(wrapper, '刷新状态')).toBeFalsy()
 
       // 旧的刷新响应迟到：不得覆盖当前运行编号或重新启动旧轮询
-      resolveOldRefresh({ run: makeQualityRun({ runId: 'QRUN_1', aiStatus: 'PROCESSING' }) })
+      resolveOldRefresh({ run: run1 })
       await flushPromises()
-      expect(wrapper.text()).toContain('QRUN_2')
-      expect(wrapper.text()).not.toContain('QRUN_1')
+      expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_2')
+      expect(wrapper.find('.quality-current-run').text()).not.toContain('QRUN_1')
       expect(findButton(wrapper, '刷新状态')).toBeFalsy()
       const qualityCalls = api.getQualityRun.mock.calls.length
       await vi.advanceTimersByTimeAsync(5000)
       await flushPromises()
       expect(api.getQualityRun.mock.calls.length).toBe(qualityCalls)
+      expect(api.createQualityRun).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()
     }
@@ -1108,6 +1136,7 @@ describe('文书卡片信息展示', () => {
       ]
     })
     api.listQualityDefects.mockResolvedValue({ defects: [] })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [] })
     api.listDocumentTemplates.mockResolvedValue({ templates: [] })
   })
 
@@ -1773,7 +1802,7 @@ describe('文书卡片信息展示', () => {
       global: { plugins: [ElementPlus] }
     })
 
-    expect(wrapper.find('.quality-summary').text()).toContain('当前版本尚未检查')
+    expect(wrapper.find('.quality-summary').text()).toContain('当前版本还没有检查记录')
     const historyRun = wrapper.find('details.quality-history-run')
     expect(historyRun.exists()).toBe(true)
     expect(historyRun.attributes('open')).toBeUndefined()
@@ -1791,7 +1820,7 @@ describe('文书卡片信息展示', () => {
     expect(historyDefects.text()).not.toContain('AI 误报，忽略此条')
     expect(historyDefects.text()).not.toContain('已修改，确认解决')
     expect(historyDefects.text()).not.toContain('必须先改（阻断提交）')
-    expect(wrapper.text()).toContain('当前版本尚未检查，请点击“检查当前版本”。')
+    expect(wrapper.text()).toContain('当前版本还没有检查记录。保存新版本或 AI 生成完成后会自动检查；也可以点击“检查当前版本”。')
   })
 
   it('当前版本检查卡片展示摘要、可收起展开，并在切换版本后重置为展开', async () => {
@@ -1859,7 +1888,7 @@ describe('文书卡片信息展示', () => {
     expect(findButton(wrapper, '收起')).toBeTruthy()
     expect(wrapper.find('.quality-current-defects').exists()).toBe(true)
     expect(wrapper.find('details.quality-history-run').exists()).toBe(true)
-    expect(wrapper.find('.quality-summary').text()).toContain('当前版本尚未检查')
+    expect(wrapper.find('.quality-summary').text()).toContain('当前版本还没有检查记录')
   })
 
   it('刷新到新版本后工作区把旧运行和旧缺陷收进历史折叠，当前摘要显示尚未检查', async () => {
@@ -1911,10 +1940,12 @@ describe('文书卡片信息展示', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('当前版本 v2')
-    expect(wrapper.find('.quality-summary').text()).toContain('当前版本尚未检查')
+    expect(wrapper.find('.quality-summary').text()).toContain('当前版本还没有检查记录')
     const historyRun = wrapper.find('details.quality-history-run')
     expect(historyRun.exists()).toBe(true)
-    expect(historyRun.find('summary').text()).toBe('历史版本检查（第 1 版）')
+    expect(historyRun.attributes('open')).toBeUndefined()
+    expect(historyRun.find('summary').text()).toBe('更早的检查记录（1）')
+    expect(historyRun.text()).toContain('旧版本，已失效')
     expect(wrapper.find('.quality-current-defects').text()).not.toContain('旧版本缺陷不应出现在当前区')
     const historyDefects = wrapper.find('details.quality-history-defects')
     expect(historyDefects.exists()).toBe(true)
@@ -2015,4 +2046,1033 @@ describe('文书卡片信息展示', () => {
     expect(api.getDocument.mock.calls.length).toBeGreaterThanOrEqual(3)
   }, 30000)
 
+  it('进入工作区自动加载当前版本最新检查，旧版本与同版本更早运行收进折叠历史', async () => {
+    const currentRun = makeQualityRun({
+      runId: 'QRUN_NEW',
+      aiStatus: 'READY',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'COMPLETED',
+      blockerCount: 1,
+      defectCount: 2,
+      createdAtMs: 1700000003000
+    })
+    const earlierSameVersion = makeQualityRun({
+      runId: 'QRUN_SAME_OLD',
+      aiStatus: 'FAILED',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'FAILED',
+      deterministicStatus: 'FAIL',
+      createdAtMs: 1700000002000
+    })
+    const olderVersion = makeQualityRun({
+      runId: 'QRUN_V0',
+      aiStatus: 'READY',
+      documentVersion: 0,
+      documentVersionId: 'VER_0',
+      status: 'COMPLETED',
+      createdAtMs: 1700000001000
+    })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [currentRun, earlierSameVersion, olderVersion] })
+    api.listQualityDefects.mockResolvedValue({
+      defects: [
+        {
+          defect_id: 'DEF_1',
+          document_version_id: 'VER_1',
+          run_id: 'QRUN_NEW',
+          source: 'AI',
+          status: 'NEEDS_DOCTOR_DECISION',
+          severity: 'WARNING',
+          blocking: true,
+          message: '当前阻断问题'
+        },
+        {
+          defect_id: 'DEF_2',
+          document_version_id: 'VER_1',
+          run_id: 'QRUN_NEW',
+          source: 'AI',
+          status: 'OPEN',
+          severity: 'INFO',
+          blocking: false,
+          message: '当前提示问题'
+        }
+      ]
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(api.listDocumentQualityRuns).toHaveBeenCalledWith('DOC_001', { limit: 20, offset: 0 })
+    const summary = wrapper.find('.quality-summary')
+    expect(summary.findAll('.el-tag')).toHaveLength(2)
+    expect(summary.text()).toContain('基础规则检查通过')
+    expect(summary.text()).toContain('AI 检查完成')
+    expect(summary.text()).toContain('必须先改 1 · 问题 2')
+    const currentCard = wrapper.find('.quality-current-run')
+    expect(currentCard.text()).toContain('当前版本 · 第 1 版')
+    // 展开区不再重复摘要标签与计数
+    expect(currentCard.findAll('.el-tag')).toHaveLength(0)
+    expect(currentCard.text()).not.toContain('基础规则检查通过')
+    expect(currentCard.text()).not.toContain('必须先改')
+    expect(currentCard.text()).toContain('AI 检查已完成，下方是发现的问题')
+    const tech = currentCard.find('details.ca-tech-details')
+    expect(tech.attributes('open')).toBeUndefined()
+    expect(tech.text()).toContain('QRUN_NEW')
+    expect(summary.text()).not.toContain('QRUN_NEW')
+
+    const historyRun = wrapper.find('details.quality-history-run')
+    expect(historyRun.exists()).toBe(true)
+    expect(historyRun.attributes('open')).toBeUndefined()
+    expect(historyRun.find('summary').text()).toBe('更早的检查记录（2）')
+    expect(historyRun.text()).toContain('QRUN_SAME_OLD')
+    expect(historyRun.text()).toContain('QRUN_V0')
+    expect(historyRun.text()).toContain('第 1 版')
+    expect(historyRun.text()).toContain('第 0 版（旧版本，已失效）')
+    expect(historyRun.text()).toContain('旧版本，已失效')
+    expect(findButton(wrapper, '检查当前版本')).toBeFalsy()
+    expect(findButton(wrapper, '刷新状态')).toBeFalsy()
+    expect(findButton(wrapper, '重新检查')).toBeFalsy()
+    expect(findButton(wrapper, '刷新问题列表')).toBeTruthy()
+    expect(wrapper.find('.quality-current-defects').text()).toContain('当前阻断问题')
+    expect(wrapper.find('.quality-current-defects').text()).toContain('当前提示问题')
+  }, 30000)
+
+  it('当前版本运行缺少 document_version_id 时按 document_version 匹配并取列表第一条最新记录', async () => {
+    const first = makeQualityRun({
+      runId: 'QRUN_FIRST',
+      aiStatus: 'READY',
+      documentVersion: 1,
+      status: 'COMPLETED',
+      deterministicStatus: 'PASS'
+    })
+    const second = makeQualityRun({
+      runId: 'QRUN_SECOND',
+      aiStatus: 'FAILED',
+      documentVersion: 1,
+      status: 'FAILED',
+      deterministicStatus: 'FAIL'
+    })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [first, second] })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    const summary = wrapper.find('.quality-summary')
+    expect(summary.text()).toContain('基础规则检查通过')
+    expect(summary.text()).toContain('AI 检查完成')
+    expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_FIRST')
+    expect(wrapper.find('.quality-current-run').text()).not.toContain('QRUN_SECOND')
+    const historyRun = wrapper.find('details.quality-history-run')
+    expect(historyRun.find('summary').text()).toBe('更早的检查记录（1）')
+    expect(historyRun.text()).toContain('QRUN_SECOND')
+    expect(historyRun.text()).not.toContain('旧版本，已失效')
+  }, 30000)
+
+  it('当前版本 AI 检查进行中时自动轮询，完成后刷新状态与缺陷并停止轮询', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const pendingRun = makeQualityRun({
+        runId: 'QRUN_AUTO',
+        aiStatus: 'PENDING',
+        documentVersion: 1,
+        documentVersionId: 'VER_1'
+      })
+      const readyRun = { ...pendingRun, ai_status: 'READY', status: 'COMPLETED' }
+      const defect = {
+        defect_id: 'DEF_AUTO',
+        document_version_id: 'VER_1',
+        run_id: 'QRUN_AUTO',
+        source: 'AI',
+        status: 'NEEDS_DOCTOR_DECISION',
+        severity: 'WARNING',
+        blocking: true,
+        message: '自动检查发现的阻断问题'
+      }
+      api.listDocumentQualityRuns
+        .mockResolvedValueOnce({ runs: [pendingRun] })
+        .mockResolvedValue({ runs: [readyRun] })
+      api.getQualityRun.mockResolvedValue({ run: readyRun })
+      api.listQualityDefects
+        .mockResolvedValueOnce({ defects: [] })
+        .mockResolvedValue({ defects: [defect] })
+      api.getDocument
+        .mockResolvedValueOnce({ document: makeDocument({ status: 'QC_BLOCKED' }) })
+        .mockResolvedValue({ document: makeDocument({ status: 'READY_TO_SUBMIT' }) })
+      const wrapper = await mountWorkspace()
+      await flushPromises()
+
+      expect(wrapper.find('.quality-summary').text()).toContain('AI 检查排队中')
+      expect(wrapper.find('.quality-current-run').text()).toContain('AI 检查进行中，完成后会自动显示结果…')
+      expect(findButton(wrapper, '刷新状态')).toBeTruthy()
+      expect(findButton(wrapper, '检查当前版本')).toBeFalsy()
+      expect(api.getQualityRun).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+
+      expect(api.getQualityRun).toHaveBeenCalledWith('QRUN_AUTO')
+      expect(api.getDocument).toHaveBeenCalledTimes(2)
+      expect(api.listQualityDefects.mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(api.listDocumentQualityRuns.mock.calls.length).toBeGreaterThanOrEqual(2)
+      expect(wrapper.find('.quality-summary').text()).toContain('AI 检查完成')
+      expect(wrapper.find('.quality-current-defects').text()).toContain('自动检查发现的阻断问题')
+      expect(wrapper.text()).toContain('检查通过，可提交')
+      expect(findButton(wrapper, '提交文书')).toBeTruthy()
+
+      const callsAfterDone = api.getQualityRun.mock.calls.length
+      await vi.advanceTimersByTimeAsync(6000)
+      await flushPromises()
+      expect(api.getQualityRun.mock.calls.length).toBe(callsAfterDone)
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 30000)
+
+  it('忽略问题后已处理缺陷从当前列表消失，摘要计数减少并收进已处理的问题', async () => {
+    const currentRun = makeQualityRun({
+      runId: 'QRUN_READY',
+      aiStatus: 'READY',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'COMPLETED',
+      blockerCount: 1,
+      defectCount: 1
+    })
+    const activeDefect = {
+      defect_id: 'DEF_AI_IGNORE',
+      document_id: 'DOC_001',
+      document_version_id: 'VER_1',
+      run_id: 'QRUN_READY',
+      source: 'AI',
+      status: 'NEEDS_DOCTOR_DECISION',
+      severity: 'WARNING',
+      blocking: true,
+      message: '需要医生判断的 AI 问题'
+    }
+    const dismissedDefect = {
+      ...activeDefect,
+      status: 'DISMISSED',
+      doctor_decision: 'DISMISS',
+      doctor_reason: 'AI 误报',
+      closed_at_ms: 1700000005000
+    }
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [currentRun] })
+    api.listQualityDefects
+      .mockResolvedValueOnce({ defects: [activeDefect] })
+      .mockResolvedValue({ defects: [dismissedDefect] })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(wrapper.find('.quality-summary').text()).toContain('必须先改 1 · 问题 1')
+    expect(wrapper.find('.quality-current-defects').text()).toContain('需要医生判断的 AI 问题')
+    expect(wrapper.find('details.quality-closed-defects').exists()).toBe(false)
+
+    // 模拟 QualityDefectList 完成忽略/解决后触发 updated 事件
+    const defectList = wrapper.findComponent(QualityDefectList)
+    expect(defectList.exists()).toBe(true)
+    defectList.vm.$emit('updated')
+    await flushPromises()
+
+    expect(api.listQualityDefects.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(api.listDocumentQualityRuns.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(wrapper.find('.quality-summary').text()).toContain('必须先改 0 · 问题 0')
+    expect(wrapper.find('.quality-current-defects').text()).not.toContain('需要医生判断的 AI 问题')
+    expect(wrapper.find('.quality-current-defects').text()).toContain('暂无检查问题')
+    const closed = wrapper.find('details.quality-closed-defects')
+    expect(closed.exists()).toBe(true)
+    expect(closed.attributes('open')).toBeUndefined()
+    expect(closed.find('summary').text()).toBe('已处理的问题（1）')
+    expect(closed.text()).toContain('以下问题由你确认忽略或解决后自动收进这里，仅供查看，不影响提交和计数。')
+    expect(closed.text()).toContain('需要医生判断的 AI 问题')
+    expect(closed.text()).toContain('已驳回')
+  }, 30000)
+
+  it('当前版本检查失败时可重新检查并创建新运行，旧失败运行进入历史记录', async () => {
+    const failedRun = makeQualityRun({
+      runId: 'QRUN_FAILED',
+      aiStatus: 'FAILED',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'FAILED',
+      deterministicStatus: 'PASS'
+    })
+    const retryRun = makeQualityRun({
+      runId: 'QRUN_RETRY',
+      aiStatus: 'READY',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'COMPLETED',
+      deterministicStatus: 'PASS'
+    })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [failedRun] })
+    api.createQualityRun.mockResolvedValue({ run: retryRun })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(wrapper.find('.quality-summary').text()).toContain('AI 检查失败（不能视为检查通过）')
+    const failedCard = wrapper.find('.quality-current-run')
+    expect(failedCard.find('.ai-quality-failure').exists()).toBe(true)
+    expect(failedCard.text()).toContain('AI 检查未完成（不能视为检查通过）')
+    expect(findButton(wrapper, '重新检查')).toBeTruthy()
+    expect(findButton(wrapper, '检查当前版本')).toBeFalsy()
+    expect(findButton(wrapper, '刷新状态')).toBeFalsy()
+
+    await findButton(wrapper, '重新检查').trigger('click')
+    await flushPromises()
+
+    expect(api.createQualityRun).toHaveBeenCalledWith({ encounter_no: 'ENC_001', document_id: 'DOC_001' })
+    expect(api.createQualityRun).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.quality-summary').text()).toContain('AI 检查完成')
+    expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_RETRY')
+    const historyRun = wrapper.find('details.quality-history-run')
+    expect(historyRun.exists()).toBe(true)
+    expect(historyRun.find('summary').text()).toBe('更早的检查记录（1）')
+    expect(historyRun.text()).toContain('QRUN_FAILED')
+    expect(findButton(wrapper, '重新检查')).toBeFalsy()
+    expect(findButton(wrapper, '检查当前版本')).toBeFalsy()
+  }, 30000)
+
+  it('startDocumentQuality 在当前检查进行中或已完成时不会重复创建运行', async () => {
+    const document = ref(makeDocument({ version: 1 }))
+    const quality = useDocumentQuality({
+      document,
+      isDisposed: () => false,
+      refreshDocumentState: vi.fn()
+    })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [] })
+    api.getQualityRun.mockResolvedValue({
+      run: makeQualityRun({
+        runId: 'QRUN_ACTIVE',
+        aiStatus: 'PROCESSING',
+        documentVersion: 1,
+        documentVersionId: 'VER_1'
+      })
+    })
+    quality.qualityRun.value = makeQualityRun({
+      runId: 'QRUN_ACTIVE',
+      aiStatus: 'PENDING',
+      documentVersion: 1,
+      documentVersionId: 'VER_1'
+    })
+    await quality.startDocumentQuality()
+    expect(api.createQualityRun).not.toHaveBeenCalled()
+    expect(api.getQualityRun).toHaveBeenCalledWith('QRUN_ACTIVE')
+    quality.stopQualityPolling()
+
+    api.getQualityRun.mockClear()
+    quality.qualityRun.value = makeQualityRun({
+      runId: 'QRUN_DONE',
+      aiStatus: 'READY',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'COMPLETED'
+    })
+    await quality.startDocumentQuality()
+    expect(api.createQualityRun).not.toHaveBeenCalled()
+    expect(api.getQualityRun).not.toHaveBeenCalled()
+    expect(api.listQualityDefects).toHaveBeenCalled()
+    expect(api.listDocumentQualityRuns).toHaveBeenCalledWith('DOC_001', { limit: 20, offset: 0 })
+    quality.stopQualityPolling()
+  })
+
+  it('startDocumentQuality 不被旧版本遗留的已完成运行阻止创建当前版本检查', async () => {
+    const document = ref(makeDocument({ version: 2 }))
+    const quality = useDocumentQuality({
+      document,
+      isDisposed: () => false,
+      refreshDocumentState: vi.fn()
+    })
+    api.listQualityDefects.mockResolvedValue({ defects: [] })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [] })
+    const freshRun = makeQualityRun({
+      runId: 'QRUN_V2',
+      aiStatus: 'PROCESSING',
+      documentVersion: 2,
+      documentVersionId: 'VER_2'
+    })
+    api.createQualityRun.mockResolvedValue({ run: freshRun })
+    quality.qualityRun.value = makeQualityRun({
+      runId: 'QRUN_V1',
+      aiStatus: 'READY',
+      documentVersion: 1,
+      documentVersionId: 'VER_1',
+      status: 'COMPLETED'
+    })
+    await quality.startDocumentQuality()
+    expect(api.createQualityRun).toHaveBeenCalledWith({
+      encounter_no: 'ENC_001',
+      document_id: 'DOC_001'
+    })
+    expect(quality.qualityRun.value.run_id).toBe('QRUN_V2')
+    quality.stopQualityPolling()
+  })
+
+  it('保存新版本后自动加载后端已创建的检查运行，不再清空为未检查', async () => {
+    api.updateDocumentVersion.mockResolvedValue({
+      document: makeDocument({
+        version: 2,
+        sections: { '主观资料': '发热 3 天', '客观检查': '体温 37.8℃' }
+      })
+    })
+    const autoRun = makeQualityRun({
+      runId: 'QRUN_AUTO_V2',
+      aiStatus: 'PROCESSING',
+      documentVersion: 2,
+      documentVersionId: 'VER_2'
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [autoRun] })
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('发热 3 天')
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+
+    expect(api.listDocumentQualityRuns).toHaveBeenLastCalledWith('DOC_001', { limit: 20, offset: 0 })
+    expect(wrapper.find('.quality-summary').text()).toContain('AI 检查中')
+    expect(wrapper.find('.quality-summary').text()).not.toContain('当前版本还没有检查记录')
+    expect(wrapper.find('.quality-current-run').text()).toContain('当前版本 · 第 2 版')
+    expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_AUTO_V2')
+    expect(findButton(wrapper, '刷新状态')).toBeTruthy()
+    expect(findButton(wrapper, '检查当前版本')).toBeFalsy()
+  }, 30000)
+
+  it('AI 生成完成后自动加载后端检查运行，首次列表为空时短暂重试后展示', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const nextDoc = makeDocument({
+        version: 2,
+        status: 'GENERATED',
+        sections: { '主观资料': 'AI 生成的病程', '客观检查': '体温 36.8℃' }
+      })
+      const autoRun = makeQualityRun({
+        runId: 'QRUN_AI_AUTO',
+        aiStatus: 'READY',
+        documentVersion: 2,
+        documentVersionId: 'VER_2',
+        status: 'COMPLETED'
+      })
+      api.getDocument
+        .mockResolvedValueOnce({ document: makeDocument() })
+        .mockResolvedValue({ document: nextDoc })
+      api.listDocumentVersions.mockResolvedValue({
+        versions: [
+          { version_id: 'VER_1', version_no: 1, source_type: 'MANUAL', sections: {}, created_at_ms: 1700000000000 },
+          { version_id: 'VER_2', version_no: 2, source_type: 'AI', sections: {}, created_at_ms: 1700000005000 }
+        ]
+      })
+      api.createDocumentGenerationTask.mockResolvedValue({
+        task: {
+          task_id: 'GEN_AUTO_1',
+          status: 'READY',
+          doc_type: 'DAILY_PROGRESS_NOTE',
+          result_document_id: 'DOC_001',
+          result_version_id: 'VER_2',
+          result_version_no: 2
+        }
+      })
+      api.listDocumentQualityRuns
+        .mockResolvedValueOnce({ runs: [] })
+        .mockResolvedValueOnce({ runs: [] })
+        .mockResolvedValue({ runs: [autoRun] })
+      const wrapper = await mountWorkspace()
+      await flushPromises()
+
+      await findButton(wrapper, 'AI 生成初稿').trigger('click')
+      await flushPromises()
+      await findButton(findDialog(wrapper, 'AI 生成文书初稿'), '开始生成').trigger('click')
+      await flushPromises()
+
+      expect(api.listDocumentQualityRuns).toHaveBeenCalledTimes(2)
+      // 首次列表为空时提示正在同步，不误报为“还没有检查记录”
+      expect(wrapper.find('.quality-summary').text()).toContain('正在同步检查结果…')
+
+      await vi.advanceTimersByTimeAsync(500)
+      await flushPromises()
+
+      expect(api.listDocumentQualityRuns).toHaveBeenCalledTimes(3)
+      expect(wrapper.find('.quality-summary').text()).toContain('AI 检查完成')
+      expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_AI_AUTO')
+      expect(wrapper.find('.quality-current-run').text()).toContain('当前版本 · 第 2 版')
+      expect(findButton(wrapper, '检查当前版本')).toBeFalsy()
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 30000)
+
+  it('切换文书后旧文书的检查记录迟到响应不会覆盖新文书', async () => {
+    let resolveOldRuns
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument() })
+      .mockResolvedValue({
+        document: makeDocument({
+          documentId: 'DOC_002',
+          version: 2,
+          sections: { '主观资料': '第二份文书内容', '客观检查': '生命体征平稳' }
+        })
+      })
+    api.listDocumentQualityRuns.mockImplementation((documentId) => {
+      if (documentId === 'DOC_001') {
+        return new Promise((resolve) => { resolveOldRuns = resolve })
+      }
+      return Promise.resolve({
+        runs: [
+          makeQualityRun({
+            runId: 'QRUN_DOC2',
+            aiStatus: 'READY',
+            documentVersion: 2,
+            documentVersionId: 'VER_2',
+            status: 'COMPLETED'
+          })
+        ]
+      })
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await wrapper.vm.$router.push({
+      name: 'CaseAssistantDocument',
+      params: { encounterNo: 'ENC_001', documentId: 'DOC_002' }
+    })
+    await flushPromises()
+    expect(wrapper.find('.quality-summary').text()).toContain('AI 检查完成')
+    expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_DOC2')
+
+    resolveOldRuns({
+      runs: [
+        makeQualityRun({
+          runId: 'QRUN_OLD_DOC',
+          aiStatus: 'READY',
+          documentVersion: 1,
+          documentVersionId: 'VER_1',
+          status: 'COMPLETED'
+        })
+      ]
+    })
+    await flushPromises()
+    expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_DOC2')
+    expect(wrapper.text()).not.toContain('QRUN_OLD_DOC')
+  }, 30000)
+
+  it('归档后检查失败仍只读，重新检查按钮禁用且不触发检查', async () => {
+    const wrapper = mount(DocumentQualityCard, {
+      props: {
+        document: makeDocument({ status: 'ARCHIVED', signed: true }),
+        qualityRun: makeQualityRun({ runId: 'QRUN_ARCHIVED_FAIL', aiStatus: 'FAILED', status: 'FAILED' }),
+        archived: true,
+        defects: []
+      },
+      global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
+    })
+    const retryButton = findButton(wrapper, '重新检查')
+    expect(retryButton).toBeTruthy()
+    expect(retryButton.attributes('disabled')).toBeDefined()
+    await retryButton.trigger('click')
+    expect(wrapper.emitted('start-quality')).toBeFalsy()
+    expect(wrapper.text()).toContain('住院病案已归档，检查结果和问题列表只读。')
+  })
+
+  it('当前检查卡片只保留一处摘要，历史检查记录折叠展示，摘要优先使用活跃计数', () => {
+    const document = makeDocument({ version: 2 })
+    const currentRun = makeQualityRun({
+      runId: 'QRUN_CUR',
+      aiStatus: 'READY',
+      documentVersion: 2,
+      documentVersionId: 'VER_2',
+      status: 'COMPLETED',
+      blockerCount: 3,
+      defectCount: 4
+    })
+    const olderRun = makeQualityRun({
+      runId: 'QRUN_OLD',
+      aiStatus: 'FAILED',
+      documentVersion: 2,
+      documentVersionId: 'VER_2',
+      status: 'FAILED',
+      deterministicStatus: 'FAIL'
+    })
+    const wrapper = mount(DocumentQualityCard, {
+      props: {
+        document,
+        qualityRun: currentRun,
+        qualityRunHistory: [olderRun],
+        activeBlockerCount: 0,
+        activeDefectCount: 0,
+        activeCurrentDefects: [],
+        closedCurrentDefects: [],
+        historicalDefects: []
+      },
+      global: { plugins: [ElementPlus], stubs: { QualityDefectList: true } }
+    })
+
+    const summary = wrapper.find('.quality-summary')
+    expect(summary.findAll('.el-tag')).toHaveLength(2)
+    expect(summary.text()).toContain('基础规则检查通过')
+    expect(summary.text()).toContain('AI 检查完成')
+    expect(summary.text()).toContain('必须先改 0 · 问题 0')
+    const currentCard = wrapper.find('.quality-current-run')
+    expect(currentCard.findAll('.el-tag')).toHaveLength(0)
+    expect(currentCard.text()).not.toContain('基础规则检查通过')
+    expect(currentCard.text()).not.toContain('必须先改')
+    expect(currentCard.text()).toContain('AI 检查已完成，下方是发现的问题')
+    expect(currentCard.find('details.ca-tech-details').text()).toContain('QRUN_CUR')
+
+    const history = wrapper.find('details.quality-history-run')
+    expect(history.exists()).toBe(true)
+    expect(history.attributes('open')).toBeUndefined()
+    expect(history.find('summary').text()).toBe('更早的检查记录（1）')
+    expect(history.text()).toContain('基础规则检查未通过')
+    expect(history.text()).toContain('AI 检查失败（不能视为检查通过）')
+    expect(history.text()).toContain('QRUN_OLD')
+  })
+
+  it('检查记录加载失败时行内中文提示且不阻塞文书工作区，刷新后恢复', async () => {
+    api.listDocumentQualityRuns.mockRejectedValueOnce(new Error('quality runs service failed'))
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('检查记录加载失败')
+    expect(wrapper.text()).toContain('请点击“刷新问题列表”重试')
+    expect(wrapper.text()).not.toContain('quality runs service failed')
+    expect(wrapper.find('.doc-editor').exists()).toBe(true)
+    expect(findButton(wrapper, '检查当前版本')).toBeTruthy()
+
+    api.listDocumentQualityRuns.mockResolvedValueOnce({
+      runs: [
+        makeQualityRun({
+          runId: 'QRUN_RECOVER',
+          aiStatus: 'READY',
+          documentVersion: 1,
+          documentVersionId: 'VER_1',
+          status: 'COMPLETED'
+        })
+      ]
+    })
+    await findButton(wrapper, '刷新问题列表').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('检查记录加载失败')
+    expect(wrapper.find('.quality-summary').text()).toContain('AI 检查完成')
+    expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_RECOVER')
+  }, 30000)
+
+  it('直接传入旧 currentVersionDefects 时也会把终态缺陷拆入已处理的问题', () => {
+    const wrapper = mount(DocumentQualityCard, {
+      props: {
+        document: makeDocument({ version: 1 }),
+        qualityRun: makeQualityRun({
+          runId: 'QRUN_SPLIT',
+          aiStatus: 'READY',
+          documentVersion: 1,
+          documentVersionId: 'VER_1',
+          status: 'COMPLETED',
+          blockerCount: 1,
+          defectCount: 2
+        }),
+        currentVersionDefects: [
+          {
+            defect_id: 'D_OPEN',
+            document_version_id: 'VER_1',
+            source: 'AI',
+            status: 'NEEDS_DOCTOR_DECISION',
+            severity: 'WARNING',
+            blocking: true,
+            message: '未处理问题'
+          },
+          {
+            defect_id: 'D_DONE',
+            document_version_id: 'VER_1',
+            source: 'AI',
+            status: 'RESOLVED',
+            severity: 'WARNING',
+            blocking: true,
+            message: '已解决问题'
+          }
+        ]
+      },
+      global: { plugins: [ElementPlus] }
+    })
+    expect(wrapper.find('.quality-current-defects').text()).toContain('未处理问题')
+    expect(wrapper.find('.quality-current-defects').text()).not.toContain('已解决问题')
+    const closed = wrapper.find('details.quality-closed-defects')
+    expect(closed.exists()).toBe(true)
+    expect(closed.attributes('open')).toBeUndefined()
+    expect(closed.find('summary').text()).toBe('已处理的问题（1）')
+    expect(closed.text()).toContain('已解决问题')
+    expect(closed.text()).not.toContain('未处理问题')
+  })
+
+})
+
+describe('文书历史版本恢复', () => {
+  let confirmSpy
+
+  function makeVersion(versionNo, extra = {}) {
+    return {
+      version_id: `VER_${versionNo}`,
+      version_no: versionNo,
+      source_type: 'MANUAL',
+      sections: { '主观资料': `第 ${versionNo} 版内容`, '客观检查': '体温 36.8℃' },
+      narrative: '',
+      created_at_ms: 1700000000000 + versionNo * 1000,
+      ...extra
+    }
+  }
+
+  function findVersionItem(wrapper, versionNo) {
+    return wrapper.findAll('.version-item').find((item) => {
+      const title = item.find('.version-head strong')
+      return title.exists() && title.text().trim() === `第 ${versionNo} 版`
+    })
+  }
+
+  function findRestoreButton(wrapper, versionNo) {
+    const item = findVersionItem(wrapper, versionNo)
+    if (!item) return null
+    return item.findAll('button').find((button) => button.text().trim() === '恢复此版本') || null
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+    Object.values(api).forEach((fn) => {
+      if (typeof fn?.mockReset === 'function') fn.mockReset()
+    })
+    ElMessage.error.mockClear()
+    ElMessage.success.mockClear()
+    ElMessage.warning.mockClear()
+    ElMessage.info.mockClear()
+    api.getDocument.mockResolvedValue({ document: makeDocument() })
+    api.listDocumentVersions.mockResolvedValue({ versions: [makeVersion(1)] })
+    api.listQualityDefects.mockResolvedValue({ defects: [] })
+    api.listDocumentQualityRuns.mockResolvedValue({ runs: [] })
+    api.listDocumentTemplates.mockResolvedValue({ templates: [] })
+    confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  })
+
+  afterEach(() => {
+    confirmSpy?.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('可编辑文书的非当前版本显示恢复此版本按钮，当前版本不显示', async () => {
+    api.getDocument.mockResolvedValue({ document: makeDocument({ version: 2 }) })
+    api.listDocumentVersions.mockResolvedValue({ versions: [makeVersion(1), makeVersion(2)] })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    expect(findRestoreButton(wrapper, 2)).toBeNull()
+    const restoreButton = findRestoreButton(wrapper, 1)
+    expect(restoreButton).toBeTruthy()
+    expect(restoreButton.attributes('disabled')).toBeUndefined()
+    expect(restoreButton.attributes('title')).toBe('把这一版的内容恢复为一个新版本，旧版本都会保留')
+  }, 30000)
+
+  it('已签署、已归档或病案首页投影时不显示恢复按钮', async () => {
+    const cases = [
+      { status: 'SIGNED', docId: 'DOC_001', signed: true },
+      { status: 'ARCHIVED', docId: 'DOC_001', signed: true },
+      { status: 'DRAFT', docId: 'HOME_ENC_001', homepage: true }
+    ]
+    for (const item of cases) {
+      const doc = item.homepage
+        ? { ...makeDocument({ documentId: item.docId, version: 2 }), doc_type: 'HOMEPAGE', title: '病案首页' }
+        : makeDocument({ status: item.status, signed: item.signed, version: 2 })
+      api.getDocument.mockResolvedValue({ document: doc })
+      api.getEncounter.mockResolvedValue({
+        encounter: { encounter_no: 'ENC_001', status: item.status === 'ARCHIVED' ? 'ARCHIVED' : 'IN_HOSPITAL' }
+      })
+      api.listDocumentVersions.mockResolvedValue({ versions: [makeVersion(1), makeVersion(2)] })
+      const wrapper = await mountWorkspace({
+        name: 'CaseAssistantDocument',
+        params: { encounterNo: 'ENC_001', documentId: item.docId }
+      })
+      await flushPromises()
+      expect(findRestoreButton(wrapper, 1), `${item.status}:${item.docId}`).toBeNull()
+      wrapper.unmount()
+    }
+  }, 30000)
+
+  it('AI 生成任务进行中时不显示恢复按钮', async () => {
+    api.getDocument.mockResolvedValue({ document: makeDocument({ version: 2, status: 'DRAFT' }) })
+    api.listDocumentVersions.mockResolvedValue({ versions: [makeVersion(1), makeVersion(2)] })
+    api.createDocumentGenerationTask.mockResolvedValue({
+      task: { task_id: 'GEN_PENDING_1', status: 'PENDING', doc_type: 'DAILY_PROGRESS_NOTE' }
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+    expect(findRestoreButton(wrapper, 1)).toBeTruthy()
+
+    await findButton(wrapper, 'AI 生成初稿').trigger('click')
+    await flushPromises()
+    await findButton(findDialog(wrapper, 'AI 生成文书初稿'), '开始生成').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('AI 生成初稿（正在生成）')
+    expect(findRestoreButton(wrapper, 1)).toBeNull()
+  }, 30000)
+
+  it('有未保存修改时恢复按钮禁用并提示先保存或放弃', async () => {
+    api.getDocument.mockResolvedValue({ document: makeDocument({ version: 2 }) })
+    api.listDocumentVersions.mockResolvedValue({ versions: [makeVersion(1), makeVersion(2)] })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('本地未保存修改')
+    const restoreButton = findRestoreButton(wrapper, 1)
+    expect(restoreButton).toBeTruthy()
+    expect(restoreButton.attributes('disabled')).toBeDefined()
+    expect(restoreButton.attributes('title')).toBe('当前有未保存的修改，请先保存或放弃修改后再恢复')
+    await restoreButton.trigger('click')
+    await flushPromises()
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(api.updateDocumentVersion).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('编辑区仍是旧版本时恢复按钮禁用并提示先载入最新版本内容', async () => {
+    const v2 = makeDocument({
+      version: 2,
+      sections: { '主观资料': 'v2 初始内容', '客观检查': '体温 38.2℃' }
+    })
+    const v3 = makeDocument({
+      version: 3,
+      sections: { '主观资料': '其他人更新的 v3 内容', '客观检查': '体温 36.5℃' }
+    })
+    let resolveSave
+    api.updateDocumentVersion.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve }))
+    api.getDocument.mockReset()
+    api.getDocument.mockResolvedValueOnce({ document: v2 }).mockResolvedValue({ document: v3 })
+    api.listDocumentVersions.mockResolvedValue({
+      versions: [makeVersion(1), makeVersion(2), makeVersion(3)]
+    })
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await wrapper.findAll('.doc-editor textarea')[0].setValue('我的保存内容')
+    await findButton(wrapper, '保存为新草稿版本').trigger('click')
+    await flushPromises()
+    await findButton(wrapper, '刷新').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前版本 v3')
+    expect(wrapper.text()).toContain('系统已有新版本 v3')
+
+    resolveSave({
+      document: makeDocument({
+        version: 2,
+        sections: { '主观资料': '我的保存内容', '客观检查': '体温 38.2℃' }
+      })
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前版本 v3')
+    expect(wrapper.text()).toContain('系统已有新版本 v3')
+    expect(wrapper.text()).not.toContain('有未保存修改')
+    const restoreButton = findRestoreButton(wrapper, 1)
+    expect(restoreButton).toBeTruthy()
+    expect(restoreButton.attributes('disabled')).toBeDefined()
+    expect(restoreButton.attributes('title')).toBe('编辑区还不是最新版本，请先载入最新版本内容后再恢复')
+    const saveCalls = api.updateDocumentVersion.mock.calls.length
+    await restoreButton.trigger('click')
+    await flushPromises()
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(api.updateDocumentVersion.mock.calls.length).toBe(saveCalls)
+  }, 30000)
+
+  it('发生版本冲突时恢复按钮禁用并提示先刷新最新内容', async () => {
+    api.getDocument.mockReset()
+    api.getDocument
+      .mockResolvedValueOnce({ document: makeDocument({ status: 'READY_TO_SUBMIT', version: 2 }) })
+      .mockRejectedValueOnce(new Error('刷新失败'))
+    api.listDocumentVersions.mockResolvedValue({ versions: [makeVersion(1), makeVersion(2)] })
+    api.submitDocument.mockRejectedValueOnce(
+      Object.assign(new Error('文书版本已变化，请刷新后重试'), { code: 40901 })
+    )
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findButton(wrapper, '提交文书').trigger('click')
+    await flushPromises()
+    await findButton(findDialog(wrapper, '提交文书'), '确认提交').trigger('click')
+    await flushPromises()
+
+    expect(api.submitDocument).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('文书已被更新')
+    const restoreButton = findRestoreButton(wrapper, 1)
+    expect(restoreButton).toBeTruthy()
+    expect(restoreButton.attributes('disabled')).toBeDefined()
+    expect(restoreButton.attributes('title')).toBe('文书已被更新，请先刷新最新内容后再恢复')
+    await restoreButton.trigger('click')
+    await flushPromises()
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(api.updateDocumentVersion).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('点击恢复弹出确认，取消不调用接口；确认后保存为新版本并刷新编辑区与检查记录', async () => {
+    const v2 = makeDocument({
+      version: 2,
+      sections: { '主观资料': '第二版内容', '客观检查': '体温 37.5℃' }
+    })
+    const v3 = makeDocument({
+      version: 3,
+      sections: { '主观资料': '第一版恢复内容', '客观检查': '体温 38.2℃' },
+      narrative: '第一版补充说明'
+    })
+    const version1 = makeVersion(1, {
+      sections: { '主观资料': '第一版恢复内容', '客观检查': '体温 38.2℃' },
+      narrative: '第一版补充说明',
+      reason: '首次书写'
+    })
+    const version2 = makeVersion(2, {
+      sections: { '主观资料': '第二版内容', '客观检查': '体温 37.5℃' }
+    })
+    const version3 = makeVersion(3, {
+      sections: { '主观资料': '第一版恢复内容', '客观检查': '体温 38.2℃' },
+      narrative: '第一版补充说明',
+      reason: '恢复第 1 版内容'
+    })
+    api.getDocument.mockResolvedValue({ document: v2 })
+    api.listDocumentVersions
+      .mockResolvedValueOnce({ versions: [version1, version2] })
+      .mockResolvedValue({ versions: [version1, version2, version3] })
+    api.updateDocumentVersion.mockResolvedValue({ document: v3 })
+    const autoRun = makeQualityRun({
+      runId: 'QRUN_RESTORE_V3',
+      aiStatus: 'READY',
+      documentVersion: 3,
+      documentVersionId: 'VER_3',
+      status: 'COMPLETED'
+    })
+    api.listDocumentQualityRuns
+      .mockResolvedValueOnce({ runs: [] })
+      .mockResolvedValue({ runs: [autoRun] })
+
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+    const initialQualityCalls = api.listDocumentQualityRuns.mock.calls.length
+
+    confirmSpy.mockRejectedValueOnce('cancel')
+    const restoreButton = findRestoreButton(wrapper, 1)
+    expect(restoreButton).toBeTruthy()
+    await restoreButton.trigger('click')
+    await flushPromises()
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      '将把第 1 版的内容保存为新的第 3 版，当前版本不会丢失（历史版本都会保留）。是否继续？',
+      '恢复历史版本',
+      { confirmButtonText: '恢复此版本', cancelButtonText: '取消', type: 'warning' }
+    )
+    expect(api.updateDocumentVersion).not.toHaveBeenCalled()
+
+    await findRestoreButton(wrapper, 1).trigger('click')
+    await flushPromises()
+
+    expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
+    expect(api.updateDocumentVersion).toHaveBeenCalledWith('DOC_001', {
+      expected_version: 2,
+      sections: { '主观资料': '第一版恢复内容', '客观检查': '体温 38.2℃' },
+      narrative: '第一版补充说明',
+      reason: '恢复第 1 版内容'
+    })
+    expect(ElMessage.success).toHaveBeenCalledWith('已将第 1 版内容恢复为新版本（第 3 版）')
+    expect(wrapper.text()).toContain('当前版本 v3')
+    const textareas = wrapper.findAll('.doc-editor textarea')
+    expect(textareas).toHaveLength(3)
+    expect(textareas[0].element.value).toBe('第一版恢复内容')
+    expect(textareas[1].element.value).toBe('体温 38.2℃')
+    expect(textareas[2].element.value).toBe('第一版补充说明')
+    expect(wrapper.text()).not.toContain('有未保存修改')
+
+    const items = wrapper.findAll('.version-item')
+    expect(items).toHaveLength(3)
+    expect(items[0].text()).toContain('第 3 版')
+    expect(items[0].text()).toContain('当前版本')
+    expect(items[0].text()).toContain('恢复第 1 版内容')
+    expect(findRestoreButton(wrapper, 1)).toBeTruthy()
+    expect(findRestoreButton(wrapper, 3)).toBeNull()
+
+    expect(api.listDocumentQualityRuns.mock.calls.length).toBeGreaterThan(initialQualityCalls)
+    expect(api.listDocumentQualityRuns).toHaveBeenLastCalledWith('DOC_001', { limit: 20, offset: 0 })
+    expect(api.listQualityDefects.mock.calls.length).toBeGreaterThan(1)
+    expect(wrapper.find('.quality-current-run').text()).toContain('QRUN_RESTORE_V3')
+    expect(ElMessage.error).not.toHaveBeenCalled()
+  }, 30000)
+
+  it('恢复请求进行中时对应按钮禁用，其它版本按钮也禁用并提示正在恢复', async () => {
+    let resolveRestore
+    api.getDocument.mockResolvedValue({ document: makeDocument({ version: 3 }) })
+    api.listDocumentVersions.mockResolvedValue({
+      versions: [makeVersion(1), makeVersion(2), makeVersion(3)]
+    })
+    api.updateDocumentVersion.mockReturnValueOnce(new Promise((resolve) => { resolveRestore = resolve }))
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findRestoreButton(wrapper, 1).trigger('click')
+    await flushPromises()
+
+    const button1 = findRestoreButton(wrapper, 1)
+    const button2 = findRestoreButton(wrapper, 2)
+    expect(button1.attributes('disabled')).toBeDefined()
+    expect(button1.attributes('title')).toBe('正在恢复版本，请稍候')
+    expect(button2.attributes('disabled')).toBeDefined()
+    expect(button2.attributes('title')).toBe('正在恢复版本，请稍候')
+
+    resolveRestore({
+      document: makeDocument({
+        version: 4,
+        sections: { '主观资料': '第 1 版内容', '客观检查': '体温 36.8℃' }
+      })
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前版本 v4')
+  }, 30000)
+
+  it('恢复接口失败时展示中文错误、重置状态且页面不崩', async () => {
+    api.getDocument.mockResolvedValue({ document: makeDocument({ version: 2 }) })
+    api.listDocumentVersions.mockResolvedValue({ versions: [makeVersion(1), makeVersion(2)] })
+    api.updateDocumentVersion.mockRejectedValueOnce(new Error('恢复服务暂时不可用'))
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findRestoreButton(wrapper, 1).trigger('click')
+    await flushPromises()
+
+    expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
+    expect(ElMessage.error).toHaveBeenCalledWith('恢复服务暂时不可用')
+    expect(wrapper.text()).toContain('当前版本 v2')
+    const restoreButton = findRestoreButton(wrapper, 1)
+    expect(restoreButton.attributes('disabled')).toBeUndefined()
+    expect(restoreButton.attributes('title')).toBe('把这一版的内容恢复为一个新版本，旧版本都会保留')
+  }, 30000)
+
+  it('恢复遇到 40901 冲突时提示已刷新最新内容并同步最新版本', async () => {
+    const v2 = makeDocument({
+      version: 2,
+      sections: { '主观资料': '第二版内容', '客观检查': '体温 37.5℃' }
+    })
+    const v3 = makeDocument({
+      version: 3,
+      sections: { '主观资料': '其他医生更新的内容', '客观检查': '体温 36.8℃' }
+    })
+    api.getDocument.mockReset()
+    api.getDocument.mockResolvedValueOnce({ document: v2 }).mockResolvedValue({ document: v3 })
+    api.listDocumentVersions
+      .mockResolvedValueOnce({ versions: [makeVersion(1), makeVersion(2)] })
+      .mockResolvedValue({ versions: [makeVersion(1), makeVersion(2), makeVersion(3)] })
+    api.updateDocumentVersion.mockRejectedValueOnce(
+      Object.assign(new Error('文书版本已变化，请刷新后重试'), { code: 40901 })
+    )
+    const wrapper = await mountWorkspace()
+    await flushPromises()
+
+    await findRestoreButton(wrapper, 1).trigger('click')
+    await flushPromises()
+
+    expect(api.updateDocumentVersion).toHaveBeenCalledTimes(1)
+    expect(ElMessage.warning).toHaveBeenCalledWith('文书已被更新，已刷新最新内容，请重新确认后再恢复')
+    expect(wrapper.text()).toContain('当前版本 v3')
+    expect(wrapper.findAll('.doc-editor textarea')[0].element.value).toBe('其他医生更新的内容')
+    expect(api.getDocument).toHaveBeenCalledTimes(2)
+    expect(api.listDocumentVersions).toHaveBeenLastCalledWith('DOC_001', { limit: 100, offset: 0 })
+    expect(ElMessage.error).not.toHaveBeenCalled()
+  }, 30000)
 })

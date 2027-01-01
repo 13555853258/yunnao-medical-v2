@@ -1,10 +1,5 @@
 <template>
   <div>
-    <div class="ca-hint">
-      护理任务由医生创建后进入真实护士站执行队列，执行、完成、核对与异常结果由护士记录；
-      医生可以创建、查询和改派任务，不能代替护士直接“确认完成”。
-    </div>
-
     <div class="ca-toolbar">
       <el-button type="primary" :disabled="!canOperate" @click="openCreate">新建护理任务</el-button>
       <el-button :loading="tasksLoading" @click="loadTasks">刷新</el-button>
@@ -13,6 +8,7 @@
         <el-option v-for="(label, value) in NURSING_TASK_STATUS_LABELS" :key="value" :label="label" :value="value" />
       </el-select>
       <span class="ca-meta">当前显示 {{ tasks.length }} 条。</span>
+      <CaHelpTip class="ca-help-toolbar-end" label="护理任务说明" text="护理任务由医生创建后进入真实护士站执行队列，执行、完成、核对与异常结果由护士记录；医生可以创建、查询和改派任务，不能代替护士直接“确认完成”。" />
     </div>
 
     <div v-if="isClosed" class="ca-warn">
@@ -129,6 +125,7 @@ import {
 } from '@/utils/caseAssistant'
 import { nursingTaskSourceLabel } from '@/utils/encounterLabels'
 import CaPager from './CaPager.vue'
+import CaHelpTip from './CaHelpTip.vue'
 import EncounterNursingTaskDialog from './EncounterNursingTaskDialog.vue'
 import EncounterNursingAssignDialog from './EncounterNursingAssignDialog.vue'
 
